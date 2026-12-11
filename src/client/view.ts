@@ -18,8 +18,15 @@ export interface Layout {
   top: Rect; // broadcast bar
   arena: Rect;
   pilots: Rect;
+  /** Classic: the orders panel. Card mode: only the end-of-match results use it. */
   panel: Rect;
+  /** Card mode: the strip along the bottom where the hand sits. Empty in classic mode. */
+  hand: Rect;
+  cardMode: boolean;
 }
+
+/** Height of the hand strip in card mode. */
+export const HAND_STRIP = { land: 68, port: 118 };
 
 const LAND_MIN = { w: 576, h: 312 };
 const PORT_MIN = { w: 336, h: 560 };
@@ -31,7 +38,10 @@ export class View {
   H = 360;
   scale = 2;
   layout!: Layout;
-  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false };
+  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false };
+  cardMode = true;
+  private portrait = false;
+  private pendingRight = false;
   keys: string[] = [];
   private pendingPress = false;
   private pendingRelease = false;
@@ -51,6 +61,11 @@ export class View {
     };
     canvas.addEventListener("pointerdown", (e) => {
       pos(e);
+      if (e.button === 2) {
+        // right-click cancels; it never presses anything
+        this.pendingRight = true;
+        return;
+      }
       this.pointer.down = true;
       this.pendingPress = true;
       canvas.setPointerCapture(e.pointerId);
@@ -58,6 +73,7 @@ export class View {
     canvas.addEventListener("pointermove", pos);
     canvas.addEventListener("pointerup", (e) => {
       pos(e);
+      if (e.button === 2) return;
       this.pointer.down = false;
       this.pendingRelease = true;
       if (e.pointerType !== "mouse") this.pointer.inside = false; // no hover on touch
@@ -75,7 +91,8 @@ export class View {
   beginFrame(): void {
     this.pointer.pressed = this.pendingPress;
     this.pointer.released = this.pendingRelease;
-    this.pendingPress = this.pendingRelease = false;
+    this.pointer.rightPressed = this.pendingRight;
+    this.pendingPress = this.pendingRelease = this.pendingRight = false;
   }
 
   endFrame(): void {
@@ -96,23 +113,43 @@ export class View {
     this.canvas.style.width = `${(this.W * this.scale) / dpr}px`;
     this.canvas.style.height = `${(this.H * this.scale) / dpr}px`;
     this.ctx.imageSmoothingEnabled = false;
-    this.layout = computeLayout(this.W, this.H, portrait);
+    this.portrait = portrait;
+    this.layout = computeLayout(this.W, this.H, portrait, this.cardMode);
+    this.onResize?.();
+  }
+
+  /** Card mode puts the hand along the bottom and drops the orders panel. */
+  setCardMode(on: boolean): void {
+    if (on === this.cardMode) return;
+    this.cardMode = on;
+    this.layout = computeLayout(this.W, this.H, this.portrait, on);
     this.onResize?.();
   }
 }
 
-function computeLayout(W: number, H: number, portrait: boolean): Layout {
+function computeLayout(W: number, H: number, portrait: boolean, cardMode: boolean): Layout {
   const top: Rect = { x: 0, y: 0, w: W, h: 16 };
+  const none: Rect = { x: 0, y: H, w: W, h: 0 };
   if (!portrait) {
     const side = Math.min(132, Math.max(112, Math.floor((W - 330) / 2)));
+    if (cardMode) {
+      const hh = HAND_STRIP.land;
+      const hand: Rect = { x: 0, y: H - hh, w: W, h: hh };
+      const pilots: Rect = { x: 4, y: 20, w: side - 4, h: H - 24 - hh };
+      const panel: Rect = { x: W - side, y: 20, w: side - 4, h: H - 24 - hh };
+      const arena: Rect = { x: side, y: 16, w: W - side, h: H - 16 - hh };
+      return { W, H, portrait, top, arena, pilots, panel, hand, cardMode };
+    }
     const pilots: Rect = { x: 4, y: 20, w: side - 4, h: H - 24 };
     const panel: Rect = { x: W - side, y: 20, w: side - 4, h: H - 24 };
     const arena: Rect = { x: side, y: 16, w: W - side * 2, h: H - 16 };
-    return { W, H, portrait, top, arena, pilots, panel };
+    return { W, H, portrait, top, arena, pilots, panel, hand: none, cardMode };
   }
   const pilots: Rect = { x: 4, y: 19, w: W - 8, h: 46 };
-  const panelH = 118;
+  const panelH = cardMode ? HAND_STRIP.port : 118;
   const panel: Rect = { x: 4, y: H - panelH - 4, w: W - 8, h: panelH };
-  const arena: Rect = { x: 0, y: pilots.y + pilots.h, w: W, h: panel.y - (pilots.y + pilots.h) };
-  return { W, H, portrait, top, arena, pilots, panel };
+  const hand: Rect = cardMode ? { x: 0, y: H - HAND_STRIP.port, w: W, h: HAND_STRIP.port } : none;
+  const bottom = cardMode ? hand.y : panel.y;
+  const arena: Rect = { x: 0, y: pilots.y + pilots.h, w: W, h: bottom - (pilots.y + pilots.h) };
+  return { W, H, portrait, top, arena, pilots, panel, hand, cardMode };
 }

@@ -2,7 +2,7 @@
 // new record here plus its effect art in the client.
 
 import { type Hex, step, distance, hexesWithin, add, dirIndex } from "./hex";
-import type { Action, MoveId } from "./types";
+import type { Action, GameMode, MoveId } from "./types";
 import type { CardId } from "./cards";
 
 export type Phase = "defend" | "move" | "strike";
@@ -92,6 +92,14 @@ export const MOVES: Record<Exclude<MoveId, "idle">, MoveDef> = {
     effects: [{ type: "brace", amount: 1 }],
   },
 };
+
+/** Classic mode has no decks; the missile pod reloads once per round instead. */
+export const CLASSIC_MISSILES = 1;
+
+/** A move's rules text, as the given mode plays it. */
+export function moveRules(id: Exclude<MoveId, "idle">, mode: GameMode = "cards"): string {
+  return mode === "classic" && id === "missile" ? `${MOVES.missile.rules} Once per round.` : MOVES[id].rules;
+}
 
 export const MOVE_ORDER: Exclude<MoveId, "idle">[] = ["dash", "swipe", "missile", "brace"];
 

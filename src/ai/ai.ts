@@ -49,6 +49,8 @@ const PROFILE: Record<Difficulty, { samples: number; greedyShare: number; greedy
   ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25 },
 };
 
+const NO_SECOND_MISSILE: ReadonlySet<CardId> = new Set<CardId>(["dash", "swipe", "brace"]);
+
 /**
  * Every legal two-slot plan for a mech. With a hand, only its cards (and PASS) are used, and a card can fill both
  * slots only if the hand holds two copies. Without one (a rival whose hand is unknown), any basic move is allowed.
@@ -60,11 +62,12 @@ export function allPlans(s: MatchState, m: Mech): Plan[] {
   const out: Plan[] = [];
   for (const a1 of legalActions(m.pos, ex, kinds, !!hand)) {
     const mid = plannedEnd(m.pos, a1, ex);
-    let k2 = kinds;
+    let k2: ReadonlySet<CardId> | undefined = kinds;
     if (hand && kinds && a1.kind !== "idle" && (hand.get(a1.kind) ?? 0) < 2) {
-      k2 = new Set(kinds);
-      k2.delete(a1.kind);
-    }
+      const fewer = new Set(kinds);
+      fewer.delete(a1.kind);
+      k2 = fewer;
+    } else if (s.mode === "classic" && a1.kind === "missile") k2 = NO_SECOND_MISSILE;
     for (const a2 of legalActions(mid, ex, k2, !!hand)) out.push([a1, a2]);
   }
   return out;

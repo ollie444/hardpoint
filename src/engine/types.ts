@@ -1,5 +1,15 @@
 import type { Hex } from "./hex";
-import type { Deck } from "./cards";
+import type { CardId, Deck } from "./cards";
+
+/** "cards": every pilot fights from a deck. "classic": every move is always available, missile once a round. */
+export type GameMode = "cards" | "classic";
+
+/** A card (or, in classic, a move) a pilot played. Public once the round resolves. */
+export interface PlayedCard {
+  round: number;
+  slot: number;
+  card: CardId;
+}
 
 export type MoveId = "dash" | "swipe" | "missile" | "brace" | "idle";
 
@@ -22,9 +32,14 @@ export interface Mech {
   facing: number;
   /** The pilot's cards. Absent means no deck limit: used for hypothetical rivals whose hands are unknown. */
   cards?: Deck;
+  /** Every card the pilot brought, sorted. Public: rivals can see your whole loadout, not its order. */
+  deckList?: CardId[];
+  /** Everything played so far this match, oldest first. */
+  played: PlayedCard[];
 }
 
 export interface MatchState {
+  mode: GameMode;
   /** Starting radius of the arena. */
   radius: number;
   /** Outermost ring that still has plates. Plates exist where ring <= maxRing and the plate is not a hole. */

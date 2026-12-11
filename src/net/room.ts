@@ -30,7 +30,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran" };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards" };
   private match: MatchState | null = null;
   private plans = new Map<string, Plan>();
   private deadline = 0;
@@ -89,6 +89,7 @@ export class Room {
           const s = msg.settings ?? {};
           if (typeof s.planSeconds === "number") this.settings.planSeconds = Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
+          if (s.mode === "cards" || s.mode === "classic") this.settings.mode = s.mode;
         }
         break;
       case "addBot":
@@ -216,7 +217,12 @@ export class Room {
     if (this.seats.length < 2) return;
     this.clearTimers();
     this.matchNo++;
-    this.match = newMatch(this.seats.map((s) => s.id), hashString(`${this.id}:${this.matchNo}:${Date.now()}`));
+    this.match = newMatch(
+      this.seats.map((s) => s.id),
+      hashString(`${this.id}:${this.matchNo}:${Date.now()}`),
+      {},
+      this.settings.mode,
+    );
     this.resolution = null;
     this.beginPlanning();
   }

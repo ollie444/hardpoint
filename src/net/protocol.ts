@@ -1,4 +1,4 @@
-import type { MatchState, Plan, Resolution } from "../engine";
+import type { GameMode, MatchState, Plan, Resolution } from "../engine";
 import type { Difficulty } from "../ai/ai";
 
 export const PILOT_COLORS = ["#ff4d3d", "#33c4ff", "#ffd23d", "#5bff8a", "#d15cff", "#ff8c2e"] as const;
@@ -20,6 +20,8 @@ export interface Seat {
 export interface Settings {
   planSeconds: number;
   difficulty: Difficulty;
+  /** Decks ("cards") or every move every round ("classic"). */
+  mode: GameMode;
 }
 
 export interface RoomView {

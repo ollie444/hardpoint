@@ -164,6 +164,23 @@ export const sfx = {
     noise("bandpass", 900, 700, { a: 0.25, d: 1.4 + level, v: 0.06 + 0.12 * level }, 0.6);
     noise("bandpass", 2400, 1800, { a: 0.3, d: 1.2 + level, v: 0.04 + 0.08 * level }, 0.8);
   },
+  /** A card leaving a pile: a soft paper flick. */
+  card() {
+    noise("bandpass", jit(3200, 0.15), 5200, { a: 0.003, d: 0.06, v: 0.16 }, 2);
+  },
+  /** A card snapping into an order slot. */
+  play() {
+    noise("bandpass", 2600, 900, { a: 0.003, d: 0.09, v: 0.22 }, 1.5);
+    tone("square", jit(660), 990, { d: 0.06, v: 0.12 });
+  },
+  /** A card going back to the hand. */
+  unplay() {
+    noise("bandpass", 900, 2600, { a: 0.003, d: 0.08, v: 0.16 }, 1.5);
+    tone("square", jit(700), 440, { d: 0.05, v: 0.08 });
+  },
+  shuffle() {
+    for (let i = 0; i < 5; i++) noise("bandpass", jit(2800, 0.2), 4400, { a: 0.003, d: 0.04, v: 0.12 }, 2, i * 0.045);
+  },
   win() {
     const notes = [392, 523, 659, 784];
     notes.forEach((f, i) => tone("square", f, f, { d: 0.16, v: 0.13 }, i * 0.11));

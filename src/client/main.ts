@@ -20,6 +20,7 @@ import {
   handCounts,
   HIDDEN,
   IDLE,
+  moveRules,
   type CardId,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
@@ -38,6 +39,8 @@ import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic } from "./cinematic";
 import { load, save } from "./store";
+import { HandUI } from "./hand";
+import { drawInspect } from "./inspect";
 
 /** Static builds (no game server) offer solo play only. */
 const SOLO_ONLY = import.meta.env.VITE_SOLO_ONLY === "1";
@@ -89,6 +92,10 @@ class App {
   cine = new Cinematic();
   swallowPointer = false;
   swallowKeys = false;
+  handUI: HandUI;
+  /** The pilot whose info panel is open. */
+  inspect: string | null = null;
+  private inspectWas: string | null = null;
 
   constructor() {
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -97,6 +104,7 @@ class App {
     this.sctx = this.sceneCanvas.getContext("2d")!;
     this.scene = new Scene(this.view.W, this.view.H);
     this.demo = newMatch(["d0", "d1", "d2", "d3"]);
+    this.handUI = this.makeHand();
     this.view.onResize = () => this.onResize();
     this.onResize();
     window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
@@ -186,10 +194,12 @@ class App {
     const prev = this.room;
     this.room = m.room;
     const r = m.room;
+    this.view.setCardMode((r.match?.mode ?? r.settings.mode) === "cards");
     if (r.matchNo !== this.matchNo) {
       // a new match: fresh board
       this.matchNo = r.matchNo;
       this.elims = [];
+      this.inspect = null;
       this.player = null;
       this.scene.tiles.clear();
       this.scene.particles.clear();
@@ -264,6 +274,7 @@ class App {
     this.scene.update(gdt);
     this.idleAnim();
 
+    if (this.handActive()) this.handUI.update(dt, !cine && !this.inspect && !this.showHelp);
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.drawBackground(this.sctx, L.W, L.H);
     this.scene.marks.clear();
@@ -386,16 +397,111 @@ class App {
       const o = this.scene.feet(origin);
       overlays.push((c) => badge(c, o.x - 3, o.y + 9, 1, color));
     }
-    // taps on the board
+    // taps on the board (classic: card mode aims with the hand)
     const p = this.view.pointer;
-    if (p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
+    if (!this.view.cardMode && !this.inspect && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
       const h = this.scene.screenToHex(p.x, p.y);
       const pick = opts.find((a) => eq(this.targetOf(origin, a), h));
-      if (pick) this.setSlot(pick);
-      else if (eq(h, me.pos) && this.plan.move === null) {
-        /* tapping yourself does nothing yet */
+      if (pick) {
+        this.setSlot(pick);
+        this.tapUsed = true;
       }
     }
+  }
+
+  /** Did a board tap this frame place an order? Then it doesn't also open a pilot's info. */
+  tapUsed = false;
+
+  handActive(): boolean {
+    const r = this.room;
+    return this.screen === "room" && this.view.cardMode && !!r?.match && r.phase !== "lobby";
+  }
+
+  firstEmpty(): number {
+    return this.plan.slots.findIndex((a) => !a);
+  }
+
+  /** The hand's window on the app. */
+  makeHand(): HandUI {
+    return new HandUI({
+      view: this.view,
+      ui: this.ui,
+      matchNo: () => this.matchNo,
+      round: () => this.room?.match?.round ?? 0,
+      hand: () => this.hand(),
+      piles: () => {
+        const me = this.myMech(), d = me?.cards;
+        // still in the fight (or just knocked out, while the replay plays): your piles; otherwise nothing to show
+        const inReplay = this.replaying() && !!this.player!.res.before.mechs.find((m) => m.id === this.you)?.alive;
+        return d && (me.alive || inReplay) ? { draw: d.draw.length, discard: d.discard.length } : null;
+      },
+      planning: () => this.room?.phase === "planning" && !this.replaying() && !!this.myMech()?.alive,
+      locked: () => this.locked(),
+      // during a replay, the orders being played out; otherwise the ones being planned
+      slots: () => (this.replaying() ? (this.player!.res.plans[this.you] ?? [null, null]) : this.plan.slots),
+      actionAt: (id, x, y) => {
+        const f = this.firstEmpty();
+        if (f < 0 || !inRect(this.view.layout.arena, x, y) || inRect(this.view.layout.hand, x, y) || !this.room?.match) return null;
+        const origin = this.slotOrigin(f);
+        const h = this.scene.screenToHex(x, y);
+        return this.optionsFor(id, f).find((a) => eq(this.targetOf(origin, a), h)) ?? null;
+      },
+      setTargeting: (id) => {
+        this.plan.move = id;
+        const f = this.firstEmpty();
+        if (f >= 0) this.plan.sel = f;
+      },
+      play: (a) => {
+        const f = this.firstEmpty();
+        if (f < 0) return;
+        this.plan.sel = f;
+        this.setSlot(a, false);
+      },
+      unplay: (s) => this.clearSlot(s),
+      pass: () => this.pass(),
+      lock: () => this.sendPlan(),
+      unlock: () => {
+        this.conn?.send({ type: "unlock" });
+        this.plan.sent = "";
+      },
+      color: () => {
+        const seat = this.seat(this.you);
+        return seat ? PILOT_COLORS[seat.color] : "#ffffff";
+      },
+      replay: () => (this.player && !this.player.done ? { seq: this.player.res.seq, slot: this.player.slot, reveal: this.player.reveal } : null),
+      skip: () => {
+        this.player?.skip();
+        this.onReplayDone();
+      },
+      idleText: () => {
+        if (this.room?.phase === "over") return "";
+        if (!this.seat(this.you) || !this.myMech()) return "SPECTATING. YOU CAN JOIN WHEN THIS MATCH ENDS.";
+        if (!this.myMech()!.alive) return "YOU'RE OUT. YOUR PILOT EJECTED SAFELY. WATCH THE REST OF THE SHOW.";
+        return "";
+      },
+      inspectSelf: () => (this.inspect = this.you),
+    });
+  }
+
+  /** Empty a slot. Slot 2 was planned from slot 1's end, so it goes too if it no longer makes sense. */
+  clearSlot(s: number): void {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m) return;
+    this.plan.slots[s] = null;
+    if (s === 0 && this.plan.slots[1] && !isLegal(me.pos, this.plan.slots[1]!, existsIn(m))) this.plan.slots[1] = null;
+    this.plan.sel = this.view.cardMode ? Math.max(0, this.firstEmpty()) : s;
+    this.plan.move = null;
+  }
+
+  /** The mech whose sprite is under a screen point, front-most first. */
+  mechAt(x: number, y: number): string | null {
+    let best: string | null = null, by = -Infinity;
+    for (const v of this.scene.mechs.values()) {
+      if (!v.alive || !v.visible) continue;
+      const top = v.y - v.z;
+      if (x >= v.x - 11 && x <= v.x + 11 && y >= top - 26 && y <= top + 3 && v.sortY > by) (best = v.id), (by = v.sortY);
+    }
+    return best;
   }
 
   slotOrigin(slot: number): Hex {
@@ -406,7 +512,13 @@ class App {
 
   optionsFor(move: MoveId | null, slot: number): Action[] {
     if (!move || move === "brace" || move === "idle" || !this.room?.match) return [];
+    if (this.missileSpent(slot) && move === "missile") return [];
     return legalActions(this.slotOrigin(slot), existsIn(this.room.match)).filter((a) => a.kind === move);
+  }
+
+  /** Classic: the missile pod fires once a round, so if the other slot fires it, this one can't. */
+  missileSpent(slot: number): boolean {
+    return this.room?.match?.mode === "classic" && this.plan.slots[1 - slot]?.kind === "missile";
   }
 
   /** The plate you tap to choose an action. */
@@ -417,10 +529,10 @@ class App {
     return origin;
   }
 
-  setSlot(a: Action): void {
+  setSlot(a: Action, sound = true): void {
     const s = this.plan.sel;
     this.plan.slots[s] = a;
-    sfx.select();
+    if (sound) sfx.select();
     // slot 2 must still make sense from slot 1's new end
     if (s === 0 && this.plan.slots[1] && this.room?.match) {
       const o = this.slotOrigin(1);
@@ -428,8 +540,10 @@ class App {
     }
     // and both slots together must still fit in the hand
     const other = this.plan.slots[1 - s];
-    if (other && other.kind !== "idle" && other.kind === a.kind && (this.handCount().get(a.kind) ?? 0) < 2) this.plan.slots[1 - s] = null;
+    if (this.myMech()?.cards && other && other.kind !== "idle" && other.kind === a.kind && (this.handCount().get(a.kind) ?? 0) < 2) this.plan.slots[1 - s] = null;
+    if (a.kind === "missile" && this.missileSpent(s)) this.plan.slots[1 - s] = null;
     if (s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
+    if (this.view.cardMode) this.plan.sel = Math.max(0, this.firstEmpty());
     this.plan.move = null;
   }
 
@@ -441,25 +555,6 @@ class App {
 
   handCount(): Map<CardId, number> {
     return handCounts(this.hand());
-  }
-
-  /** Can the selected slot take this card, given what the other slot already uses? */
-  cardFree(id: CardId): boolean {
-    const other = this.plan.slots[1 - this.plan.sel];
-    const used = other && other.kind === id ? 1 : 0;
-    return (this.handCount().get(id) ?? 0) > used;
-  }
-
-  /** Which slot (if any) each card in hand is filling, matching cards to slots in hand order. */
-  cardSlots(): (number | null)[] {
-    const hand = this.hand();
-    const out: (number | null)[] = hand.map(() => null);
-    this.plan.slots.forEach((a, si) => {
-      if (!a || a.kind === "idle") return;
-      const i = hand.findIndex((c, j) => c === a.kind && out[j] === null);
-      if (i >= 0) out[i] = si;
-    });
-    return out;
   }
 
   locked(): boolean {
@@ -485,8 +580,36 @@ class App {
     if (r.phase === "lobby") return this.drawLobby();
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
+    else if (this.view.cardMode) this.handUI.draw();
     else this.drawPanel();
+    this.inspectClicks();
+    if (this.inspect) {
+      const opened = this.inspect !== this.inspectWas;
+      this.inspect = drawInspect({ view: this.view, ui: this.ui, room: this.room, you: this.you, time: this.scene.time }, this.inspect, opened);
+    }
+    this.inspectWas = this.inspect;
     if (this.showHelp) this.drawHelp();
+    this.tapUsed = false;
+  }
+
+  /** Click a mech on the board to open its info panel. */
+  inspectClicks(): void {
+    const p = this.view.pointer;
+    if (this.inspect || this.showHelp || !this.room?.match || this.cine.blend > 0) return;
+    const aiming = this.view.cardMode ? this.handUI.consumed || this.plan.move !== null : this.plan.move !== null;
+    if (aiming || !inRect(this.view.layout.arena, p.x, p.y) || inRect(this.view.layout.hand, p.x, p.y)) return;
+    const id = this.mechAt(p.x, p.y);
+    if (!id) return;
+    if (!this.ui.hot && p.inside) {
+      this.ui.hot = true;
+      // a quiet label under the pointer: what clicking does
+      const seat = this.seat(id);
+      if (seat) drawText(this.view.ctx, `${seat.name}: INFO`, p.x + 6, p.y + 10, "#ffffff", { font: "mini", outline: C.ink });
+    }
+    if (p.released && !this.tapUsed) {
+      this.inspect = id;
+      sfx.click();
+    }
   }
 
   drawCentered(text: string, sub?: string): void {
@@ -716,6 +839,19 @@ class App {
       if (me && !tag) tag = "YOU";
       if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
       if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
+      // click a pilot for their info panel
+      const row = { x, y, w: cw, h: ch };
+      if (mech && !this.inspect && !this.showHelp) {
+        if (this.ui.hover(row)) {
+          this.ui.hot = true;
+          ctx.fillStyle = color;
+          ctx.fillRect(x + cw - 1, y, 1, ch);
+        }
+        if (this.ui.clicked(row)) {
+          this.inspect = s.id;
+          sfx.click();
+        }
+      }
     });
     if (r.spectators.length && !portrait) {
       const y = L.pilots.y + seats.length * 33 + 4;
@@ -781,40 +917,22 @@ class App {
         const xr = { x: rect.x + rect.w - 12, y: rect.y + 4, w: 10, h: 11 };
         drawText(ctx, "X", xr.x + 3, xr.y + 3, this.ui.hover(xr) ? C.live : C.faint, { font: "mini" });
         if (this.ui.hover(xr)) this.ui.hot = true;
-        if (this.ui.clicked(xr)) {
-          this.plan.slots[s] = null;
-          if (s === 0) this.plan.slots[1] = this.plan.slots[1] && isLegal(me.pos, this.plan.slots[1]!, existsIn(r.match!)) ? this.plan.slots[1] : null;
-          this.plan.sel = s;
-        }
+        if (this.ui.clicked(xr)) this.clearSlot(s);
       }
     }
     y += portrait ? 25 : 52;
-    // the hand: one button per card, then PASS
-    const hand = this.hand();
-    const inSlot = this.cardSlots();
-    const cols = portrait ? 5 : 2;
-    const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 22;
-    const buttons = hand.length + 1;
-    for (let i = 0; i < buttons; i++) {
-      const rect = { x: P.x + pad + (i % cols) * (bw + pad), y: y + Math.floor(i / cols) * (bh + pad), w: bw, h: bh };
-      if (i === hand.length) {
-        const passSel = this.plan.slots[this.plan.sel]?.kind === "idle";
-        if (this.ui.button(rect, "PASS", { color: C.dim, selected: passSel, disabled: locked, font: "mini", hotkey: String(buttons) })) this.pass();
-        continue;
-      }
-      const id = hand[i];
+    // classic: one button per move, every round; the missile pod fires once a round
+    const cols = portrait ? 4 : 2;
+    const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 26;
+    const spent = this.missileSpent(this.plan.sel);
+    MOVE_ORDER.forEach((id, i) => {
       const def = MOVES[id];
-      const at = inSlot[i];
-      const sub = at !== null ? `SLOT ${at + 1}` : undefined;
-      const disabled = locked || (at !== null && at !== this.plan.sel) || !this.cardFree(id);
-      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id && at === null, disabled, font: "mini", hotkey: String(i + 1), sub })) this.pickMove(id);
-    }
-    y += Math.ceil(buttons / cols) * (bh + pad);
-    const deck = me.cards;
-    if (deck) {
-      drawText(ctx, `DRAW ${deck.draw.length}  DISCARD ${deck.discard.length}`, P.x + P.w / 2, y, C.faint, { font: "mini", align: "center" });
-      y += 9;
-    }
+      const rect = { x: P.x + pad + (i % cols) * (bw + pad), y: y + Math.floor(i / cols) * (bh + pad), w: bw, h: bh };
+      const disabled = locked || (id === "missile" && spent);
+      const sub = id === "missile" && spent ? "USED" : undefined;
+      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id, disabled, font: "mini", hotkey: def.hotkey, sub })) this.pickMove(id);
+    });
+    y += Math.ceil(MOVE_ORDER.length / cols) * (bh + pad);
     // hint / move card
     if (!portrait) {
       const hy = y + 2, maxY = P.y + P.h - 50;
@@ -822,11 +940,11 @@ class App {
       const lines = locked
         ? wrap("ORDERS LOCKED. WAITING FOR THE OTHER PILOTS.", P.w - 14, "mini")
         : mv
-          ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(mv.rules.toUpperCase(), P.w - 14, "mini")]
-          : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A CARD FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
+          ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(moveRules(mv.id as "dash", "classic").toUpperCase(), P.w - 14, "mini")]
+          : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
       lines.forEach((l, i) => hy + i * 8 < maxY && drawText(ctx, l, P.x + pad + 2, hy + i * 8, i >= (mv ? wrap(mv.flavour.toUpperCase(), P.w - 14, "mini").length + 1 : 99) ? C.text : C.dim, { font: "mini" }));
     } else {
-      const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A CARD FOR SLOT ${this.plan.sel + 1}`;
+      const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}`;
       drawText(ctx, hint, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
     }
     // lock in
@@ -844,9 +962,8 @@ class App {
         if (k === "Escape") this.conn?.send({ type: "unlock" });
         continue;
       }
-      const n = Number(k);
-      if (Number.isInteger(n) && n >= 1 && n <= hand.length && this.cardFree(hand[n - 1])) this.pickMove(hand[n - 1]);
-      else if (n === hand.length + 1) this.pass();
+      const mv = MOVE_ORDER.find((id) => MOVES[id].hotkey === k);
+      if (mv && !(mv === "missile" && spent)) this.pickMove(mv);
       if (k === "Enter") this.sendPlan();
       if (k === "Tab") this.plan.sel = 1 - this.plan.sel;
       if (k === "Backspace") this.plan.slots[this.plan.sel] = null;
@@ -855,6 +972,11 @@ class App {
   }
 
   pass(): void {
+    if (this.view.cardMode) {
+      const f = this.firstEmpty();
+      if (f < 0) return;
+      this.plan.sel = f;
+    }
     this.plan.move = null;
     this.setSlot(IDLE);
   }
@@ -935,20 +1057,23 @@ class App {
       }
     }
     y += 6 * (rowH + 2) + 6;
-    const third = Math.floor((pw - 8) / 3);
+    const quarter = Math.floor((pw - 12) / 4);
+    const modeName = r.settings.mode === "cards" ? "CARDS" : "CLASSIC";
     if (isHost) {
-      if (this.ui.button({ x: px, y, w: third, h: 18 }, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
+      if (this.ui.button({ x: px, y, w: quarter, h: 18 }, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
       const nextTimer = r.settings.planSeconds >= 60 ? 15 : r.settings.planSeconds + 15;
-      if (this.ui.button({ x: px + third + 4, y, w: third, h: 18 }, `TIMER ${r.settings.planSeconds}S`, { font: "mini" }))
+      if (this.ui.button({ x: px + quarter + 4, y, w: quarter, h: 18 }, `TIMER ${r.settings.planSeconds}S`, { font: "mini" }))
         this.conn?.send({ type: "settings", settings: { planSeconds: nextTimer } });
       const di = DIFFICULTIES.indexOf(r.settings.difficulty);
-      if (this.ui.button({ x: px + 2 * (third + 4), y, w: third, h: 18 }, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
+      if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
         this.conn?.send({ type: "settings", settings: { difficulty: DIFFICULTIES[(di + 1) % DIFFICULTIES.length] } });
+      if (this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MODE ${modeName}`, { font: "mini", color: C.gold }))
+        this.conn?.send({ type: "settings", settings: { mode: r.settings.mode === "cards" ? "classic" : "cards" } });
       y += 24;
       if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
         this.conn?.send({ type: "start" });
     } else {
-      drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
+      drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       y += 24;
       drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
@@ -970,15 +1095,24 @@ class App {
     let y = r.y + 7;
     drawText(ctx, "HOW A ROUND WORKS", r.x + 8, y, C.gold);
     y += 12;
-    const steps = [
-      "1 EACH ROUND YOU DRAW 4 CARDS. PLAY ONE INTO EACH OF YOUR TWO SLOTS, OR PASS. EVERYONE PLANS IN SECRET.",
-      "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT.",
-      "3 IN EACH SLOT: BRACES GO UP, ALL DASHES MOVE, THEN ALL STRIKES LAND AT ONCE.",
-      "4 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
-      "5 END OF ROUND: THE GLOWING RED RING DROPS. ANYONE ON IT IS RUNG OUT.",
-      "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
-      "7 UNPLAYED CARDS ARE DISCARDED. YOUR DECK IS 2 OF EACH CARD BELOW, RESHUFFLED WHEN IT RUNS OUT.",
-    ];
+    const classic = (this.room?.match?.mode ?? this.room?.settings.mode) === "classic";
+    const steps = classic
+      ? [
+          "1 CLASSIC MODE: EVERY MOVE IS YOURS EVERY ROUND. PICK ONE FOR EACH OF YOUR TWO SLOTS. EVERYONE PLANS IN SECRET.",
+          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT.",
+          "3 IN EACH SLOT: BRACES GO UP, ALL DASHES MOVE, THEN ALL STRIKES LAND AT ONCE.",
+          "4 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
+          "5 END OF ROUND: THE GLOWING RED RING DROPS. ANYONE ON IT IS RUNG OUT.",
+          "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
+        ]
+      : [
+          "1 EACH ROUND YOU DRAW 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT, OR PASS.",
+          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
+          "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
+          "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
+          "5 UNPLAYED CARDS ARE DISCARDED. DECKS RESHUFFLE WHEN EMPTY. CLICK ANY MECH TO SEE ITS DECK.",
+          "6 RIGHT-CLICK OR ESC PUTS A CARD BACK. CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
+        ];
     for (const s of steps)
       for (const l of wrap(s, pw - 18, "mini")) {
         drawText(ctx, l, r.x + 8, y, C.text, { font: "mini" });
@@ -990,7 +1124,7 @@ class App {
       drawIcon(ctx, id, r.x + 8, y, C.gold);
       drawText(ctx, d.name, r.x + 22, y + 1, "#ffffff", { font: "mini" });
       y += 9;
-      for (const l of wrap(d.rules.toUpperCase(), pw - 30, "mini")) {
+      for (const l of wrap(moveRules(id, classic ? "classic" : "cards").toUpperCase(), pw - 30, "mini")) {
         drawText(ctx, l, r.x + 22, y, C.dim, { font: "mini" });
         y += 7;
       }

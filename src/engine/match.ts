@@ -1,6 +1,6 @@
 import { ring, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
-import type { MatchState } from "./types";
+import type { GameMode, MatchState, Mech } from "./types";
 import { BASIC_DECK, HAND_SIZE, drawCards, newDeck, type CardId } from "./cards";
 import { hashString } from "./rng";
 
@@ -20,19 +20,31 @@ export function spawnPoints(count: number, radius: number): Hex[] {
  * A fresh match. Every pilot gets a shuffled deck (the basic deck unless `decks` names another) and draws an
  * opening hand. `seed` makes the shuffles reproducible.
  */
-export function newMatch(ids: string[], seed = hashString(ids.join("|")), decks: Record<string, CardId[]> = {}): MatchState {
+export function newMatch(
+  ids: string[],
+  seed = hashString(ids.join("|")),
+  decks: Record<string, CardId[]> = {},
+  mode: GameMode = "cards",
+): MatchState {
   if (ids.length < 2 || ids.length > MAX_PILOTS) throw new Error(`a match needs 2-${MAX_PILOTS} pilots`);
   const radius = radiusFor(ids.length);
   const spawns = spawnPoints(ids.length, radius);
   let rng = seed >>> 0;
-  const mechs = ids.map((id, i) => {
+  const mechs = ids.map((id, i): Mech => {
     const pos = spawns[i];
-    const [cards, r1] = newDeck(decks[id] ?? BASIC_DECK, rng);
-    rng = drawCards(cards, HAND_SIZE, r1);
     // face roughly toward the centre: pick the direction that reduces the distance most
-    return { id, pos, hp: MAX_HP, alive: true, facing: facingToCentre(pos), cards };
+    const m: Mech = { id, pos, hp: MAX_HP, alive: true, facing: facingToCentre(pos), played: [] };
+    if (mode === "cards") {
+      const list = decks[id] ?? BASIC_DECK;
+      const [cards, r1] = newDeck(list, rng);
+      rng = drawCards(cards, HAND_SIZE, r1);
+      m.cards = cards;
+      m.deckList = [...list].sort();
+    }
+    return m;
   });
   return {
+    mode,
     radius,
     maxRing: radius,
     holes: [],

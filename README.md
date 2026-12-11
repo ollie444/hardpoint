@@ -28,13 +28,18 @@ Other scripts:
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Client to `dist/`, server bundle to `dist-server/` |
 | `npm start` | Production server: serves `dist/` and the WebSocket rooms on `$PORT` |
-| `npm run sim -- 50 4 veteran` | AI-vs-AI balance simulation: matches, pilots, difficulty |
+| `npm run sim -- 50 4 veteran cards` | AI-vs-AI balance simulation: matches, pilots, difficulty, mode (`cards` or `classic`) |
 
 ## How to play
 
-Every pilot fights with a **deck** of 8 cards: two each of the four below. Each round you draw 4, play one card into
-each of your **two slots** (or PASS), and the rest of the hand is discarded. The discard pile is reshuffled when the
-draw pile runs out. Your hand is secret; played cards and discard piles are public.
+There are two modes; the host picks one in the lobby.
+
+- **Cards** (default): every pilot fights with a **deck** of 8 cards: two each of the four below. Each round you
+  draw 4, play one card into each of your **two slots** (or PASS), and the rest of the hand is discarded. The
+  discard pile is reshuffled when the draw pile runs out. Your hand is secret; your deck list, discard pile and
+  every card you have played are public.
+- **Classic**: no deck. Every move is available every round, from a panel of buttons, but the missile fires only
+  once per round.
 
 When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. In each
 slot, braces go up, then all dashes move together, then all strikes land at once.
@@ -56,7 +61,22 @@ slot, braces go up, then all dashes move together, then all strikes land at once
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
   you back.
 
-Keyboard: `1`–`4` pick a card from your hand, `5` passes, `Tab` switches slot, `Backspace` clears it, `Enter` locks in, `Esc` cancels.
+### Controls
+
+**Cards.** Your hand sits along the bottom of the screen, with the draw pile on the left, the discard pile on the right
+and your two order slots beside it. Hover a card to lift it and read its full rules.
+
+- Drag a card onto a glowing plate, or click the card and then the plate. A curved arrow shows where it will go.
+- Brace needs no plate: drag it up out of your hand, or click it and then click above your hand.
+- Right-click or `Esc` puts a held card back. Click a card in a slot to take it back.
+- `1`–`4` pick up a card (Brace plays at once), `P` passes, `Backspace` takes back the last card, `Enter` locks in.
+
+**Classic.** Pick a move in the right-hand panel (`1`–`4`), tap a glowing plate, then `Enter` to lock in. `Tab`
+switches slot and `Backspace` clears it.
+
+**Pilot info.** Click any mech, or its row in the pilot list, for its info panel: Structure, frame, modules and
+passives (stock for now), its whole deck list, hand, draw and discard sizes, and every card it has played this
+match. `←`/`→` step through the pilots; `Esc` or a click outside closes it.
 
 ## Deploy
 

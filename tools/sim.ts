@@ -1,12 +1,13 @@
 // Headless AI-vs-AI matches: balance numbers (move usage, how mechs go out, match length) and AI timing.
-// Usage: npm run sim -- [matches=40] [pilots=4] [difficulty=veteran]
+// Usage: npm run sim -- [matches=40] [pilots=4] [difficulty=veteran] [mode=cards|classic]
 
-import { newMatch, resolveRound, type Plan, type MatchState, MOVE_ORDER } from "../src/engine";
+import { newMatch, resolveRound, type Plan, type MatchState, type GameMode, MOVE_ORDER } from "../src/engine";
 import { choosePlan, PERSONALITIES, type Difficulty } from "../src/ai/ai";
 
 const matches = Number(process.argv[2] ?? 40);
 const pilots = Number(process.argv[3] ?? 4);
 const difficulty = (process.argv[4] ?? "veteran") as Difficulty;
+const mode = (process.argv[5] ?? "cards") as GameMode;
 
 const usage: Record<string, number> = Object.fromEntries([...MOVE_ORDER, "idle"].map((m) => [m, 0]));
 const causes = { destroyed: 0, ringout: 0 };
@@ -17,7 +18,7 @@ let draws = 0, aiMs = 0, aiCalls = 0;
 for (let g = 0; g < matches; g++) {
   const ids = Array.from({ length: pilots }, (_, i) => `p${i}`);
   const persona = Object.fromEntries(ids.map((id, i) => [id, PERSONALITIES[(i + g) % PERSONALITIES.length]]));
-  let s: MatchState = newMatch(ids, 1000 + g);
+  let s: MatchState = newMatch(ids, 1000 + g, {}, mode);
   while (!s.over && s.round < 20) {
     const plans: Record<string, Plan> = {};
     for (const m of s.mechs)

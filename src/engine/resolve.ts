@@ -3,7 +3,7 @@
 // always give the same result.
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, dirIndex } from "./hex";
-import { MOVES, BUMP_DAMAGE, IDLE, isLegal, plannedEnd, strikeTiles, type Exists } from "./moves";
+import { MOVES, BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, isLegal, plannedEnd, strikeTiles, type Exists } from "./moves";
 import { HAND_SIZE, cloneDeck, discardHand, drawCards, handCounts, redactDeck } from "./cards";
 import type {
   Action,
@@ -60,12 +60,23 @@ function dropTiles(s: MatchState, tiles: Hex[]): void {
 }
 
 export function cloneState(s: MatchState): MatchState {
-  return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && cloneDeck(m.cards) })) };
+  return {
+    ...s,
+    mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && cloneDeck(m.cards), played: [...m.played] })),
+  };
 }
 
 /** The match as `viewer` may see it: draw piles are face down, and only the viewer's own hand is face up. */
 export function redactState(s: MatchState, viewer: string): MatchState {
-  return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && redactDeck(m.cards, m.id === viewer) })) };
+  return {
+    ...s,
+    mechs: s.mechs.map((m) => ({
+      ...m,
+      pos: { ...m.pos },
+      cards: m.cards && redactDeck(m.cards, m.id === viewer),
+      played: [...m.played],
+    })),
+  };
 }
 
 export function redactResolution(r: Resolution, viewer: string): Resolution {
@@ -94,13 +105,15 @@ export function normalizeAction(a: unknown): Action {
 
 /**
  * Replaces illegal actions with PASS. Slot 2 is checked from slot 1's planned end, as the planner saw it, and every
- * card played must be in the pilot's hand (two copies to play it twice).
+ * card played must be in the pilot's hand (two copies to play it twice). Classic allows one missile a round.
  */
 export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
   const ex = existsIn(s);
   const raw = Array.isArray(plan) ? plan : [];
   const hand = mech.cards ? handCounts(mech.cards.hand) : null;
+  let missiles = s.mode === "classic" ? CLASSIC_MISSILES : Infinity;
   const take = (a: Action): boolean => {
+    if (a.kind === "missile" && missiles-- <= 0) return false;
     if (a.kind === "idle" || !hand) return true;
     const n = hand.get(a.kind) ?? 0;
     if (n <= 0) return false;
@@ -404,6 +417,11 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     if (top.length === 1) s.winner = top[0].id;
     else s.draw = true;
     events.push({ t: "end", winner: s.winner, draw: s.draw, decision: true });
+  }
+  // ---- the record: what everyone played is public from now on
+  for (const m of s.mechs) {
+    const p = sane[m.id];
+    if (p) p.forEach((a, i) => a.kind !== "idle" && m.played.push({ round: before.round, slot: i, card: a.kind }));
   }
   // ---- cards: the whole hand goes to the discard pile, then everyone still fighting draws a new one
   if (!s.over)

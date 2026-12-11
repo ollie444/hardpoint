@@ -1,0 +1,770 @@
+// The hand, card-game style. Cards sit in an arc along the bottom of the screen; hovering lifts one and shows its
+// full rules. Click a card and then a glowing plate, or drag it onto the plate (a curved arrow follows the pointer).
+// Cards that need no target (Brace) play when clicked and then confirmed above the hand, or dragged up out of it.
+// Right-click or Esc puts a held card back. Played cards fly into the two order slots; click one to take it back.
+// Every round the hand is dealt from the draw pile, and whatever wasn't played flies to the discard pile.
+//
+// The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
+// moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
+
+import { MOVES, type Action, type CardId, type MoveId } from "../engine";
+import { type Rect, inRect } from "./view";
+import type { View } from "./view";
+import { type UI, C } from "./ui";
+import { drawText, wrap } from "./gfx/font";
+import { sfx } from "./audio";
+import { badge } from "./telegraph";
+import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS } from "./cardart";
+
+/** What the hand needs from the app. */
+export interface HandHost {
+  view: View;
+  ui: UI;
+  matchNo(): number;
+  /** The round being planned, from the match state. */
+  round(): number;
+  /** My hand this round, in deal order. */
+  hand(): CardId[];
+  /** My draw and discard pile sizes, from the match state. */
+  piles(): { draw: number; discard: number } | null;
+  /** Planning, my mech alive, no replay playing (locked or not). */
+  planning(): boolean;
+  locked(): boolean;
+  slots(): (Action | null)[];
+  /** The action a card would play if dropped at this screen point, or null. */
+  actionAt(id: CardId, x: number, y: number): Action | null;
+  /** Show (or clear) the glowing plates for a card about to be played. */
+  setTargeting(id: MoveId | null): void;
+  play(a: Action): void;
+  unplay(slot: number): void;
+  pass(): void;
+  lock(): void;
+  unlock(): void;
+  color(): string;
+  /** The resolution being replayed: its seq and the slot playing now. Null when no replay is playing. */
+  replay(): { seq: number; slot: number | null; reveal: boolean } | null;
+  skip(): void;
+  /** What to say in the strip when there's nothing to plan (spectating, out). */
+  idleText(): string;
+  inspectSelf(): void;
+}
+
+type Zone = "hand" | "slot" | "discard" | "shuffle";
+
+interface VCard {
+  uid: number;
+  id: CardId;
+  /** Position in the dealt hand: hand cards are laid out in this order. */
+  order: number;
+  zone: Zone;
+  slot: number;
+  x: number;
+  y: number;
+  s: number;
+  /** 0 = face down, 1 = face up. */
+  face: number;
+  delay: number;
+  launched: boolean;
+  /** A white flash when it lands in a slot. */
+  flash: number;
+  landed: boolean;
+}
+
+const LIFT = 14; // how far a hovered card rises
+const HOVER_SPREAD = 9; // how far its neighbours step aside
+
+export class HandUI {
+  cards: VCard[] = [];
+  private uid = 0;
+  private match = -1;
+  private shownRound = -1;
+  private seenSeq = -1;
+  private retired = false;
+  /** The card being aimed or dragged. */
+  private held: number | null = null;
+  private heldMode: "click" | "drag" = "click";
+  private press: { uid: number; x: number; y: number; ox: number; oy: number } | null = null;
+  private hover: number | null = null;
+  /** Shown pile counts: they tick as cards land, and settle on the real counts when nothing is moving. */
+  drawShown = 0;
+  discardShown = 0;
+  private pilePop = { draw: 0, discard: 0 };
+  private slotFlash = [0, 0];
+  private time = 0;
+  /** True on a frame where the hand used the pointer, so nothing underneath should react to it. */
+  consumed = false;
+
+  constructor(private host: HandHost) {}
+
+  // ------------------------------------------------------------------------------------------ geometry
+
+  get strip(): Rect {
+    return this.host.view.layout.hand;
+  }
+
+  private get portrait(): boolean {
+    return this.host.view.layout.portrait;
+  }
+
+  drawPile(): Rect {
+    const L = this.host.view.layout;
+    return { x: 8, y: L.H - PH - (this.portrait ? 8 : 10), w: PW, h: PH };
+  }
+
+  discardPile(): Rect {
+    const L = this.host.view.layout;
+    return { x: L.W - PW - 8, y: L.H - PH - (this.portrait ? 8 : 10), w: PW, h: PH };
+  }
+
+  slotRect(s: number): Rect {
+    const S = this.strip, L = this.host.view.layout;
+    if (this.portrait) return { x: S.x + 8 + s * (MW + 5), y: S.y + 4, w: MW, h: MH };
+    const right = this.discardPile().x - 10;
+    return { x: right - (2 - s) * MW - (1 - s) * 5, y: L.H - MH - 10, w: MW, h: MH };
+  }
+
+  lockRect(): Rect {
+    const S = this.strip, L = this.host.view.layout;
+    if (this.portrait) return { x: L.W - 78, y: S.y + 22, w: 72, h: 22 };
+    const s0 = this.slotRect(0);
+    return { x: s0.x, y: S.y - 24, w: this.discardPile().x + PW - s0.x, h: 18 };
+  }
+
+  passRect(): Rect {
+    const S = this.strip, L = this.host.view.layout;
+    if (this.portrait) return { x: L.W - 78, y: S.y + 4, w: 72, h: 14 };
+    const lr = this.lockRect();
+    return { x: lr.x, y: lr.y - 17, w: lr.w, h: 13 };
+  }
+
+  /** Where hand cards rest (their top edge) and the span they spread across. */
+  private handBand(): { top: number; left: number; right: number; cx: number } {
+    const L = this.host.view.layout;
+    const left = this.drawPile().x + PW + 8;
+    const right = this.portrait ? this.discardPile().x - 8 : this.slotRect(0).x - 10;
+    const cx = Math.max(left + CW / 2, Math.min(right - CW / 2, L.W / 2));
+    return { top: L.H - CH - (this.portrait ? 6 : 4), left, right, cx };
+  }
+
+  /** Top-left of each hand card at rest, in order, leaving out `skip`. */
+  private handSpots(skip: number | null): Map<number, { x: number; y: number }> {
+    const inHand = this.cards.filter((c) => c.zone === "hand" && c.uid !== skip).sort((a, b) => a.order - b.order);
+    const n = inHand.length;
+    const band = this.handBand();
+    const room = Math.min(band.right - band.cx, band.cx - band.left) * 2;
+    const step = n <= 1 ? 0 : Math.min(CW + 4, (room - CW) / (n - 1));
+    const out = new Map<number, { x: number; y: number }>();
+    const hi = inHand.findIndex((c) => c.uid === this.hover);
+    inHand.forEach((c, i) => {
+      const off = i - (n - 1) / 2;
+      let x = band.cx - CW / 2 + off * step;
+      let y = band.top + Math.round(off * off * 1.5);
+      if (hi >= 0 && i !== hi) x += (i < hi ? -1 : 1) * Math.max(0, HOVER_SPREAD - Math.abs(i - hi) * 3);
+      if (i === hi) y = band.top - LIFT;
+      out.set(c.uid, { x: Math.round(x), y: Math.round(y) });
+    });
+    return out;
+  }
+
+  /** Where the aimed card waits while you pick its plate. */
+  private heldSpot(): { x: number; y: number } {
+    const band = this.handBand();
+    return { x: Math.round(band.cx - CW / 2), y: band.top - LIFT - 10 };
+  }
+
+  private firstEmpty(): number {
+    return this.host.slots().findIndex((a) => !a);
+  }
+
+  /** Can cards be played right now? */
+  private live(): boolean {
+    return this.host.planning() && !this.host.locked();
+  }
+
+  private needsTarget(id: CardId): boolean {
+    return MOVES[id].targeting.type !== "none";
+  }
+
+  // ------------------------------------------------------------------------------------------ sync
+
+  private spawn(id: CardId, order: number, from: Rect, delay: number, zone: Zone = "hand"): VCard {
+    const c: VCard = { uid: ++this.uid, id, order, zone, slot: -1, x: from.x + (from.w - CW) / 2, y: from.y + (from.h - CH) / 2, s: PW / CW, face: 0, delay, launched: false, flash: 0, landed: false };
+    this.cards.push(c);
+    return c;
+  }
+
+  /** Send every card still on screen (of the given zones) to the discard pile, one after another. */
+  private discardAll(zones: Zone[], start = 0): number {
+    let i = 0;
+    const list = this.cards.filter((c) => zones.includes(c.zone)).sort((a, b) => (a.zone === b.zone ? a.order - b.order : a.zone === "slot" ? -1 : 1));
+    for (const c of list) {
+      c.zone = "discard";
+      c.delay = start + i++ * 0.06;
+      c.launched = false;
+      if (c.uid === this.held) this.drop();
+    }
+    return i;
+  }
+
+  private drop(): void {
+    this.held = null;
+    this.press = null;
+    this.host.setTargeting(null);
+  }
+
+  private sync(): void {
+    const h = this.host;
+    if (h.matchNo() !== this.match) {
+      this.match = h.matchNo();
+      this.cards = [];
+      this.shownRound = -1;
+      this.retired = false;
+      this.drop();
+      const p = h.piles();
+      this.drawShown = p ? p.draw + h.hand().length : 0;
+      this.discardShown = p?.discard ?? 0;
+    }
+    const rep = h.replay();
+    // a replay began: whatever is still in hand wasn't played, so it goes
+    if (rep && rep.seq !== this.seenSeq) {
+      this.seenSeq = rep.seq;
+      this.drop();
+      this.discardAll(["hand"]);
+    }
+    if (rep) return;
+    if (h.planning()) {
+      this.retired = false;
+      if (h.round() !== this.shownRound) this.deal();
+      else this.reconcile();
+    } else if (!this.retired) {
+      // out, spectating or the match is over: clear the table
+      this.retired = true;
+      this.drop();
+      this.discardAll(["hand", "slot"]);
+    }
+  }
+
+  /** A new round: the played cards go to the discard pile, a reshuffle if the deck ran dry, then a fresh hand. */
+  private deal(): void {
+    const h = this.host;
+    this.shownRound = h.round();
+    this.drop();
+    const leaving = this.discardAll(["hand", "slot"]);
+    const hand = h.hand();
+    const piles = h.piles();
+    let t = leaving ? 0.25 + leaving * 0.06 : 0.05;
+    if (piles) {
+      const willShow = this.discardShown + this.cards.filter((c) => c.zone === "discard").length;
+      const moved = willShow - piles.discard;
+      if (moved > 0) {
+        // the discard pile was shuffled back in to draw this hand
+        for (let i = 0; i < Math.min(moved, 8); i++) this.spawn("dash", -1, this.discardPile(), t + i * 0.04, "shuffle");
+        const ghosts = Math.min(moved, 8);
+        this.reshuffleExtra = moved - ghosts;
+        t += 0.5 + ghosts * 0.04;
+      }
+    }
+    hand.forEach((id, i) => this.spawn(id, i, this.drawPile(), t + i * 0.09));
+  }
+
+  /** Cards that only count, not fly (a big reshuffle moves more cards than we draw). */
+  private reshuffleExtra = 0;
+
+  /** Make the pictures agree with the plan: each played card in its slot, everything else in hand. */
+  private reconcile(): void {
+    const slots = this.host.slots();
+    for (let s = 0; s < 2; s++) {
+      const a = slots[s];
+      const want = a && a.kind !== "idle" ? a.kind : null;
+      const cur = this.cards.find((c) => c.zone === "slot" && c.slot === s);
+      if (cur && cur.id !== want) {
+        cur.zone = "hand";
+        cur.slot = -1;
+        sfx.unplay();
+      }
+      if (want && !(cur && cur.id === want)) {
+        const pick = this.cards.filter((c) => c.zone === "hand" && c.id === want).sort((x, y) => (x.uid === this.held ? -1 : y.uid === this.held ? 1 : x.order - y.order))[0];
+        if (pick) {
+          if (pick.uid === this.held) this.drop();
+          pick.zone = "slot";
+          pick.slot = s;
+          pick.delay = 0;
+          pick.launched = true;
+          pick.face = 1;
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ input
+
+  /** Which hand card is under the pointer, topmost first. */
+  private cardAt(x: number, y: number): VCard | null {
+    const spots = this.handSpots(this.held);
+    const list = this.cards.filter((c) => c.zone === "hand" && c.uid !== this.held && c.launched);
+    // the hovered card is on top, then later cards over earlier ones
+    list.sort((a, b) => (a.uid === this.hover ? 1 : b.uid === this.hover ? -1 : a.order - b.order));
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i];
+      const p = spots.get(c.uid)!;
+      const r = { x: p.x, y: p.y, w: CW, h: this.host.view.layout.H - p.y };
+      if (inRect(r, x, y)) return c;
+    }
+    return null;
+  }
+
+  private heldCard(): VCard | undefined {
+    return this.cards.find((c) => c.uid === this.held);
+  }
+
+  private pickUp(c: VCard, mode: "click" | "drag"): void {
+    this.held = c.uid;
+    this.heldMode = mode;
+    this.host.setTargeting(this.needsTarget(c.id) ? c.id : null);
+    sfx.select();
+  }
+
+  /** Is the pointer high enough above the hand to play a card that needs no target? */
+  private aboveHand(y: number): boolean {
+    return y < this.handBand().top - 6;
+  }
+
+  /** Try to play the held card at the pointer. True if it was played. */
+  private release(x: number, y: number): boolean {
+    const c = this.heldCard();
+    if (!c || this.firstEmpty() < 0) return false;
+    let a: Action | null = null;
+    if (this.needsTarget(c.id)) a = this.aboveHand(y) ? this.host.actionAt(c.id, x, y) : null;
+    else if (this.aboveHand(y)) a = { kind: c.id } as Action;
+    if (!a) return false;
+    this.drop();
+    this.host.play(a);
+    return true;
+  }
+
+  private input(): void {
+    const v = this.host.view, p = v.pointer;
+    this.hover = null;
+    if (this.host.planning()) {
+      for (const k of v.keys) {
+        if (k === "Enter" && !this.host.locked()) {
+          this.drop();
+          this.host.lock();
+        } else if (k === "Escape" && this.host.locked() && this.held === null) this.host.unlock();
+      }
+    }
+    if (!this.live()) {
+      if (this.held !== null) this.drop();
+      if (p.inside && !p.down) {
+        const c = this.cardAt(p.x, p.y);
+        if (c) this.hover = c.uid; // look, don't touch
+      }
+      return;
+    }
+    const canPlay = this.firstEmpty() >= 0;
+    // cancel
+    if (p.rightPressed && this.held !== null) {
+      this.drop();
+      sfx.unplay();
+      this.consumed = true;
+      return;
+    }
+    if (p.pressed) {
+      const c = this.cardAt(p.x, p.y);
+      if (c) {
+        this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y };
+        this.consumed = true;
+      }
+    }
+    // a press that moves becomes a drag
+    if (this.press && p.down && this.held !== this.press.uid && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 4) {
+      const c = this.cards.find((k) => k.uid === this.press!.uid);
+      if (c && canPlay) this.pickUp(c, "drag");
+      else this.press = null;
+    }
+    if (p.released) {
+      if (this.held !== null && this.heldMode === "drag") {
+        if (!this.release(p.x, p.y)) this.drop();
+        this.press = null;
+        this.consumed = true;
+      } else if (this.press) {
+        // a click on a card: pick it up (or put it back if it was the one in hand)
+        const c = this.cards.find((k) => k.uid === this.press!.uid);
+        if (c && this.held === c.uid) this.drop();
+        else if (c && canPlay) this.pickUp(c, "click");
+        this.press = null;
+        this.consumed = true;
+      } else if (this.held !== null) {
+        // a click elsewhere while aiming: play it there, or put it back
+        if (!this.release(p.x, p.y)) this.drop();
+        this.consumed = true;
+      }
+    }
+    if (p.inside && this.held === null && !p.down) {
+      const c = this.cardAt(p.x, p.y);
+      if (c) this.hover = c.uid;
+    }
+    // keyboard: 1-n pick up a card (cards that need no target play at once), P passes, Enter locks in
+    for (const k of v.keys) {
+      const n = Number(k);
+      const list = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
+      if (Number.isInteger(n) && n >= 1 && n <= list.length && canPlay) {
+        const c = list[n - 1];
+        if (this.held === c.uid) this.drop();
+        else if (!this.needsTarget(c.id)) {
+          this.drop();
+          this.host.play({ kind: c.id } as Action);
+        } else this.pickUp(c, "click");
+      }
+      if (k === "Escape" && this.held !== null) {
+        this.drop();
+        v.keys.length = 0;
+        return;
+      }
+      if (k === "Backspace") {
+        const slots = this.host.slots();
+        const s = slots[1] ? 1 : slots[0] ? 0 : -1;
+        if (s >= 0) this.host.unplay(s);
+      }
+      if ((k === "p" || k === "P") && canPlay) this.host.pass();
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ update
+
+  update(dt: number, allowInput: boolean): void {
+    this.time += dt;
+    this.consumed = false;
+    this.sync();
+    if (allowInput) this.input();
+    else this.hover = null;
+    const spots = this.handSpots(this.held);
+    const p = this.host.view.pointer;
+    const ease = (k: number) => 1 - Math.exp(-dt * k);
+    this.slotFlash = this.slotFlash.map((f) => Math.max(0, f - dt * 3));
+    this.pilePop.draw = Math.max(0, this.pilePop.draw - dt * 6);
+    this.pilePop.discard = Math.max(0, this.pilePop.discard - dt * 6);
+    for (const c of [...this.cards]) {
+      if (c.delay > 0) {
+        c.delay -= dt;
+        if (c.delay > 0) continue;
+      }
+      if (!c.launched) {
+        c.launched = true;
+        if (c.zone === "hand") {
+          this.drawShown = Math.max(0, this.drawShown - 1);
+          this.pilePop.draw = 1;
+          sfx.card();
+        } else if (c.zone === "shuffle") {
+          this.discardShown = Math.max(0, this.discardShown - 1);
+          if (c === this.cards.find((k) => k.zone === "shuffle")) sfx.shuffle();
+        } else if (c.zone === "discard") sfx.card();
+      }
+      let tx = c.x, ty = c.y, ts = 1, k = 16;
+      if (c.uid === this.held) {
+        const free = !this.needsTarget(c.id);
+        if (this.heldMode === "drag" && this.press && (free || !this.aboveHand(p.y))) {
+          tx = p.x - this.press.ox;
+          ty = p.y - this.press.oy;
+          k = 40;
+        } else ({ x: tx, y: ty } = this.heldSpot());
+      } else if (c.zone === "hand") {
+        const sp = spots.get(c.uid);
+        if (sp) ({ x: tx, y: ty } = sp);
+      } else if (c.zone === "slot") {
+        const r = this.slotRect(c.slot);
+        ts = MW / CW;
+        tx = r.x + (MW - CW) / 2;
+        ty = r.y + (MH - CH) / 2;
+        k = 14;
+      } else {
+        const r = c.zone === "discard" ? this.discardPile() : this.drawPile();
+        ts = PW / CW;
+        tx = r.x + (PW - CW) / 2;
+        ty = r.y + (PH - CH) / 2;
+        k = 12;
+      }
+      c.x += (tx - c.x) * ease(k);
+      c.y += (ty - c.y) * ease(k);
+      c.s += (ts - c.s) * ease(k * 0.8);
+      const wantFace = c.zone === "shuffle" ? 0 : c.zone === "discard" ? 0.999 : 1;
+      c.face += Math.sign(wantFace - c.face) * Math.min(Math.abs(wantFace - c.face), dt * 4.5);
+      c.flash = Math.max(0, c.flash - dt * 5);
+      if (c.zone === "slot") {
+        if (!c.landed && Math.hypot(tx - c.x, ty - c.y) < 2 && c.s < ts + 0.05) {
+          c.landed = true;
+          c.flash = 1;
+          this.slotFlash[c.slot] = 1;
+          sfx.play();
+        }
+      } else c.landed = false;
+      // arrivals at a pile
+      if ((c.zone === "discard" || c.zone === "shuffle") && Math.hypot(tx - c.x, ty - c.y) < 3) {
+        this.cards.splice(this.cards.indexOf(c), 1);
+        if (c.zone === "discard") {
+          this.discardShown++;
+          this.pilePop.discard = 1;
+        } else {
+          this.drawShown++;
+          this.pilePop.draw = 1;
+          if (!this.cards.some((k) => k.zone === "shuffle")) {
+            this.drawShown += this.reshuffleExtra;
+            this.discardShown = Math.max(0, this.discardShown - this.reshuffleExtra);
+            this.reshuffleExtra = 0;
+          }
+        }
+      }
+    }
+    // nothing moving: the counts settle on the truth
+    const piles = this.host.piles();
+    const moving = this.cards.some((c) => !c.launched || c.zone === "discard" || c.zone === "shuffle");
+    if (piles && !moving && this.host.planning() && this.shownRound === this.host.round()) {
+      this.drawShown = piles.draw;
+      this.discardShown = piles.discard;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ draw
+
+  private drawCard(ctx: CanvasRenderingContext2D, c: VCard, glow: string | null, dim: boolean): void {
+    const w = CW * c.s, h = CH * c.s;
+    const cx = c.x + CW / 2, cy = c.y + CH / 2;
+    // the flip: squash horizontally, swap faces at the middle
+    const f = c.face;
+    const sx = Math.max(0.06, Math.abs(f * 2 - 1));
+    const dw = Math.max(1, Math.round(w * sx)), dh = Math.round(h);
+    const x = Math.round(cx - dw / 2), y = Math.round(cy - dh / 2);
+    const mini = c.zone === "slot" && c.s < MW / CW + 0.04 && f > 0.99;
+    const img = f < 0.5 ? cardBack() : mini ? cardMini(c.id) : cardFace(c.id);
+    if (glow) {
+      const a = 0.55 + 0.35 * Math.sin(this.time * 5);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 2, y - 1, dw + 4, dh + 2);
+      ctx.fillRect(x - 1, y - 2, dw + 2, dh + 4);
+      ctx.globalAlpha = 1;
+    }
+    if (mini) ctx.drawImage(img, Math.round(cx - MW / 2), Math.round(cy - MH / 2));
+    else ctx.drawImage(img, x, y, dw, dh);
+    if (dim) {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(x, y, dw, dh);
+      ctx.globalAlpha = 1;
+    }
+    if (c.flash > 0) {
+      ctx.globalAlpha = c.flash * 0.8;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x, y, dw, dh);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawPileWidget(ctx: CanvasRenderingContext2D, r: Rect, count: number, label: string, pop: number, tint: string): void {
+    const back = cardBack(PW, PH);
+    const layers = Math.min(3, count);
+    const lift = Math.round(pop * 2);
+    for (let i = layers - 1; i >= 0; i--) ctx.drawImage(back, r.x + i, r.y - i - (i === 0 ? lift : 0));
+    if (!count) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = "#221e33";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.fillStyle = C.faint;
+      ctx.fillRect(r.x, r.y, r.w, 1);
+      ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+      ctx.fillRect(r.x, r.y, 1, r.h);
+      ctx.fillRect(r.x + r.w - 1, r.y, 1, r.h);
+      ctx.globalAlpha = 1;
+    }
+    // count badge
+    const t = String(count);
+    const bw = 4 * t.length + 5;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(r.x + r.w - bw + 2, r.y + r.h - 7, bw, 9);
+    ctx.fillStyle = tint;
+    ctx.fillRect(r.x + r.w - bw + 3, r.y + r.h - 6, bw - 2, 7);
+    drawText(ctx, t, r.x + r.w - bw / 2 + 2, r.y + r.h - 5, C.ink, { font: "mini", align: "center" });
+    drawText(ctx, label, r.x + r.w / 2, r.y - 8, C.faint, { font: "mini", align: "center" });
+    const ui = this.host.ui;
+    if (ui.hover(r)) ui.hot = true;
+    if (ui.clicked(r) && !this.held) this.host.inspectSelf();
+  }
+
+  /** The targeting arrow: a dotted curve from the held card to the pointer, with a chevron head. */
+  private drawArrow(ctx: CanvasRenderingContext2D, sx: number, sy: number, ex: number, ey: number, color: string): void {
+    const cx = sx + (ex - sx) * 0.15, cy = Math.min(sy, ey) - 30;
+    const pt = (t: number) => ({ x: (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex, y: (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey });
+    let len = 0, prev = pt(0);
+    for (let i = 1; i <= 40; i++) {
+      const q = pt(i / 40);
+      len += Math.hypot(q.x - prev.x, q.y - prev.y);
+      prev = q;
+    }
+    const n = Math.max(2, Math.floor(len / 7));
+    const shift = (this.time * 2.5) % 1;
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(0.94, (i + shift) / n);
+      const q = pt(t);
+      const s = t > 0.7 ? 3 : 2;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(Math.round(q.x) - 1, Math.round(q.y) - 1, s + 2, s + 2);
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(q.x), Math.round(q.y), s, s);
+    }
+    // chevron
+    const a = pt(0.9), dx = ex - a.x, dy = ey - a.y, d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d, nx = -uy, ny = ux;
+    for (const pass of [0, 1])
+      for (let k = 0; k <= 5; k++)
+        for (const side of [-1, 1]) {
+          const x = Math.round(ex - ux * k + nx * side * k), y = Math.round(ey - uy * k + ny * side * k);
+          ctx.fillStyle = pass ? color : C.ink;
+          if (pass) ctx.fillRect(x, y, 2, 2);
+          else ctx.fillRect(x - 1, y - 1, 4, 4);
+        }
+  }
+
+  private tooltip(ctx: CanvasRenderingContext2D, c: VCard): void {
+    const L = this.host.view.layout;
+    const def = MOVES[c.id], ty = typeOf(c.id), col = TYPE_COLORS[ty];
+    const w = 112;
+    const rules = wrap(def.rules.toUpperCase(), w - 10, "mini");
+    const flavour = wrap(def.flavour.toUpperCase(), w - 10, "mini");
+    const h = 22 + rules.length * 7 + 4 + flavour.length * 7 + 4;
+    let x = Math.round(c.x + CW + 4);
+    if (x + w > L.W - 4) x = Math.round(c.x - w - 4);
+    const y = Math.max(20, Math.round(c.y + CH - h));
+    this.host.ui.panel({ x, y, w, h }, col.frame, "#100e1e");
+    drawText(ctx, def.name, x + 6, y + 4, "#ffffff");
+    drawText(ctx, `${ty} - 1 SLOT`, x + 6, y + 13, col.light, { font: "mini" });
+    rules.forEach((l, i) => drawText(ctx, l, x + 6, y + 22 + i * 7, C.text, { font: "mini" }));
+    const fy = y + 22 + rules.length * 7 + 4;
+    flavour.forEach((l, i) => drawText(ctx, l, x + 6, fy + i * 7, C.dim, { font: "mini" }));
+  }
+
+  draw(): void {
+    const h = this.host, ctx = h.view.ctx, ui = h.ui, L = h.view.layout, S = this.strip, p = h.view.pointer;
+    const color = h.color();
+    const live = this.live();
+    const planning = h.planning();
+    const rep = h.replay();
+    // the strip
+    ctx.globalAlpha = 0.86;
+    ctx.fillStyle = "#0b0a15";
+    ctx.fillRect(S.x, S.y + (this.portrait ? 0 : 14), S.w, S.h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(S.x, S.y + (this.portrait ? 0 : 14), S.w, 1);
+
+    if (!h.piles()) {
+      // spectating: nothing of yours to show
+      const msg = rep ? (rep.reveal ? "ORDERS REVEALED" : rep.slot !== null ? `SLOT ${rep.slot + 1} RESOLVING` : "RESOLVING") : h.idleText();
+      drawText(ctx, msg, L.W / 2, S.y + S.h / 2, C.dim, { font: "mini", align: "center" });
+      if (rep && ui.button(this.lockRect(), "SKIP", { quiet: true, font: "mini" })) h.skip();
+      return;
+    }
+    // piles
+    this.drawPileWidget(ctx, this.drawPile(), this.drawShown, "DRAW", this.pilePop.draw, C.gold);
+    this.drawPileWidget(ctx, this.discardPile(), this.discardShown, "DISCARD", this.pilePop.discard, "#ff8a6a");
+
+    // order slots
+    const slots = h.slots();
+    const first = this.firstEmpty();
+    for (let s = 0; s < 2; s++) {
+      const r = this.slotRect(s);
+      const playing = rep && rep.slot === s;
+      const next = live && s === first;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+      ctx.fillStyle = next ? "#1f1a3a" : "#120f22";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      const edge = playing ? "#ffffff" : next ? color : C.edge;
+      for (let i = 0; i < r.w; i += 3) {
+        ctx.fillStyle = edge;
+        ctx.fillRect(r.x + i, r.y, 2, 1);
+        ctx.fillRect(r.x + i, r.y + r.h - 1, 2, 1);
+      }
+      for (let j = 0; j < r.h; j += 3) {
+        ctx.fillRect(r.x, r.y + j, 1, 2);
+        ctx.fillRect(r.x + r.w - 1, r.y + j, 1, 2);
+      }
+      const a = slots[s];
+      if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);
+      else if (!a || !this.cards.some((c) => c.zone === "slot" && c.slot === s)) drawText(ctx, `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, next ? color : C.faint, { font: "big", align: "center" });
+      if (this.slotFlash[s] > 0) {
+        ctx.globalAlpha = this.slotFlash[s] * 0.5;
+        ctx.fillStyle = color;
+        ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+        ctx.globalAlpha = 1;
+      }
+      // take a played card back
+      if (live && a && this.held === null) {
+        if (ui.hover(r)) ui.hot = true;
+        if (ui.clicked(r)) {
+          h.unplay(s);
+          this.consumed = true;
+        }
+      }
+    }
+    // cards in slots, then the hand, then anything flying, then the held card
+    const order = (c: VCard) => (c.uid === this.held ? 4 : c.zone === "slot" ? 0 : c.zone === "hand" ? (c.uid === this.hover ? 2 : 1) : 3);
+    const list = [...this.cards].filter((c) => c.delay <= 0).sort((a, b) => order(a) - order(b) || a.order - b.order);
+    for (const c of list) {
+      if (c.zone === "slot") {
+        this.drawCard(ctx, c, null, false);
+        badge(ctx, this.slotRect(c.slot).x - 2, this.slotRect(c.slot).y - 2, c.slot, rep?.slot === c.slot ? "#ffffff" : color);
+        continue;
+      }
+      const playable = live && c.zone === "hand" && first >= 0 && this.held === null && c.face >= 1;
+      this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && !live && planning);
+    }
+    // aiming
+    const held = this.heldCard();
+    if (held && live) {
+      const target = this.needsTarget(held.id);
+      if (target && this.aboveHand(p.y) && (this.heldMode === "click" || p.down)) {
+        const ok = !!h.actionAt(held.id, p.x, p.y);
+        this.drawArrow(ctx, held.x + CW / 2, held.y + 2, p.x, p.y, ok ? color : "#d8d4e4");
+      }
+      if (!target && this.aboveHand(p.y) && p.inside) {
+        ctx.globalAlpha = 0.25 + 0.15 * Math.sin(this.time * 8);
+        ctx.fillStyle = color;
+        ctx.fillRect(L.arena.x, this.handBand().top - 8, L.arena.w, 2);
+        ctx.globalAlpha = 1;
+      }
+    }
+    // tooltip for the card under the pointer, or the one being aimed
+    const tip = held ?? this.cards.find((c) => c.uid === this.hover);
+    if (tip && (!held || this.heldMode === "click" || !this.aboveHand(p.y))) this.tooltip(ctx, tip);
+
+    // hint, buttons
+    let hint = "";
+    if (rep) hint = rep.reveal ? "ORDERS REVEALED" : rep.slot !== null ? `SLOT ${rep.slot + 1} RESOLVING` : "RESOLVING";
+    else if (!planning) hint = h.idleText();
+    else if (h.locked()) hint = "LOCKED IN. WAITING FOR THE OTHER PILOTS.";
+    else if (held) hint = this.needsTarget(held.id) ? "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
+    else if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
+    else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR PASS`;
+    if (this.portrait) {
+      const lx = this.slotRect(1).x + MW + 6, rx = this.passRect().x - 6;
+      wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, C.dim, { font: "mini", align: "center" }));
+    } else drawText(ctx, hint, this.handBand().cx, this.handBand().top - LIFT - 20 - (held ? 12 : 0), "#ffffff", { font: "mini", align: "center", outline: C.ink });
+
+    if (rep) {
+      if (ui.button(this.lockRect(), "SKIP", { quiet: true, font: "mini" })) h.skip();
+    } else if (planning) {
+      if (h.locked()) {
+        if (ui.button(this.lockRect(), "UNLOCK", { color: C.dim, font: "mini" })) h.unlock();
+      } else {
+        if (ui.button(this.passRect(), "PASS", { color: C.dim, font: "mini", disabled: first < 0, hotkey: "P" })) {
+          this.drop();
+          h.pass();
+        }
+        if (ui.button(this.lockRect(), "LOCK IN", { color, selected: true, font: this.portrait ? "big" : "mini" })) {
+          this.drop();
+          h.lock();
+        }
+      }
+    }
+  }
+}

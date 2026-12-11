@@ -21,7 +21,9 @@ import {
   HIDDEN,
   redactState,
   deckProblem,
+
 } from "./index";
+import { allPlans } from "../ai/ai";
 
 const H = (q: number, r: number): Hex => ({ q, r });
 const idle: Action = { kind: "idle" };
@@ -43,10 +45,11 @@ function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchSt
     over: false,
     winner: null,
     draw: false,
+    mode: "cards",
     rng: 1,
     mechs: Object.entries(mechs).map(([id, v]) => {
       const [pos, hp] = Array.isArray(v) ? v : [v, MAX_HP];
-      return { id, pos, hp, alive: true, facing: 0 };
+      return { id, pos, hp, alive: true, facing: 0, played: [] };
     }),
     ...opts,
   };
@@ -390,5 +393,45 @@ describe("decks", () => {
     expect(deckProblem(BASIC_DECK, basics)).toBeNull();
     expect(deckProblem(BASIC_DECK.slice(1), basics)).toMatch(/at least 8/);
     expect(deckProblem([...BASIC_DECK, "dash", "dash"], basics)).toMatch(/at most 3/);
+  });
+});
+
+describe("play record", () => {
+  it("records every card played, with round and slot, and keeps it public", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "swipe", "missile", "missile"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)), b: plan(idle, brace) });
+    expect(mech(r.after, "a").played).toEqual([
+      { round: 3, slot: 0, card: "dash" },
+      { round: 3, slot: 1, card: "missile" },
+    ]);
+    expect(mech(r.after, "b").played).toEqual([{ round: 3, slot: 1, card: "brace" }]);
+    expect(mech(s, "a").played).toEqual([]); // the input is untouched
+    expect(mech(redactState(r.after, "b"), "a").played.length).toBe(2);
+  });
+
+  it("lists each pilot's whole deck, sorted, for everyone to see", () => {
+    const v = redactState(newMatch(["a", "b"], 4), "a");
+    expect(mech(v, "b").deckList).toEqual([...BASIC_DECK].sort());
+  });
+});
+
+describe("classic mode", () => {
+  it("deals no cards and allows every move", () => {
+    const s = newMatch(["a", "b"], 5, {}, "classic");
+    expect(s.mode).toBe("classic");
+    expect(s.mechs.every((m) => !m.cards && !m.deckList)).toBe(true);
+    const r = resolveRound(s, { a: plan(swipe(0), swipe(0)) });
+    expect(r.plans.a.map((x) => x.kind)).toEqual(["swipe", "swipe"]);
+  });
+
+  it("fires the missile once per round", () => {
+    const s = state({ a: H(0, 0), b: H(0, 2) }, { mode: "classic" });
+    const r = resolveRound(s, { a: plan(missile(0, 2), missile(0, 2)) });
+    expect(r.plans.a[1].kind).toBe("idle");
+    expect(mech(r.after, "b").hp).toBe(MAX_HP - 2);
+    const plans = allPlans(s, mech(s, "a"));
+    expect(plans.some((p) => p[0].kind === "missile" && p[1].kind === "missile")).toBe(false);
+    expect(plans.some((p) => p[0].kind === "missile" && p[1].kind === "swipe")).toBe(true);
   });
 });

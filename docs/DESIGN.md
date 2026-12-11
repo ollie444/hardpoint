@@ -35,11 +35,22 @@ from any existing tabletop game are used.
 | --- | --- | --- |
 | DASH | 1–2 plates in a straight line | as designed |
 | SWIPE | 3 plates in front, 1 damage, shove 1 | the shove makes ring-outs a real plan |
-| MISSILE | 1 plate at range 1–2, 2 damage | the once-per-round limit went when decks arrived: a hand of 4 now limits it |
+| MISSILE | 1 plate at range 1–2, 2 damage | in card mode a hand of 4 limits it; classic mode keeps the once-per-round limit |
 | BRACE | **new**: −1 damage from each hit and immune to shoves for that slot | a counter to edge shoving and missile spam |
 
 An empty slot is IDLE. Simulation with veteran AIs (20 matches, 4 pilots): about 5.4 rounds per match, and
 eliminations split roughly 60/40 between Structure loss and ring-outs. The AI personalities are close to even.
+
+## Modes and the hand
+
+`MatchState.mode` is `"cards"` or `"classic"`, set from the lobby (`Settings.mode`). Classic deals no decks, and
+`sanitizePlan` and the AI allow one missile per round (`CLASSIC_MISSILES`). Both modes record every card played
+(`Mech.played`, public) and card mode also publishes each pilot's sorted deck list (`Mech.deckList`).
+
+The card UI (`src/client/hand.ts`) keeps its own picture of every card and eases each one toward where the plan
+says it belongs, so dealing, playing, taking back and discarding all animate the same way. The plan stays the
+source of truth. Card art is drawn in code (`src/client/cardart.ts`) as placeholders until the painted art
+arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 
 ## Adding a move
 
