@@ -1,6 +1,7 @@
-# HARDPOINT design notes (v1)
+# HARDPOINT design notes
 
-The full design discussion lives in the shared design doc. This file records what v1 actually ships.
+The full design lives in the shared design docs (the game, then career mode). This file records what the game
+actually ships: v1's rules, and the v2 card engine, mechs, career and multiplayer built on top of them.
 
 ## Setting
 
@@ -12,7 +13,8 @@ from any existing tabletop game are used.
 
 - 2–6 pilots, free for all. AI fills seats. 1v1 is a lobby with two pilots.
 - Hex arena, flat-top axial coordinates. Radius 5 for up to 4 pilots, 6 for 5–6. Spawns on ring radius−1.
-- Each mech has 4 Structure. All mechs are identical in v1.
+- In v1 every mech had 4 Structure. In v2 Structure comes from the frame (3 to 5) and its modules; the stock
+  Journeyman and classic mode keep 4.
 - Each round every pilot fills two slots in secret. The plan timer is 30 s by default (host can pick 15–60 s).
 - Resolution, per slot: braces go up; dashes move tick by tick; ring-outs are checked; all strikes land at once,
   damage first, then shoves; eliminations are checked.
@@ -52,16 +54,63 @@ says it belongs, so dealing, playing, taking back and discarding all animate the
 source of truth. Card art is drawn in code (`src/client/cardart.ts`) as placeholders until the painted art
 arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 
+## v2: cards, mechs and keywords
+
+- **AP.** 2 AP per round, one per slot. A card costing more fills that many slots, resolves in the last and can
+  carry into the next round, shown to everyone as charging. PASS costs 1 AP. 0 AP Instants resolve during
+  planning, once each per round and at most two per round in total.
+- **Phases per slot:** Guard, Move, Strike, Effects.
+- **Keywords:** Plating, Pull, Jam, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
+  you last took damage), mines, barriers, Instants. Terrain: walls, pillars and holes; line cards stop at walls,
+  lobbed cards pass over them.
+- **Catalogue** (`src/engine/catalogue.ts`): 8 frames, 49 modules from 8 makers, 8 prebuilt mechs and 7 example
+  builds. A loadout is a frame at Mk I–V, a module (Mk I or II) per hardpoint within the frame's energy, and a
+  deck of 8–20 cards (3 copies at most) drawn from the cards its modules allow. `loadoutProblems` checks one.
+- **Venues** (`src/engine/venues.ts`): 6 arenas. Career leagues unlock them in order.
+
+### Balance
+
+`npm run sim -- 336 2 veteran cards prebuilt random` seats the prebuilt mechs against each other (no mirrors).
+Final duel win rates: Gatehouse 61%, Skylark 55%, Clockwork 51%, Snare 48%, Bonfire 48%, Battering Ram 45%,
+Standard Issue 42%, Long Watch 37%. Getting Gatehouse down from 83% took Rampart from 6 to 5 Structure and changed
+Stubborn from "the first shove each round doesn't move you" to "bumps deal you no damage", plus deck changes to
+Gatehouse, Long Watch and Clockwork. The 0 AP loop hunt found at most 8 cards in a hand and one 0 AP card per
+round. In 4-pilot brawls (60 matches per build, par 25%) Gatehouse wins 43% and Clockwork 38%: the next pass
+starts there.
+
+## Career
+
+Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. Four leagues, each with a fame mark that
+opens its title bout. The fight board offers duels, brawls, maker contracts, grudge matches with named rivals
+(whose builds counter the maker you use most) and title bouts. Rewards are credits, fame and maker reputation;
+losses bring repair bills and, unpaid, a damaged mech. A fight runs in the same `Room` class as solo play
+(`RoomSetup` seats every pilot) and saves at the start of every round, so it resumes after a reload. Saves are
+versioned JSON with a migration step, three slots, and an export code (`HPC1:` + base64).
+
+## Multiplayer and saves
+
+- **Standard lobby:** the stock Journeyman, a prebuilt, or any frame in stock trim (`STANDARD_BUILDS`).
+- **Open Garage:** pilots bring a mech from their careers. The host sets a frame Mk cap (1–5) and an energy cap
+  (4–9, default 6). The room checks every mech with `garageProblems` and sends the reason back if it refuses one;
+  lowering a cap sends mechs over it back to a standard pick.
+- **Saves:** outside Discord, in the browser (`LocalCareerStore`). In the Discord Activity, on the game server
+  (`RemoteCareerStore` → `GET /api/career`, `PUT /api/career/<slot>`). The server checks the Discord access token
+  with Discord (it must be issued to this app), validates the save with the career loader, and writes it
+  atomically to `DATA_DIR/careers/<discord id>/<slot>.json`.
+
 ## Adding a move
 
-1. Add a definition to `MOVES` in `src/engine/moves.ts`: name, text, hotkey, phase, targeting and footprint.
-2. Add the action to the `Action` union in `src/engine/types.ts` and its effects in `src/engine/resolve.ts`.
+1. Add a card to `src/engine/carddefs.ts`: name, maker, AP cost, phase, targeting and rules text per Mk.
+2. Add its effects in `src/engine/resolve.ts`, and a module that unlocks it in `src/engine/catalogue.ts`.
 3. Add a telegraph in `src/client/telegraph.ts` and a beat in `src/client/player.ts`.
-4. Add golden tests in `src/engine/resolve.test.ts`, then run `npm run sim` to check balance.
+4. Add golden tests in `src/engine/keywords.test.ts`, then run `npm run sim` to check balance.
 
 ## Art
 
 All art is drawn in code at low resolution and scaled by whole numbers: plates, mechs in 8 poses and icons.
+Mechs are built per frame from a body (torso, legs, head) with hardpoint anchors, and every fitted module draws
+an overlay at its anchor (`src/client/gfx/mechart.ts`); Mk II modules glow, and damage adds soot and embers.
+These are placeholders for the painted art in the art prompts doc.
 Shading uses hue-shifted ramps, selective outlines and rim light (techniques from codixel). Explosions and hit
 sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
 the last kill, zoom punches and announcer slams.

@@ -6,3 +6,4 @@ dist-server/
 .DS_Store
 shots/
 dist-static
+data/

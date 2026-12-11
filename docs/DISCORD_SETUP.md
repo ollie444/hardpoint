@@ -30,10 +30,16 @@ Set these environment variables on the host. Never commit them.
 | `DISCORD_CLIENT_ID` | the application's Client ID |
 | `DISCORD_CLIENT_SECRET` | the application's Client Secret (server-side only) |
 | `PORT` | optional, default 8787 |
+| `DATA_DIR` | where Discord players' career saves are kept; default `./data` (the Docker image uses `/data`) |
 
 On Fly.io: `fly secrets set DISCORD_CLIENT_ID=... DISCORD_CLIENT_SECRET=...`.
 
-The server log line says `discord: on` once both are set.
+The server log line says `discord: on` once both are set, and where saves go.
+
+**Career saves.** In the Activity, career saves belong to the player's Discord account and live on the server
+under `DATA_DIR`, one file per save slot. Give it persistent storage: `fly.toml` mounts a volume there
+(`fly volumes create hardpoint_data --size 1` if `fly deploy` doesn't make it). Back the folder up like any other
+data. The server only accepts a save from a request carrying a Discord access token issued to this application.
 
 ## 4. Launch it
 
@@ -41,8 +47,9 @@ Join a voice channel, open the Activities launcher (the rocket icon) and pick HA
 unverified, only members of the app's team and servers you add it to can see it.
 
 Everyone who opens the Activity in the same channel joins the same lobby, because the room is Discord's
-`instanceId`. The first pilot in is the host: they add AI pilots, set the timer and start the match. People
-who join mid-match spectate and get a seat at the rematch.
+`instanceId`. The first pilot in is the host: they add AI pilots, set the timer, mode, venue and lobby type
+(Standard or Open Garage), and start the match. People who join mid-match spectate and get a seat at the rematch.
+The **CAREER** button under the seats leaves the lobby for career mode; leaving career mode rejoins the lobby.
 
 ## Troubleshooting
 
@@ -50,3 +57,5 @@ who join mid-match spectate and get a seat at the rematch.
 - **Stuck on "Signing in with Discord":** check the URL mapping target, and that the server is reachable at
   `https://your-host/healthz`.
 - **Sign-in fails:** the Client Secret is wrong or was reset in the portal.
+- **"Can't reach the save server" or "Save server error 500" in career mode:** check the server log, and that
+  `DATA_DIR` is writable by the server.

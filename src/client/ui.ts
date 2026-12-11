@@ -84,6 +84,8 @@ export class UI {
   private startX = -1;
   private startY = -1;
   hot = false;
+  /** While set, nothing reacts to the pointer: an overlay drawn afterwards owns it. */
+  muted = false;
 
   constructor(private view: View) {}
 
@@ -103,12 +105,12 @@ export class UI {
   /** True when the pointer was pressed and released inside r this frame. */
   clicked(r: Rect): boolean {
     const p = this.view.pointer;
-    return p.released && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
+    return !this.muted && p.released && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
   }
 
   hover(r: Rect): boolean {
     const p = this.view.pointer;
-    return p.inside && inRect(r, p.x, p.y);
+    return !this.muted && p.inside && inRect(r, p.x, p.y);
   }
 
   panel(r: Rect, accent?: string, fill = C.panel): void {

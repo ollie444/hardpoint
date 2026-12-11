@@ -7,6 +7,8 @@ export interface DiscordIdentity {
   name: string;
   avatar?: string;
   room: string;
+  /** The Discord access token: the game server checks it before touching this player's career saves. */
+  token: string;
 }
 
 export const inDiscord = (): boolean => new URLSearchParams(location.search).has("frame_id");
@@ -35,5 +37,5 @@ export async function discordLogin(): Promise<DiscordIdentity> {
   const u = auth.user;
   const name = (u as { global_name?: string | null }).global_name || u.username;
   const avatar = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : undefined;
-  return { playerId: `d:${u.id}`, name, avatar, room: sdk.instanceId };
+  return { playerId: `d:${u.id}`, name, avatar, room: sdk.instanceId, token: access_token };
 }

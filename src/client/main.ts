@@ -32,6 +32,11 @@ import {
   VENUES,
   VENUE_ORDER,
   kitOf,
+  FRAMES,
+  STANDARD_BUILDS,
+  ENERGY_CAPS,
+  standardLoadout,
+  buildName,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -45,7 +50,8 @@ import { markPlan, drawPlan, badge, ghostPlate } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
 import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
-import { inDiscord, discordLogin } from "./discord";
+import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
+import { RemoteCareerStore } from "./careerstore";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic } from "./cinematic";
@@ -116,6 +122,13 @@ class App {
   career: CareerUI;
   /** The room on screen is a career fight. */
   careerFight = false;
+  /** Lobby: the seat whose build list is open. */
+  picker: string | null = null;
+  private pickerFresh = false;
+  /** A line from the server (a refused mech, a refused order). */
+  notice = { text: "", at: -10 };
+  /** Signed in through Discord: who, and which activity room to go back to. */
+  discordMe: DiscordIdentity | null = null;
 
   constructor() {
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -129,7 +142,9 @@ class App {
       view: this.view,
       ui: this.ui,
       time: () => this.scene.time,
-      playerId: this.playerId,
+      get playerId() {
+        return app.playerId;
+      },
       get defaultName() {
         return app.name;
       },
@@ -139,7 +154,8 @@ class App {
         this.careerFight = true;
         this.connect(new LocalConnection({ type: "hello", playerId: this.playerId, name: pilot }, 0, { setup, ...hooks }));
       },
-      exit: () => (this.screen = "title"),
+      // Discord players have no title screen: back to the activity's lobby
+      exit: () => (this.discordMe ? this.joinDiscordRoom() : (this.screen = "title")),
     });
     const app = this;
     this.view.onResize = () => this.onResize();
@@ -176,14 +192,35 @@ class App {
     this.screen = "connecting";
     try {
       const me = await discordLogin();
+      this.discordMe = me;
       this.playerId = me.playerId;
       this.name = me.name;
-      this.roomCode = "";
-      this.connect(new WsConnection(wsUrl(me.room, true), { type: "hello", playerId: me.playerId, name: me.name, avatar: me.avatar }));
+      // careers follow the Discord account: they live on the game server
+      this.career.store = new RemoteCareerStore("/.proxy/api", me.token);
+      this.joinDiscordRoom();
     } catch (err) {
       this.screen = "error";
       this.error = String((err as Error)?.message ?? err);
     }
+  }
+
+  joinDiscordRoom(): void {
+    const me = this.discordMe!;
+    this.roomCode = "";
+    this.careerFight = false;
+    this.connect(new WsConnection(wsUrl(me.room, true), { type: "hello", playerId: me.playerId, name: me.name, avatar: me.avatar }));
+  }
+
+  /** Discord: step out of the activity's lobby into career mode (the lobby keeps going without you). */
+  openCareer(): void {
+    this.conn?.close();
+    this.conn = null;
+    this.room = null;
+    this.player = null;
+    this.picker = null;
+    this.showHelp = false;
+    this.career.open();
+    this.screen = "career";
   }
 
   connect(c: Connection): void {
@@ -243,6 +280,11 @@ class App {
   }
 
   onMessage(m: ServerMsg): void {
+    if (m.type === "error") {
+      this.notice = { text: m.message.toUpperCase(), at: this.scene.time };
+      sfx.clank();
+      return;
+    }
     if (m.type !== "state") return;
     this.screen = "room";
     this.you = m.you;
@@ -769,7 +811,10 @@ class App {
     if (!r) return this.drawCentered("WAITING FOR THE SERVER...");
     this.drawTopBar();
     if (this.screen !== "room" || !this.room) return;
-    if (r.phase === "lobby") return this.drawLobby();
+    if (r.phase === "lobby") {
+      this.drawLobby();
+      return this.drawNotice();
+    }
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
     else if (this.view.cardMode) this.handUI.draw();
@@ -781,7 +826,20 @@ class App {
     }
     this.inspectWas = this.inspect;
     if (this.showHelp) this.drawHelp();
+    this.drawNotice();
     this.tapUsed = false;
+  }
+
+  drawNotice(): void {
+    const age = this.scene.time - this.notice.at;
+    if (age > 3 || !this.notice.text) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    const lines = wrap(this.notice.text, Math.min(300, W - 24), "mini");
+    const w = Math.min(310, W - 12), h = lines.length * 7 + 8, x = Math.round(W / 2 - w / 2), y = Math.round(H * 0.3);
+    ctx.globalAlpha = Math.min(1, (3 - age) * 3);
+    this.ui.panel({ x, y, w, h }, C.hazard, C.ink);
+    lines.forEach((l, i) => drawText(ctx, l, W / 2, y + 5 + i * 7, "#ffffff", { font: "mini", align: "center" }));
+    ctx.globalAlpha = 1;
   }
 
   /** Click a mech on the board to open its info panel. */
@@ -1197,6 +1255,9 @@ class App {
     let y = 26 + 7 * scale + 20;
     const isHost = r.hostId === this.you;
     const solo = r.roomId === "solo";
+    // an open build list owns the pointer
+    if (this.picker && !r.seats.some((s) => s.id === this.picker)) this.picker = null;
+    this.ui.muted = !!this.picker;
     if (!solo && !this.discord) {
       const link = `${location.origin}/?room=${r.roomId}`;
       drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
@@ -1223,22 +1284,18 @@ class App {
       const col = PILOT_COLORS[s.color];
       const me = s.id === this.you;
       this.ui.panel(rect, col, me ? "#1f1a3a" : C.panel);
-      const build = r.settings.mode === "cards" ? (s.build === "garage" ? s.loadout : prebuilt(s.build)?.loadout) : undefined;
+      const build = r.settings.mode === "cards" ? (s.build === "garage" ? s.loadout : standardLoadout(s.build)) : undefined;
       const spr = mechSprite(s.color, Math.floor(this.scene.time * 2 + i) % 2 ? "idle1" : "idle0", lookOf(build && kitOf(build)));
       drawPortrait(ctx, spr, rect.x + 2, rect.y - 1, 28, 20);
       drawText(ctx, s.name, rect.x + 32, rect.y + 6, "#ffffff");
       // what they fly: tap to change your own (the host changes the bots')
       if (r.settings.mode === "cards") {
-        const label = s.build === "garage" ? (s.mechName ?? "OWN MECH") : s.build === "basic" ? "STOCK" : (prebuilt(s.build)?.name ?? s.build.toUpperCase());
+        const label = s.build === "garage" ? (s.mechName ?? "OWN MECH") : buildName(s.build);
         const br = { x: rect.x + pw - 132, y: rect.y + 4, w: 86, h: 11 };
-        const can = (me || (isHost && s.kind === "ai")) && s.build !== "garage";
-        drawText(ctx, label, br.x, br.y + 2, can && this.ui.hover(br) ? "#ffffff" : C.gold, { font: "mini" });
+        const can = me || (isHost && s.kind === "ai" && s.build !== "garage");
+        drawText(ctx, can ? `${label} >` : label, br.x, br.y + 2, can && this.ui.hover(br) ? "#ffffff" : s.build === "garage" ? "#5bff8a" : C.gold, { font: "mini" });
         if (can && this.ui.hover(br)) this.ui.hot = true;
-        if (can && this.ui.clicked(br)) {
-          const order = ["basic", ...PREBUILTS.map((p) => p.id)];
-          const next = order[(order.indexOf(s.build) + 1) % order.length];
-          this.conn?.send({ type: "build", build: next, id: me ? undefined : s.id });
-        }
+        if (can && this.ui.clicked(br)) (this.picker = s.id), (this.pickerFresh = true);
       }
       const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
       drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
@@ -1286,8 +1343,12 @@ class App {
         const open = r.settings.garage === "open";
         if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, open ? "OPEN GARAGE" : "STANDARD", { font: "mini", color: open ? "#5bff8a" : undefined }))
           this.conn?.send({ type: "settings", settings: { garage: open ? "standard" : "open" } });
-        if (open && this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MK CAP ${r.settings.mkCap}`, { font: "mini" }))
+        // the caps: highest frame Mk, most module energy
+        const half = Math.floor((quarter - 2) / 2), cx = px + 3 * (quarter + 4);
+        if (open && this.ui.button({ x: cx, y, w: half, h: 18 }, `MK ${r.settings.mkCap}`, { font: "mini" }))
           this.conn?.send({ type: "settings", settings: { mkCap: (r.settings.mkCap % 5) + 1 } });
+        if (open && this.ui.button({ x: cx + half + 2, y, w: quarter - half - 2, h: 18 }, `${r.settings.energyCap} EN`, { font: "mini" }))
+          this.conn?.send({ type: "settings", settings: { energyCap: ENERGY_CAPS[(ENERGY_CAPS.indexOf(r.settings.energyCap) + 1) % ENERGY_CAPS.length] } });
       }
       y += 24;
       if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
@@ -1295,14 +1356,82 @@ class App {
     } else {
       drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
-      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (MK ${r.settings.mkCap} CAP)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (UP TO MK ${r.settings.mkCap}, ${r.settings.energyCap} ENERGY)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
       y += 30;
       drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
     y += 30;
     if (!this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
+    // Discord has no title screen: career mode opens from here
+    if (this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "CAREER", { font: "mini", color: C.gold })) this.openCareer();
     if (this.ui.button({ x: px + pw - 80, y, w: 80, h: 14 }, "HOW TO PLAY", { font: "mini", quiet: true })) this.showHelp = !this.showHelp;
+    this.ui.muted = false;
+    if (this.picker) this.drawPicker(r);
     if (this.showHelp) this.drawHelp();
+  }
+
+  /** The build list for a lobby seat: your career mechs in an Open Garage, the prebuilts, then each frame in stock trim. */
+  drawPicker(r: RoomView): void {
+    const s = r.seats.find((x) => x.id === this.picker);
+    if (!s) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    const me = s.id === this.you;
+    const garage = me && r.settings.garage === "open";
+    const mechs = garage ? this.career.garageMechs(r.settings.mkCap, r.settings.energyCap) : [];
+    const pre = STANDARD_BUILDS.filter((b) => !b.startsWith("frame:"));
+    const frames = STANDARD_BUILDS.filter((b) => b.startsWith("frame:"));
+    const pw = Math.min(330, W - 12), colW = Math.floor((pw - 16) / 2), rowH = 14;
+    const rowsOf = (n: number) => Math.ceil(n / 2) * rowH;
+    const ph = 27 + (garage ? 12 + Math.max(rowH, rowsOf(mechs.length)) + 4 : 0) + 12 + rowsOf(pre.length) + 4 + 12 + rowsOf(frames.length) + 26;
+    const P = { x: Math.round(W / 2 - pw / 2), y: Math.max(20, Math.round(H / 2 - ph / 2)), w: pw, h: ph };
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.ui.panel(P, C.gold, "#100e1e");
+    drawText(ctx, me ? "WHAT DO YOU FLY?" : `${s.name} FLIES...`, P.x + 8, P.y + 7, C.gold);
+    let y = P.y + 20;
+    let hint = "";
+    const grid = (title: string, items: { label: string; on: boolean; tip: string; pick(): void }[]) => {
+      drawText(ctx, title, P.x + 8, y, C.dim, { font: "mini" });
+      y += 9;
+      items.forEach((it, i) => {
+        const b = { x: P.x + 8 + (i % 2) * (colW + 2), y: y + Math.floor(i / 2) * rowH, w: colW - 2, h: rowH - 3 };
+        if (this.ui.button(b, it.label, { font: "mini", selected: it.on, color: title.startsWith("YOUR") ? "#5bff8a" : C.gold })) {
+          it.pick();
+          this.picker = null;
+        }
+        if (this.ui.hover(b)) hint = it.tip;
+      });
+      y += rowsOf(items.length) + 4;
+    };
+    if (garage) {
+      if (mechs.length)
+        grid(
+          "YOUR CAREER MECHS",
+          mechs.map((m) => ({
+            label: m.name,
+            on: s.build === "garage" && s.mechName === m.name,
+            tip: `${m.pilot}'S ${FRAMES[m.loadout.frame]?.name.toUpperCase() ?? "MECH"} MK ${m.loadout.mk}`,
+            pick: () => this.conn?.send({ type: "loadout", loadout: m.loadout, name: m.name }),
+          })),
+        );
+      else {
+        drawText(ctx, "YOUR CAREER MECHS", P.x + 8, y, C.dim, { font: "mini" });
+        drawText(ctx, `NONE WITHIN MK ${r.settings.mkCap} AND ${r.settings.energyCap} ENERGY: BUILD ONE IN CAREER MODE`, P.x + 8, y + 10, C.faint, { font: "mini" });
+        y += 9 + rowH + 4;
+      }
+    }
+    const pick = (b: string) => () => this.conn?.send({ type: "build", build: b, id: me ? undefined : s.id });
+    grid("PREBUILTS", pre.map((b) => ({ label: buildName(b), on: s.build === b, tip: prebuilt(b)?.blurb?.toUpperCase() ?? "THE LEAGUE'S STOCK JOURNEYMAN AND BASIC DECK.", pick: pick(b) })));
+    grid("STOCK FRAMES", frames.map((b) => ({ label: buildName(b).replace(" (STOCK)", ""), on: s.build === b, tip: `${FRAMES[b.slice(6)]?.traitName}: ${FRAMES[b.slice(6)]?.traitText.toUpperCase()} NO MODULES.`, pick: pick(b) })));
+    wrap(hint, P.w - 70, "mini").slice(0, 2).forEach((l, i) => drawText(ctx, l, P.x + 8, P.y + P.h - 22 + i * 7, C.text, { font: "mini" }));
+    const close = { x: P.x + P.w - 50, y: P.y + P.h - 16, w: 44, h: 12 };
+    if (this.ui.button(close, "CLOSE", { font: "mini", quiet: true })) this.picker = null;
+    // a tap outside closes it
+    const p = this.view.pointer;
+    if (p.released && !inRect(P, p.x, p.y) && !this.pickerFresh) this.picker = null;
+    this.pickerFresh = false;
   }
 
   drawHelp(): void {

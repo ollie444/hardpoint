@@ -11,6 +11,9 @@ import {
   prebuilt,
   cleanLoadout,
   garageProblems,
+  ENERGY_CAPS,
+  STANDARD_BUILDS,
+  standardLoadout,
   MAX_PILOTS,
   PREBUILTS,
   VENUES,
@@ -63,7 +66,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 3 };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 3, energyCap: 6 };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -133,15 +136,20 @@ export class Room {
             this.settings.garage = s.garage;
             // switching lobby type: everyone goes back to a fair pick
             for (const seat of this.seats)
-              if (s.garage === "standard" && seat.build === "garage") (seat.build = "standard"), delete seat.loadout;
+              if (s.garage === "standard" && seat.build === "garage") (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
           }
           if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(5, Math.round(s.mkCap)));
+          if (typeof s.energyCap === "number") this.settings.energyCap = Math.max(ENERGY_CAPS[0], Math.min(ENERGY_CAPS.at(-1)!, Math.round(s.energyCap)));
+          // a lower cap sends mechs over it back to a fair pick
+          for (const seat of this.seats)
+            if (seat.build === "garage" && seat.loadout && garageProblems(seat.loadout, this.settings.mkCap, this.settings.energyCap).length)
+              (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
         }
         break;
       case "build": {
         if (this.phase !== "lobby" || typeof msg.build !== "string") break;
         const target = msg.id && isHost ? this.seats.find((x) => x.id === msg.id && x.kind === "ai") : me;
-        if (target && (msg.build === "basic" || prebuilt(msg.build))) {
+        if (target && STANDARD_BUILDS.includes(msg.build)) {
           target.build = msg.build;
           delete target.loadout;
           delete target.mechName;
@@ -152,7 +160,7 @@ export class Room {
       case "loadout": {
         if (!me || this.phase !== "lobby" || this.settings.garage !== "open") break;
         const l = cleanLoadout(msg.loadout);
-        const problems = l ? garageProblems(l, this.settings.mkCap) : ["that isn't a mech"];
+        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap) : ["that isn't a mech"];
         if (l && !problems.length) {
           me.build = "garage";
           me.loadout = l;
@@ -360,7 +368,7 @@ export class Room {
   private loadoutOf(s: Seat): Loadout | undefined {
     if (this.settings.mode !== "cards") return undefined;
     if (s.build === "garage" && s.loadout) return s.loadout;
-    return prebuilt(s.build)?.loadout;
+    return standardLoadout(s.build);
   }
 
   // ---------------------------------------------------------------- the round loop

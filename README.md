@@ -24,25 +24,40 @@ Other scripts:
 
 | Script | What it does |
 | --- | --- |
-| `npm test` | Rules engine golden tests (vitest) |
+| `npm test` | Rules, career, room and save tests (vitest) |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Client to `dist/`, server bundle to `dist-server/` |
 | `npm start` | Production server: serves `dist/` and the WebSocket rooms on `$PORT` |
-| `npm run sim -- 50 4 veteran cards` | AI-vs-AI balance simulation: matches, pilots, difficulty, mode (`cards` or `classic`) |
+| `npm run build:static` | Solo-only build (no server) to `dist-static/`, for static hosting |
+| `npm run sim -- 336 2 veteran cards prebuilt` | AI-vs-AI balance simulation: matches, pilots, difficulty, mode, and `prebuilt` to seat the prebuilt mechs |
 
 ## How to play
 
-There are two modes; the host picks one in the lobby.
+There are three ways in: **CAREER** (solo, with saves), **SOLO VS AI** and online rooms (a room link, or the
+Discord Activity). Matches come in two modes; the host picks one in the lobby.
 
-- **Cards** (default): every pilot fights with a **deck** of 8 cards: two each of the four below. Each round you
-  draw 4, play one card into each of your **two slots** (or PASS), and the rest of the hand is discarded. The
-  discard pile is reshuffled when the draw pile runs out. Your hand is secret; your deck list, discard pile and
-  every card you have played are public.
-- **Classic**: no deck. Every move is available every round, from a panel of buttons, but the missile fires only
-  once per round.
+- **Cards** (default): every pilot brings a mech and a **deck** of 8 to 20 cards (at most 3 copies of a card).
+  Each round you draw 4 and have **2 AP**, one per action slot. Most cards cost 1 AP; a 2 or 3 AP card fills
+  that many slots, resolves in the last one and can run on into the next round, where everyone sees it charging.
+  PASS costs 1 AP and is always there. 0 AP Instants resolve at once, during planning. Unplayed cards are
+  discarded. Your hand is secret; your deck list, discard pile and every card you have played are public.
+- **Classic**: no decks and no kit. Every basic move is available every round from a panel of buttons, but the
+  missile fires only once per round.
 
-When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. In each
-slot, braces go up, then all dashes move together, then all strikes land at once.
+When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. Each
+slot runs in four phases: **Guard** (Brace, Plating, shields), **Move** (all dashes at once), **Strike** (all damage
+at once) and **Effects** (shoves, pulls, mines).
+
+**Mechs.** A mech is a frame plus modules. There are 8 frames (Structure 3 to 5, an energy budget, 5
+hardpoints and a trait) and 49 modules from 8 makers. Each module fits one kind of hardpoint, costs energy and
+adds cards to what your deck may hold, or gives a passive. Frames and modules have Mk levels.
+
+**Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
+frame in stock trim (no modules, the basic deck). In an **Open Garage** lobby each pilot can bring a mech from
+their career instead; the host sets a frame Mk cap and an energy cap, and the server checks every mech against
+the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
+
+The basic deck is 2 each of:
 
 | Card | Effect |
 | --- | --- |
@@ -50,16 +65,21 @@ slot, braces go up, then all dashes move together, then all strikes land at once
 | SWIPE | Hits the 3 plates in front: 1 damage and a shove 1 plate away. |
 | MISSILE | Hits 1 plate 1–2 away for 2 damage. |
 | BRACE | This slot: 1 less damage from each hit, and you can't be shoved. |
-| PASS | Not a card: does nothing, always available. |
 
-- Every mech has 4 Structure.
 - Running into another mech deals 1 damage to both and neither moves.
-- A shove off the edge is an instant **ring-out**.
+- A shove off the edge or into a hole is an instant **ring-out**.
 - The outer ring glows red at the end of round 1 and drops at the end of round 2, then one more ring each round.
   The last ring to go drops in two halves over two rounds, and the arena never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
   you back.
+
+**Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
+fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
+credits and fame; you buy, upgrade and fit modules and frames in the hangar and shop, earn standing with the
+makers (and a sponsor), repair damage, and take salvage after wins. A fight saves at the start of every round, so
+you can quit and carry on later. Three save slots; saves export and import as a code. Outside Discord, saves
+live in the browser; in the Discord Activity they live on the game server, tied to your Discord account.
 
 ### Controls
 
@@ -75,31 +95,35 @@ and your two order slots beside it. Hover a card to lift it and read its full ru
 switches slot and `Backspace` clears it.
 
 **Pilot info.** Click any mech, or its row in the pilot list, for its info panel: Structure, frame, modules and
-passives (stock for now), its whole deck list, hand, draw and discard sizes, and every card it has played this
+passives, its whole deck list, hand, draw and discard sizes, and every card it has played this
 match. `←`/`→` step through the pilots; `Esc` or a click outside closes it.
 
 ## Deploy
 
-The server is one Node process: it serves the built client, the Discord token exchange and the WebSocket rooms.
+The server is one Node process: it serves the built client, the Discord token exchange, the WebSocket rooms and
+the career saves of Discord players. Those saves are files under `DATA_DIR` (default `./data`), one per save slot,
+so give it persistent storage.
 
-- **Fly.io:** `fly launch --copy-config` then `fly deploy` (see `fly.toml`).
-- **Any Docker host:** `docker build -t hardpoint .` and run it with `PORT` set.
+- **Fly.io:** `fly launch --copy-config` then `fly deploy` (see `fly.toml`, which mounts a volume at `/data`).
+- **Any Docker host:** `docker build -t hardpoint .` and run it with `PORT` set and a volume mounted at `/data`.
 
 For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md).
 
 ## Project layout
 
 ```
-src/engine    rules: hex maths, moves, the resolver (pure, deterministic, tested)
+src/engine    rules: hex maths, cards and keywords, frames, modules and builds, venues, the resolver (pure, deterministic, tested)
 src/ai        AI pilots: plan search scored with the real resolver
-src/net       protocol and the authoritative Room (used by the server and by solo play)
-src/server    Node HTTP + WebSocket server, Discord OAuth exchange
-src/client    canvas renderer, juice (shake, hitstop, impact frames), UI, audio
+src/career    career mode rules: leagues, shop, hangar, fight board, rivals, rewards, saves (pure, tested)
+src/net       protocol and the authoritative Room (used by the server, solo play and career fights)
+src/server    Node HTTP + WebSocket server, Discord OAuth exchange, career saves for Discord players
+src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio
 src/vendor    vendored pixelfx effects (MIT)
 tools         balance sim, sprite preview, Playwright scripts
 ```
 
-New moves go in `src/engine/moves.ts` (definition and targeting) and `src/engine/resolve.ts` (effects).
+New cards go in `src/engine/carddefs.ts` (definition and targeting) and `src/engine/resolve.ts` (effects); frames,
+modules and prebuilt mechs are data in `src/engine/catalogue.ts`.
 
 ## Licence
 

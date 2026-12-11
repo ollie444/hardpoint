@@ -15,7 +15,7 @@ export interface Seat {
   /** A human seat that the AI is flying because its pilot dropped. */
   autopilot: boolean;
   avatar?: string;
-  /** What they fly in a card match: "basic" (a stock frame and the basic deck), a prebuilt id, or "garage". */
+  /** What they fly in a card match: "basic" (a stock frame and the basic deck), a prebuilt id, "frame:<id>" (that frame in stock trim), or "garage". */
   build: string;
   /** Open Garage: the mech they brought (checked by the server against the lobby's caps). */
   loadout?: Loadout;
@@ -34,6 +34,8 @@ export interface Settings {
   garage: "standard" | "open";
   /** Open Garage: the highest frame Mk allowed. */
   mkCap: number;
+  /** Open Garage: the most module energy a mech may fit. */
+  energyCap: number;
 }
 
 export interface RoomView {
@@ -62,7 +64,7 @@ export type ClientMsg =
   | { type: "plan"; plan: Plan }
   /** Instants and their follow-ups (Recalibrate's order, Stash's picks), applied at once during planning. */
   | { type: "planning"; move: PlanningMove }
-  /** Standard lobby: what to fly ("basic" or a prebuilt id). The host can set a bot's with `id`. */
+  /** What to fly: "basic", a prebuilt id, or "frame:<id>" for a frame in stock trim. The host can set a bot's with `id`. */
   | { type: "build"; build: string; id?: string }
   /** Open Garage: the mech you bring. */
   | { type: "loadout"; loadout: Loadout; name?: string }

@@ -9,15 +9,19 @@ import { randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Room } from "../net/room";
 import type { ClientMsg } from "../net/protocol";
+import { SaveStore, DiscordAuth, MAX_SAVE_BYTES, bearer } from "./saves";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STATIC_DIR = resolve(process.env.STATIC_DIR ?? "dist");
 const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID ?? "";
 const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET ?? "";
+const DATA_DIR = resolve(process.env.DATA_DIR ?? "data");
 const ROOM_IDLE_MS = 10 * 60_000;
 const MAX_ROOMS = 500;
 
 const rooms = new Map<string, Room>();
+const saves = new SaveStore(DATA_DIR);
+const auth = new DiscordAuth(DISCORD_CLIENT_ID);
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -72,6 +76,28 @@ async function exchangeToken(req: IncomingMessage, res: ServerResponse): Promise
   json(res, 200, { access_token: data.access_token });
 }
 
+/** Career saves for Discord players: GET every slot, PUT one (an empty body clears it). */
+async function careerApi(req: IncomingMessage, res: ServerResponse, slot: number | null): Promise<void> {
+  if (!DISCORD_CLIENT_ID) return json(res, 503, { error: "Discord is not configured on this server" });
+  let user: string | null;
+  try {
+    user = await auth.userId(bearer(req.headers.authorization));
+  } catch {
+    return json(res, 503, { error: "Discord can't be reached" });
+  }
+  if (!user) return json(res, 401, { error: "sign in through Discord" });
+  if (slot === null) return json(res, 200, { slots: await saves.list(user) });
+  let body: string;
+  try {
+    body = await readBody(req, MAX_SAVE_BYTES);
+  } catch {
+    return json(res, 413, { error: "save too large" });
+  }
+  const why = await saves.put(user, slot, body);
+  if (why) return json(res, 400, { error: why });
+  json(res, 200, { ok: true });
+}
+
 async function serveStatic(path: string, res: ServerResponse): Promise<void> {
   const safe = normalize(decodeURIComponent(path)).replace(/^(\.\.[/\\])+/, "");
   let file = join(STATIC_DIR, safe);
@@ -101,6 +127,10 @@ const server = createServer(async (req, res) => {
     if (path === "/healthz") return json(res, 200, { ok: true, rooms: rooms.size });
     if (path === "/api/config") return json(res, 200, { discordClientId: DISCORD_CLIENT_ID || null });
     if (path === "/api/token" && req.method === "POST") return await exchangeToken(req, res);
+    if (path === "/api/career" && req.method === "GET") return await careerApi(req, res, null);
+    const slot = /^\/api\/career\/(\d)$/.exec(path);
+    if (slot && req.method === "PUT") return await careerApi(req, res, Number(slot[1]));
+    if (path.startsWith("/api/")) return json(res, 404, { error: "not found" });
     if (req.method === "GET" || req.method === "HEAD") return await serveStatic(path, res);
     json(res, 405, { error: "method not allowed" });
   } catch (err) {
@@ -161,5 +191,5 @@ setInterval(() => {
 }, 60_000).unref();
 
 server.listen(PORT, () => {
-  console.log(`HARDPOINT server on :${PORT} (static: ${STATIC_DIR}, discord: ${DISCORD_CLIENT_ID ? "on" : "off"})`);
+  console.log(`HARDPOINT server on :${PORT} (static: ${STATIC_DIR}, saves: ${DATA_DIR}, discord: ${DISCORD_CLIENT_ID ? "on" : "off"})`);
 });

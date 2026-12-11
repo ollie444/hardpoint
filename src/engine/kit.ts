@@ -11,6 +11,9 @@ import {
   frameStructure,
   moduleCards,
   moduleEnergy,
+  PREBUILTS,
+  FRAME_ORDER,
+  prebuilt,
   type Loadout,
 } from "./catalogue";
 
@@ -146,6 +149,23 @@ export function bareLoadout(frame: string, mk = 1): Loadout {
   return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK] };
 }
 
+/**
+ * What a seat can fly in a Standard lobby: "basic" (the stock Journeyman), a prebuilt, or another stock frame
+ * ("frame:<id>") with no modules and the basic deck.
+ */
+export const STANDARD_BUILDS: string[] = ["basic", ...PREBUILTS.map((p) => p.id), ...FRAME_ORDER.filter((f) => f !== "journeyman").map((f) => `frame:${f}`)];
+
+export function standardLoadout(build: string): Loadout | undefined {
+  if (build.startsWith("frame:")) return FRAMES[build.slice(6)] ? bareLoadout(build.slice(6)) : undefined;
+  return prebuilt(build)?.loadout;
+}
+
+export function buildName(build: string): string {
+  if (build === "basic") return "STOCK";
+  if (build.startsWith("frame:")) return `${(FRAMES[build.slice(6)]?.name ?? "?").toUpperCase()} (STOCK)`;
+  return prebuilt(build)?.name ?? build.toUpperCase();
+}
+
 /** The deck every pilot starts with: two of each basic card. */
 export const BASIC_DECK: CardId[] = ["dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
 
@@ -167,9 +187,16 @@ export function cleanLoadout(raw: unknown): Loadout | null {
   };
 }
 
+/** Module energy a loadout fits. */
+export const loadoutEnergy = (l: Loadout): number => l.slots.reduce<number>((n, e) => n + (e && MODULES[e.module] ? moduleEnergy(MODULES[e.module], e.mk) : 0), 0);
+
+export const ENERGY_CAPS = [4, 5, 6, 7, 8, 9];
+
 /** Open Garage: problems with a mech brought to a lobby with these caps. */
-export function garageProblems(l: Loadout, mkCap: number): string[] {
+export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity): string[] {
   const out = loadoutProblems(l);
   if (l.mk > mkCap) out.push(`this lobby allows frames up to Mk ${mkCap}`);
+  const used = loadoutEnergy(l);
+  if (used > energyCap) out.push(`your modules use ${used} energy; this lobby allows ${energyCap}`);
   return out;
 }

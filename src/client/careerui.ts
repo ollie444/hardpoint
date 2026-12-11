@@ -9,7 +9,6 @@ import {
   type Tally,
   LEAGUES,
   SAVE_SLOTS,
-  saveKey,
   newCareer,
   load,
   serialize,
@@ -82,6 +81,8 @@ import {
   moduleEnergy,
   MAX_DECK,
   MAX_COPIES,
+  garageProblems,
+  type Loadout,
 } from "../engine";
 import type { RoomSetup } from "../net/room";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -93,7 +94,7 @@ import { mechSprite } from "./scene";
 import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf } from "./cardart";
-import { load as loadRaw, save as saveRaw } from "./store";
+import { type CareerStore, LocalCareerStore } from "./careerstore";
 import { sfx } from "./audio";
 
 export interface CareerHost {
@@ -151,12 +152,28 @@ export class CareerUI {
   private hoverHp: number | null = null;
   private hoverNext: number | null = null;
 
+  /** Where saves live: this browser, or the game server for Discord players. */
+  store: CareerStore = new LocalCareerStore();
+  /** Parsed saves, by slot, while their text is unchanged (the slots page reads them every frame). */
+  private parsed = new Map<number, { raw: string; c: Career | null }>();
+  private lastProblem = "";
+
   constructor(private h: CareerHost) {}
 
   // ------------------------------------------------------------------------------------------ saves
 
-  private read(slot: number): Career | null {
-    const raw = loadRaw(saveKey(slot));
+  /** A slot's save, for showing. Use fresh() for one to play. */
+  read(slot: number): Career | null {
+    const raw = this.store.get(slot);
+    if (!raw) return null;
+    const hit = this.parsed.get(slot);
+    if (hit && hit.raw === raw) return hit.c;
+    const c = this.fresh(slot, raw);
+    this.parsed.set(slot, { raw, c });
+    return c;
+  }
+
+  private fresh(slot: number, raw = this.store.get(slot)): Career | null {
     if (!raw) return null;
     try {
       const c = load(raw);
@@ -165,14 +182,29 @@ export class CareerUI {
       return c;
     } catch {
       // never overwrite a save we can't read: keep it aside
-      if (!loadRaw(`${saveKey(slot)}.bad`)) saveRaw(`${saveKey(slot)}.bad`, raw);
+      this.store.keepBad(slot, raw);
       this.bad[slot] = true;
       return null;
     }
   }
 
+  /** Mechs from your careers that an Open Garage with these caps allows (damage doesn't come along). */
+  garageMechs(mkCap: number, energyCap: number): { name: string; pilot: string; loadout: Loadout }[] {
+    if (this.store.state !== "ready") return [];
+    const out: { name: string; pilot: string; loadout: Loadout }[] = [];
+    for (let s = 1; s <= SAVE_SLOTS; s++) {
+      const c = this.read(s);
+      for (const f of c?.frames ?? []) {
+        const l = loadoutOf(c!, f.uid);
+        delete l.damaged;
+        if (!garageProblems(l, mkCap, energyCap).length) out.push({ name: f.name, pilot: c!.pilot, loadout: l });
+      }
+    }
+    return out;
+  }
+
   persist(): void {
-    if (this.career) saveRaw(saveKey(this.career.slot), serialize(this.career));
+    if (this.career) this.store.set(this.career.slot, serialize(this.career));
   }
 
   open(): void {
@@ -302,6 +334,11 @@ export class CareerUI {
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     this.detail = [];
+    // a save that didn't reach the server: say so once
+    if (this.store.problem !== this.lastProblem) {
+      this.lastProblem = this.store.problem;
+      if (this.lastProblem && this.page !== "slots") this.toast(`not saved: ${this.lastProblem}`);
+    }
     if (this.page === "slots") this.drawSlots();
     else if (this.page === "new") this.drawNew();
     else if (this.page === "results") this.drawResults();
@@ -393,6 +430,13 @@ export class CareerUI {
     let y = 30;
     drawText(ctx, "SIGN WITH THE CRUCIBLE CIRCUIT. BUILD A MECH. WIN THE TITLE.", W / 2, y, C.dim, { font: "mini", align: "center" });
     y += 14;
+    if (this.store.state !== "ready") {
+      const loading = this.store.state === "loading";
+      drawText(ctx, loading ? "LOADING YOUR SAVES..." : this.store.problem || "CAN'T LOAD YOUR SAVES", W / 2, y + 16, loading ? C.dim : C.hazard, { align: "center" });
+      if (!loading && this.ui.button({ x: Math.round(W / 2 - 40), y: y + 32, w: 80, h: 16 }, "RETRY", { font: "mini", color: C.gold })) this.store.retry();
+      if (this.ui.button({ x: Math.round(W / 2 - 40), y: y + 54, w: 80, h: 16 }, "BACK", { font: "mini" })) this.h.exit();
+      return;
+    }
     for (let s = 1; s <= SAVE_SLOTS; s++) {
       const c = this.read(s);
       const r: Rect = { x, y, w: bw, h: 44 };
@@ -410,12 +454,12 @@ export class CareerUI {
         return this.ui.button({ x: bx + 4, y: by, w, h: bh }, label, { font: "mini", ...o });
       };
       if (c) {
-        if (btn("PLAY", 44, { color: C.gold, selected: true })) this.enter(c);
+        if (btn("PLAY", 44, { color: C.gold, selected: true })) this.enter(this.fresh(s) ?? c);
         if (btn("EXPORT", 44)) this.exportSave(c, r);
         const key = `del${s}`;
         if (btn(this.confirm === key ? "SURE?" : "DELETE", 44, { color: C.hazard })) {
           if (this.confirm === key) {
-            saveRaw(saveKey(s), "");
+            this.store.set(s, "");
             this.confirm = "";
             this.toast(`slot ${s} cleared`);
           } else this.confirm = key;
@@ -432,7 +476,7 @@ export class CareerUI {
             if (!v) return;
             try {
               const imp = importCode(v, s);
-              saveRaw(saveKey(s), serialize(imp));
+              this.store.set(s, serialize(imp));
               this.toast(`imported ${imp.pilot} into slot ${s}`);
             } catch (e) {
               this.toast(String((e as Error).message ?? e));
@@ -441,7 +485,8 @@ export class CareerUI {
       }
       y += 50;
     }
-    drawText(ctx, "SAVES LIVE IN THIS BROWSER. EXPORT ONE TO BACK IT UP OR MOVE IT TO ANOTHER DEVICE.", W / 2, y + 2, C.faint, { font: "mini", align: "center" });
+    drawText(ctx, this.store.where, W / 2, y + 2, C.faint, { font: "mini", align: "center" });
+    if (this.store.problem) drawText(ctx, this.store.problem, W / 2, y + 10, C.hazard, { font: "mini", align: "center" });
     if (this.ui.button({ x: Math.round(W / 2 - 40), y: Math.min(H - 22, y + 14), w: 80, h: 16 }, "BACK", { font: "mini" })) this.h.exit();
   }
 

@@ -4,7 +4,13 @@ primary_region = "lhr"
 
 [build]
 
-# Rooms live in memory, so run a single machine: `fly scale count 1`.
+# Career saves for Discord players live on this volume (created on first deploy, or by hand:
+# `fly volumes create hardpoint_data --size 1`).
+[mounts]
+  source = "hardpoint_data"
+  destination = "/data"
+
+# Rooms live in memory and saves on one volume, so run a single machine: `fly scale count 1`.
 [http_service]
   internal_port = 8080
   force_https = true
