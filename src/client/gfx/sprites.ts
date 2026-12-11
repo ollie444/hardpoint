@@ -279,7 +279,8 @@ function drawMech(p: MechPalette, pose: Pose): Buf {
   return b;
 }
 
-export function mechBuf(p: MechPalette, pose: Pose): Buf {
+export function mechBuf(p: MechPalette, pose: Pose, frame?: string): Buf {
+  void frame;
   const raw = drawMech(p, pose);
   const lit = rimLight(raw, [p.armor, p.steel]);
   return selout(lit, p.steel[2], INK);
@@ -298,4 +299,73 @@ export function wreck(b: Buf): Buf {
     const l = (r * 0.3 + g * 0.5 + bl * 0.2) * 0.45;
     return rgba(l * 0.9, l * 0.85, l, 255);
   });
+}
+
+// ------------------------------------------------------------------------------------------------ terrain
+
+/** A raised hex prism: walls are full plates of armour, `rise` pixels tall. */
+function prism(width: number, rise: number, ramp: RGBA[], seam: (x: number, y: number) => boolean): Buf {
+  const half = Math.floor(width / 2);
+  const top: [number, number][] = [
+    [0, 9],
+    [8, 0],
+    [width - 8, 0],
+    [width, 9],
+    [width - 8, 18],
+    [8, 18],
+  ].map(([x, y]) => [x + (16 - half), y]) as [number, number][];
+  const b = new Buf(HEX_W + 1, HEX_H + rise + 2);
+  const side: [number, number][] = [
+    [top[0][0], 9],
+    [top[5][0], 18],
+    [top[4][0], 18],
+    [top[3][0], 9],
+    [top[3][0], 9 + rise],
+    [top[4][0], 18 + rise],
+    [top[5][0], 18 + rise],
+    [top[0][0], 9 + rise],
+  ];
+  b.poly(side, (x, y) => {
+    const left = x < top[5][0], right = x >= top[4][0];
+    let c = ramp[left ? 3 : right ? 1 : 2];
+    if (seam(x, y)) c = mix(c, INK, 0.45);
+    if (y > 18 + rise - 3 && !left && !right) c = ramp[1];
+    return c;
+  });
+  b.poly(top, (x, y) => (bayer(x, y) < 0.3 + (x - 8) / 60 ? ramp[4] : ramp[5]));
+  for (const [x, y] of top) b.set(Math.min(b.w - 1, x), y, INK);
+  return selout(b, ramp[5], INK);
+}
+
+const WALL_RAMP = hueRamp(6, { hue: 222, sat: 0.14, light: [0.12, 0.62], shift: 20 });
+const PILLAR_RAMP = hueRamp(6, { hue: 30, sat: 0.18, light: [0.12, 0.6], shift: 20 });
+
+/** A wall: a tall, riveted armour block. */
+export function wallBuf(): Buf {
+  return prism(32, 16, WALL_RAMP, (x, y) => (y - 9) % 6 === 0 || (x % 8 === 0 && y > 18));
+}
+
+/** A pillar: a narrower concrete column that cracks as it takes hits. `damage` 0..2. */
+export function pillarBuf(damage: number): Buf {
+  const b = prism(20, 20, PILLAR_RAMP, (x, y) => (y - 12) % 7 === 0);
+  if (damage > 0) {
+    // cracks running down from the top
+    const cracks = damage >= 2 ? [[12, 14], [18, 16], [15, 22]] : [[14, 15]];
+    for (const [cx, cy] of cracks)
+      for (let i = 0; i < 8; i++) {
+        const x = cx + ((i * 7) % 3) - 1, y = cy + i;
+        if (b.get(x, y) >>> 24) b.set(x, y, INK);
+      }
+  }
+  return b;
+}
+
+/** A mine: a squat disc with a lamp, rim in the owner's colour. */
+export function mineBuf(color: string): Buf {
+  const b = new Buf(11, 7);
+  const rim = fromHex(color);
+  b.poly([[1, 3], [3, 1], [7, 1], [9, 3], [7, 5], [3, 5]], (x, y) => (y <= 2 ? STEEL[3] : STEEL[1]));
+  b.rect(2, 3, 7, 1, rim);
+  b.set(5, 1, 0xffffffff);
+  return selout(b, STEEL[4], INK);
 }

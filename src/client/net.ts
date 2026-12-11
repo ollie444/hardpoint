@@ -2,7 +2,15 @@
 // the browser for solo play against the AI.
 
 import type { ClientMsg, ServerMsg } from "../net/protocol";
-import { Room } from "../net/room";
+import { Room, type RoomSetup } from "../net/room";
+import type { MatchState, Resolution } from "../engine";
+
+/** A career fight: the room's seats and venue, and hooks that see every round. */
+export interface LocalSetup {
+  setup: RoomSetup;
+  onPlanning(m: MatchState): void;
+  onResolved(r: Resolution): void;
+}
 
 export type Status = "connecting" | "open" | "closed";
 
@@ -20,13 +28,18 @@ export class LocalConnection implements Connection {
   readonly local = true;
   readonly room: Room;
 
-  constructor(private hello: Extract<ClientMsg, { type: "hello" }>, bots = 3) {
-    this.room = new Room("solo");
+  constructor(private hello: Extract<ClientMsg, { type: "hello" }>, bots = 3, career?: LocalSetup) {
+    this.room = new Room(career ? "career" : "solo");
+    if (career) {
+      this.room.configure(career.setup);
+      this.room.onPlanning = career.onPlanning;
+      this.room.onResolved = career.onResolved;
+    }
     this.room.connect({ id: "local", send: (m) => queueMicrotask(() => this.onMessage(m)) });
     queueMicrotask(() => {
       this.onStatus("open");
       this.room.receive("local", hello);
-      for (let i = 0; i < bots; i++) this.room.receive("local", { type: "addBot" });
+      if (!career) for (let i = 0; i < bots; i++) this.room.receive("local", { type: "addBot" });
     });
   }
 

@@ -1,8 +1,40 @@
 import type { Hex } from "./hex";
-import type { CardId, Deck } from "./cards";
+import type { Deck } from "./cards";
 
-/** "cards": every pilot fights from a deck. "classic": every move is always available, missile once a round. */
+/** A card names what it plays. The basic four are always available; modules add the rest. */
+export type CardId = string;
+/** Kept for older call sites: a card id, or "idle" for PASS. */
+export type MoveId = CardId;
+
+/** "cards": every pilot fights from a deck. "classic": the four basic moves every round, missile once a round. */
 export type GameMode = "cards" | "classic";
+
+/**
+ * One slot's order. `kind` is a card id, "idle" (PASS) or "wind" (a slot spent charging a multi-AP card; players
+ * never choose it). The other fields are the card's aim, whichever it needs.
+ */
+export interface Action {
+  kind: string;
+  /** A direction 0-5. */
+  dir?: number;
+  /** A distance along `dir`. */
+  dist?: number;
+  /** One plate. */
+  target?: Hex;
+  /** Several plates (Salvo, Mortar, two Mines). */
+  targets?: Hex[];
+  /** A second direction: where Grab & Throw throws. */
+  dir2?: number;
+  /** A number choice: All In's X. */
+  x?: number;
+  /** Echo: the card being repeated. */
+  of?: CardId;
+  /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
+  cost?: number;
+}
+
+/** One action per slot. Slot 2 is planned from where slot 1 leaves the mech. */
+export type Plan = [Action, Action];
 
 /** A card (or, in classic, a move) a pilot played. Public once the round resolves. */
 export interface PlayedCard {
@@ -11,24 +43,92 @@ export interface PlayedCard {
   card: CardId;
 }
 
-export type MoveId = "dash" | "swipe" | "missile" | "brace" | "idle";
+/** What a pilot brought to the fight, worked out from their frame and modules. Public: rivals can scout it. */
+export interface Kit {
+  frame: string;
+  mk: number;
+  /** Card id to its level (1 or 2). Basic cards are level 1 and need no entry. */
+  levels: Record<CardId, number>;
+  /** Passive id to level. */
+  passives: Record<string, number>;
+  trait: string | null;
+  /** Cards drawn each round. */
+  hand: number;
+  modules: { id: string; mk: number }[];
+  energy: number;
+  energyUsed: number;
+  /** Malfunction chance (0 to 1) for a Damaged frame's modules; 0 when repaired. */
+  faulty: number;
+}
 
-export type Action =
-  | { kind: "dash"; dir: number; dist: number }
-  | { kind: "swipe"; dir: number }
-  | { kind: "missile"; target: Hex }
-  | { kind: "brace" }
-  | { kind: "idle" };
+/** A multi-AP card waiting to go off. Public: everyone sees what is coming, and where. */
+export interface Charge {
+  action: Action;
+  /** When it resolves. */
+  round: number;
+  slot: number;
+}
 
-/** One action per slot. Slot 2 is planned from where slot 1 leaves the mech. */
-export type Plan = [Action, Action];
+/** Everything that lasts longer than one phase. Public. Reset rules are in the resolver. */
+export interface Status {
+  /** Plating: each entry absorbs damage until the end of round `until`. */
+  plating: { n: number; until: number }[];
+  /** The most Structure a Restore can bring you to: 1 above your lowest since you last took damage. */
+  healCap: number;
+  /** The next action becomes PASS. */
+  jammed: boolean;
+  /** Marked until the end of this round (0: not marked). The next hit on you deals +1. */
+  markUntil: number;
+  /** Anchored until the end of this round (0: not anchored). */
+  anchorUntil: number;
+  /** A multi-AP card winding up. */
+  charge: Charge | null;
+  /** Moved under your own power in each slot this round. */
+  moved: [boolean, boolean];
+  /** Moved in the last slot of the round before. */
+  lastMoved: boolean;
+  /** Furnace trait: self-damage this round makes your next strike hit harder. */
+  furnace: boolean;
+  /** Stabiliser Legs Mk II: the first ranged hit this round has had its bonus. */
+  rangedBonusUsed: boolean;
+  /** Fault Tolerance: the first Jam this round has been ignored. */
+  jamIgnored: boolean;
+  martyrUsed: boolean;
+  /** Passive modules switched off this round by a malfunction. */
+  off: string[];
+  /** Fault Tolerance Mk II: a cancelled charging card comes back to hand next round. */
+  returnCard: CardId | null;
+  /** The card that resolved in the last slot, for Echo. */
+  last: CardId | null;
+}
+
+/** Planning-time choices that only the pilot sees until the reveal. */
+export interface Private {
+  /** Overclock: the first card this round that costs 2+ AP costs this much less. */
+  discount: number;
+  /** 0 AP Instant cards played this round. */
+  instants: CardId[];
+  /** Overclock self-damage, taken when the round starts to resolve. */
+  selfDamage: number;
+  /** Stash: how many unplayed cards may be kept into next round. */
+  keep: number;
+  /** Stash: which cards to keep (null: the best ones automatically). */
+  kept: CardId[] | null;
+  /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
+  spent: CardId[];
+  /** Recalibrate: the top of the draw pile, top card first, face up for the owner. */
+  top: CardId[];
+  /** Predictive Suite: cards seen in each rival's hand this round. */
+  peek: Record<string, CardId[]>;
+}
 
 export interface Mech {
   id: string;
   pos: Hex;
   hp: number;
+  maxHp: number;
   alive: boolean;
-  /** Direction index the mech last faced; purely cosmetic. */
+  /** Direction index the mech last faced. Cleave and Shield Wall read it; otherwise cosmetic. */
   facing: number;
   /** The pilot's cards. Absent means no deck limit: used for hypothetical rivals whose hands are unknown. */
   cards?: Deck;
@@ -36,16 +136,45 @@ export interface Mech {
   deckList?: CardId[];
   /** Everything played so far this match, oldest first. */
   played: PlayedCard[];
+  /** Frame and modules. Absent means the stock Journeyman with no modules. */
+  kit?: Kit;
+  st: Status;
+  priv: Private;
+}
+
+export type TerrainKind = "wall" | "pillar";
+
+export interface Terrain {
+  at: Hex;
+  kind: TerrainKind;
+  /** Pillars: Structure left. Walls can't be destroyed. */
+  hp: number;
+}
+
+export interface ArenaObject {
+  kind: "mine" | "barrier";
+  at: Hex;
+  owner: string;
+  /** Barriers: gone at the end of this round. Mines last until something steps on them. */
+  until: number;
+  /** Placement order, so the oldest mine goes when a fourth is laid. */
+  n: number;
 }
 
 export interface MatchState {
   mode: GameMode;
+  /** Venue id (see venues.ts). */
+  venue: string;
   /** Starting radius of the arena. */
   radius: number;
   /** Outermost ring that still has plates. Plates exist where ring <= maxRing and the plate is not a hole. */
   maxRing: number;
   /** Plates already dropped inside maxRing (the last ring falls in two halves). */
   holes: Hex[];
+  /** The venue's own holes, there from the start. */
+  voids: Hex[];
+  terrain: Terrain[];
+  objects: ArenaObject[];
   /** Plates that drop at the end of this round (empty when none). */
   flagged: Hex[];
   /** 1-based; the round about to be planned. */
@@ -54,8 +183,10 @@ export interface MatchState {
   over: boolean;
   winner: string | null;
   draw: boolean;
-  /** Seeded RNG state for shuffles. The rules use no other randomness. */
+  /** Seeded RNG state for shuffles and malfunctions. The rules use no other randomness. */
   rng: number;
+  /** Counter for object placement order. */
+  objectSeq: number;
 }
 
 export interface MoveStep {
@@ -83,10 +214,16 @@ export interface DamageNote {
   braced: boolean;
 }
 
+/** How a card looks when it goes off. The client picks the animation from this. */
+export type Fx = "slash" | "shell" | "beam" | "pulse" | "zap" | "ram" | "throw" | "none";
+
 export interface Strike {
   id: string;
-  move: "swipe" | "missile";
+  /** The card that struck. */
+  move: CardId;
+  fx: Fx;
   dir: number;
+  /** The main plate: the aim point of the animation. */
   target: Hex;
   tiles: Hex[];
 }
@@ -94,20 +231,39 @@ export interface Strike {
 export interface Hit {
   target: string;
   src: string;
-  move: "swipe" | "missile";
+  move: CardId;
   amount: number;
+  /** True when a defence took the edge off: Brace, Plating, Shield Wall or a dodge. */
   braced: boolean;
   hp: number;
+  /** What happened, when it isn't plain damage. */
+  note?: "miss" | "shield" | "plating" | "self" | "mine" | "retaliate" | "martyr" | "effect";
+}
+
+export type GuardKind = "brace" | "plating" | "anchor" | "shield" | "dodge" | "restore" | "steady";
+
+export interface StatusNote {
+  id: string;
+  kind: "jam" | "jammed" | "mark" | "cancel" | "malfunction" | "martyr" | "restore" | "charge" | "returned";
+  card?: CardId;
+  amount?: number;
+  hp?: number;
 }
 
 export type GameEvent =
   | { t: "slot"; slot: number }
+  | { t: "guard"; guards: { id: string; kind: GuardKind; card: CardId; amount?: number; dir?: number; hp?: number }[] }
+  /** Kept for the classic replay: the ids that braced this slot. */
   | { t: "brace"; ids: string[] }
-  | { t: "move"; tick: number; moves: MoveStep[]; blocked: Blocked[] }
+  | { t: "move"; tick: number; moves: MoveStep[]; blocked: Blocked[]; teleports?: string[] }
   | { t: "bump"; bumps: Bump[]; damage: DamageNote[] }
   | { t: "strikes"; strikes: Strike[] }
   | { t: "hits"; hits: Hit[] }
-  | { t: "push"; moves: MoveStep[]; fell: MoveStep[]; blocked: Blocked[]; pinned: string[] }
+  | { t: "push"; moves: MoveStep[]; fell: MoveStep[]; blocked: Blocked[]; pinned: string[]; pulls?: string[]; throws?: string[] }
+  | { t: "status"; notes: StatusNote[] }
+  | { t: "place"; objects: ArenaObject[] }
+  | { t: "mine"; at: Hex; id: string; amount: number; hp: number }
+  | { t: "terrain"; at: Hex; hp: number; broken: boolean }
   | { t: "elim"; elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] }
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }

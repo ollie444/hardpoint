@@ -2,7 +2,7 @@
 // frame and modules, passives, whole deck list, hand, draw and discard sizes, and every card it has played this
 // match. Nothing secret: hand contents and draw order stay hidden for rivals.
 
-import { MAX_HP, MOVES, HIDDEN, moveRules, type CardId, type Mech, type MatchState } from "../engine";
+import { CARDS, FRAMES, MODULES, MK_NAMES, HIDDEN, cardRules, type CardId, type Mech, type MatchState } from "../engine";
 import type { RoomView } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
 import type { View, Rect } from "./view";
@@ -10,7 +10,7 @@ import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite } from "./scene";
-import { TYPE_COLORS, typeOf, cardMini, MW, MH } from "./cardart";
+import { TYPE_COLORS, typeOf, cardMini, MW, MH, iconOf, drawLogo } from "./cardart";
 
 export interface InspectHost {
   view: View;
@@ -28,7 +28,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   if (!r || !m || !seat || !mech) return null;
   const { W, H } = h.view.layout, ctx = h.view.ctx, ui = h.ui;
   const pw = Math.min(268, W - 12);
-  const ph = Math.min(H - 28, 262);
+  const ph = Math.min(H - 28, 300);
   const P: Rect = { x: Math.round(W / 2 - pw / 2), y: Math.max(20, Math.round(H / 2 - ph / 2)), w: pw, h: ph };
   // dim the rest
   ctx.globalAlpha = 0.55;
@@ -41,7 +41,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   let y = P.y + 6;
 
   // header: portrait, name, structure
-  const spr = mechSprite(seat.color, Math.floor(h.time * 2) % 2 ? "idle1" : "idle0");
+  const spr = mechSprite(seat.color, Math.floor(h.time * 2) % 2 ? "idle1" : "idle0", mech.kit?.frame);
   ctx.globalAlpha = mech.alive ? 1 : 0.45;
   ctx.drawImage(spr.n, 0, 4, spr.buf.w, spr.buf.h - 6, x0 - 2, y - 2, spr.buf.w, spr.buf.h - 6);
   ctx.globalAlpha = 1;
@@ -49,11 +49,17 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   drawText(ctx, seat.name, tx, y, "#ffffff");
   const tags = [seat.id === h.you ? "YOU" : "", seat.kind === "ai" ? "AI PILOT" : seat.autopilot ? "AUTOPILOT" : "", COLOR_NAMES[seat.color]].filter(Boolean).join("  ");
   drawText(ctx, tags, tx, y + 10, C.dim, { font: "mini" });
-  for (let k = 0; k < MAX_HP; k++) {
+  const maxHp = mech.maxHp;
+  for (let k = 0; k < maxHp; k++) {
     ctx.fillStyle = k < mech.hp ? (mech.hp <= 1 ? C.live : col) : "#2a2638";
-    ctx.fillRect(tx + k * 8, y + 19, 7, 4);
+    ctx.fillRect(tx + k * 7, y + 19, 6, 4);
   }
-  drawText(ctx, mech.alive ? `STRUCTURE ${mech.hp}/${MAX_HP}` : "OUT", tx + MAX_HP * 8 + 4, y + 18, mech.alive ? C.dim : C.live, { font: "mini" });
+  const plating = mech.st.plating.reduce((n, p) => n + p.n, 0);
+  for (let k = 0; k < plating; k++) {
+    ctx.fillStyle = "#9fe8ff";
+    ctx.fillRect(tx + maxHp * 7 + k * 5, y + 19, 4, 4);
+  }
+  drawText(ctx, mech.alive ? `STRUCTURE ${mech.hp}/${maxHp}` : "OUT", tx + maxHp * 7 + plating * 5 + 4, y + 18, mech.alive ? C.dim : C.live, { font: "mini" });
   // close, and step through the pilots
   const close = { x: P.x + P.w - 16, y: P.y + 4, w: 12, h: 11 };
   drawText(ctx, "X", close.x + 4, close.y + 3, ui.hover(close) ? C.live : C.dim, { font: "mini" });
@@ -90,10 +96,50 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     y += 8;
   };
 
+  // statuses: what's on them right now
+  const st: [string, string][] = [];
+  if (mech.st.charge) st.push([`CHARGING ${CARDS[mech.st.charge.action.kind]?.name ?? ""}: ${mech.st.charge.round > m.round ? "NEXT ROUND" : "THIS ROUND"}, SLOT ${mech.st.charge.slot + 1}`, "#ffffff"]);
+  if (plating) st.push([`PLATING ${plating}`, "#9fe8ff"]);
+  if (mech.st.markUntil >= m.round) st.push(["MARKED: NEXT HIT +1", C.live]);
+  if (mech.st.jammed) st.push(["JAMMED: NEXT ACTION FAILS", C.gold]);
+  if (mech.st.anchorUntil >= m.round) st.push(["ANCHORED", "#b9c8d8"]);
+  if (st.length) {
+    section("STATUS");
+    for (const [text, c] of st) {
+      drawText(ctx, text, x0, y, c, { font: "mini" });
+      y += 8;
+    }
+    y += 2;
+  }
+
   section("LOADOUT");
-  row("FRAME", "STOCK FRAME");
-  row("MODULES", "NONE FITTED", C.dim);
-  row("PASSIVES", "NONE ACTIVE", C.dim);
+  const kit = mech.kit;
+  const frame = kit ? FRAMES[kit.frame] : undefined;
+  if (m.mode === "classic" || !kit || !frame) {
+    row("FRAME", "STOCK FRAME");
+    row("MODULES", "NONE FITTED", C.dim);
+  } else {
+    row("FRAME", `${frame.name.toUpperCase()} ${MK_NAMES[kit.mk]}${seat.mechName ? `  "${seat.mechName}"` : ""}`);
+    drawLogo(ctx, frame.maker, P.x + P.w - 14, y - 8);
+    const trait = wrap(`${frame.traitName}: ${frame.traitText.toUpperCase()}`, P.w - 68, "mini");
+    trait.forEach((l, i) => drawText(ctx, l, x0 + 52, y + i * 7, C.dim, { font: "mini" }));
+    drawText(ctx, "TRAIT", x0, y, C.faint, { font: "mini" });
+    y += trait.length * 7 + 1;
+    if (!kit.modules.length) row("MODULES", "NONE FITTED", C.dim);
+    kit.modules.forEach((mod, i) => {
+      const def = MODULES[mod.id];
+      if (!def) return;
+      const off = mech.st.off.includes(def.passive ?? "");
+      const what = def.passive ? (def.text?.[mod.mk >= 2 ? 1 : 0] ?? "") : def.cards.map((c) => CARDS[c]?.name).join(", ");
+      drawText(ctx, i === 0 ? "MODULES" : "", x0, y, C.faint, { font: "mini" });
+      drawLogo(ctx, def.maker, x0 + 44, y);
+      drawText(ctx, `${def.name.toUpperCase()}${mod.mk >= 2 ? " II" : ""}`, x0 + 52, y, off ? C.live : C.text, { font: "mini" });
+      const sub = wrap((off ? "SWITCHED OFF THIS ROUND. " : "") + what.toUpperCase(), P.w - 68, "mini");
+      sub.forEach((l, j) => drawText(ctx, l, x0 + 52, y + 7 + j * 7, C.dim, { font: "mini" }));
+      y += 8 + sub.length * 7;
+    });
+    if (kit.faulty > 0) row("DAMAGED", `PARTS FAIL ${Math.round(kit.faulty * 100)}% OF THE TIME`, C.live);
+  }
   y += 2;
 
   if (m.mode === "cards" && mech.cards) {
@@ -117,7 +163,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     const cw = MW + 4, perRow = Math.max(1, Math.floor((P.w - 16 + 4) / cw));
     ids.forEach((c, i) => {
       const cx = x0 + (i % perRow) * cw, cy = y + Math.floor(i / perRow) * (MH + 12);
-      ctx.drawImage(cardMini(c), cx, cy);
+      ctx.drawImage(cardMini(c, kit?.levels[c] ?? 1), cx, cy);
       const n = counts.get(c)!;
       const inDiscard = d.discard.filter((k) => k === c).length;
       const inHand = showHand ? d.hand.filter((k) => k === c).length : 0;
@@ -130,7 +176,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     y += Math.ceil(ids.length / perRow) * (MH + 12) + 2;
   } else {
     section("CLASSIC RULES");
-    for (const l of wrap(`EVERY MOVE, EVERY ROUND. ${moveRules("missile", "classic").toUpperCase()}`, P.w - 16, "mini")) {
+    for (const l of wrap(`EVERY MOVE, EVERY ROUND. ${cardRules("missile", 1, "classic").toUpperCase()}`, P.w - 16, "mini")) {
       drawText(ctx, l, x0, y, C.dim, { font: "mini" });
       y += 7;
     }
@@ -177,8 +223,8 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
         return;
       }
       const t = TYPE_COLORS[typeOf(c)];
-      drawIcon(ctx, c, bx, cy, t.light);
-      drawText(ctx, MOVES[c].name, bx + 12, cy + 2, C.text, { font: "mini" });
+      drawIcon(ctx, iconOf(c), bx, cy, t.light);
+      drawText(ctx, (CARDS[c]?.name ?? c.toUpperCase()).slice(0, 8), bx + 12, cy + 2, C.text, { font: "mini" });
     });
   });
   if (rounds.length > fit) drawText(ctx, `+${rounds.length - fit} EARLIER`, x + w, y + h - 6, C.faint, { font: "mini", align: "right" });

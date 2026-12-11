@@ -1,64 +1,103 @@
-import { ring, type Hex } from "./hex";
+import { ring, eq, key, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
-import type { GameMode, MatchState, Mech } from "./types";
-import { BASIC_DECK, HAND_SIZE, drawCards, newDeck, type CardId } from "./cards";
+import type { CardId, GameMode, MatchState, Mech } from "./types";
+import { newDeck } from "./cards";
 import { hashString } from "./rng";
+import { BASIC_DECK, allowedCards, deckProblem, fixDeck, kitOf, kitStructure, stockKit } from "./kit";
+import type { Loadout } from "./catalogue";
+import { VENUES, PILLAR_HP } from "./venues";
+import { dealRound, freshPrivate, freshStatus } from "./resolve";
 
 export const MAX_PILOTS = 6;
 
 /** Radius 5 (91 plates) for up to 4 pilots, radius 6 (127 plates) for 5-6. */
 export const radiusFor = (pilots: number): number => (pilots <= 4 ? 5 : 6);
 
-/** Evenly spaced spawn plates on the ring just inside the edge, facing the centre. */
-export function spawnPoints(count: number, radius: number): Hex[] {
-  const r = ring(radius - 1);
+/** Evenly spaced spawn plates on the ring just inside the edge, skipping walls, pillars and holes. */
+export function spawnPoints(count: number, radius: number, blocked: (h: Hex) => boolean = () => false): Hex[] {
+  const r = ring(radius - 1).filter((h) => !blocked(h));
   const offset = Math.floor(r.length / (count * 2)); // keeps 1v1 spawns on opposite corners-ish
   return Array.from({ length: count }, (_, i) => r[(offset + Math.round((i * r.length) / count)) % r.length]);
 }
 
+export interface MatchExtras {
+  /** Frame, modules and deck per pilot. Pilots without one fly a stock Journeyman. */
+  loadouts?: Record<string, Loadout>;
+  /** Venue id (see venues.ts). Default: The Pit. */
+  venue?: string;
+}
+
 /**
- * A fresh match. Every pilot gets a shuffled deck (the basic deck unless `decks` names another) and draws an
- * opening hand. `seed` makes the shuffles reproducible.
+ * A fresh match. Every pilot gets their kit and a shuffled deck (the loadout's, else `decks`, else the basic deck)
+ * and draws an opening hand. `seed` makes the shuffles reproducible.
  */
 export function newMatch(
   ids: string[],
   seed = hashString(ids.join("|")),
   decks: Record<string, CardId[]> = {},
   mode: GameMode = "cards",
+  extras: MatchExtras = {},
 ): MatchState {
   if (ids.length < 2 || ids.length > MAX_PILOTS) throw new Error(`a match needs 2-${MAX_PILOTS} pilots`);
   const radius = radiusFor(ids.length);
-  const spawns = spawnPoints(ids.length, radius);
+  const venue = VENUES[extras.venue ?? "pit"] ?? VENUES.pit;
+  const terrain = venue.terrain.map((t) => ({ at: { ...t.at }, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
+  const voids = venue.voids.map((h) => ({ ...h }));
+  const blockedKeys = new Set([...terrain.map((t) => key(t.at)), ...voids.map(key)]);
+  const spawns = spawnPoints(ids.length, radius, (h) => blockedKeys.has(key(h)));
   let rng = seed >>> 0;
   const mechs = ids.map((id, i): Mech => {
     const pos = spawns[i];
-    // face roughly toward the centre: pick the direction that reduces the distance most
-    const m: Mech = { id, pos, hp: MAX_HP, alive: true, facing: facingToCentre(pos), played: [] };
+    const loadout = mode === "cards" ? extras.loadouts?.[id] : undefined;
+    const kit = loadout ? kitOf(loadout) : stockKit();
+    const hp = mode === "classic" ? MAX_HP : kitStructure(kit, loadout?.damaged ?? 0);
+    const m: Mech = {
+      id,
+      pos,
+      hp,
+      maxHp: hp,
+      alive: true,
+      facing: facingToCentre(pos),
+      played: [],
+      kit,
+      st: freshStatus(hp),
+      priv: freshPrivate(),
+    };
     if (mode === "cards") {
-      const list = decks[id] ?? BASIC_DECK;
+      const allowed = allowedCards(kit);
+      let list = loadout?.deck ?? decks[id] ?? BASIC_DECK;
+      if (deckProblem(list, allowed)) list = fixDeck(list, allowed);
       const [cards, r1] = newDeck(list, rng);
-      rng = drawCards(cards, HAND_SIZE, r1);
+      rng = r1;
       m.cards = cards;
       m.deckList = [...list].sort();
     }
     return m;
   });
-  return {
+  const s: MatchState = {
     mode,
+    venue: venue.id,
     radius,
     maxRing: radius,
     holes: [],
+    voids,
+    terrain,
+    objects: [],
     flagged: [],
     round: 1,
     over: false,
     winner: null,
     draw: false,
     rng,
+    objectSeq: 0,
     mechs,
   };
+  dealRound(s);
+  return s;
 }
 
 function facingToCentre(p: Hex): number {
+  if (eq(p, { q: 0, r: 0 })) return 3;
   const sx = 0.75 * p.q, sy = p.r + p.q / 2;
   const a = Math.atan2(-sy, -sx);
   // direction angles in screen space (y down): N=-90, NE=-30, SE=30, S=90, SW=150, NW=-150

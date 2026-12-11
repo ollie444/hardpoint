@@ -1,7 +1,7 @@
 // The arena as it looks right now: plates, mechs and transient visuals, with their own display state so the
 // replay can tween, shake and drop things without touching the game state.
 
-import { type Hex, type MatchState, existsIn, hexesWithin, key, ringOf } from "../engine";
+import { type Hex, type MatchState, type Mech, type CardId, existsIn, hexesWithin, key, ringOf, PILLAR_HP } from "../engine";
 import { PILOT_COLORS } from "../net/protocol";
 import {
   plateBuf,
@@ -19,6 +19,9 @@ import {
   MECH_OY,
   DECK,
   HAZARD,
+  wallBuf,
+  pillarBuf,
+  mineBuf,
 } from "./gfx/sprites";
 import { Buf, toCss } from "./gfx/pix";
 import { Particles } from "./particles";
@@ -57,6 +60,51 @@ export interface MechVis {
   /** The plate it fell from, for draw order. */
   sortY: number;
   jitter: number;
+  maxHp: number;
+  /** The frame it's built on, for its sprite. */
+  frame?: string;
+  status: MechStatus;
+}
+
+/** What shows over a mech: the public statuses. */
+export interface MechStatus {
+  plating: number;
+  marked: boolean;
+  jammed: boolean;
+  anchored: boolean;
+  /** A charging card's name, or null. */
+  charge: CardId | null;
+}
+
+export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, anchored: false, charge: null };
+
+export function statusOf(m: Mech, round: number): MechStatus {
+  return {
+    plating: m.st.plating.reduce((n, p) => n + p.n, 0),
+    marked: m.st.markUntil >= round,
+    jammed: m.st.jammed,
+    anchored: m.st.anchorUntil >= round,
+    charge: m.st.charge ? m.st.charge.action.kind : null,
+  };
+}
+
+export interface TerrainVis {
+  at: Hex;
+  kind: "wall" | "pillar";
+  hp: number;
+  flash: number;
+  /** Seconds since it fell (with its plate), or -1. */
+  fall: number;
+}
+
+export interface ObjectVis {
+  at: Hex;
+  kind: "mine" | "barrier";
+  owner: string;
+  color: string;
+  /** Seconds since it appeared, for the pop-in. */
+  age: number;
+  fall: number;
 }
 
 export interface Transient {
@@ -101,12 +149,27 @@ const TOP = topFaceBuf();
 const RING1 = topRingBuf(1);
 const RING2 = topRingBuf(2);
 
+const terrainCache = new Map<string, HTMLCanvasElement>();
+function terrainSprite(kind: "wall" | "pillar", hp: number): HTMLCanvasElement {
+  const dmg = kind === "pillar" ? Math.max(0, Math.min(2, PILLAR_HP - hp)) : 0;
+  const k = `${kind}${dmg}`;
+  let c = terrainCache.get(k);
+  if (!c) terrainCache.set(k, (c = (kind === "wall" ? wallBuf() : pillarBuf(dmg)).toCanvas()));
+  return c;
+}
+function mineSprite(color: string): HTMLCanvasElement {
+  const k = `mine${color}`;
+  let c = terrainCache.get(k);
+  if (!c) terrainCache.set(k, (c = mineBuf(color).toCanvas()));
+  return c;
+}
+
 const mechCache = new Map<string, SpriteSet>();
-export function mechSprite(colorIndex: number, pose: Pose): SpriteSet {
-  const k = `${colorIndex}|${pose}`;
+export function mechSprite(colorIndex: number, pose: Pose, frame?: string): SpriteSet {
+  const k = `${colorIndex}|${pose}|${frame ?? ""}`;
   let s = mechCache.get(k);
   if (!s) {
-    const b = mechBuf(mechPalette(PILOT_COLORS[colorIndex]), pose);
+    const b = mechBuf(mechPalette(PILOT_COLORS[colorIndex]), pose, frame);
     const fl = b.flipX();
     s = {
       buf: b,
@@ -133,6 +196,8 @@ export class Scene {
   tiles = new Map<string, TileVis>();
   mechs = new Map<string, MechVis>();
   marks = new Map<string, TileMark>();
+  terrain = new Map<string, TerrainVis>();
+  objects = new Map<string, ObjectVis>();
   transients: Transient[] = [];
   particles = new Particles();
   fx: FxLayer;
@@ -192,6 +257,10 @@ export class Scene {
       t.state = !ex(t.h) ? "gone" : flagged.has(key(t.h)) ? "flagged" : "ok";
       t.fall = -1;
     }
+    this.terrain.clear();
+    for (const t of m.terrain) this.terrain.set(key(t.at), { at: t.at, kind: t.kind, hp: t.hp, flash: 0, fall: -1 });
+    this.objects.clear();
+    for (const o of m.objects) this.objects.set(key(o.at), { at: o.at, kind: o.kind, owner: o.owner, color: PILOT_COLORS[colorOf(o.owner)], age: 1, fall: -1 });
     const seen = new Set<string>();
     for (const mm of m.mechs) {
       seen.add(mm.id);
@@ -218,6 +287,9 @@ export class Scene {
         falling: false,
         sortY: p.y,
         jitter: 0,
+        maxHp: mm.maxHp,
+        frame: mm.kit?.frame,
+        status: statusOf(mm, m.round),
       });
     }
     for (const id of [...this.mechs.keys()]) if (!seen.has(id)) this.mechs.delete(id);
@@ -233,6 +305,14 @@ export class Scene {
     for (const t of this.tiles.values()) {
       if (t.fall >= 0) t.fall += dt;
       if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 3);
+    }
+    for (const t of this.terrain.values()) {
+      if (t.flash > 0) t.flash = Math.max(0, t.flash - dt * 4);
+      if (t.fall >= 0) t.fall += dt;
+    }
+    for (const o of this.objects.values()) {
+      o.age += dt;
+      if (o.fall >= 0) o.fall += dt;
     }
     for (const m of this.mechs.values()) {
       if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 6);
@@ -335,6 +415,17 @@ export class Scene {
             }
             ctx.globalAlpha = 1;
           }
+          const ob = this.objects.get(k);
+          if (ob?.kind === "mine" && ob.fall < 0) {
+            const pop = Math.min(1, ob.age / 0.2);
+            ctx.globalAlpha = pop;
+            ctx.drawImage(mineSprite(ob.color), Math.round(p.x - 5), Math.round(p.y - 4 - (1 - pop) * 6));
+            if (Math.floor(this.time * 3 + t.seed) % 2) {
+              ctx.fillStyle = "#ff3b30";
+              ctx.fillRect(Math.round(p.x), Math.round(p.y - 4 - (1 - pop) * 6), 1, 1);
+            }
+            ctx.globalAlpha = 1;
+          }
           const m = standing.get(k);
           if (m && !falling) {
             // team colour ring on the plate under each mech
@@ -349,6 +440,38 @@ export class Scene {
       });
     }
 
+    for (const tv of this.terrain.values()) {
+      const p = this.hexToScreen(tv.at);
+      if (tv.fall > 1.4) continue;
+      list.push({
+        y: p.y + 0.6,
+        draw: () => {
+          const img = terrainSprite(tv.kind, tv.hp);
+          const drop = tv.fall >= 0 ? 0.5 * 420 * tv.fall * tv.fall : 0;
+          ctx.globalAlpha = tv.fall >= 0 ? Math.max(0, 1 - tv.fall / 1.4) : 1;
+          const x = Math.round(p.x - HEX_W / 2), y = Math.round(p.y - 9 - (img.height - 27) + drop);
+          ctx.drawImage(img, x, y);
+          if (tv.flash > 0) {
+            ctx.globalAlpha = tv.flash;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(x + 8, y + 2, 16, img.height - 10);
+          }
+          ctx.globalAlpha = 1;
+          if (tv.kind === "pillar")
+            for (let i = 0; i < PILLAR_HP; i++) {
+              ctx.fillStyle = "#07060d";
+              ctx.fillRect(Math.round(p.x - 6 + i * 4) - 1, y - 4, 5, 4);
+              ctx.fillStyle = i < tv.hp ? "#d8c8a8" : "#2a2638";
+              ctx.fillRect(Math.round(p.x - 6 + i * 4), y - 3, 3, 2);
+            }
+        },
+      });
+    }
+    for (const ob of this.objects.values()) {
+      if (ob.kind !== "barrier" || ob.fall > 1.2) continue;
+      const p = this.hexToScreen(ob.at);
+      list.push({ y: p.y + 0.6, draw: () => this.drawBarrier(ctx, ob, p.x, p.y) });
+    }
     for (const m of this.mechs.values()) {
       if (!m.visible) continue;
       list.push({ y: m.falling ? m.sortY - 1 : m.y + 0.5, draw: () => this.drawMech(ctx, m) });
@@ -362,8 +485,27 @@ export class Scene {
     overlay(ctx);
   }
 
+  /** A barrier: a shimmering hex wall of light in the owner's colour. */
+  drawBarrier(ctx: CanvasRenderingContext2D, ob: ObjectVis, x: number, y: number): void {
+    const grow = Math.min(1, ob.age / 0.25);
+    const drop = ob.fall >= 0 ? 0.5 * 420 * ob.fall * ob.fall : 0;
+    const h = Math.round(22 * grow);
+    for (let i = -11; i <= 11; i++) {
+      const top = Math.round(y - 2 - h + Math.abs(i) * 0.25 + drop);
+      const a = 0.25 + 0.15 * Math.sin(this.time * 6 + i * 0.7);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = ob.color;
+      ctx.fillRect(Math.round(x + i), top, 1, h);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = (i + Math.floor(this.time * 10)) % 5 === 0 ? "#ffffff" : ob.color;
+      ctx.fillRect(Math.round(x + i), top, 1, 1);
+      ctx.fillRect(Math.round(x + i), top + h - 1, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   drawMech(ctx: CanvasRenderingContext2D, m: MechVis): void {
-    const set = mechSprite(m.colorIndex, m.pose);
+    const set = mechSprite(m.colorIndex, m.pose, m.frame);
     const img = m.wreck ? (m.flip ? set.df : set.dn) : m.flip ? set.f : set.n;
     const ox = m.flip ? set.buf.w - MECH_OX : MECH_OX;
     let x = Math.round(m.x - ox), y = Math.round(m.y - MECH_OY - m.z);
@@ -397,10 +539,11 @@ export class Scene {
     }
   }
 
-  /** Health pips under each living mech, drawn over everything else. */
-  drawHud(ctx: CanvasRenderingContext2D, maxHp: number): void {
+  /** Health pips under each living mech, and its statuses above, drawn over everything else. */
+  drawHud(ctx: CanvasRenderingContext2D): void {
     for (const m of this.mechs.values()) {
       if (!m.visible || !m.alive || m.falling) continue;
+      const maxHp = m.maxHp;
       const w = maxHp * 4 + 1, x = Math.round(m.x - w / 2), y = Math.round(m.y + 4 - m.z);
       ctx.fillStyle = "#07060d";
       ctx.fillRect(x - 1, y - 1, w + 2, 5);
@@ -413,9 +556,34 @@ export class Scene {
           ctx.fillRect(x + 1 + i * 4, y, 1, 1);
         }
       }
+      // plating sits on the end of the bar
+      for (let i = 0; i < m.status.plating; i++) {
+        ctx.fillStyle = "#07060d";
+        ctx.fillRect(x + w + 1 + i * 4, y - 1, 4, 5);
+        ctx.fillStyle = "#9fe8ff";
+        ctx.fillRect(x + w + 1 + i * 4, y, 3, 3);
+      }
+      const icons: [string[], string][] = [];
+      if (m.status.charge) icons.push([ICON_CHARGE, Math.floor(this.time * 4) % 2 ? "#ffffff" : m.color]);
+      if (m.status.marked) icons.push([ICON_MARK, "#ff3b30"]);
+      if (m.status.jammed) icons.push([ICON_JAM, "#ffd23d"]);
+      if (m.status.anchored) icons.push([ICON_ANCHOR, "#b9c8d8"]);
+      const iy = Math.round(m.y - 40 - m.z);
+      icons.forEach(([rows, col], i) => {
+        const ix = Math.round(m.x - (icons.length * 7) / 2 + i * 7);
+        ctx.fillStyle = "#07060d";
+        ctx.fillRect(ix - 1, iy - 1, 7, 7);
+        ctx.fillStyle = col;
+        rows.forEach((r, j) => [...r].forEach((c, k) => c === "#" && ctx.fillRect(ix + k, iy + j, 1, 1)));
+      });
     }
   }
 }
+
+const ICON_CHARGE = ["#####", ".###.", "..#..", ".###.", "#####"];
+const ICON_MARK = [".###.", "#.#.#", "##.##", "#.#.#", ".###."];
+const ICON_JAM = ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"];
+const ICON_ANCHOR = ["..#..", ".###.", "..#..", "#.#.#", ".###."];
 
 export const DECK_CSS = DECK.map(toCss);
 export const HAZARD_CSS = HAZARD.map(toCss);

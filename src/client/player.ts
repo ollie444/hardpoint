@@ -1,7 +1,7 @@
 // Plays a resolved round as a short action sequence. The server's event log is turned into timed beats; each
 // beat animates the scene and fires the game-feel hooks (hit-stop, shake, impact frames, slams, sound).
 
-import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring } from "../engine";
+import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring, key, CARDS } from "../engine";
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
@@ -139,6 +139,69 @@ export class ResolutionPlayer {
             },
           });
           break;
+        case "guard":
+          this.guardBeat(e);
+          break;
+        case "status":
+          this.statusBeat(e);
+          break;
+        case "place":
+          this.beats.push({
+            dur: 0.35,
+            start: () => {
+              sfx.clank();
+              for (const o of e.objects) {
+                const owner = this.mech(o.owner);
+                this.scene.objects.set(key(o.at), { at: o.at, kind: o.kind, owner: o.owner, color: owner?.color ?? "#ffffff", age: 0, fall: -1 });
+                const p = this.feet(o.at);
+                this.scene.particles.ring(p.x, p.y, owner?.color ?? "#ffffff", 60, 0.25, 2);
+              }
+            },
+          });
+          break;
+        case "mine":
+          this.beats.push({
+            dur: 0.5,
+            start: () => {
+              this.scene.objects.delete(key(e.at));
+              const p = this.feet(e.at);
+              this.scene.fx.spawn("smallExplosion", { x: p.x, y: p.y, size: 0.5 });
+              this.scene.particles.debris(p.x, p.y, 10, DEBRIS);
+              sfx.explosion();
+              this.juice.shake(0.4);
+              this.juice.hitstop(0.06);
+              const m = this.mech(e.id);
+              if (m) {
+                m.hp = e.hp;
+                m.flash = 1.2;
+                this.scene.setPose(e.id, "hit", 0.4);
+                this.damageNumber(m.x, m.y - 30, e.amount, false);
+              }
+              this.label(p.x, p.y - 20, "MINE!", "#ff8a6a");
+            },
+          });
+          break;
+        case "terrain":
+          this.beats.push({
+            dur: e.broken ? 0.5 : 0.25,
+            start: () => {
+              const t = this.scene.terrain.get(key(e.at));
+              const p = this.feet(e.at);
+              if (t) {
+                t.hp = e.hp;
+                t.flash = 1;
+              }
+              this.scene.particles.debris(p.x, p.y - 12, e.broken ? 16 : 5, ["#d8c8a8", "#8a7a64", "#4a4038"], undefined, 80);
+              if (e.broken) {
+                this.scene.terrain.delete(key(e.at));
+                this.scene.particles.smoke(p.x, p.y - 8, 6, "#4a4458", 20);
+                this.label(p.x, p.y - 30, "PILLAR DOWN", "#d8c8a8");
+                sfx.explosion();
+                this.juice.shake(0.35);
+              } else sfx.clank();
+            },
+          });
+          break;
         case "brace":
           this.beats.push({
             dur: 0.35,
@@ -214,6 +277,48 @@ export class ResolutionPlayer {
   }
 
   private moveBeat(e: Extract<GameEvent, { t: "move" }>): void {
+    const tele = new Set(e.teleports ?? []);
+    if (tele.size) {
+      // blink out, blink in
+      const jumps = e.moves.filter((mv) => tele.has(mv.id));
+      this.beats.push({
+        dur: 0.4,
+        start: () => {
+          sfx.dash();
+          for (const mv of jumps) {
+            const m = this.mech(mv.id);
+            if (!m) continue;
+            m.flip = flipFor(dirOf(mv.from, mv.to), m.flip);
+            this.scene.particles.ring(m.x, m.y - 10, m.color, 70, 0.25, 3);
+            this.scene.particles.sparks(m.x, m.y - 14, 10, m.color, 90);
+          }
+        },
+        update: (k) => {
+          for (const mv of jumps) {
+            const m = this.mech(mv.id);
+            if (!m) continue;
+            if (k < 0.45) m.alpha = 1 - k / 0.45;
+            else {
+              if (m.alpha < 0.05 && k < 0.6) {
+                this.place(mv.id, mv.to);
+                this.scene.particles.ring(m.x, m.y - 10, m.color, 70, 0.25, 3);
+              }
+              m.alpha = Math.min(1, (k - 0.45) / 0.4);
+            }
+          }
+        },
+        end: () => {
+          for (const mv of jumps) {
+            this.place(mv.id, mv.to);
+            const m = this.mech(mv.id);
+            if (m) m.alpha = 1;
+          }
+        },
+      });
+      const rest = e.moves.filter((mv) => !tele.has(mv.id));
+      if (!rest.length && !e.blocked.length) return;
+      e = { ...e, moves: rest, teleports: [] };
+    }
     const ghostEvery = 0.035;
     let ghostT = 0;
     this.beats.push({
@@ -244,7 +349,7 @@ export class ResolutionPlayer {
           const back = m.flip ? 1 : -1;
           this.scene.particles.flame(m.x + back * 9, m.y - 12 - m.z, back * 60, 10, m.color);
           if (spawnGhost) {
-            const set = mechSprite(m.colorIndex, "dash");
+            const set = mechSprite(m.colorIndex, "dash", m.frame);
             this.scene.particles.ghost(m.flip ? set.wf : set.wn, m.x, m.y - m.z, m.flip ? set.buf.w - MECH_OX : MECH_OX, MECH_OY, 0.18);
           }
         };
@@ -284,6 +389,104 @@ export class ResolutionPlayer {
     this.scene.transients.push(tr);
   }
 
+  /** A floating word over the board: MISS, JAMMED, +1 and the like. */
+  private label(x: number, y: number, text: string, color: string): void {
+    let t = 0;
+    this.scene.transients.push({
+      update: (dt) => (t += dt) < 1.1,
+      draw: (ctx) => {
+        if (t > 0.9 && Math.floor(t * 30) % 2) return;
+        drawText(ctx, text, x, y - ease.outCubic(Math.min(1, t / 0.3)) * 10 - t * 4, color, { font: "mini", align: "center", outline: "#07060d" });
+      },
+    });
+  }
+
+  private guardBeat(e: Extract<GameEvent, { t: "guard" }>): void {
+    this.beats.push({
+      dur: 0.45,
+      start: () => {
+        sfx.clank();
+        for (const g of e.guards) {
+          const m = this.mech(g.id);
+          if (!m) continue;
+          if (g.dir !== undefined) m.flip = flipFor(g.dir, m.flip);
+          const y = m.y - 36;
+          switch (g.kind) {
+            case "brace":
+            case "shield":
+              m.shield = 1.6;
+              this.scene.setPose(g.id, "brace", 3);
+              if (g.kind === "shield") this.label(m.x, y, "SHIELD WALL", "#b9c8d8");
+              break;
+            case "plating":
+              m.shield = 1.2;
+              m.status.plating += g.amount ?? 1;
+              this.scene.setPose(g.id, "brace", 1);
+              this.label(m.x, y, `+${g.amount ?? 1} PLATING`, "#9fe8ff");
+              break;
+            case "anchor":
+              m.status.anchored = true;
+              this.scene.setPose(g.id, "brace", 1.5);
+              this.scene.particles.debris(m.x, m.y, 6, DEBRIS);
+              this.label(m.x, y, "ANCHORED", "#b9c8d8");
+              break;
+            case "dodge":
+              m.jitter = 0.4;
+              this.label(m.x, y, "DODGE", "#8fdcff");
+              break;
+            case "restore":
+              if (g.hp !== undefined) m.hp = g.hp;
+              this.scene.particles.sparks(m.x, m.y - 14, 12, "#5bff8a", 70, -Math.PI / 2, 1.6);
+              this.label(m.x, y, g.amount ? `+${g.amount}` : "CAPPED", "#5bff8a");
+              break;
+            case "steady":
+              this.label(m.x, y, "STEADY", C_DIM);
+              break;
+          }
+        }
+      },
+    });
+  }
+
+  private statusBeat(e: Extract<GameEvent, { t: "status" }>): void {
+    const words: Record<string, [string, string]> = {
+      jam: ["JAMMED", "#ffd23d"],
+      jammed: ["JAMMED!", "#ffd23d"],
+      mark: ["MARKED", "#ff3b30"],
+      cancel: ["CANCELLED", "#ff8a6a"],
+      malfunction: ["MALFUNCTION", "#ff8a6a"],
+      martyr: ["SAVED", "#ffffff"],
+      restore: ["+1", "#5bff8a"],
+      charge: ["CHARGING", "#ffffff"],
+      returned: ["RETURNED", "#8affc4"],
+    };
+    this.beats.push({
+      dur: 0.45,
+      start: () => {
+        e.notes.forEach((n, i) => {
+          const m = this.mech(n.id);
+          if (!m) return;
+          const [word, color] = words[n.kind] ?? [n.kind.toUpperCase(), "#ffffff"];
+          const card = n.card && (n.kind === "charge" || n.kind === "cancel" || n.kind === "malfunction") ? ` ${CARDS[n.card]?.name ?? ""}` : "";
+          const text = n.kind === "restore" ? `+${n.amount ?? 1}` : word + card;
+          this.label(m.x, m.y - 38 - (i % 2) * 8, text, color);
+          if (n.hp !== undefined) m.hp = n.hp;
+          if (n.kind === "jam") m.status.jammed = true;
+          if (n.kind === "jammed") m.status.jammed = false;
+          if (n.kind === "mark") m.status.marked = true;
+          if (n.kind === "charge") m.status.charge = n.card ?? null;
+          if (n.kind === "cancel") m.status.charge = null;
+          if (n.kind === "jam" || n.kind === "malfunction" || n.kind === "jammed") {
+            m.jitter = 0.3;
+            this.scene.particles.sparks(m.x, m.y - 16, 8, "#ffd23d", 60);
+          }
+        });
+        if (e.notes.some((n) => n.kind === "jam" || n.kind === "malfunction")) sfx.bump();
+        else if (e.notes.some((n) => n.kind === "charge")) sfx.windup();
+      },
+    });
+  }
+
   private bumpBeat(e: Extract<GameEvent, { t: "bump" }>): void {
     this.beats.push({
       dur: 0.4,
@@ -319,6 +522,7 @@ export class ResolutionPlayer {
     const LAND = 0.55;
     const fired = new Set<string>();
     let landed = false;
+    const melee = (fx: string) => fx === "slash" || fx === "throw" || fx === "ram";
     this.beats.push({
       dur: 0.66,
       start: () => {
@@ -326,43 +530,93 @@ export class ResolutionPlayer {
           const m = this.mech(s.id);
           if (!m) continue;
           m.flip = flipFor(s.dir, m.flip);
-          this.scene.setPose(s.id, s.move === "swipe" ? "windup" : "fire", 0.8);
+          if (m.status.charge === s.move) m.status.charge = null;
+          this.scene.setPose(s.id, melee(s.fx) ? "windup" : "fire", 0.8);
         }
-        if (e.strikes.some((s) => s.move === "swipe")) sfx.windup();
+        if (e.strikes.some((s) => melee(s.fx))) sfx.windup();
       },
       update: (k) => {
         const t = k * 0.66;
-        for (const s of e.strikes) {
+        e.strikes.forEach((s, i) => {
           const m = this.mech(s.id);
-          if (!m || fired.has(s.id)) continue;
-          if (s.move === "missile" && t >= 0.06) {
-            fired.add(s.id);
+          const id = `${s.id}:${i}`;
+          if (!m || fired.has(id)) return;
+          if (s.fx === "shell" && t >= 0.06) {
+            fired.add(id);
             sfx.launch();
-            this.missile(m, s.target, LAND - 0.06);
-          }
-          if (s.move === "swipe" && t >= LAND - 0.17) {
-            fired.add(s.id);
+            // one shell per plate for spreads (Salvo, Mortar); one big one for a blast (Cluster, Siege)
+            const spread = s.move === "salvo" || s.move === "mortar";
+            for (const tg of spread ? s.tiles : [s.target]) this.missile(m, tg, LAND - 0.06);
+          } else if (melee(s.fx) && t >= LAND - 0.17) {
+            fired.add(id);
             this.scene.setPose(s.id, "strike", 0.5);
             sfx.swipe();
-            this.swipeArc(m, s.dir);
+            this.swipeArc(m, s.dir, s.move === "cleave" ? 1.9 : s.move === "haymaker" || s.move === "allin" ? 0.8 : 1.25);
+          } else if ((s.fx === "beam" || s.fx === "zap") && t >= LAND - 0.12) {
+            fired.add(id);
+            sfx.launch();
+            const far = s.tiles.length ? s.tiles[s.tiles.length - 1] : s.target;
+            this.beam(m, s.fx === "zap" ? s.target : far, s.fx === "zap" ? "#ffd23d" : m.color, s.fx === "zap");
+          } else if (s.fx === "pulse" && t >= LAND - 0.2) {
+            fired.add(id);
+            const c = s.move === "singularity" ? this.feet(s.target) : { x: m.x, y: m.y };
+            sfx.rumble();
+            for (let r = 0; r < 3; r++) this.scene.particles.ring(c.x, c.y, r ? m.color : "#ffffff", 70 + r * 40, 0.35, 3);
+            this.juice.shake(0.25);
           }
-        }
+        });
         if (!landed && t >= LAND) {
           landed = true;
-          for (const s of e.strikes)
-            if (s.move === "missile") {
-              const p = this.feet(s.target);
-              this.scene.fx.spawn("smallExplosion", { x: p.x, y: p.y, size: 0.42 });
+          for (const s of e.strikes) {
+            if (s.fx !== "shell") continue;
+            for (const tg of s.tiles.length ? s.tiles : [s.target]) {
+              const p = this.feet(tg);
+              const big = s.move === "siege" && tg.q === s.target.q && tg.r === s.target.r;
+              this.scene.fx.spawn("smallExplosion", { x: p.x, y: p.y, size: big ? 0.8 : s.tiles.length > 2 ? 0.3 : 0.42 });
               this.scene.particles.ring(p.x, p.y, "#ffc23d", 120, 0.3, 4);
-              this.scene.particles.debris(p.x, p.y, 8, DEBRIS);
-              const tile = this.scene.tiles.get(`${s.target.q},${s.target.r}`);
+              this.scene.particles.debris(p.x, p.y, 6, DEBRIS);
+              const tile = this.scene.tiles.get(`${tg.q},${tg.r}`);
               if (tile) tile.flash = 0.9;
-              sfx.explosion();
-              this.juice.shake(0.3);
             }
+            sfx.explosion(s.move === "siege");
+            this.juice.shake(s.move === "siege" ? 0.6 : 0.3);
+          }
         }
       },
     });
+  }
+
+  /** A beam (Railshot, Harpoon) or a crackle of static (Jam, Disrupt, Spot, placements). */
+  private beam(m: MechVis, target: Hex, color: string, zap: boolean): void {
+    const B = this.feet(target);
+    const sx = m.x + (m.flip ? -8 : 8), sy = m.y - 16;
+    let t = 0;
+    const D = zap ? 0.25 : 0.3;
+    this.scene.transients.push({
+      update: (dt) => (t += dt) < D,
+      draw: (ctx) => {
+        const fade = 1 - t / D;
+        const n = Math.max(4, Math.round(Math.hypot(B.x - sx, B.y - 6 - sy) / 2));
+        for (let i = 0; i <= n; i++) {
+          const k = i / n;
+          let x = sx + (B.x - sx) * k, y = sy + (B.y - 6 - sy) * k;
+          if (zap) {
+            x += (Math.random() - 0.5) * 4;
+            y += (Math.random() - 0.5) * 4;
+          }
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = i % 3 ? color : "#ffffff";
+          ctx.fillRect(Math.round(x), Math.round(y), zap ? 1 : 2, zap ? 1 : 2);
+          if (!zap) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+          }
+        }
+        ctx.globalAlpha = 1;
+      },
+    });
+    this.scene.particles.sparks(B.x, B.y - 6, 8, color, 90);
+    if (!zap) this.juice.shake(0.2);
   }
 
   private missile(m: MechVis, target: Hex, flight: number): void {
@@ -394,7 +648,7 @@ export class ResolutionPlayer {
     scene.transients.push(tr);
   }
 
-  private swipeArc(m: MechVis, dir: number): void {
+  private swipeArc(m: MechVis, dir: number, spread = 1.25): void {
     const scene = this.scene;
     const c = this.feet(step(scene.screenToHex(m.x, m.y - 2), dir));
     const ang = Math.atan2(c.y - m.y, c.x - m.x);
@@ -410,7 +664,7 @@ export class ResolutionPlayer {
       draw: (ctx) => {
         const k = ease.outCubic(Math.min(1, t / 0.12));
         const fade = t > 0.12 ? 1 - (t - 0.12) / (D - 0.12) : 1;
-        const a0 = ang + from * 1.25, a1 = ang - from * 1.25;
+        const a0 = ang + from * spread, a1 = ang - from * spread;
         const head = a0 + (a1 - a0) * k;
         for (let s = 0; s <= 40; s++) {
           const u = s / 40;
@@ -432,7 +686,7 @@ export class ResolutionPlayer {
   }
 
   private hitBeat(e: Extract<GameEvent, { t: "hits" }>): void {
-    const max = Math.max(...e.hits.map((h) => h.amount));
+    const max = Math.max(0, ...e.hits.map((h) => h.amount));
     const lethal = e.hits.some((h) => h.hp <= 0);
     this.beats.push({
       dur: 0.55,
@@ -447,10 +701,18 @@ export class ResolutionPlayer {
           kx += dx / len;
           ky += dy / len;
           m.hp = h.hp;
+          if (h.note === "miss") {
+            this.label(m.x, m.y - 34, "MISS", "#8fdcff");
+            continue;
+          }
           m.flash = 1.2;
           m.jitter = 0.25;
           if (m.pose !== "brace") this.scene.setPose(h.target, "hit", 0.4);
+          if (h.note === "plating") m.status.plating = Math.max(0, m.status.plating - 1);
+          if (h.amount > 0) m.status.marked = false;
           this.damageNumber(m.x, m.y - 30, h.amount, h.braced);
+          const tag = h.note === "shield" ? "SHIELD" : h.note === "plating" ? "PLATED" : h.note === "retaliate" ? "RETALIATE" : h.note === "self" ? "" : "";
+          if (tag) this.label(m.x, m.y - 44, tag, "#9fe8ff");
           if (h.amount > 0) {
             this.scene.fx.spawn("hitSpark", { x: Math.round(m.x), y: Math.round(m.y - 2), flip: dx < 0, height: 12 });
             this.scene.particles.sparks(m.x, m.y - 14, 10 + h.amount * 8, this.color(h.src), 130, Math.atan2(dy, dx), 1.6);
@@ -473,6 +735,7 @@ export class ResolutionPlayer {
 
   private pushBeat(e: Extract<GameEvent, { t: "push" }>): void {
     const hasFall = e.fell.length > 0;
+    const thrown = new Set(e.throws ?? []);
     this.beats.push({
       dur: hasFall ? 1.0 : 0.3,
       start: () => {
@@ -490,7 +753,11 @@ export class ResolutionPlayer {
       update: (k) => {
         const t = k * (hasFall ? 1.0 : 0.3);
         const slide = Math.min(1, t / 0.18);
-        for (const mv of e.moves) this.lerp(mv.id, mv.from, mv.to, ease.outCubic(slide));
+        for (const mv of e.moves) {
+          this.lerp(mv.id, mv.from, mv.to, thrown.has(mv.id) ? slide : ease.outCubic(slide));
+          const m = this.mech(mv.id);
+          if (m && thrown.has(mv.id)) m.z = Math.sin(slide * Math.PI) * 18;
+        }
         for (const b of e.blocked) this.lerp(b.id, b.from, b.toward, slide < 0.5 ? slide * 0.7 : (1 - slide) * 0.7);
         for (const f of e.fell) {
           const m = this.mech(f.id);
@@ -603,6 +870,10 @@ export class ResolutionPlayer {
               tile.fall = 0;
               tile.state = "gone";
             }
+            const tv = this.scene.terrain.get(key(h));
+            if (tv) tv.fall = 0;
+            const ob = this.scene.objects.get(key(h));
+            if (ob) ob.fall = 0;
             const p = this.scene.hexToScreen(h);
             this.scene.particles.debris(p.x, p.y, 4, Math.random() < 0.5 ? HAZ : DEBRIS, p.y + 10, 30);
             if (i % 5 === 0) this.scene.particles.smoke(p.x, p.y + 4, 2, "#2a2438", 8);
@@ -631,6 +902,8 @@ export class ResolutionPlayer {
     });
   }
 }
+
+const C_DIM = "#8a83a8";
 
 function dirOf(a: Hex, b: Hex): number {
   const dq = b.q - a.q, dr = b.r - a.r;

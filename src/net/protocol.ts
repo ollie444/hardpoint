@@ -1,4 +1,4 @@
-import type { GameMode, MatchState, Plan, Resolution } from "../engine";
+import type { GameMode, Loadout, MatchState, Plan, PlanningMove, Resolution } from "../engine";
 import type { Difficulty } from "../ai/ai";
 
 export const PILOT_COLORS = ["#ff4d3d", "#33c4ff", "#ffd23d", "#5bff8a", "#d15cff", "#ff8c2e"] as const;
@@ -15,6 +15,12 @@ export interface Seat {
   /** A human seat that the AI is flying because its pilot dropped. */
   autopilot: boolean;
   avatar?: string;
+  /** What they fly in a card match: "basic" (a stock frame and the basic deck), a prebuilt id, or "garage". */
+  build: string;
+  /** Open Garage: the mech they brought (checked by the server against the lobby's caps). */
+  loadout?: Loadout;
+  /** A career name for the mech, shown in the info panel. */
+  mechName?: string;
 }
 
 export interface Settings {
@@ -22,6 +28,12 @@ export interface Settings {
   difficulty: Difficulty;
   /** Decks ("cards") or every move every round ("classic"). */
   mode: GameMode;
+  /** A venue id, or "random". */
+  venue: string;
+  /** "standard": pick a prebuilt or a stock frame. "open": bring your own career mech, within the caps. */
+  garage: "standard" | "open";
+  /** Open Garage: the highest frame Mk allowed. */
+  mkCap: number;
 }
 
 export interface RoomView {
@@ -48,6 +60,12 @@ export type ClientMsg =
   | { type: "color"; color: number }
   | { type: "start" }
   | { type: "plan"; plan: Plan }
+  /** Instants and their follow-ups (Recalibrate's order, Stash's picks), applied at once during planning. */
+  | { type: "planning"; move: PlanningMove }
+  /** Standard lobby: what to fly ("basic" or a prebuilt id). The host can set a bot's with `id`. */
+  | { type: "build"; build: string; id?: string }
+  /** Open Garage: the mech you bring. */
+  | { type: "loadout"; loadout: Loadout; name?: string }
   | { type: "unlock" }
   | { type: "animDone"; seq: number }
   | { type: "rematch" }

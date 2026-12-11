@@ -1,0 +1,1162 @@
+// The career screens: save slots, the hangar, the shop, the makers, the fight board with scouting, and the results.
+// Drawn immediate-mode on the match canvas; every rule lives in src/career, this file only shows it and calls it.
+
+import {
+  type Career,
+  type Fight,
+  type Rewards,
+  type OwnedModule,
+  type Tally,
+  LEAGUES,
+  SAVE_SLOTS,
+  saveKey,
+  newCareer,
+  load,
+  serialize,
+  exportCode,
+  importCode,
+  summary,
+  standing,
+  frameOf,
+  moduleOf,
+  fittedIn,
+  loadoutOf,
+  energyUsed,
+  energyOf,
+  allowedFor,
+  equip,
+  setCopies,
+  deckIssue,
+  setActive,
+  myThreat,
+  fightThreat,
+  shopModules,
+  shopFrames,
+  buyModule,
+  buyFrame,
+  upgradeModule,
+  upgradeCost,
+  sellModule,
+  sellPrice,
+  upgradeFrame,
+  frameUpgradeCost,
+  repair,
+  renameFrame,
+  sponsorOffers,
+  acceptSponsor,
+  dropSponsor,
+  contractText,
+  fightProblem,
+  startFight,
+  finishFight,
+  takeSalvage,
+  forfeit,
+  placeOf,
+  fightSetup,
+  nextLeague,
+} from "../career/career";
+import {
+  type CardId,
+  type MatchState,
+  type Resolution,
+  type MakerId,
+  CARDS,
+  FRAMES,
+  MODULES,
+  MAKERS,
+  MAKER_ORDER,
+  STANDING_NAMES,
+  STANDING_REP,
+  STANDING_ORDER,
+  MK_NAMES,
+  VENUES,
+  cardRules,
+  hexesWithin,
+  radiusFor,
+  key,
+  kitOf,
+  kitStructure,
+  cardLevel,
+  hardpointType,
+  moduleCards,
+  moduleEnergy,
+  MAX_DECK,
+  MAX_COPIES,
+} from "../engine";
+import type { RoomSetup } from "../net/room";
+import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
+import type { View, Rect } from "./view";
+import { inRect } from "./view";
+import { type UI, C, drawIcon } from "./ui";
+import { drawText, measure, wrap } from "./gfx/font";
+import { mechSprite } from "./scene";
+import { drawLogo, iconOf, TYPE_COLORS, typeOf } from "./cardart";
+import { load as loadRaw, save as saveRaw } from "./store";
+import { sfx } from "./audio";
+
+export interface CareerHost {
+  view: View;
+  ui: UI;
+  time(): number;
+  playerId: string;
+  defaultName: string;
+  editText(r: Rect, initial: string, max: number, done: (v: string) => void, placeholder?: string): void;
+  /** Run a fight in a local room; the hooks see every round. */
+  fight(setup: RoomSetup, pilot: string, hooks: { onPlanning(m: MatchState): void; onResolved(r: Resolution): void }): void;
+  exit(): void;
+}
+
+type Page = "slots" | "new" | "hub" | "results";
+type Tab = "hangar" | "shop" | "makers" | "fights" | "log";
+
+const TABS: [Tab, string][] = [
+  ["hangar", "HANGAR"],
+  ["shop", "SHOP"],
+  ["makers", "MAKERS"],
+  ["fights", "FIGHTS"],
+  ["log", "RECORD"],
+];
+
+const SLOT_LABEL: Record<string, string> = { head: "HEAD", chassis: "CHASSIS", back: "BACK", armL: "ARM L", armR: "ARM R", legs: "LEGS", generic: "GENERIC" };
+const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
+const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
+const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
+const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
+const makerColor = (m: string): string => (m in MAKERS ? MAKERS[m as Exclude<MakerId, "basic">].colors[0] : C.dim);
+
+export class CareerUI {
+  page: Page = "slots";
+  tab: Tab = "hangar";
+  career: Career | null = null;
+  slot = 1;
+  private toastText = "";
+  private toastAt = -10;
+  private confirm = "";
+  private newName = "";
+  private newColor = 0;
+  /** Hangar: the hardpoint being fitted. */
+  private fitting: number | null = null;
+  /** Shop: which shelf. */
+  private shelf: string = "parts";
+  /** Fight board: the fight being scouted. */
+  private scout: number | null = null;
+  private rewards: Rewards | null = null;
+  private salvaged = false;
+  private resumeAsk = false;
+  private detail: string[] = [];
+  private bad: Record<number, boolean> = {};
+
+  constructor(private h: CareerHost) {}
+
+  // ------------------------------------------------------------------------------------------ saves
+
+  private read(slot: number): Career | null {
+    const raw = loadRaw(saveKey(slot));
+    if (!raw) return null;
+    try {
+      const c = load(raw);
+      c.slot = slot;
+      this.bad[slot] = false;
+      return c;
+    } catch {
+      // never overwrite a save we can't read: keep it aside
+      if (!loadRaw(`${saveKey(slot)}.bad`)) saveRaw(`${saveKey(slot)}.bad`, raw);
+      this.bad[slot] = true;
+      return null;
+    }
+  }
+
+  persist(): void {
+    if (this.career) saveRaw(saveKey(this.career.slot), serialize(this.career));
+  }
+
+  open(): void {
+    this.page = "slots";
+    this.confirm = "";
+  }
+
+  private enter(c: Career): void {
+    this.career = c;
+    this.slot = c.slot;
+    this.page = "hub";
+    this.tab = c.pending ? "fights" : "hangar";
+    this.fitting = null;
+    this.scout = null;
+    this.resumeAsk = !!c.pending;
+    // a fight that ended while the tab was closed: settle it now
+    if (c.pending?.outcome) this.settle();
+  }
+
+  private toast(text: string): void {
+    this.toastText = text.toUpperCase();
+    this.toastAt = this.h.time();
+  }
+
+  /** Run a career action: an error becomes a toast, success saves. */
+  private act(fn: () => string | null | void): boolean {
+    const err = fn();
+    if (typeof err === "string") {
+      this.toast(err);
+      sfx.clank();
+      return false;
+    }
+    this.persist();
+    return true;
+  }
+
+  // ------------------------------------------------------------------------------------------ fights
+
+  private begin(id: number): void {
+    const c = this.career!;
+    const f = startFight(c, id, (Math.random() * 2 ** 32) >>> 0);
+    if (typeof f === "string") return this.toast(f);
+    const l = loadoutOf(c);
+    const hp = kitStructure(kitOf(l), l.damaged ?? 0);
+    c.pending!.you = this.h.playerId;
+    c.pending!.tally = { ringouts: 0, destroyed: 0, minHp: hp, startHp: hp, rounds: 0, played: [] };
+    c.pending!.elims = [];
+    this.persist();
+    this.launch();
+  }
+
+  /** Into the arena: a new fight, or the saved one from the start of its round. */
+  private launch(): void {
+    const c = this.career!;
+    const p = c.pending!;
+    p.you = this.h.playerId;
+    this.resumeAsk = false;
+    this.scout = null;
+    this.h.fight(fightSetup(c, p) as RoomSetup, c.pilot, {
+      onPlanning: (m) => {
+        if (c.pending !== p) return;
+        p.match = structuredClone(m);
+        const me = m.mechs.find((x) => x.id === p.you);
+        if (me && p.tally) p.tally.minHp = Math.min(p.tally.minHp, me.hp);
+        this.persist();
+      },
+      onResolved: (r) => {
+        if (c.pending !== p || !p.tally) return;
+        const t: Tally = p.tally;
+        for (const e of r.events) {
+          if (e.t !== "elim") continue;
+          (p.elims ??= []).push(e.elims.map((x) => x.id));
+          for (const x of e.elims) {
+            if (x.id === p.you) continue;
+            if (x.cause === "ringout") t.ringouts++;
+            else t.destroyed++;
+          }
+        }
+        const me = r.after.mechs.find((x) => x.id === p.you);
+        t.rounds = r.before.round;
+        if (me) {
+          t.minHp = Math.min(t.minHp, Math.max(0, me.hp));
+          t.played = me.played.map((x) => x.card);
+        }
+        if (r.after.over) {
+          p.outcome = { winner: r.after.winner, draw: r.after.draw };
+          p.match = undefined;
+        }
+        this.persist();
+      },
+    });
+  }
+
+  /** The match is over and its replay has played: take the rewards. */
+  matchOver(): void {
+    if (this.career?.pending?.outcome) this.settle();
+    else this.page = "hub";
+  }
+
+  /** Back from a fight before it ended: it stays saved, ready to resume. */
+  leftFight(): void {
+    this.page = "hub";
+    this.tab = "fights";
+    this.resumeAsk = !!this.career?.pending;
+  }
+
+  private settle(): void {
+    const c = this.career!;
+    const p = c.pending!;
+    const place = placeOf(p);
+    const r = finishFight(c, place, p.tally ?? { ringouts: 0, destroyed: 0, minHp: 0, startHp: 1, rounds: 0, played: [] });
+    this.persist();
+    if (!r) return;
+    this.rewards = r;
+    this.salvaged = r.salvage.length === 0;
+    this.page = "results";
+    this.resumeAsk = false;
+    if (r.won) sfx.win();
+  }
+
+  // ------------------------------------------------------------------------------------------ drawing
+
+  draw(): void {
+    const { W, H } = this.h.view.layout, ctx = this.h.view.ctx;
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.detail = [];
+    if (this.page === "slots") this.drawSlots();
+    else if (this.page === "new") this.drawNew();
+    else if (this.page === "results") this.drawResults();
+    else this.drawHub();
+    this.drawToast();
+  }
+
+  private get ctx(): CanvasRenderingContext2D {
+    return this.h.view.ctx;
+  }
+
+  private get ui(): UI {
+    return this.h.ui;
+  }
+
+  private drawToast(): void {
+    const age = this.h.time() - this.toastAt;
+    if (age > 2.6 || !this.toastText) return;
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    const w = Math.min(W - 20, measure(this.toastText, "mini") + 20);
+    const y = H - 26;
+    ctx.globalAlpha = Math.min(1, (2.6 - age) * 3);
+    this.ui.panel({ x: Math.round(W / 2 - w / 2), y, w, h: 14 }, C.hazard, C.ink);
+    drawText(ctx, this.toastText, W / 2, y + 5, "#ffffff", { font: "mini", align: "center" });
+    ctx.globalAlpha = 1;
+  }
+
+  private header(title: string): void {
+    const { W } = this.h.view.layout, ctx = this.ctx;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, 16);
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(0, 16, W, 1);
+    drawText(ctx, title, 6, 4, "#ffffff");
+  }
+
+  /** A row that lights up under the pointer; true when clicked. */
+  private row(r: Rect, selected = false, accent?: string): boolean {
+    const ctx = this.ctx;
+    const hover = this.ui.hover(r);
+    ctx.fillStyle = selected ? "#2a2450" : hover ? C.panel2 : C.panel;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (accent) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(r.x, r.y, 2, r.h);
+    }
+    if (hover) this.ui.hot = true;
+    const hit = this.ui.clicked(r);
+    if (hit) sfx.click();
+    return hit;
+  }
+
+  private bar(x: number, y: number, w: number, frac: number, color: string, h = 3): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = "#221e33";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, frac))), h);
+  }
+
+  private pips(x: number, y: number, n: number, of: number, color: string): void {
+    for (let i = 0; i < of; i++) {
+      this.ctx.fillStyle = i < n ? color : "#2a2638";
+      this.ctx.fillRect(x + i * 4, y, 3, 3);
+    }
+  }
+
+  /** The text box for whatever the pointer is over. */
+  private drawDetail(r: Rect): void {
+    if (!this.detail.length) return;
+    const ctx = this.ctx;
+    this.ui.panel(r, undefined, "#100e1e");
+    let y = r.y + 4;
+    for (const para of this.detail) {
+      for (const line of wrap(para, r.w - 10, "mini")) {
+        if (y > r.y + r.h - 8) return;
+        drawText(ctx, line, r.x + 5, y, y === r.y + 4 ? "#ffffff" : C.dim, { font: "mini" });
+        y += 7;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ slots
+
+  private drawSlots(): void {
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    this.header("CAREER // SAVE SLOTS");
+    const bw = Math.min(360, W - 16), x = Math.round(W / 2 - bw / 2);
+    let y = 30;
+    drawText(ctx, "SIGN WITH THE CRUCIBLE CIRCUIT. BUILD A MECH. WIN THE TITLE.", W / 2, y, C.dim, { font: "mini", align: "center" });
+    y += 14;
+    for (let s = 1; s <= SAVE_SLOTS; s++) {
+      const c = this.read(s);
+      const r: Rect = { x, y, w: bw, h: 44 };
+      this.ui.panel(r, c ? PILOT_COLORS[c.color] : undefined);
+      drawText(ctx, `SLOT ${s}`, x + 8, y + 5, C.faint, { font: "mini" });
+      if (c) {
+        drawText(ctx, c.pilot, x + 8, y + 13, "#ffffff");
+        drawText(ctx, `${LEAGUES[c.league].name}${c.champion ? "  CHAMPION" : ""}  ${c.fame} FAME  ${c.credits} CR  ${c.stats.wins}-${c.stats.losses}`, x + 8, y + 24, C.dim, { font: "mini" });
+        if (c.pending) drawText(ctx, "FIGHT IN PROGRESS", x + 8, y + 32, C.hazard, { font: "mini" });
+      } else drawText(ctx, this.bad[s] ? "DAMAGED SAVE (KEPT ASIDE)" : "EMPTY", x + 8, y + 15, this.bad[s] ? C.hazard : C.dim);
+      const by = y + 26, bh = 13;
+      let bx = x + bw - 6;
+      const btn = (label: string, w: number, o: { color?: string; selected?: boolean } = {}): boolean => {
+        bx -= w + 4;
+        return this.ui.button({ x: bx + 4, y: by, w, h: bh }, label, { font: "mini", ...o });
+      };
+      if (c) {
+        if (btn("PLAY", 44, { color: C.gold, selected: true })) this.enter(c);
+        if (btn("EXPORT", 44)) this.exportSave(c, r);
+        const key = `del${s}`;
+        if (btn(this.confirm === key ? "SURE?" : "DELETE", 44, { color: C.hazard })) {
+          if (this.confirm === key) {
+            saveRaw(saveKey(s), "");
+            this.confirm = "";
+            this.toast(`slot ${s} cleared`);
+          } else this.confirm = key;
+        }
+      } else {
+        if (btn("NEW", 44, { color: C.gold, selected: true })) {
+          this.slot = s;
+          this.newName = this.h.defaultName;
+          this.newColor = 0;
+          this.page = "new";
+        }
+        if (btn("IMPORT", 44))
+          this.h.editText({ x: r.x + 6, y: r.y + 12, w: r.w - 12, h: 14 }, "", 200_000, (v) => {
+            if (!v) return;
+            try {
+              const imp = importCode(v, s);
+              saveRaw(saveKey(s), serialize(imp));
+              this.toast(`imported ${imp.pilot} into slot ${s}`);
+            } catch (e) {
+              this.toast(String((e as Error).message ?? e));
+            }
+          }, "PASTE A SAVE CODE");
+      }
+      y += 50;
+    }
+    drawText(ctx, "SAVES LIVE IN THIS BROWSER. EXPORT ONE TO BACK IT UP OR MOVE IT TO ANOTHER DEVICE.", W / 2, y + 2, C.faint, { font: "mini", align: "center" });
+    if (this.ui.button({ x: Math.round(W / 2 - 40), y: Math.min(H - 22, y + 14), w: 80, h: 16 }, "BACK", { font: "mini" })) this.h.exit();
+  }
+
+  private exportSave(c: Career, r: Rect): void {
+    const code = exportCode(c);
+    const done = () => this.toast("save code copied to the clipboard");
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, () => this.h.editText({ x: r.x + 6, y: r.y + 12, w: r.w - 12, h: 14 }, code, 200_000, () => {}));
+    else this.h.editText({ x: r.x + 6, y: r.y + 12, w: r.w - 12, h: 14 }, code, 200_000, () => {});
+  }
+
+  private drawNew(): void {
+    const { W } = this.h.view.layout, ctx = this.ctx;
+    this.header(`CAREER // NEW PILOT (SLOT ${this.slot})`);
+    const bw = Math.min(240, W - 20), x = Math.round(W / 2 - bw / 2);
+    let y = 40;
+    drawText(ctx, "CALLSIGN", x, y, C.dim, { font: "mini" });
+    y += 8;
+    const nameRect = { x, y, w: bw, h: 16 };
+    this.ui.panel(nameRect, undefined, C.ink);
+    drawText(ctx, this.newName, x + 6, y + 5, "#ffffff");
+    drawText(ctx, "EDIT", x + bw - 6, y + 6, C.faint, { font: "mini", align: "right" });
+    if (this.ui.hover(nameRect)) this.ui.hot = true;
+    if (this.ui.clicked(nameRect))
+      this.h.editText(nameRect, this.newName, 12, (v) => (this.newName = v.toUpperCase().replace(/[^A-Z0-9 \-!?.]/g, "").trim().slice(0, 12) || this.newName));
+    y += 26;
+    drawText(ctx, "PAINT", x, y, C.dim, { font: "mini" });
+    y += 8;
+    const sw = Math.floor((bw - 5 * 4) / 6);
+    PILOT_COLORS.forEach((col, i) => {
+      const r = { x: x + i * (sw + 4), y, w: sw, h: 16 };
+      if (this.ui.button(r, "", { color: col, selected: this.newColor === i })) this.newColor = i;
+      this.ctx.fillStyle = col;
+      this.ctx.fillRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
+    });
+    y += 22;
+    drawText(ctx, COLOR_NAMES[this.newColor], x, y, PILOT_COLORS[this.newColor], { font: "mini" });
+    const spr = mechSprite(this.newColor, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", "journeyman");
+    ctx.drawImage(spr.n, Math.round(W / 2 - spr.buf.w), y + 6, spr.buf.w * 2, spr.buf.h * 2);
+    y += spr.buf.h * 2 + 12;
+    const lines = [
+      "YOU START IN A STOCK JOURNEYMAN WITH THE BASIC DECK AND 100 CR.",
+      "WIN FIGHTS FOR CREDITS AND FAME. BUY PARTS FROM THE MAKERS; THEIR CARDS GO IN YOUR DECK.",
+      "LOSSES COST FAME AND LEAVE A REPAIR BILL. REACH THE FAME MARK TO FIGHT FOR THE LEAGUE TITLE.",
+    ];
+    for (const l of lines) for (const w of wrap(l, bw, "mini")) (drawText(ctx, w, x, y, C.dim, { font: "mini" }), (y += 7));
+    y += 6;
+    if (this.ui.button({ x, y, w: bw, h: 18 }, "SIGN THE CONTRACT", { color: C.gold, selected: true })) {
+      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor);
+      this.career = c;
+      this.persist();
+      this.enter(c);
+    }
+    if (this.ui.button({ x, y: y + 24, w: bw, h: 14 }, "BACK", { font: "mini", quiet: true })) this.page = "slots";
+  }
+
+  // ------------------------------------------------------------------------------------------ the hub
+
+  private drawHub(): void {
+    const c = this.career!;
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    const portrait = this.h.view.layout.portrait;
+    this.header(portrait ? c.pilot : `CAREER // ${c.pilot}`);
+    // money and fame, right-aligned
+    const L = LEAGUES[c.league];
+    let rx = W - 6;
+    const cr = `${c.credits} CR`;
+    drawText(ctx, cr, rx, 4, C.gold, { align: "right" });
+    rx -= measure(cr) + 10;
+    const fameW = portrait ? 50 : 70;
+    this.bar(rx - fameW, 10, fameW, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
+    drawText(ctx, `FAME ${c.fame}/${L.mark}`, rx, 3, "#e8b8ff", { font: "mini", align: "right" });
+    if (!portrait) drawText(ctx, `${L.name}${c.champion ? " CHAMPION" : ""}`, rx - fameW - 10, 4, C.dim, { align: "right" });
+    // tabs
+    const tw = Math.floor((W - 12 - (portrait ? 0 : 74)) / TABS.length);
+    TABS.forEach(([id, label], i) => {
+      const r = { x: 6 + i * tw, y: 20, w: tw - 3, h: 14 };
+      if (this.ui.button(r, label, { font: "mini", selected: this.tab === id, color: id === "fights" && c.pending ? C.hazard : undefined })) {
+        this.tab = id;
+        this.fitting = null;
+        this.scout = null;
+      }
+    });
+    const exitR = portrait ? { x: W - 40, y: H - 18, w: 36, h: 14 } : { x: W - 72, y: 20, w: 66, h: 14 };
+    if (this.ui.button(exitR, portrait ? "EXIT" : "SAVE AND EXIT", { font: "mini", quiet: true })) {
+      this.persist();
+      this.page = "slots";
+      this.career = null;
+      return;
+    }
+    const area: Rect = { x: 6, y: 40, w: W - 12, h: H - 44 - (portrait ? 20 : 0) };
+    if (this.tab === "hangar") this.drawHangar(area);
+    else if (this.tab === "shop") this.drawShop(area);
+    else if (this.tab === "makers") this.drawMakers(area);
+    else if (this.tab === "fights") this.drawFights(area);
+    else this.drawRecord(area);
+    if (this.resumeAsk && c.pending) this.drawResume();
+  }
+
+  private drawResume(): void {
+    const c = this.career!;
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 17, W, H);
+    ctx.globalAlpha = 1;
+    const w = Math.min(260, W - 20), h = 86;
+    const P = { x: Math.round(W / 2 - w / 2), y: Math.round(H / 2 - h / 2), w, h };
+    this.ui.panel(P, C.hazard, "#100e1e");
+    const f = c.pending!.fight;
+    drawText(ctx, "FIGHT IN PROGRESS", P.x + w / 2, P.y + 8, C.hazard, { align: "center" });
+    drawText(ctx, `${KIND_LABEL[f.kind]} AT ${VENUES[f.venue]?.name ?? f.venue}`, P.x + w / 2, P.y + 20, "#ffffff", { font: "mini", align: "center" });
+    const round = c.pending!.match?.round;
+    drawText(ctx, round ? `SAVED AT THE START OF ROUND ${round}` : "NOT STARTED YET", P.x + w / 2, P.y + 29, C.dim, { font: "mini", align: "center" });
+    drawText(ctx, "WALKING AWAY COUNTS AS A LOSS.", P.x + w / 2, P.y + 38, C.faint, { font: "mini", align: "center" });
+    const bw = Math.floor((w - 18) / 2);
+    if (this.ui.button({ x: P.x + 6, y: P.y + h - 26, w: bw, h: 18 }, "RESUME", { color: C.gold, selected: true })) this.launch();
+    const key = "forfeit";
+    if (this.ui.button({ x: P.x + 12 + bw, y: P.y + h - 26, w: bw, h: 18 }, this.confirm === key ? "SURE?" : "FORFEIT", { font: "mini", color: C.hazard })) {
+      if (this.confirm !== key) this.confirm = key;
+      else {
+        this.confirm = "";
+        const r = forfeit(c);
+        this.persist();
+        if (r) {
+          this.rewards = r;
+          this.salvaged = true;
+          this.page = "results";
+        }
+        this.resumeAsk = false;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ hangar
+
+  private drawHangar(A: Rect): void {
+    const c = this.career!;
+    const portrait = this.h.view.layout.portrait;
+    const f = frameOf(c)!;
+    const def = FRAMES[f.frame];
+    const colA: Rect = portrait ? { x: A.x, y: A.y, w: A.w, h: 92 } : { x: A.x, y: A.y, w: 140, h: A.h };
+    const slotsH = 18 + def.hardpoints.length * 14 + 14;
+    const restX = portrait ? A.x : colA.x + colA.w + 6;
+    const restW = portrait ? A.w : A.x + A.w - restX;
+    const colB: Rect = portrait ? { x: A.x, y: colA.y + colA.h + 4, w: A.w, h: slotsH } : { x: restX, y: A.y, w: Math.floor(restW * 0.46), h: A.h };
+    const colC: Rect = portrait ? { x: A.x, y: colB.y + colB.h + 4, w: A.w, h: A.y + A.h - (colB.y + colB.h + 4) } : { x: colB.x + colB.w + 6, y: A.y, w: restX + restW - (colB.x + colB.w + 6), h: A.h };
+    this.drawFrameCard(colA, f);
+    this.drawHardpoints(colB, f);
+    if (this.fitting !== null) this.drawPicker(colC, f, this.fitting);
+    else this.drawDeck(colC, f);
+  }
+
+  private drawFrameCard(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    const def = FRAMES[f.frame];
+    const portrait = this.h.view.layout.portrait;
+    this.ui.panel(P, makerColor(def.maker));
+    const spr = mechSprite(c.color, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", f.frame);
+    const s = portrait ? 2 : 3;
+    const sx = portrait ? P.x + 6 : Math.round(P.x + P.w / 2 - (spr.buf.w * s) / 2);
+    ctx.drawImage(spr.n, sx, P.y + 2, spr.buf.w * s, spr.buf.h * s);
+    let x = portrait ? sx + spr.buf.w * s + 8 : P.x + 8;
+    let y = portrait ? P.y + 6 : P.y + spr.buf.h * s + 4;
+    drawText(ctx, f.name, x, y, "#ffffff");
+    y += 10;
+    drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
+    drawLogo(ctx, def.maker, x + measure(`${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, "mini") + 4, y - 1);
+    y += 9;
+    const l = loadoutOf(c, f.uid);
+    const full = kitStructure(kitOf({ ...l, damaged: 0 }));
+    const hp = kitStructure(kitOf(l), l.damaged ?? 0);
+    drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
+    this.pips(x + 42, y + 1, hp, full, f.bills ? C.hazard : "#5bff8a");
+    y += 8;
+    drawText(ctx, "ENERGY", x, y, C.faint, { font: "mini" });
+    this.pips(x + 42, y + 1, energyUsed(c, f), energyOf(f), "#33c4ff");
+    y += 9;
+    const tw = portrait ? P.x + P.w - x - 6 : P.w - 16;
+    for (const line of wrap(`${def.traitName}: ${def.traitText}`, tw, "mini").slice(0, 2)) {
+      drawText(ctx, line, x, y, "#e8b8ff", { font: "mini" });
+      y += 7;
+    }
+    if (f.bills) {
+      drawText(ctx, `DAMAGED: ${f.owed} CR OWED`, x, y, C.hazard, { font: "mini" });
+      y += 8;
+    }
+    // buttons
+    const bw = portrait ? 74 : P.w - 16;
+    let by = portrait ? P.y + P.h - 16 : P.y + P.h - 18;
+    const bx = portrait ? P.x + P.w - bw - 6 : P.x + 8;
+    const step = portrait ? 0 : -17;
+    const cost = frameUpgradeCost(f);
+    const place = (label: string, o: { color?: string; disabled?: boolean } = {}): boolean => {
+      const r = portrait ? { x: bx - (stack++) * (bw + 4), y: by, w: bw, h: 13 } : { x: bx, y: by, w: bw, h: 13 };
+      by += step;
+      return this.ui.button(r, label, { font: "mini", ...o });
+    };
+    let stack = 0;
+    if (cost !== null && place(`${MK_NAMES[f.mk + 1]}: ${cost} CR`, { color: "#33c4ff", disabled: c.credits < cost })) this.act(() => upgradeFrame(c, f.uid));
+    if (f.owed && place(`REPAIR: ${f.owed} CR`, { color: C.hazard, disabled: c.credits < f.owed })) this.act(() => repair(c, f.uid));
+    if (place("RENAME")) this.h.editText({ x: P.x + 4, y: P.y + 4, w: Math.min(P.w - 8, 140), h: 14 }, f.name, 14, (v) => this.act(() => renameFrame(c, f.uid, v.toUpperCase())));
+    if (c.frames.length > 1) {
+      const i = c.frames.indexOf(f);
+      if (place(`FRAME ${i + 1}/${c.frames.length} >`, { color: C.gold })) {
+        setActive(c, c.frames[(i + 1) % c.frames.length].uid);
+        this.fitting = null;
+        this.persist();
+      }
+    }
+  }
+
+  private drawHardpoints(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    const def = FRAMES[f.frame];
+    this.ui.panel(P, undefined, "#100e1e");
+    drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
+    drawText(ctx, `ENERGY ${energyUsed(c, f)}/${energyOf(f)}`, P.x + P.w - 6, P.y + 5, "#33c4ff", { font: "mini", align: "right" });
+    let y = P.y + 15;
+    def.hardpoints.forEach((hpType, i) => {
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
+      const m = moduleOf(c, f.slots[i]);
+      const md = m && MODULES[m.id];
+      if (this.row(r, this.fitting === i, md ? makerColor(md.maker) : undefined)) this.fitting = this.fitting === i ? null : i;
+      drawText(ctx, SLOT_LABEL[hpType], r.x + 5, r.y + 4, C.faint, { font: "mini" });
+      if (md && m) {
+        drawLogo(ctx, md.maker, r.x + 42, r.y + 2);
+        drawText(ctx, md.name.toUpperCase(), r.x + 52, r.y + 3, "#ffffff", { font: "mini" });
+        drawText(ctx, `${m.mk >= 2 ? "MK II " : ""}${moduleEnergy(md, m.mk)}E`, r.x + r.w - 4, r.y + 4, C.dim, { font: "mini", align: "right" });
+        if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk);
+      } else drawText(ctx, "EMPTY: CLICK TO FIT", r.x + 42, r.y + 4, C.faint, { font: "mini" });
+      y += 14;
+    });
+    const why = deckIssue(c);
+    if (why) drawText(ctx, why.toUpperCase(), P.x + 6, y + 2, C.hazard, { font: "mini" });
+    else if (this.fitting === null) drawText(ctx, "CLICK A HARDPOINT TO FIT A PART.", P.x + 6, y + 2, C.faint, { font: "mini" });
+    if (!this.h.view.layout.portrait) this.drawDetail({ x: P.x + 4, y: P.y + P.h - 60, w: P.w - 8, h: 56 });
+  }
+
+  private drawPicker(P: Rect, f: ReturnType<typeof frameOf> & object, slot: number): void {
+    const c = this.career!, ctx = this.ctx;
+    const hp = FRAMES[f.frame].hardpoints[slot];
+    const type = hardpointType(hp);
+    this.ui.panel(P, undefined, "#100e1e");
+    drawText(ctx, `FIT ${SLOT_LABEL[hp]}`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    if (this.ui.button({ x: P.x + P.w - 44, y: P.y + 3, w: 40, h: 11 }, "DONE", { font: "mini" })) {
+      this.fitting = null;
+      return;
+    }
+    let y = P.y + 18;
+    if (f.slots[slot] !== null) {
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
+      if (this.row(r, false, C.hazard)) this.act(() => equip(c, f.uid, slot, null));
+      drawText(ctx, "TAKE IT OUT", r.x + 6, r.y + 4, C.hazard, { font: "mini" });
+      y += 14;
+    }
+    const parts = c.modules.filter((m) => MODULES[m.id].slot === type && m.uid !== f.slots[slot]);
+    if (!parts.length) {
+      for (const l of wrap(`NO ${type.toUpperCase()} PARTS IN STORAGE. THE SHOP SELLS THEM.`, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.faint, { font: "mini" }), (y += 7));
+    }
+    const maxY = P.y + P.h - (this.h.view.layout.portrait ? 50 : 64);
+    for (const m of parts) {
+      if (y > maxY) break;
+      const md = MODULES[m.id];
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
+      const where = fittedIn(c, m.uid);
+      if (this.row(r, false, makerColor(md.maker))) {
+        if (this.act(() => equip(c, f.uid, slot, m.uid))) this.fitting = null;
+      }
+      drawLogo(ctx, md.maker, r.x + 5, r.y + 2);
+      drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 15, r.y + 3, "#ffffff", { font: "mini" });
+      drawText(ctx, where ? `ON ${where.name.slice(0, 8)}  ${moduleEnergy(md, m.mk)}E` : `${moduleEnergy(md, m.mk)}E`, r.x + r.w - 4, r.y + 4, where ? C.gold : C.dim, { font: "mini", align: "right" });
+      if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk);
+      y += 14;
+    }
+    this.drawDetail({ x: P.x + 4, y: P.y + P.h - (this.h.view.layout.portrait ? 46 : 60), w: P.w - 8, h: this.h.view.layout.portrait ? 42 : 56 });
+  }
+
+  private drawDeck(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    this.ui.panel(P, undefined, "#100e1e");
+    const kit = kitOf(loadoutOf(c, f.uid));
+    const allowed = [...allowedFor(c, f.uid)].sort((a, b) => (CARDS[a].maker === "basic" ? 0 : 1) - (CARDS[b].maker === "basic" ? 0 : 1) || a.localeCompare(b));
+    const why = deckIssue(c, f.uid);
+    drawText(ctx, `DECK ${f.deck.length}/${MAX_DECK}`, P.x + 6, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
+    drawText(ctx, why ? why.toUpperCase() : "8-20 CARDS, UP TO 3 OF EACH", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
+    let y = P.y + 15;
+    const rh = this.h.view.layout.portrait ? 12 : 13;
+    const maxY = P.y + P.h - (this.h.view.layout.portrait ? 40 : 52);
+    for (const id of allowed) {
+      if (y > maxY) break;
+      const def = CARDS[id];
+      const n = f.deck.filter((x) => x === id).length;
+      const r = { x: P.x + 4, y, w: P.w - 8, h: rh - 1 };
+      const col = TYPE_COLORS[typeOf(id)].frame;
+      this.row(r, false, col);
+      if (this.ui.hover(r)) this.detail = [`${def.name}  ${def.ap[cardLevel(kit, id) >= 2 ? 1 : 0]} AP`, cardRules(id, cardLevel(kit, id))];
+      drawIcon(ctx, iconOf(id), r.x + 4, r.y + 1, col);
+      drawText(ctx, def.name, r.x + 16, r.y + 3, n ? "#ffffff" : C.dim, { font: "mini" });
+      const ap = def.ap[cardLevel(kit, id) >= 2 ? 1 : 0];
+      drawText(ctx, `${ap}AP`, r.x + r.w - 72, r.y + 3, C.faint, { font: "mini" });
+      this.pips(r.x + r.w - 52, r.y + 4, n, MAX_COPIES, C.gold);
+      if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 3 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
+      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 3 }, "+", { font: "mini", disabled: n >= MAX_COPIES || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
+      y += rh;
+    }
+    if (allowed.length <= 4) {
+      for (const l of wrap("FIT MODULES TO UNLOCK THEIR CARDS.", P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 3, C.faint, { font: "mini" }), (y += 7));
+    }
+    this.drawDetail({ x: P.x + 4, y: P.y + P.h - (this.h.view.layout.portrait ? 36 : 48), w: P.w - 8, h: this.h.view.layout.portrait ? 32 : 44 });
+  }
+
+  // ------------------------------------------------------------------------------------------ shop
+
+  private drawShop(A: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const portrait = this.h.view.layout.portrait;
+    const shelves: [string, string][] = [
+      ["parts", "YOUR PARTS"],
+      ["frames", "FRAMES"],
+      ...MAKER_ORDER.map((m): [string, string] => [m, MAKERS[m].short]),
+    ];
+    let main: Rect;
+    if (portrait) {
+      const w = Math.floor(A.w / 5);
+      shelves.forEach(([id, label], i) => {
+        const r = { x: A.x + (i % 5) * w, y: A.y + Math.floor(i / 5) * 15, w: w - 3, h: 13 };
+        if (this.ui.button(r, label.slice(0, 9), { font: "mini", selected: this.shelf === id, color: id in MAKERS ? makerColor(id) : undefined })) this.shelf = id;
+      });
+      main = { x: A.x, y: A.y + 32, w: A.w, h: A.h - 32 };
+    } else {
+      shelves.forEach(([id, label], i) => {
+        const r = { x: A.x, y: A.y + i * 16, w: 108, h: 14 };
+        if (this.row(r, this.shelf === id, id in MAKERS ? makerColor(id) : C.gold)) this.shelf = id;
+        if (id in MAKERS) {
+          drawLogo(ctx, id as MakerId, r.x + 5, r.y + 3);
+          drawText(ctx, label, r.x + 16, r.y + 5, this.shelf === id ? "#ffffff" : C.text, { font: "mini" });
+          const st = standing(c, id);
+          if (st !== "walkin") drawText(ctx, STANDING_NAMES[st].slice(0, 4), r.x + r.w - 4, r.y + 5, C.gold, { font: "mini", align: "right" });
+        } else drawText(ctx, label, r.x + 6, r.y + 5, this.shelf === id ? "#ffffff" : C.text, { font: "mini" });
+      });
+      main = { x: A.x + 114, y: A.y, w: A.w - 114, h: A.h };
+    }
+    const detailH = portrait ? 46 : 50;
+    const list: Rect = { x: main.x, y: main.y, w: main.w, h: main.h - detailH - 4 };
+    this.ui.panel(list, undefined, "#100e1e");
+    if (this.shelf === "parts") this.drawOwned(list);
+    else if (this.shelf === "frames") this.drawFrameShop(list);
+    else this.drawMakerShop(list, this.shelf);
+    this.drawDetail({ x: main.x, y: main.y + main.h - detailH, w: main.w, h: detailH });
+  }
+
+  private drawMakerShop(P: Rect, maker: string): void {
+    const c = this.career!, ctx = this.ctx;
+    const mk = MAKERS[maker as Exclude<MakerId, "basic">];
+    const st = standing(c, maker);
+    drawText(ctx, mk.name.toUpperCase(), P.x + 6, P.y + 5, mk.colors[1] === "#2b2b2b" ? mk.colors[0] : mk.colors[1], { font: "mini" });
+    drawText(ctx, `${STANDING_NAMES[st]}${maker !== "circuit" ? `  ${c.rep[maker] ?? 0} REP` : ""}`, P.x + P.w - 6, P.y + 5, C.gold, { font: "mini", align: "right" });
+    let y = P.y + 15;
+    const items = shopModules(c).filter((i) => MODULES[i.id].maker === maker);
+    for (const it of items) {
+      const md = MODULES[it.id];
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
+      this.row(r, false, it.locked ? C.faint : mk.colors[0]);
+      const owned = c.modules.filter((m) => m.id === it.id).length;
+      drawText(ctx, md.name.toUpperCase(), r.x + 6, r.y + 4, it.locked ? C.faint : "#ffffff", { font: "mini" });
+      drawText(ctx, `${md.slot.toUpperCase()} ${md.energy}E${owned ? `  OWNED ${owned}` : ""}`, r.x + Math.min(120, r.w * 0.45), r.y + 4, C.dim, { font: "mini" });
+      if (this.ui.hover(r)) this.detail = moduleDetail(it.id, 1, it.locked);
+      const bw = 58;
+      const br = { x: r.x + r.w - bw - 2, y: r.y + 1, w: bw, h: 11 };
+      if (it.locked) drawText(ctx, STANDING_NAMES[md.standing], br.x + bw, r.y + 4, C.faint, { font: "mini", align: "right" });
+      else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyModule(c, it.id));
+      y += 15;
+    }
+  }
+
+  private drawFrameShop(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    drawText(ctx, "FRAMES: SOLD BY THEIR MAKER TO PARTNERS", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    let y = P.y + 15;
+    for (const it of shopFrames(c)) {
+      const f = FRAMES[it.id];
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
+      this.row(r, false, it.locked ? C.faint : makerColor(f.maker));
+      drawLogo(ctx, f.maker, r.x + 5, r.y + 3);
+      drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 4, it.locked ? C.faint : "#ffffff", { font: "mini" });
+      drawText(ctx, `${f.structure} STR  ${f.energy} EN  ${f.size.toUpperCase()}`, r.x + Math.min(110, r.w * 0.42), r.y + 4, C.dim, { font: "mini" });
+      const owned = c.frames.some((x) => x.frame === it.id);
+      if (this.ui.hover(r)) this.detail = [`${f.name.toUpperCase()} (${MAKERS[f.maker].short})`, `${f.traitName}: ${f.traitText}`, `SLOTS: ${f.hardpoints.map((h) => SLOT_LABEL[h]).join(", ")}. STRUCTURE ${f.structure}, ENERGY ${f.energy} (UP TO ${f.energyCap}).`];
+      const br = { x: r.x + r.w - 60, y: r.y + 1, w: 58, h: 11 };
+      if (owned) drawText(ctx, "OWNED", br.x + 58, r.y + 4, C.gold, { font: "mini", align: "right" });
+      else if (it.locked) drawText(ctx, "PARTNER", br.x + 58, r.y + 4, C.faint, { font: "mini", align: "right" });
+      else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyFrame(c, it.id));
+      y += 15;
+    }
+  }
+
+  private drawOwned(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    drawText(ctx, `YOUR PARTS (${c.modules.length})`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    let y = P.y + 15;
+    if (!c.modules.length) {
+      drawText(ctx, "NOTHING YET. PICK A MAKER ON THE LEFT TO BROWSE THEIR PARTS.", P.x + 6, y + 2, C.faint, { font: "mini" });
+      return;
+    }
+    const maxY = P.y + P.h - 14;
+    for (const m of c.modules as OwnedModule[]) {
+      if (y > maxY) break;
+      const md = MODULES[m.id];
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
+      this.row(r, false, makerColor(md.maker));
+      drawLogo(ctx, md.maker, r.x + 5, r.y + 3);
+      drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 16, r.y + 4, "#ffffff", { font: "mini" });
+      const where = fittedIn(c, m.uid);
+      if (where && r.w > 260) drawText(ctx, `ON ${where.name}`, r.x + r.w - 130, r.y + 4, C.gold, { font: "mini", align: "right" });
+      if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk >= 2 ? 1 : 2, null, m.mk < 2);
+      const sell = sellPrice(m);
+      const key = `sell${m.uid}`;
+      if (this.ui.button({ x: r.x + r.w - 60, y: r.y + 1, w: 58, h: 11 }, this.confirm === key ? "SURE?" : `SELL ${sell}`, { font: "mini", color: C.hazard }))
+        if (this.confirm === key) {
+          this.confirm = "";
+          this.act(() => sellModule(c, m.uid));
+        } else this.confirm = key;
+      if (m.mk < 2) {
+        const cost = upgradeCost(c, m);
+        if (this.ui.button({ x: r.x + r.w - 124, y: r.y + 1, w: 62, h: 11 }, `MK II ${cost}`, { font: "mini", color: "#33c4ff", disabled: c.credits < cost })) this.act(() => upgradeModule(c, m.uid));
+      }
+      y += 15;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ makers
+
+  private drawMakers(A: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const portrait = this.h.view.layout.portrait;
+    const makers = MAKER_ORDER.filter((m) => m !== "circuit");
+    const rh = portrait ? 34 : 28;
+    let y = A.y;
+    const offers = sponsorOffers(c);
+    for (const m of makers) {
+      const mk = MAKERS[m];
+      const r = { x: A.x, y, w: A.w, h: rh - 3 };
+      this.ui.panel(r, mk.colors[0], c.sponsor === m ? "#22203d" : C.panel);
+      drawLogo(ctx, m, r.x + 6, r.y + 4, undefined, 2);
+      drawText(ctx, mk.name.toUpperCase(), r.x + 24, r.y + 4, "#ffffff", { font: "mini" });
+      drawText(ctx, `${mk.archetype.toUpperCase()}. ${mk.pitch.toUpperCase()}`, r.x + 24, r.y + 12, C.dim, { font: "mini" });
+      const st = standing(c, m);
+      const rep = c.rep[m] ?? 0;
+      const next = STANDING_ORDER.find((s) => STANDING_REP[s] > rep);
+      const prev = [...STANDING_ORDER].reverse().find((s) => STANDING_REP[s] <= rep) ?? "walkin";
+      const bx = portrait ? r.x + 24 : r.x + r.w - 180;
+      const by = portrait ? r.y + 21 : r.y + 6;
+      drawText(ctx, STANDING_NAMES[st], bx, by, st === "sponsor" ? C.gold : st === "walkin" ? C.dim : "#ffffff", { font: "mini" });
+      drawText(ctx, next ? `${rep}/${STANDING_REP[next]} REP` : `${rep} REP`, bx + 90, by, C.dim, { font: "mini", align: "right" });
+      this.bar(bx, by + 7, 90, next ? (rep - STANDING_REP[prev]) / (STANDING_REP[next] - STANDING_REP[prev]) : 1, mk.colors[0]);
+      const brx = r.x + r.w - 78;
+      if (c.sponsor === m) {
+        const key = "dropsponsor";
+        if (this.ui.button({ x: brx, y: r.y + (portrait ? 18 : 6), w: 72, h: 12 }, this.confirm === key ? "SURE? -100" : "DROP SPONSOR", { font: "mini", color: C.hazard })) {
+          if (this.confirm === key) {
+            this.confirm = "";
+            this.act(() => dropSponsor(c));
+          } else this.confirm = key;
+        }
+      } else if (offers.includes(m)) {
+        if (this.ui.button({ x: brx, y: r.y + (portrait ? 18 : 6), w: 72, h: 12 }, "SIGN SPONSOR", { font: "mini", color: C.gold, selected: true })) this.act(() => acceptSponsor(c, m));
+      }
+      if (this.ui.hover(r)) {
+        this.ui.hot = true;
+        const rival = mk.rival ? MAKERS[mk.rival as Exclude<MakerId, "basic">]?.short : null;
+        this.detail = [
+          `${mk.name.toUpperCase()}${rival ? `  (RIVAL: ${rival})` : ""}`,
+          "CUSTOMER (100 REP): MK II UPGRADES AND CONTRACTS. PARTNER (300): PARTNER PARTS, THEIR FRAME AND 10% OFF. SPONSOR (700): THEIR TOP PARTS AND A 50 CR STIPEND EACH FIGHT, BUT THEIR RIVAL GIVES YOU HALF REPUTATION.",
+        ];
+      }
+      y += rh;
+    }
+    const left = A.y + A.h - y;
+    if (left > 30) {
+      this.drawDetail({ x: A.x, y, w: A.w, h: Math.min(left, 50) });
+      if (!this.detail.length) {
+        const lines = ["REPUTATION: +20 PER PART BOUGHT, +30 PER UPGRADE, +5 PER FITTED PART EACH FIGHT (+10 ON A WIN), AND CONTRACTS ON THE FIGHT BOARD."];
+        let yy = y + 4;
+        for (const l of wrap(lines[0], A.w - 8, "mini")) (drawText(ctx, l, A.x + 4, yy, C.faint, { font: "mini" }), (yy += 7));
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ fight board
+
+  private drawFights(A: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    if (this.scout !== null) {
+      const f = c.board.find((x) => x.id === this.scout);
+      if (f) return this.drawScout(A, f);
+      this.scout = null;
+    }
+    const mine = myThreat(c);
+    const L = LEAGUES[c.league];
+    drawText(ctx, `${L.name}: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${L.fame} FAME. TITLE BOUT AT ${L.mark} FAME.`, A.x, A.y, C.dim, { font: "mini" });
+    let y = A.y + 10;
+    const portrait = this.h.view.layout.portrait;
+    const rh = portrait ? 36 : 30;
+    for (const f of c.board) {
+      const r = { x: A.x, y, w: A.w, h: rh - 3 };
+      if (this.row(r, false, KIND_COLOR[f.kind])) this.scout = f.id;
+      const pilots = f.rivals.length + 1;
+      drawText(ctx, `${KIND_LABEL[f.kind]}${f.kind === "brawl" ? ` (${pilots})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind]);
+      drawText(ctx, (VENUES[f.venue]?.name ?? f.venue).toUpperCase(), r.x + 6, r.y + 14, C.dim, { font: "mini" });
+      const names = f.rivals.map((x) => x.name).join(", ");
+      drawText(ctx, `VS ${names}`, portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 5, "#ffffff", { font: "mini" });
+      if (f.contract) drawText(ctx, `${MAKERS[f.contract.maker].short}: ${contractText(f.contract)} (+${f.contract.rep} REP)`, portrait ? r.x + 100 : r.x + 130, portrait ? r.y + 14 : r.y + 14, "#5bff8a", { font: "mini" });
+      // threat: theirs against yours
+      const th = fightThreat(f) / Math.max(1, f.rivals.length);
+      const tx = r.x + r.w - 76;
+      drawText(ctx, f.entry ? `${f.entry} CR` : "FREE", r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
+      const k = th / Math.max(1, mine);
+      const tcol = k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a";
+      drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", tx, r.y + 14, tcol, { font: "mini" });
+      this.bar(tx + 28, r.y + 15, 42, k / 2, tcol);
+      y += rh;
+    }
+    if (y < A.y + A.h - 10) drawText(ctx, "CLICK A FIGHT TO SCOUT IT. THREAT COMPARES EACH RIVAL'S STRUCTURE AND ENERGY TO YOURS.", A.x, y + 2, C.faint, { font: "mini" });
+  }
+
+  private drawScout(A: Rect, f: Fight): void {
+    const c = this.career!, ctx = this.ctx;
+    const portrait = this.h.view.layout.portrait;
+    const venue = VENUES[f.venue];
+    drawText(ctx, `${KIND_LABEL[f.kind]} AT ${(venue?.name ?? f.venue).toUpperCase()}`, A.x, A.y, KIND_COLOR[f.kind]);
+    let y = A.y + 10;
+    // the venue from above: plates, walls, pillars and holes
+    if (venue && !portrait) {
+      this.miniMap(A.x + A.w - 40, A.y - 2, f.venue, f.rivals.length + 1);
+    }
+    if (venue) for (const l of wrap(venue.blurb.toUpperCase(), A.w, "mini").slice(0, 2)) (drawText(ctx, l, A.x, y, C.dim, { font: "mini" }), (y += 7));
+    if (f.contract) {
+      drawText(ctx, `CONTRACT FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`, A.x, y, "#5bff8a", { font: "mini" });
+      y += 8;
+    }
+    if (!portrait) y = Math.max(y, A.y + 32);
+    y += 3;
+    // one card per rival
+    const n = f.rivals.length;
+    const cols = portrait ? 1 : Math.min(3, n);
+    const cw = Math.floor((A.w - (cols - 1) * 6) / cols);
+    const ch = portrait ? Math.min(92, Math.floor((A.y + A.h - y - 30) / n) - 4) : A.y + A.h - y - 30;
+    f.rivals.forEach((rv, i) => {
+      const P = { x: A.x + (i % cols) * (cw + 6), y: y + Math.floor(i / cols) * (ch + 4), w: cw, h: ch };
+      this.ui.panel(P, PILOT_COLORS[rv.color], "#100e1e");
+      const fr = FRAMES[rv.loadout.frame];
+      const spr = mechSprite(rv.color, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", rv.loadout.frame);
+      ctx.drawImage(spr.n, P.x + 4, P.y + 2);
+      const tx = P.x + spr.buf.w + 6;
+      drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
+      drawText(ctx, rv.mechName ?? "", tx, P.y + 15, C.dim, { font: "mini" });
+      drawText(ctx, `${fr.name.toUpperCase()} ${MK_NAMES[rv.loadout.mk]}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
+      const kit = kitOf(rv.loadout);
+      const hp = kitStructure(kit);
+      this.pips(tx, P.y + 31, hp, hp, PILOT_COLORS[rv.color]);
+      let yy = P.y + Math.max(spr.buf.h, 38);
+      for (const e of rv.loadout.slots) {
+        if (!e || yy > P.y + P.h - 22) continue;
+        const md = MODULES[e.module];
+        drawLogo(ctx, md.maker, P.x + 6, yy - 1);
+        drawText(ctx, `${md.name.toUpperCase()}${e.mk >= 2 ? " MK II" : ""}`, P.x + 16, yy, C.text, { font: "mini" });
+        yy += 8;
+      }
+      // the deck, as icons
+      const counts = new Map<CardId, number>();
+      for (const card of rv.loadout.deck) counts.set(card, (counts.get(card) ?? 0) + 1);
+      let ix = P.x + 6;
+      const iy = P.y + P.h - 13;
+      for (const [card, k] of counts) {
+        if (ix > P.x + P.w - 20) break;
+        const col = TYPE_COLORS[typeOf(card)].frame;
+        drawIcon(ctx, iconOf(card), ix, iy, col);
+        drawText(ctx, `${k}`, ix + 10, iy + 4, C.dim, { font: "mini" });
+        const hr = { x: ix, y: iy, w: 16, h: 10 };
+        if (this.ui.hover(hr)) this.detail = [CARDS[card].name, cardRules(card, cardLevel(kit, card))];
+        ix += 17;
+      }
+    });
+    const by = A.y + A.h - 18;
+    if (this.ui.button({ x: A.x, y: by, w: 70, h: 16 }, "BACK", { font: "mini" })) this.scout = null;
+    const why = fightProblem(c, f.id);
+    if (why) drawText(ctx, why.toUpperCase(), A.x + A.w - 132, by + 5, C.hazard, { font: "mini", align: "right" });
+    if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.begin(f.id);
+    if (this.detail.length) this.drawDetail({ x: A.x + 76, y: by - 30, w: Math.min(260, A.w - 210), h: 44 });
+  }
+
+  /** A small top-down map of a venue, centred on (cx, y). */
+  private miniMap(cx: number, y: number, venueId: string, pilots: number): void {
+    const v = VENUES[venueId];
+    if (!v) return;
+    const ctx = this.ctx;
+    const R = radiusFor(pilots);
+    const voids = new Set(v.voids.map(key));
+    const terrain = new Map(v.terrain.map((t) => [key(t.at), t.kind]));
+    for (const hx of hexesWithin(R)) {
+      if (voids.has(key(hx))) continue;
+      const px = Math.round(cx + hx.q * 4);
+      const py = Math.round(y + R * 3 + (hx.r + hx.q / 2) * 3);
+      const t = terrain.get(key(hx));
+      ctx.fillStyle = t === "wall" ? "#8a83a8" : t === "pillar" ? "#ffd23d" : Math.max(Math.abs(hx.q), Math.abs(hx.r), Math.abs(hx.q + hx.r)) === R ? "#6a2a22" : "#3a3654";
+      ctx.fillRect(px - 2, py - 1, 4, 2);
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ record
+
+  private drawRecord(A: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const portrait = this.h.view.layout.portrait;
+    const left: Rect = portrait ? { x: A.x, y: A.y, w: A.w, h: 96 } : { x: A.x, y: A.y, w: 170, h: A.h };
+    this.ui.panel(left, PILOT_COLORS[c.color], "#100e1e");
+    let y = left.y + 6;
+    const line = (k: string, v: string, col = "#ffffff") => {
+      drawText(ctx, k, left.x + 8, y, C.dim, { font: "mini" });
+      drawText(ctx, v, left.x + left.w - 8, y, col, { font: "mini", align: "right" });
+      y += 9;
+    };
+    drawText(ctx, c.pilot, left.x + 8, y, PILOT_COLORS[c.color]);
+    y += 12;
+    line("LEAGUE", LEAGUES[c.league].name.replace(" CHAMPIONSHIP", ""));
+    line("FIGHTS", `${c.stats.fights}`);
+    line("WINS - LOSSES", `${c.stats.wins} - ${c.stats.losses}`);
+    line("RING-OUTS", `${c.stats.ringouts}`);
+    line("TITLES", `${c.stats.titles}${c.champion ? " (CHAMPION)" : ""}`, c.champion ? C.gold : "#ffffff");
+    line("LOSING STREAK", `${c.streak}`, c.streak ? C.hazard : "#ffffff");
+    if (!portrait) {
+      y += 4;
+      drawText(ctx, "NAMED RIVALS", left.x + 8, y, C.gold, { font: "mini" });
+      y += 9;
+      for (const r of c.rivals) {
+        line(r.name, `${r.wins}-${r.losses}${r.counter ? ` ${MAKERS[r.counter].short}` : ""}`);
+      }
+      const next = nextLeague(c.league);
+      y += 4;
+      if (next) for (const l of wrap(`NEXT: ${LEAGUES[next].name}. BEAT ${LEAGUES[c.league].champion} IN A TITLE BOUT.`, left.w - 16, "mini")) (drawText(ctx, l, left.x + 8, y, C.faint, { font: "mini" }), (y += 7));
+    }
+    const right: Rect = portrait ? { x: A.x, y: A.y + 100, w: A.w, h: A.h - 100 } : { x: A.x + 176, y: A.y, w: A.w - 176, h: A.h };
+    this.ui.panel(right, undefined, "#100e1e");
+    drawText(ctx, "LOG", right.x + 6, right.y + 5, C.dim, { font: "mini" });
+    let ly = right.y + 15;
+    for (const entry of c.log) {
+      for (const l of wrap(entry, right.w - 12, "mini")) {
+        if (ly > right.y + right.h - 8) return;
+        drawText(ctx, l, right.x + 6, ly, ly === right.y + 15 ? "#ffffff" : C.text, { font: "mini" });
+        ly += 7;
+      }
+      ly += 2;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ results
+
+  private drawResults(): void {
+    const c = this.career!, r = this.rewards!, ctx = this.ctx;
+    const { W, H } = this.h.view.layout;
+    this.header(`CAREER // ${c.pilot}`);
+    const w = Math.min(300, W - 16), h = Math.min(H - 30, 250);
+    const P = { x: Math.round(W / 2 - w / 2), y: Math.max(22, Math.round(H / 2 - h / 2)), w, h };
+    this.ui.panel(P, r.won ? C.gold : C.hazard, "#100e1e");
+    const title = r.won ? (r.fight.kind === "title" ? "TITLE WON" : "VICTORY") : r.lost ? "DEFEAT" : `PLACED ${ordinal(r.place)}`;
+    drawText(ctx, title, P.x + w / 2, P.y + 8, r.won ? C.gold : r.lost ? C.hazard : "#ffffff", { align: "center", scale: 2 });
+    let y = P.y + 30;
+    const line = (k: string, v: string, col = "#ffffff") => {
+      drawText(ctx, k, P.x + 12, y, C.dim, { font: "mini" });
+      drawText(ctx, v, P.x + w - 12, y, col, { font: "mini", align: "right" });
+      y += 9;
+    };
+    line("PURSE", `+${r.credits} CR`, C.gold);
+    line(`FAME${r.hype ? ` (CROWD +${Math.round(r.hype * 100)}%)` : ""}`, `${r.fame >= 0 ? "+" : ""}${r.fame}`, r.fame >= 0 ? "#e8b8ff" : C.hazard);
+    for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
+    if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);
+    if (r.contract) line("CONTRACT", r.contract.done ? `DONE: +${r.contract.credits} CR` : "MISSED", r.contract.done ? "#5bff8a" : C.hazard);
+    if (r.bill) line("REPAIR BILL", `${r.bill} CR (FRAME DAMAGED)`, C.hazard);
+    for (const l of r.lines) {
+      drawText(ctx, l, P.x + w / 2, y + 2, r.promoted || r.champion ? C.gold : "#ffffff", { font: "mini", align: "center" });
+      y += 9;
+    }
+    if (r.bill) {
+      for (const l of wrap("A DAMAGED FRAME FIGHTS WITH LESS STRUCTURE, AND ITS PARTS CAN MALFUNCTION. REPAIR IT IN THE HANGAR.", w - 24, "mini")) (drawText(ctx, l, P.x + 12, y, C.faint, { font: "mini" }), (y += 7));
+    }
+    y += 4;
+    if (!this.salvaged) {
+      drawText(ctx, "SALVAGE: TAKE ONE", P.x + w / 2, y, C.gold, { font: "mini", align: "center" });
+      y += 9;
+      for (const s of r.salvage) {
+        const label =
+          s.kind === "credits" ? `${s.credits} CR IN SCRAP` : s.kind === "module" ? `${MODULES[s.module!].name.toUpperCase()} (MK I)` : `+${s.rep} REP WITH ${MAKERS[s.maker as Exclude<MakerId, "basic">].short}`;
+        const br = { x: P.x + 12, y, w: w - 24, h: 14 };
+        if (this.ui.button(br, label, { font: "mini", color: C.gold })) {
+          takeSalvage(c, s);
+          this.salvaged = true;
+          this.persist();
+        }
+        if (s.kind === "module" && this.ui.hover(br)) this.detail = moduleDetail(s.module!, 1);
+        y += 17;
+      }
+    }
+    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, "BACK TO THE HANGAR", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
+      this.page = "hub";
+      this.tab = r.promoted ? "fights" : "hangar";
+      this.rewards = null;
+    }
+    if (this.detail.length) this.drawDetail({ x: P.x + 8, y: P.y + h + 4 > H - 40 ? P.y + h - 70 : P.y + h + 4, w: w - 16, h: 40 });
+  }
+}
+
+/** What a module does, for the detail box. */
+function moduleDetail(id: string, mk: number, locked?: string | null, showNext = false): string[] {
+  const md = MODULES[id];
+  const out = [`${md.name.toUpperCase()}  ${MAKERS[md.maker].short}  ${md.slot.toUpperCase()}  ${moduleEnergy(md, mk)} ENERGY${locked ? `  (${locked.toUpperCase()})` : ""}`];
+  if (md.text) out.push(md.text[mk >= 2 ? 1 : 0].toUpperCase());
+  for (const card of moduleCards(md, mk)) out.push(`${CARDS[card].name} (${CARDS[card].ap[mk >= 2 ? 1 : 0]} AP): ${cardRules(card, mk).toUpperCase()}`);
+  if (showNext && md.text) out.push(`MK II: ${md.text[1].toUpperCase()}`);
+  return out;
+}
+
+void inRect;
+void summary;

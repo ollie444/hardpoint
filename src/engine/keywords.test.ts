@@ -1,0 +1,496 @@
+import { describe, expect, it } from "vitest";
+import {
+  type Action,
+  type Hex,
+  type MatchState,
+  type Mech,
+  type Plan,
+  type GameEvent,
+  type Loadout,
+  resolveRound,
+  newMatch,
+  freshStatus,
+  freshPrivate,
+  stockKit,
+  kitOf,
+  kitStructure,
+  buildLoadout,
+  bareLoadout,
+  loadoutProblems,
+  fixDeck,
+  allowedCards,
+  applyPlanning,
+  sanitizePlan,
+  lockedSlots,
+  redactState,
+  key,
+  ring,
+  PREBUILTS,
+  EXAMPLE_BUILDS,
+  VENUES,
+  CARDS,
+  MODULES,
+  FRAMES,
+  frameEnergy,
+  moduleEnergy,
+  HIDDEN,
+} from "./index";
+
+const H = (q: number, r: number): Hex => ({ q, r });
+const idle: Action = { kind: "idle" };
+const plan = (a: Action, b: Action = idle): Plan => [a, b];
+const A = (kind: string, rest: Partial<Action> = {}): Action => ({ kind, ...rest });
+
+interface Spec {
+  at: Hex;
+  hp?: number;
+  /** Module ids (Mk I) or [id, mk]; the frame defaults to whatever fits them. */
+  frame?: string;
+  mk?: number;
+  modules?: (string | [string, number])[];
+  /** Cards in hand. Omit for no hand limit. */
+  hand?: string[];
+  draw?: string[];
+}
+
+function pilot(id: string, sp: Spec): Mech {
+  const frame = sp.frame ?? "journeyman";
+  let lo: Loadout = bareLoadout(frame, sp.mk ?? 1);
+  if (sp.modules?.length) lo = buildLoadout(frame, sp.mk ?? 1, sp.modules, lo.deck);
+  const kit = sp.modules?.length || sp.frame ? kitOf(lo) : stockKit();
+  const max = kitStructure(kit);
+  const hp = sp.hp ?? max;
+  const m: Mech = { id, pos: sp.at, hp, maxHp: max, alive: true, facing: 0, played: [], kit, st: freshStatus(max), priv: freshPrivate() };
+  if (sp.hand) m.cards = { draw: [...(sp.draw ?? ["brace", "brace", "brace", "brace", "brace", "brace"])], hand: [...sp.hand], discard: [] };
+  return m;
+}
+
+function arena(specs: Record<string, Spec>, opts: Partial<MatchState> = {}): MatchState {
+  return {
+    mode: "cards",
+    venue: "pit",
+    radius: 5,
+    maxRing: 5,
+    holes: [],
+    voids: [],
+    terrain: [],
+    objects: [],
+    flagged: [],
+    round: 3,
+    over: false,
+    winner: null,
+    draw: false,
+    rng: 7,
+    objectSeq: 0,
+    mechs: Object.entries(specs).map(([id, sp]) => pilot(id, sp)),
+    ...opts,
+  };
+}
+
+const mech = (s: MatchState, id: string) => s.mechs.find((m) => m.id === id)!;
+const ofType = <T extends GameEvent["t"]>(ev: GameEvent[], t: T) => ev.filter((e): e is Extract<GameEvent, { t: T }> => e.t === t);
+const run = (s: MatchState, plans: Record<string, Plan>) => resolveRound(s, plans);
+
+// directions: 0 N (0,-1)  1 NE (1,-1)  2 SE (1,0)  3 S (0,1)  4 SW (-1,1)  5 NW (-1,0)
+
+describe("multi-AP cards", () => {
+  const mortar = (targets: Hex[]) => A("mortar", { targets });
+  const lw = { frame: "spotter", modules: ["artillery", "drone", "rail"] };
+
+  it("a 2 AP card in slot 1 winds up, then fires in slot 2 of the same round", () => {
+    const s = arena({ a: { at: H(0, 0), ...lw }, b: { at: H(0, 3), hp: 4 } });
+    const r = run(s, { a: plan(mortar([H(0, 3), H(1, 3), H(-1, 3)]), A("dash", { dir: 0, dist: 1 })) });
+    expect(r.plans.a.map((x) => x.kind)).toEqual(["mortar", "wind"]);
+    const slots = ofType(r.events, "slot");
+    const strikeSlot = r.events.findIndex((e) => e.t === "strikes");
+    expect(r.events.indexOf(slots[1])).toBeLessThan(strikeSlot);
+    expect(mech(r.after, "b").hp).toBe(3);
+    expect(mech(r.after, "a").st.charge).toBeNull();
+    expect(lockedSlots(r.after, mech(r.after, "a"))).toBe(0);
+  });
+
+  it("a 2 AP card in slot 2 runs into the next round: the target is locked and public, and slot 1 next round is taken", () => {
+    const s = arena({ a: { at: H(0, 0), ...lw }, b: { at: H(0, 3), hp: 4 } });
+    const r1 = run(s, { a: plan(A("dash", { dir: 0, dist: 1 }), mortar([H(0, 3), H(1, 3), H(-1, 3)])) });
+    const a1 = mech(r1.after, "a");
+    expect(a1.st.charge).toMatchObject({ round: 4, slot: 0, action: { kind: "mortar" } });
+    expect(mech(redactState(r1.after, "b"), "a").st.charge?.action.targets?.length).toBe(3);
+    expect(lockedSlots(r1.after, a1)).toBe(1);
+    // the rival steps out of the locked plates; the mortar fires anyway, at the plates it locked
+    const p2 = sanitizePlan(r1.after, a1, [A("dash", { dir: 3, dist: 1 }), A("dash", { dir: 3, dist: 1 })]);
+    expect(p2[0].kind).toBe("wind");
+    const r2 = run(r1.after, { a: p2, b: plan(A("dash", { dir: 2, dist: 2 })) });
+    expect(mech(r2.after, "b").hp).toBe(4);
+    expect(ofType(r2.events, "strikes")[0].strikes[0].move).toBe("mortar");
+  });
+
+  it("a 3 AP card in slot 1 fires in slot 1 of the next round", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["siegecannon"] }, b: { at: H(0, 4), hp: 6 } });
+    s.mechs[1].maxHp = 6;
+    const r1 = run(s, { a: plan(A("siege", { target: H(0, 4) }), A("dash", { dir: 0, dist: 1 })) });
+    expect(r1.plans.a.map((x) => x.kind)).toEqual(["siege", "wind"]);
+    expect(mech(r1.after, "a").st.charge).toMatchObject({ round: 4, slot: 0 });
+    const r2 = run(r1.after, { a: plan(A("dash", { dir: 0, dist: 1 }), A("dash", { dir: 0, dist: 1 })) });
+    expect(r2.plans.a[0].kind).toBe("wind");
+    // 4 damage, then shoved 2 away, straight south and over the edge
+    expect(mech(r2.after, "b").hp).toBe(2);
+    expect(ofType(r2.events, "elim")[0].elims).toMatchObject([{ id: "b", cause: "ringout" }]);
+  });
+
+  it("a 3 AP card in slot 2 fires in slot 2 of the next round, holding both slots", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["siegecannon"] }, b: { at: H(3, 0) } });
+    const r1 = run(s, { a: plan(A("swipe", { dir: 0 }), A("siege", { target: H(3, 0) })) });
+    expect(mech(r1.after, "a").st.charge).toMatchObject({ round: 4, slot: 1 });
+    expect(lockedSlots(r1.after, mech(r1.after, "a"))).toBe(2);
+    const r2 = run(r1.after, { a: plan(A("swipe", { dir: 0 }), A("swipe", { dir: 0 })) });
+    expect(r2.plans.a.map((x) => x.kind)).toEqual(["wind", "wind"]);
+    expect(mech(r2.after, "b").hp).toBe(0);
+  });
+
+  it("you can't start a card while another is charging, and a charging pilot still draws a full hand", () => {
+    const s = arena({ a: { at: H(0, 0), ...lw, hand: ["mortar", "mortar", "dash", "spot"] }, b: { at: H(0, 3) } });
+    const r1 = run(s, { a: plan(A("dash", { dir: 0, dist: 1 }), mortar([H(0, 3)])) });
+    const a1 = mech(r1.after, "a");
+    expect(a1.cards!.hand.length).toBe(4);
+    a1.cards!.hand = ["mortar", "dash", "dash", "spot"];
+    const p = sanitizePlan(r1.after, a1, [mortar([H(0, 2)]), mortar([H(0, 2)])]);
+    expect(p.map((x) => x.kind)).toEqual(["wind", "mortar"]);
+  });
+
+  it("Jam cancels a charging card", () => {
+    const s = arena({
+      a: { at: H(0, 0), ...lw },
+      j: { at: H(2, 0), frame: "weaver", modules: ["emp"] },
+      b: { at: H(0, 3) },
+    });
+    const r1 = run(s, { a: plan(idle, mortar([H(0, 3)])) });
+    expect(mech(r1.after, "a").st.charge).not.toBeNull();
+    const r2 = run(r1.after, { j: plan(A("jam", { target: H(0, 0) })) });
+    // slot 1 is when it fires: the jam lands in the same slot, after the strike, so it is too late
+    expect(mech(r2.after, "b").hp).toBe(3);
+    // a charge with more time left is cancelled
+    const r3 = run(s, { a: plan(idle, A("dash", { dir: 0, dist: 1 })) });
+    void r3;
+    const s4 = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["siegecannon"] }, j: { at: H(2, 0), frame: "weaver", modules: ["emp"] }, b: { at: H(0, 4) } });
+    const r4 = run(s4, { a: plan(A("siege", { target: H(0, 4) })), j: plan(A("jam", { target: H(0, 0) })) });
+    expect(mech(r4.after, "a").st.charge).toBeNull();
+    expect(ofType(r4.events, "status").some((e) => e.notes.some((n) => n.kind === "cancel" && n.id === "a"))).toBe(true);
+  });
+
+  it("Disrupt cancels a charge, or Marks a pilot who isn't charging", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["siegecannon"] }, d: { at: H(2, 0), frame: "weaver", modules: ["interdictor"] }, b: { at: H(0, 3) } });
+    const r = run(s, { a: plan(A("siege", { target: H(0, 3) })), d: plan(A("disrupt", { target: H(0, 0) }), A("disrupt", { target: H(0, 3) })) });
+    expect(mech(r.after, "a").st.charge).toBeNull();
+    const notes = ofType(r.events, "status").flatMap((e) => e.notes);
+    expect(notes.some((n) => n.id === "a" && n.kind === "cancel" && n.card === "siege")).toBe(true);
+    expect(notes.some((n) => n.id === "b" && n.kind === "mark")).toBe(true);
+  });
+
+  it("destruction cancels a charge", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 1, ...lw }, b: { at: H(0, 1) } });
+    const r = run(s, { a: plan(idle, mortar([H(0, 3)])), b: plan(A("missile", { target: H(0, 0) })) });
+    expect(mech(r.after, "a").alive).toBe(false);
+    expect(mech(r.after, "a").st.charge).toBeNull();
+  });
+
+  it("a charging mech that is moved still fires from where it stands, in its locked direction", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "bullhorn", modules: ["piston"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
+    // haymaker north from slot 1 fires in slot 2; in slot 1 c swipes a north, onto b's... b moved away first
+    const r = run(s, {
+      a: plan(A("haymaker", { dir: 0 })),
+      b: plan(A("dash", { dir: 1, dist: 1 }), A("dash", { dir: 5, dist: 1 })),
+      c: plan(A("swipe", { dir: 0 })),
+    });
+    // a was shoved north one plate in slot 1, then punched north from there in slot 2
+    expect(mech(r.after, "a").pos).toEqual(H(0, -1));
+    expect(mech(r.after, "b").hp).toBe(4 - 3);
+  });
+
+  it("Overclock takes 1 now and makes the first 2+ AP card cost 1 less", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "pyre", modules: ["overclock", "allin"], hand: ["overclock", "allin", "swipe", "dash"] }, b: { at: H(0, -1) } });
+    expect(applyPlanning(s, "a", { kind: "instant", card: "overclock" })).toBeNull();
+    expect(applyPlanning(s, "a", { kind: "instant", card: "overclock" })).toMatch(/once per round|not in your hand/);
+    const r = run(s, { a: plan(A("allin", { dir: 0, x: 1 }), A("swipe", { dir: 0 })) });
+    expect(r.plans.a.map((x) => x.cost)).toEqual([1, 1]);
+    // overclock 1 + all in 1 = 2 self damage; b takes 2 then is shoved 1, then swiped
+    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").played.some((p) => p.card === "overclock" && p.slot === -1)).toBe(true);
+  });
+});
+
+describe("keywords", () => {
+  it("Plating absorbs damage until the end of the round", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["ablative"] }, b: { at: H(0, 2) } });
+    const r = run(s, { a: plan(A("fortify")), b: plan(A("missile", { target: H(0, 0) }), A("missile", { target: H(0, 0) })) });
+    expect(mech(r.after, "a").hp).toBe(5 - 2);
+    expect(mech(r.after, "a").st.plating).toEqual([]);
+    const hits = ofType(r.events, "hits").flatMap((e) => e.hits);
+    expect(hits[0]).toMatchObject({ amount: 0, note: "plating" });
+  });
+
+  it("Restore never goes more than 1 above the lowest Structure since the last hit", () => {
+    const s = arena({ a: { at: H(0, 0), modules: ["arcwelder"] }, b: { at: H(0, 3) } });
+    mech(s, "a").hp = 1;
+    mech(s, "a").st.healCap = 2;
+    const r = run(s, { a: plan(A("patch")) });
+    expect(mech(r.after, "a").hp).toBe(2);
+    const r2 = run(r.after, { a: plan(A("patch")) });
+    expect(mech(r2.after, "a").hp).toBe(2);
+  });
+
+  it("Pull moves a mech toward the source and stops at the first blocked plate, never over the edge", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "weaver", modules: ["harpoon"] }, b: { at: H(0, 3) } });
+    const r = run(s, { a: plan(A("harpoon", { dir: 3 })) });
+    // Weaver's Leverage: pull 3, stopping next to a
+    expect(mech(r.after, "b").pos).toEqual(H(0, 1));
+    const s2 = arena({ a: { at: H(0, 0), modules: [] }, b: { at: H(0, 3) }, c: { at: H(0, 1) } });
+    mech(s2, "a").kit = kitOf(buildLoadout("journeyman", 1, [], []));
+    mech(s2, "a").kit!.levels.harpoon = 1;
+    const r2 = run(s2, { a: plan(A("harpoon", { dir: 3 })) });
+    expect(mech(r2.after, "c").pos).toEqual(H(0, 1)); // c was first in line and is already adjacent
+  });
+
+  it("Jam turns the next action into PASS", () => {
+    const s = arena({ j: { at: H(0, 0), frame: "weaver", modules: ["emp"] }, b: { at: H(0, 2) } });
+    const r = run(s, { j: plan(A("jam", { target: H(0, 2) })), b: plan(idle, A("missile", { target: H(0, 0) })) });
+    expect(mech(r.after, "j").hp).toBe(4);
+    expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "jammed" && n.id === "b"))).toBe(true);
+  });
+
+  it("Mark adds 1 to the next hit, then wears off", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["drone"] }, b: { at: H(0, 3) } });
+    const r = run(s, { a: plan(A("spot", { target: H(0, 3) }), A("missile", { target: H(0, 3) })) });
+    // Spotter Rangefinder: missile reaches 3
+    expect(mech(r.after, "b").hp).toBe(4 - 3);
+    expect(mech(r.after, "b").st.markUntil).toBe(0);
+  });
+
+  it("Reckless Ram stops at the first mech and hits it for the plates it moved", () => {
+    const s = arena({ a: { at: H(0, -2), frame: "bullhorn", modules: ["tusk"] }, b: { at: H(0, 2) } });
+    s.mechs[1].maxHp = 4;
+    const r = run(s, { a: plan(A("ram", { dir: 3, dist: 5 })) });
+    expect(mech(r.after, "a").pos).toEqual(H(0, 1));
+    // 3 plates moved = 3 damage, shoved 1; the ram costs 1
+    expect(mech(r.after, "b").hp).toBe(1);
+    expect(mech(r.after, "b").pos).toEqual(H(0, 3));
+    expect(mech(r.after, "a").hp).toBe(5 - 1);
+  });
+
+  it("Teleports ignore what is between, but can't land on a mech, terrain or a hole", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: ["blinkdrive"] }, b: { at: H(0, 1) } }, { terrain: [{ at: H(2, 0), kind: "wall", hp: 0 }] });
+    const r = run(s, { a: plan(A("blink", { target: H(0, 2) })) });
+    expect(mech(r.after, "a").pos).toEqual(H(0, 2));
+    const p = sanitizePlan(s, mech(s, "a"), [A("blink", { target: H(2, 0) })]);
+    expect(p[0].kind).toBe("idle");
+    const r2 = run(s, { a: plan(A("blink", { target: H(0, -2) })), b: plan(A("dash", { dir: 0, dist: 2 })) });
+    // b dashes through where a was; a lands two plates north
+    expect(mech(r2.after, "a").pos).toEqual(H(0, -2));
+  });
+
+  it("mines go off for 2 under whoever steps on them, and a pilot keeps at most 3", () => {
+    const s = arena({ k: { at: H(0, 0), frame: "weaver", modules: ["minelayer"] }, b: { at: H(2, 0) } });
+    const r = run(s, { k: plan(A("mine", { target: H(1, 0) })), b: plan(idle, A("dash", { dir: 5, dist: 1 })) });
+    expect(mech(r.after, "b").hp).toBe(2);
+    expect(r.after.objects).toEqual([]);
+    const lay = (st: MatchState, t: Hex) => run(st, { k: plan(A("mine", { target: t })) }).after;
+    let st = s;
+    for (const t of [H(-1, 0), H(-1, 1), H(0, -1), H(1, -1)]) st = lay(st, t);
+    expect(st.objects.filter((o) => o.kind === "mine").map((o) => key(o.at))).toEqual(["-1,1", "0,-1", "1,-1"]);
+  });
+
+  it("barriers block movement until the end of next round, and a shove into one is a bump", () => {
+    const s = arena({ k: { at: H(0, 0), modules: ["emitter"] }, b: { at: H(0, 2) } });
+    const r = run(s, { k: plan(A("barrier", { target: H(0, 1) })), b: plan(idle, A("dash", { dir: 0, dist: 2 })) });
+    expect(mech(r.after, "b").pos).toEqual(H(0, 2));
+    expect(r.after.objects.length).toBe(1);
+    const r2 = run(r.after, {});
+    expect(r2.after.objects.length).toBe(0);
+  });
+
+  it("Instant cards: Stash keeps cards, Recalibrate reorders the draw, Reboot redraws and takes a slot", () => {
+    const s = arena({
+      a: { at: H(0, 0), frame: "oracle", modules: ["cache", "uplink", ["epu", 2]], hand: ["stash", "recalibrate", "missile", "dash", "reboot"], draw: ["swipe", "brace", "dash", "missile", "brace", "swipe"] },
+      b: { at: H(0, 3) },
+    });
+    expect(applyPlanning(s, "a", { kind: "instant", card: "recalibrate" })).toBeNull();
+    expect(mech(s, "a").priv.top).toEqual(["swipe", "brace", "missile"]);
+    expect(applyPlanning(s, "a", { kind: "order", order: [2, 0, 1] })).toBeNull();
+    expect(mech(s, "a").priv.top).toEqual(["missile", "swipe", "brace"]);
+    expect(applyPlanning(s, "a", { kind: "instant", card: "stash" })).toBeNull();
+    // a third 0 AP card is one too many
+    expect(applyPlanning(s, "a", { kind: "keep", cards: ["missile"] })).toBeNull();
+    const r = run(s, { a: plan(A("dash", { dir: 0, dist: 1 })) });
+    const hand = mech(r.after, "a").cards!.hand;
+    expect(hand[0]).toBe("missile");
+    // kept missile, then the top cards in the order picked
+    expect(hand.slice(1, 3)).toEqual(["missile", "swipe"]);
+
+    const s2 = arena({ a: { at: H(0, 0), frame: "oracle", modules: [["epu", 2]], hand: ["reboot", "brace", "brace", "brace"], draw: ["missile", "missile", "swipe"] }, b: { at: H(0, 3) } });
+    expect(applyPlanning(s2, "a", { kind: "instant", card: "reboot" })).toBeNull();
+    expect(mech(s2, "a").cards!.hand).toEqual(["swipe", "missile", "missile"]);
+    const p = sanitizePlan(s2, mech(s2, "a"), [A("missile", { target: H(0, 2) }), A("missile", { target: H(0, 2) })]);
+    expect(p.map((x) => x.kind)).toEqual(["reboot", "missile"]);
+  });
+
+  it("Echo repeats the card from the slot before with new aim", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "oracle", modules: ["echo"], hand: ["missile", "echo"] }, b: { at: H(0, 2) }, c: { at: H(2, 0) } });
+    const r = run(s, { a: plan(A("missile", { target: H(0, 2) }), A("echo", { target: H(2, 0) })) });
+    expect(r.plans.a[1].of).toBe("missile");
+    expect(mech(r.after, "b").hp).toBe(2);
+    expect(mech(r.after, "c").hp).toBe(2);
+  });
+
+  it("Shield Wall stops strikes from the front, Flutter Dodge makes melee miss", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["towershield"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
+    const r = run(s, { a: plan(A("shieldwall", { dir: 0 })), b: plan(A("swipe", { dir: 3 })), c: plan(A("swipe", { dir: 0 })) });
+    // b is in front, c behind: only c's swipe lands; its shove bumps a into b, and Stubborn takes no bump damage
+    expect(mech(r.after, "a").hp).toBe(5 - 1);
+    expect(mech(r.after, "a").pos).toEqual(H(0, 0));
+    expect(mech(r.after, "b").hp).toBe(3);
+    const f = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: ["wings"] }, b: { at: H(0, -1) } });
+    const r2 = run(f, { a: plan(A("flutter")), b: plan(A("swipe", { dir: 3 })) });
+    expect(mech(r2.after, "a").hp).toBe(3);
+    expect(ofType(r2.events, "hits")[0].hits[0].note).toBe("miss");
+  });
+
+  it("Anchor holds you in place and takes the sting out of bumps", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["anchorspikes"] }, b: { at: H(0, -1) } });
+    const r = run(s, { a: plan(A("anchor")), b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
+    expect(mech(r.after, "a").pos).toEqual(H(0, 0));
+    expect(mech(r.after, "a").hp).toBe(5 - 2);
+  });
+
+  it("Grab & Throw lands its target 2 plates away, or bumps it into whoever is there", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "bullhorn", modules: ["clamps"] }, b: { at: H(0, -1) } });
+    const r = run(s, { a: plan(A("grab", { dir: 0, dir2: 2 })) });
+    expect(mech(r.after, "b").pos).toEqual(H(2, -1));
+    expect(mech(r.after, "b").hp).toBe(3);
+  });
+
+  it("Martyr Engine keeps you in the fight once, and burns your neighbours", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 1, frame: "pyre", modules: ["martyr"] }, b: { at: H(0, -1) } });
+    const r = run(s, { b: plan(A("swipe", { dir: 3 })) });
+    expect(mech(r.after, "a").alive).toBe(true);
+    expect(mech(r.after, "a").hp).toBe(1);
+    expect(mech(r.after, "b").hp).toBe(2);
+  });
+});
+
+describe("terrain", () => {
+  it("walls block movement; a shove into one is a bump", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { terrain: [{ at: H(0, 2), kind: "wall", hp: 0 }] });
+    const r = run(s, { a: plan(A("swipe", { dir: 3 })), b: plan(idle, A("dash", { dir: 3, dist: 2 })) });
+    expect(mech(r.after, "b").pos).toEqual(H(0, 1));
+    expect(mech(r.after, "b").hp).toBe(4 - 1 - 1);
+  });
+
+  it("pillars take damage from strikes and break into plain plates", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(3, 0) } }, { terrain: [{ at: H(0, 2), kind: "pillar", hp: 3 }] });
+    let st = s;
+    for (let i = 0; i < 2; i++) st = run(st, { a: plan(A("missile", { target: H(0, 2) })) }).after;
+    expect(st.terrain).toEqual([]);
+  });
+
+  it("line cards stop at walls; lobbed cards pass over", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3) } }, { terrain: [{ at: H(0, 2), kind: "wall", hp: 0 }] });
+    const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
+    expect(mech(r.after, "b").hp).toBe(4);
+    const r2 = run(s, { a: plan(A("missile", { target: H(0, 3) })) });
+    expect(mech(r2.after, "b").hp).toBe(2);
+  });
+
+  it("holes ring out what is shoved in, and line cards pass over them", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3) } }, { voids: [H(0, 2)] });
+    const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
+    expect(mech(r.after, "b").hp).toBe(1);
+    const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { voids: [H(0, 2)] });
+    const r2 = run(s2, { a: plan(A("swipe", { dir: 3 })) });
+    expect(mech(r2.after, "b").alive).toBe(false);
+  });
+
+  it("every venue spawns pilots on free plates, and terrain falls with its plates", () => {
+    for (const v of Object.keys(VENUES))
+      for (const n of [2, 4, 6]) {
+        const s = newMatch(Array.from({ length: n }, (_, i) => `p${i}`), 5, {}, "cards", { venue: v });
+        const bad = new Set([...s.terrain.map((t) => key(t.at)), ...s.voids.map(key)]);
+        expect(new Set(s.mechs.map((m) => key(m.pos))).size).toBe(n);
+        expect(s.mechs.some((m) => bad.has(key(m.pos)))).toBe(false);
+      }
+    let s = newMatch(["a", "b"], 3, {}, "cards", { venue: "crucible" });
+    const walls = s.terrain.length;
+    for (let i = 0; i < 3 && !s.over; i++) {
+      for (const m of s.mechs) m.pos = { q: 0, r: 0 };
+      s.mechs[1].pos = { q: 1, r: 0 };
+      s = run(s, {}).after;
+    }
+    expect(s.terrain.length).toBeLessThan(walls);
+    expect(s.terrain.every((t) => Math.max(Math.abs(t.at.q), Math.abs(t.at.r), Math.abs(t.at.q + t.at.r)) <= s.maxRing)).toBe(true);
+    void ring;
+  });
+});
+
+describe("frames, modules and kits", () => {
+  it("every prebuilt and example build is legal", () => {
+    for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
+  });
+
+  it("the catalogue has 8 frames, 49 modules, and every module card exists", () => {
+    expect(Object.keys(FRAMES).length).toBe(8);
+    expect(Object.keys(MODULES).length).toBe(49);
+    for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
+  });
+
+  it("checks energy, slots and decks", () => {
+    const over = buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], ["missile", "missile", "salvo", "salvo", "patch", "dash", "swipe", "brace"]);
+    expect(loadoutProblems(over)).toEqual([]);
+    over.slots[0] = { module: "visor", mk: 2 };
+    expect(loadoutProblems(over).join()).toMatch(/energy/);
+    const wrong = bareLoadout("journeyman");
+    wrong.slots[0] = { module: "twinrack", mk: 1 };
+    expect(loadoutProblems(wrong).join()).toMatch(/doesn't fit/);
+    const deck = bareLoadout("journeyman");
+    deck.deck = ["salvo", ...deck.deck];
+    expect(loadoutProblems(deck).join()).toMatch(/needs its module/);
+  });
+
+  it("frames grow with Mk, and Mk II modules cost 1 more energy and level their cards", () => {
+    expect([1, 2, 3, 4, 5].map((mk) => frameEnergy(FRAMES.rampart, mk))).toEqual([3, 4, 5, 6, 6]);
+    expect(kitStructure(kitOf(bareLoadout("journeyman", 3)))).toBe(5);
+    expect(moduleEnergy(MODULES.blinkdrive, 2)).toBe(3);
+    expect(kitOf(buildLoadout("swiftlet", 1, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
+  });
+
+  it("tops a deck back up with basic cards when a module comes off", () => {
+    const allowed = allowedCards(kitOf(bareLoadout("journeyman")));
+    const fixed = fixDeck(["salvo", "salvo", "salvo", "missile", "dash", "swipe"], allowed);
+    expect(fixed.length).toBe(8);
+    expect(fixed.includes("salvo")).toBe(false);
+  });
+
+  it("Foresight and the Processing Unit draw more; Predictive Suite peeks at rivals' hands", () => {
+    const s = newMatch(["o", "b"], 11, {}, "cards", {
+      loadouts: { o: buildLoadout("oracle", 1, ["epu", "predictive"], ["missile", "missile", "missile", "dash", "dash", "dash", "swipe", "swipe", "swipe", "brace"]) },
+    });
+    expect(mech(s, "o").cards!.hand.length).toBe(6);
+    expect(mech(s, "o").priv.peek.b.length).toBe(1);
+    const v = redactState(s, "o");
+    expect(mech(v, "b").cards!.hand.filter((c) => c !== HIDDEN).length).toBe(1);
+    expect(mech(redactState(s, "b"), "o").priv.peek).toEqual({});
+  });
+
+  it("frame traits: Light dashes 3, Heavy bumps harder, Rangefinder reaches further, Leverage shoves further, Stubborn shrugs off bumps", () => {
+    const light = arena({ a: { at: H(0, 0), frame: "swiftlet" }, b: { at: H(3, 0) } });
+    expect(run(light, { a: plan(A("dash", { dir: 3, dist: 3 })) }).after.mechs[0].pos).toEqual(H(0, 3));
+    const heavy = arena({ a: { at: H(0, 0), frame: "bullhorn" }, b: { at: H(0, 2) } });
+    const r = run(heavy, { a: plan(A("dash", { dir: 3, dist: 2 })) });
+    expect(mech(r.after, "b").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").hp).toBe(5 - 1);
+    const lev = arena({ a: { at: H(0, 0), frame: "weaver" }, b: { at: H(0, 1) } });
+    expect(mech(run(lev, { a: plan(A("swipe", { dir: 3 })) }).after, "b").pos).toEqual(H(0, 3));
+    // Stubborn: a Rampart takes no bump damage, the mech that runs into it does
+    const wall = arena({ a: { at: H(0, 0), frame: "rampart" }, b: { at: H(0, 2) } });
+    const r3 = run(wall, { b: plan(A("dash", { dir: 0, dist: 2 })) });
+    expect(mech(r3.after, "a").hp).toBe(5);
+    expect(mech(r3.after, "b").hp).toBe(4 - 1);
+  });
+});

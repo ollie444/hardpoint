@@ -1,8 +1,28 @@
 // One match room. It has no idea what carries its messages: the Node server wires it to WebSockets, and solo
 // play runs the very same class inside the browser.
 
-import { newMatch, resolveRound, sanitizePlan, redactState, redactResolution, MAX_PILOTS, hashString, type MatchState, type Plan, type Resolution } from "../engine";
-import { choosePlan, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality } from "../ai/ai";
+import {
+  newMatch,
+  resolveRound,
+  sanitizePlan,
+  redactState,
+  redactResolution,
+  applyPlanning,
+  prebuilt,
+  cleanLoadout,
+  garageProblems,
+  MAX_PILOTS,
+  PREBUILTS,
+  VENUES,
+  VENUE_ORDER,
+  hashString,
+  type Loadout,
+  type MatchState,
+  type Plan,
+  type PlanningMove,
+  type Resolution,
+} from "../engine";
+import { choosePlan, chooseInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
 import type { ClientMsg, RoomPhase, RoomView, Seat, ServerMsg, Settings } from "./protocol";
 import { PILOT_COLORS } from "./protocol";
 
@@ -24,13 +44,31 @@ export function cleanName(raw: unknown, fallback = "PILOT"): string {
   return s || fallback;
 }
 
+/** A room set up in advance: the career's fights run in a solo room with every seat, build and venue chosen. */
+export interface RoomSetup {
+  settings?: Partial<Settings>;
+  /** Rivals (and the player's own mech, under `you`). */
+  bots: { name: string; color: number; build: string; loadout?: Loadout; mechName?: string; personality?: Personality; difficulty?: Difficulty }[];
+  you?: { color?: number; loadout?: Loadout; mechName?: string; build?: string };
+  /** Start straight away instead of showing the lobby. */
+  autostart?: boolean;
+  seed?: number;
+  /** Pick up a saved fight where it left off (the start of a round) instead of starting a new one. */
+  resume?: MatchState;
+}
+
 export class Room {
   readonly id: string;
   private phase: RoomPhase = "lobby";
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards" };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 3 };
+  private setup: RoomSetup | null = null;
+  /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
+  onPlanning: ((m: MatchState) => void) | null = null;
+  onResolved: ((r: Resolution) => void) | null = null;
+  private botDifficulty = new Map<string, Difficulty>();
   private match: MatchState | null = null;
   private plans = new Map<string, Plan>();
   private deadline = 0;
@@ -90,6 +128,44 @@ export class Room {
           if (typeof s.planSeconds === "number") this.settings.planSeconds = Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
           if (s.mode === "cards" || s.mode === "classic") this.settings.mode = s.mode;
+          if (typeof s.venue === "string" && (s.venue === "random" || VENUES[s.venue])) this.settings.venue = s.venue;
+          if (s.garage === "standard" || s.garage === "open") {
+            this.settings.garage = s.garage;
+            // switching lobby type: everyone goes back to a fair pick
+            for (const seat of this.seats)
+              if (s.garage === "standard" && seat.build === "garage") (seat.build = "standard"), delete seat.loadout;
+          }
+          if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(5, Math.round(s.mkCap)));
+        }
+        break;
+      case "build": {
+        if (this.phase !== "lobby" || typeof msg.build !== "string") break;
+        const target = msg.id && isHost ? this.seats.find((x) => x.id === msg.id && x.kind === "ai") : me;
+        if (target && (msg.build === "basic" || prebuilt(msg.build))) {
+          target.build = msg.build;
+          delete target.loadout;
+          delete target.mechName;
+          if (target.kind === "ai") this.personas.set(target.id, prebuilt(msg.build)?.personality ?? this.personas.get(target.id) ?? "cautious");
+        }
+        break;
+      }
+      case "loadout": {
+        if (!me || this.phase !== "lobby" || this.settings.garage !== "open") break;
+        const l = cleanLoadout(msg.loadout);
+        const problems = l ? garageProblems(l, this.settings.mkCap) : ["that isn't a mech"];
+        if (l && !problems.length) {
+          me.build = "garage";
+          me.loadout = l;
+          me.mechName = typeof msg.name === "string" ? cleanName(msg.name, "") || undefined : undefined;
+        } else c.conn.send({ type: "error", message: problems[0] });
+        break;
+      }
+      case "planning":
+        if (me && this.phase === "planning" && this.match && msg.move && typeof msg.move === "object") {
+          const why = applyPlanning(this.match, me.id, msg.move as PlanningMove);
+          // the hand changed: whatever was locked in has to be planned again
+          if (!why) this.plans.delete(me.id);
+          else c.conn.send({ type: "error", message: why });
         }
         break;
       case "addBot":
@@ -149,12 +225,14 @@ export class Room {
         connected: true,
         autopilot: false,
         avatar: msg.avatar ? String(msg.avatar).slice(0, 300) : undefined,
+        build: "standard",
       });
+      this.applySetupYou(playerId);
     } else if (this.phase === "lobby" && this.seats.some((s) => s.kind === "ai")) {
       // a full lobby with bots: a human bumps the last bot
       const bot = [...this.seats].reverse().find((s) => s.kind === "ai")!;
       this.seats = this.seats.filter((s) => s !== bot);
-      this.seats.push({ id: playerId, name: this.uniqueName(name), color: bot.color, kind: "human", connected: true, autopilot: false });
+      this.seats.push({ id: playerId, name: this.uniqueName(name), color: bot.color, kind: "human", connected: true, autopilot: false, build: "standard" });
     } else {
       this.spectators.set(c.conn.id, name);
     }
@@ -167,7 +245,11 @@ export class Room {
     if (this.seats.length >= MAX_PILOTS) return;
     const seed = hashString(`${this.id}:${this.botCount++}`);
     const id = `ai-${seed.toString(36)}`;
-    this.personas.set(id, PERSONALITIES[seed % PERSONALITIES.length]);
+    // bots fly a prebuilt, each a different one where possible
+    const taken = new Set(this.seats.map((s) => s.build));
+    const free = PREBUILTS.filter((p) => !taken.has(p.id));
+    const pb = (free.length ? free : PREBUILTS)[seed % (free.length || PREBUILTS.length)];
+    this.personas.set(id, pb.personality ?? PERSONALITIES[seed % PERSONALITIES.length]);
     this.seats.push({
       id,
       name: aiCallsign(seed, this.seats.map((s) => s.name)),
@@ -175,7 +257,36 @@ export class Room {
       kind: "ai",
       connected: true,
       autopilot: false,
+      build: pb.id,
     });
+  }
+
+  /** Set a room up in advance (career fights). Seats are filled as soon as the player says hello. */
+  configure(setup: RoomSetup): void {
+    this.setup = setup;
+    Object.assign(this.settings, setup.settings ?? {});
+    this.seats = this.seats.filter((s) => s.kind === "human");
+    setup.bots.forEach((b, i) => {
+      const id = `ai-${i}-${hashString(b.name).toString(36)}`;
+      this.personas.set(id, b.personality ?? prebuilt(b.build)?.personality ?? "cautious");
+      if (b.difficulty) this.botDifficulty.set(id, b.difficulty);
+      this.seats.push({ id, name: b.name, color: b.color, kind: "ai", connected: true, autopilot: false, build: b.loadout ? "garage" : b.build, loadout: b.loadout, mechName: b.mechName });
+    });
+  }
+
+  private applySetupYou(playerId: string): void {
+    const you = this.setup?.you;
+    const seat = this.seat(playerId);
+    if (!you || !seat) return;
+    if (you.color !== undefined) {
+      const clash = this.seats.find((s) => s !== seat && s.color === you.color);
+      if (clash) clash.color = seat.color;
+      seat.color = you.color;
+    }
+    if (you.loadout) (seat.build = "garage"), (seat.loadout = you.loadout);
+    else if (you.build) seat.build = you.build;
+    seat.mechName = you.mechName;
+    if (this.setup?.autostart) queueMicrotask(() => this.phase === "lobby" && (this.setup?.resume ? this.resumeMatch(this.setup.resume) : this.start()));
   }
 
   private freeColor(): number {
@@ -208,7 +319,7 @@ export class Room {
     for (const [connId, name] of this.spectators) {
       const c = this.conns.get(connId);
       if (!c?.playerId || this.seats.length >= MAX_PILOTS) continue;
-      this.seats.push({ id: c.playerId, name: this.uniqueName(name), color: this.freeColor(), kind: "human", connected: true, autopilot: false });
+      this.seats.push({ id: c.playerId, name: this.uniqueName(name), color: this.freeColor(), kind: "human", connected: true, autopilot: false, build: "standard" });
       this.spectators.delete(connId);
     }
   }
@@ -217,14 +328,39 @@ export class Room {
     if (this.seats.length < 2) return;
     this.clearTimers();
     this.matchNo++;
+    const seed = this.setup?.seed ?? hashString(`${this.id}:${this.matchNo}:${Date.now()}`);
+    const loadouts: Record<string, Loadout> = {};
+    for (const s of this.seats) {
+      const l = this.loadoutOf(s);
+      if (l) loadouts[s.id] = l;
+    }
+    const venue = this.settings.venue === "random" ? VENUE_ORDER[seed % VENUE_ORDER.length] : this.settings.venue;
     this.match = newMatch(
       this.seats.map((s) => s.id),
-      hashString(`${this.id}:${this.matchNo}:${Date.now()}`),
+      seed,
       {},
       this.settings.mode,
+      { loadouts, venue },
     );
     this.resolution = null;
     this.beginPlanning();
+  }
+
+  /** Carry on a saved match from the start of its round. Seats must match the match's mechs. */
+  resumeMatch(m: MatchState): void {
+    if (!m.mechs.every((mech) => this.seat(mech.id))) return this.start();
+    this.clearTimers();
+    this.matchNo++;
+    this.match = structuredClone(m);
+    this.resolution = null;
+    this.beginPlanning();
+  }
+
+  /** What a seat flies: their own mech (Open Garage or a career fight), a prebuilt, or a stock frame. */
+  private loadoutOf(s: Seat): Loadout | undefined {
+    if (this.settings.mode !== "cards") return undefined;
+    if (s.build === "garage" && s.loadout) return s.loadout;
+    return prebuilt(s.build)?.loadout;
   }
 
   // ---------------------------------------------------------------- the round loop
@@ -232,6 +368,7 @@ export class Room {
   private beginPlanning(): void {
     this.phase = "planning";
     this.plans.clear();
+    if (this.match) this.onPlanning?.(this.match);
     this.deadline = this.now() + this.settings.planSeconds * 1000;
     this.setTimer(this.settings.planSeconds * 1000, () => this.resolve());
     // bots and autopilots plan one at a time so a server with several rooms never stalls for long
@@ -252,7 +389,9 @@ export class Room {
 
   private aiPlan(id: string): Plan {
     const seat = this.seat(id);
-    const difficulty = seat?.kind === "human" ? "veteran" : this.settings.difficulty;
+    const difficulty = seat?.kind === "human" ? "veteran" : this.botDifficulty.get(id) ?? this.settings.difficulty;
+    // Instants first: they change the hand the plan is built from
+    for (const mv of chooseInstants(this.match!, id)) applyPlanning(this.match!, id, mv);
     return choosePlan(this.match!, id, {
       difficulty,
       personality: this.personas.get(id),
@@ -287,6 +426,7 @@ export class Room {
     }
     const res = resolveRound(this.match, Object.fromEntries(this.plans));
     this.match = res.after;
+    this.onResolved?.(res);
     this.resolution = { ...res, seq: ++this.seq };
     this.phase = "resolving";
     this.animDone.clear();

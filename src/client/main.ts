@@ -3,25 +3,34 @@ import {
   type Action,
   type Hex,
   type MatchState,
-  type MoveId,
-  MOVES,
+  type Mech,
+  type Plan,
+  CARDS,
   MOVE_ORDER,
-  MAX_HP,
-  legalActions,
-  plannedEnd,
-  isLegal,
-  existsIn,
-  strikeTiles,
   key,
   eq,
   newMatch,
-  step,
   distance,
   handCounts,
   HIDDEN,
   IDLE,
-  moveRules,
+  cardRules,
   type CardId,
+  boardOf,
+  sanitizePlan,
+  slotFrames,
+  type SlotFrame,
+  footprint,
+  isInstant,
+  instantProblem,
+  echoable,
+  cardLevel,
+  aimOf,
+  type PlanningMove,
+  PREBUILTS,
+  prebuilt,
+  VENUES,
+  VENUE_ORDER,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -31,7 +40,8 @@ import { Juice } from "./juice";
 import { UI, C, drawIcon, shade } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
-import { markPlan, drawPlan, badge } from "./telegraph";
+import { markPlan, drawPlan, badge, ghostPlate } from "./telegraph";
+import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
 import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
 import { inDiscord, discordLogin } from "./discord";
@@ -41,11 +51,12 @@ import { Cinematic } from "./cinematic";
 import { load, save } from "./store";
 import { HandUI } from "./hand";
 import { drawInspect } from "./inspect";
+import { CareerUI } from "./careerui";
 
 /** Static builds (no game server) offer solo play only. */
 const SOLO_ONLY = import.meta.env.VITE_SOLO_ONLY === "1";
 
-type Screen = "title" | "connecting" | "room" | "error";
+type Screen = "title" | "connecting" | "room" | "error" | "career";
 
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const randomRoom = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
@@ -75,7 +86,12 @@ class App {
   matchNo = -1;
   player: ResolutionPlayer | null = null;
   pendingAnimDone = 0;
-  plan: { slots: (Action | null)[]; sel: number; move: MoveId | null; round: number; sent: string } = { slots: [null, null], sel: 0, move: null, round: -1, sent: "" };
+  /**
+   * The orders being planned. `slots` holds what the pilot chose for each slot (null: empty); windups, charges and
+   * spent Instants are worked out from the match (see draft()). `move` is the card being aimed, `partial` what has
+   * been picked so far for a card that needs several plates.
+   */
+  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; partial: Action | null; round: number; sent: string } = { slots: [null, null], sel: 0, move: null, partial: null, round: -1, sent: "" };
   planDeadline = 0;
   lastTick = -1;
   elims: string[] = [];
@@ -96,6 +112,9 @@ class App {
   /** The pilot whose info panel is open. */
   inspect: string | null = null;
   private inspectWas: string | null = null;
+  career: CareerUI;
+  /** The room on screen is a career fight. */
+  careerFight = false;
 
   constructor() {
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -105,6 +124,23 @@ class App {
     this.scene = new Scene(this.view.W, this.view.H);
     this.demo = newMatch(["d0", "d1", "d2", "d3"]);
     this.handUI = this.makeHand();
+    this.career = new CareerUI({
+      view: this.view,
+      ui: this.ui,
+      time: () => this.scene.time,
+      playerId: this.playerId,
+      get defaultName() {
+        return app.name;
+      },
+      editText: (r, initial, max, done, placeholder) => this.editText(r, initial, max, done, placeholder),
+      fight: (setup, pilot, hooks) => {
+        this.roomCode = "";
+        this.careerFight = true;
+        this.connect(new LocalConnection({ type: "hello", playerId: this.playerId, name: pilot }, 0, { setup, ...hooks }));
+      },
+      exit: () => (this.screen = "title"),
+    });
+    const app = this;
     this.view.onResize = () => this.onResize();
     this.onResize();
     window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
@@ -156,7 +192,8 @@ class App {
     c.onStatus = (s) => {
       if (s === "open" && this.screen === "connecting") this.screen = "room";
     };
-    c.onMessage = (m) => this.onMessage(m);
+    // a closed connection can still have messages in flight: drop them
+    c.onMessage = (m) => this.conn === c && this.onMessage(m);
   }
 
   hello() {
@@ -176,7 +213,24 @@ class App {
     this.connect(new WsConnection(wsUrl(code, false), this.hello()));
   }
 
+  /** Out of a career fight, back to the career screens (the fight stays saved until it ends). */
+  leaveCareerFight(): void {
+    const over = this.room?.phase === "over";
+    this.conn?.close();
+    this.conn = null;
+    this.room = null;
+    this.player = null;
+    this.careerFight = false;
+    this.inspect = null;
+    this.showHelp = false;
+    this.screen = "career";
+    this.scene.sync(this.demo, (id) => this.colorOf(id));
+    if (over) this.career.matchOver();
+    else this.career.leftFight();
+  }
+
   leave(): void {
+    this.careerFight = false;
     this.conn?.close();
     this.conn = null;
     this.room = null;
@@ -212,7 +266,7 @@ class App {
       this.planDeadline = performance.now() + r.planMsLeft;
       const round = r.match?.round ?? 0;
       if (round !== this.plan.round) {
-        this.plan = { slots: [null, null], sel: 0, move: null, round, sent: "" };
+        this.plan = { slots: [null, null], sel: 0, move: null, partial: null, round, sent: "" };
         if ((prev?.phase === "resolving" || prev?.phase === "planning") && this.myMech()?.alive && !this.replaying()) this.juice.slam(`ROUND ${round}`, "#ffffff", 0.9, undefined, 3);
       }
     }
@@ -224,6 +278,8 @@ class App {
     } else if (!this.player || this.player.done) {
       if (r.match) this.scene.sync(r.match, (id) => this.colorOf(id));
     }
+    // the hand can change mid-round (Instants): drop orders it no longer allows
+    if (r.phase === "planning") this.prune();
   }
 
   colorOf(id: string): number {
@@ -282,7 +338,7 @@ class App {
     if (!cine) this.boardMarks(overlays);
     this.scene.draw(this.sctx, (c) => {
       for (const o of overlays) o(c);
-      if (!cine) this.scene.drawHud(c, MAX_HP);
+      if (!cine) this.scene.drawHud(c);
     });
     this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine ? (...a) => this.cine.blit(...a) : undefined);
     this.planClock();
@@ -353,8 +409,8 @@ class App {
     const r = this.room;
     if (this.screen !== "room" || !r?.match) return;
     const m = r.match;
-    const ex = existsIn(this.player && !this.player.done ? this.player.res.before : m);
     if (this.player && !this.player.done && (this.player.reveal || this.player.slot !== null)) {
+      if (!this.player.reveal) return; // during the slots the action itself is the telegraph
       const before = this.player.res.before;
       for (const mech of before.mechs) {
         if (!mech.alive) continue;
@@ -362,51 +418,73 @@ class App {
         if (!plan) continue;
         const ci = this.colorOf(mech.id);
         const vis = this.scene.mechs.get(mech.id);
-        const pv = { from: mech.pos, actions: plan, color: PILOT_COLORS[ci], colorIndex: ci, flip: vis?.flip ?? false, exists: ex, only: this.player.reveal ? undefined : (this.player.slot ?? undefined), dim: !this.player.reveal };
-        if (!this.player.reveal) continue; // during the slots the action itself is the telegraph
+        const pv = { state: before, mech, plan, color: PILOT_COLORS[ci], colorIndex: ci, flip: vis?.flip ?? false };
         markPlan(this.scene, pv);
         overlays.push((c) => drawPlan(c, this.scene, pv));
       }
       return;
     }
     if (r.phase !== "planning" || this.replaying()) return;
+    // charging cards are public: everyone sees what's coming, and where
+    for (const mech of m.mechs) {
+      if (!mech.alive || mech.id === this.you || !mech.st.charge) continue;
+      const ci = this.colorOf(mech.id);
+      const pv = { state: m, mech, plan: [null, null], color: PILOT_COLORS[ci], colorIndex: ci, flip: this.scene.mechs.get(mech.id)?.flip ?? false, chargesOnly: true, dim: true };
+      markPlan(this.scene, pv);
+      overlays.push((c) => drawPlan(c, this.scene, pv));
+    }
     const me = this.myMech();
     if (!me?.alive) return;
     const ci = this.colorOf(me.id);
     const color = PILOT_COLORS[ci];
     const vis = this.scene.mechs.get(me.id);
-    const pv = { from: me.pos, actions: this.plan.slots, color, colorIndex: ci, flip: vis?.flip ?? false, exists: ex };
+    const pv = { state: m, mech: me, plan: this.draft(), color, colorIndex: ci, flip: vis?.flip ?? false };
     markPlan(this.scene, pv);
     overlays.push((c) => drawPlan(c, this.scene, pv));
     if (this.locked()) return;
 
-    // target options for the move being placed
-    const origin = this.slotOrigin(this.plan.sel);
-    const opts = this.optionsFor(this.plan.move, this.plan.sel);
+    // plates to pick for the card being aimed
+    const slot = this.targetSlot();
+    if (slot < 0 || !this.plan.move) return;
+    const f = this.frames()[slot];
+    const opts = this.choices(this.plan.move, slot);
     const hoverHex = this.view.pointer.inside ? this.scene.screenToHex(this.view.pointer.x, this.view.pointer.y) : null;
-    for (const a of opts) {
-      const t = this.targetOf(origin, a);
-      const k = key(t);
-      const hot = hoverHex && eq(hoverHex, t);
+    const b = boardOf(m);
+    for (const ch of opts) {
+      const k = key(ch.at);
+      const hot = !!hoverHex && eq(hoverHex, ch.at);
+      if (ch.ghost) {
+        overlays.push((c) => ghostPlate(c, this.scene, ch.at, hot ? "#ffffff" : color, hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6), hot));
+        continue;
+      }
+      if (this.scene.marks.get(k)?.fill === "#ffffff") continue;
       this.scene.marks.set(k, { ...this.scene.marks.get(k), fill: color, fillAlpha: hot ? 0.5 : 0.16, ring: hot ? "#ffffff" : color, ringAlpha: hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6) });
-      if (hot && a.kind === "swipe")
-        for (const tt of strikeTiles(origin, a)) this.scene.marks.set(key(tt), { fill: "#ffffff", fillAlpha: 0.3, ring: "#ffffff", ringAlpha: 1 });
     }
-    // ghost of the origin for slot 2
-    if (this.plan.sel === 1 && this.plan.slots[0]) {
-      const o = this.scene.feet(origin);
+    // what the hovered choice would cover
+    const hov = hoverHex ? opts.find((c) => eq(c.at, hoverHex)) : undefined;
+    if (hov?.done)
+      for (const ar of footprint(b, me, hov.action, f.origin, f.movedBefore)) this.scene.marks.set(key(ar.at), { fill: "#ffffff", fillAlpha: ar.dmg > 0 ? 0.35 : 0.2, ring: "#ffffff", ringAlpha: 1 });
+    // what's been picked so far
+    const part = this.plan.partial;
+    if (part) {
+      const picked = part.targets ?? (part.dir !== undefined ? [this.stepFrom(f.origin, part.dir)] : []);
+      for (const h of picked) this.scene.marks.set(key(h), { fill: "#ffffff", fillAlpha: 0.45, ring: color, ringAlpha: 1 });
+    }
+    // ghost of the origin for a later slot
+    if (slot === 1 && !eq(f.origin, me.pos)) {
+      const o = this.scene.feet(f.origin);
       overlays.push((c) => badge(c, o.x - 3, o.y + 9, 1, color));
     }
-    // taps on the board (classic: card mode aims with the hand)
+    // classic: taps on the board place the order (card mode aims with the hand)
     const p = this.view.pointer;
     if (!this.view.cardMode && !this.inspect && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
-      const h = this.scene.screenToHex(p.x, p.y);
-      const pick = opts.find((a) => eq(this.targetOf(origin, a), h));
-      if (pick) {
-        this.setSlot(pick);
-        this.tapUsed = true;
-      }
+      if (this.aimAt(this.plan.move, p.x, p.y)) this.tapUsed = true;
     }
+  }
+
+  stepFrom(h: Hex, dir: number): Hex {
+    const d = [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0]][dir];
+    return { q: h.q + d[0], r: h.r + d[1] };
   }
 
   /** Did a board tap this frame place an order? Then it doesn't also open a pilot's info. */
@@ -438,25 +516,26 @@ class App {
       planning: () => this.room?.phase === "planning" && !this.replaying() && !!this.myMech()?.alive,
       locked: () => this.locked(),
       // during a replay, the orders being played out; otherwise the ones being planned
-      slots: () => (this.replaying() ? (this.player!.res.plans[this.you] ?? [null, null]) : this.plan.slots),
-      actionAt: (id, x, y) => {
-        const f = this.firstEmpty();
-        if (f < 0 || !inRect(this.view.layout.arena, x, y) || inRect(this.view.layout.hand, x, y) || !this.room?.match) return null;
-        const origin = this.slotOrigin(f);
-        const h = this.scene.screenToHex(x, y);
-        return this.optionsFor(id, f).find((a) => eq(this.targetOf(origin, a), h)) ?? null;
+      slots: () => (this.replaying() ? (this.player!.res.plans[this.you] ?? [null, null]) : this.displaySlots()),
+      nextSlot: () => this.targetSlot(),
+      level: (id) => cardLevel(this.myMech()?.kit, id),
+      canPlay: (id) => this.canPlay(id),
+      needsAim: (id) => {
+        const me = this.myMech();
+        if (!me) return false;
+        const slot = this.targetSlot();
+        return needsAim(me, id, id === "echo" && slot >= 0 ? this.frames()[slot].prev : null);
       },
+      canAim: (id, x, y) => this.choiceAt(id, x, y) !== null,
+      aimAt: (id, x, y) => this.aimAt(id, x, y),
       setTargeting: (id) => {
         this.plan.move = id;
-        const f = this.firstEmpty();
-        if (f >= 0) this.plan.sel = f;
+        this.plan.partial = null;
       },
-      play: (a) => {
-        const f = this.firstEmpty();
-        if (f < 0) return;
-        this.plan.sel = f;
-        this.setSlot(a, false);
-      },
+      aimHint: () => this.aimHint(),
+      playFree: (id) => this.playFree(id),
+      topCards: () => this.myMech()?.priv.top ?? [],
+      reorder: (order) => this.planning({ kind: "order", order }),
       unplay: (s) => this.clearSlot(s),
       pass: () => this.pass(),
       lock: () => this.sendPlan(),
@@ -483,14 +562,149 @@ class App {
     });
   }
 
+  // ------------------------------------------------------------------------------------------ planning
+
+  /** The plan as the resolver will see it: windups, charges and spent Instants filled in, illegal orders dropped. */
+  draft(): Plan {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m) return [IDLE, IDLE];
+    return sanitizePlan(m, me, [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE]);
+  }
+
+  frames(): [SlotFrame, SlotFrame] {
+    const me = this.myMech()!, m = this.room!.match!;
+    return slotFrames(m, me, this.draft());
+  }
+
+  /** Drop orders the plan no longer allows (slot 1 planned from a slot 0 that changed, a card that left the hand). */
+  prune(): void {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m || !me.alive) return;
+    for (let pass = 0; pass < 2; pass++) {
+      const d = this.draft();
+      const f = slotFrames(m, me, d);
+      for (let k = 0; k < 2; k++) {
+        const a = this.plan.slots[k];
+        if (!a) continue;
+        if (!f[k].open || (a.kind !== "idle" && d[k].kind !== a.kind)) this.plan.slots[k] = null;
+      }
+    }
+  }
+
+  /** The slot the next card goes into: the first open, empty one (card mode), or the selected one (classic). */
+  targetSlot(): number {
+    const me = this.myMech();
+    if (!me || !this.room?.match) return -1;
+    const f = this.frames();
+    if (!this.view.cardMode) return f[this.plan.sel].open ? this.plan.sel : -1;
+    return [0, 1].find((k) => f[k].open && !this.plan.slots[k]) ?? -1;
+  }
+
+  /** What the order slots show: chosen cards, windups, charges and spent Instants. */
+  displaySlots(): (Action | null)[] {
+    const me = this.myMech();
+    if (!me || !this.room?.match) return this.plan.slots;
+    const d = this.draft();
+    const f = slotFrames(this.room.match, me, d);
+    return [0, 1].map((k) => {
+      if (f[k].held === "charge") return { kind: "lock", of: me.st.charge?.action.kind };
+      if (f[k].held === "wind") return { kind: "wind", of: k > 0 ? d[k - 1].kind : undefined };
+      if (f[k].held === "spent") return d[k];
+      return this.plan.slots[k];
+    });
+  }
+
+  /** Plates to pick for a card in a slot, given what's been picked so far. */
+  choices(card: CardId, slot: number): Choice[] {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m || slot < 0) return [];
+    if (this.missileSpent(slot) && card === "missile") return [];
+    const f = this.frames()[slot];
+    return aimChoices(boardOf(m), me, card, f.origin, f.movedBefore, this.plan.partial, card === "echo" ? f.prev : null);
+  }
+
+  choiceAt(card: CardId, x: number, y: number): Choice | null {
+    if (!inRect(this.view.layout.arena, x, y) || (this.view.cardMode && inRect(this.view.layout.hand, x, y))) return null;
+    const h = this.scene.screenToHex(x, y);
+    return this.choices(card, this.targetSlot()).find((c) => eq(c.at, h)) ?? null;
+  }
+
+  /** Pick the plate under the pointer for the card being aimed. */
+  aimAt(card: CardId, x: number, y: number): "done" | "step" | null {
+    const ch = this.choiceAt(card, x, y);
+    if (!ch) return null;
+    if (!ch.done) {
+      this.plan.partial = ch.action;
+      sfx.select();
+      return "step";
+    }
+    this.setSlot(ch.action);
+    return "done";
+  }
+
+  aimHint(): string {
+    const me = this.myMech(), card = this.plan.move;
+    if (!me || !card) return "";
+    const slot = this.targetSlot();
+    const real = card === "echo" ? this.frames()[slot]?.prev : card;
+    if (!real) return "";
+    const aim = aimOf(me, real);
+    const part = this.plan.partial;
+    if (aim.type === "tiles") {
+      const n = part?.targets?.length ?? 0;
+      return n ? `${n}/${aim.n} PICKED. PICK ANOTHER, OR CLICK A PICKED PLATE TO FIRE` : `PICK UP TO ${aim.n} PLATES`;
+    }
+    if (aim.type === "grab") return part ? "NOW PICK WHERE TO THROW THEM" : "PICK WHO TO GRAB";
+    if (aim.type === "allin") return part ? "NOW PICK HOW FAR: X PLATES OF SHOVE, 2X DAMAGE, X TO YOU" : "PICK WHO TO HIT";
+    return "";
+  }
+
+  /** Can this card go into the next slot right now? */
+  canPlay(id: CardId): boolean {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m || !me.alive) return false;
+    if (isInstant(id)) return m.mode === "cards" && !instantProblem(m, me, id);
+    const slot = this.targetSlot();
+    if (slot < 0) return false;
+    // copies already planned
+    const used = this.plan.slots.filter((a) => a?.kind === id).length;
+    if (me.cards && (this.handCount().get(id) ?? 0) <= used) return false;
+    const f = this.frames()[slot];
+    if (id === "echo" && !echoable(me, f.prev)) return false;
+    if (!needsAim(me, id, id === "echo" ? f.prev : null)) return true;
+    const saved = this.plan.partial;
+    this.plan.partial = null;
+    const ok = this.choices(id, slot).length > 0;
+    this.plan.partial = saved;
+    return ok;
+  }
+
+  /** Play a card that needs no plate: straight into the next slot, or, for an Instant, right now. */
+  playFree(id: CardId): void {
+    if (isInstant(id)) {
+      this.planning({ kind: "instant", card: id });
+      sfx.play();
+      return;
+    }
+    const slot = this.targetSlot();
+    if (slot < 0) return;
+    const prev = this.frames()[slot].prev;
+    this.setSlot(id === "echo" ? { kind: "echo", of: prev ?? undefined } : { kind: id });
+  }
+
+  /** A planning move the room applies at once: Instants, Recalibrate's order, Stash's picks. */
+  planning(move: PlanningMove): void {
+    this.conn?.send({ type: "planning", move });
+    this.plan.sent = "";
+  }
+
   /** Empty a slot. Slot 2 was planned from slot 1's end, so it goes too if it no longer makes sense. */
   clearSlot(s: number): void {
-    const me = this.myMech(), m = this.room?.match;
-    if (!me || !m) return;
     this.plan.slots[s] = null;
-    if (s === 0 && this.plan.slots[1] && !isLegal(me.pos, this.plan.slots[1]!, existsIn(m))) this.plan.slots[1] = null;
-    this.plan.sel = this.view.cardMode ? Math.max(0, this.firstEmpty()) : s;
+    this.prune();
+    this.plan.sel = this.view.cardMode ? Math.max(0, this.targetSlot()) : s;
     this.plan.move = null;
+    this.plan.partial = null;
   }
 
   /** The mech whose sprite is under a screen point, front-most first. */
@@ -504,47 +718,20 @@ class App {
     return best;
   }
 
-  slotOrigin(slot: number): Hex {
-    const me = this.myMech()!;
-    if (slot === 0 || !this.plan.slots[0]) return me.pos;
-    return plannedEnd(me.pos, this.plan.slots[0], existsIn(this.room!.match!));
-  }
-
-  optionsFor(move: MoveId | null, slot: number): Action[] {
-    if (!move || move === "brace" || move === "idle" || !this.room?.match) return [];
-    if (this.missileSpent(slot) && move === "missile") return [];
-    return legalActions(this.slotOrigin(slot), existsIn(this.room.match)).filter((a) => a.kind === move);
-  }
-
   /** Classic: the missile pod fires once a round, so if the other slot fires it, this one can't. */
   missileSpent(slot: number): boolean {
     return this.room?.match?.mode === "classic" && this.plan.slots[1 - slot]?.kind === "missile";
   }
 
-  /** The plate you tap to choose an action. */
-  targetOf(origin: Hex, a: Action): Hex {
-    if (a.kind === "dash") return step(origin, a.dir, a.dist);
-    if (a.kind === "swipe") return step(origin, a.dir);
-    if (a.kind === "missile") return a.target;
-    return origin;
-  }
-
   setSlot(a: Action, sound = true): void {
-    const s = this.plan.sel;
+    const s = this.targetSlot();
+    if (s < 0) return;
     this.plan.slots[s] = a;
     if (sound) sfx.select();
-    // slot 2 must still make sense from slot 1's new end
-    if (s === 0 && this.plan.slots[1] && this.room?.match) {
-      const o = this.slotOrigin(1);
-      if (!isLegal(o, this.plan.slots[1]!, existsIn(this.room.match))) this.plan.slots[1] = null;
-    }
-    // and both slots together must still fit in the hand
-    const other = this.plan.slots[1 - s];
-    if (this.myMech()?.cards && other && other.kind !== "idle" && other.kind === a.kind && (this.handCount().get(a.kind) ?? 0) < 2) this.plan.slots[1 - s] = null;
-    if (a.kind === "missile" && this.missileSpent(s)) this.plan.slots[1 - s] = null;
-    if (s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
-    if (this.view.cardMode) this.plan.sel = Math.max(0, this.firstEmpty());
+    this.prune();
+    if (!this.view.cardMode && s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
     this.plan.move = null;
+    this.plan.partial = null;
   }
 
   /** My hand this round. Cards I can't see (never mine) are left out. */
@@ -562,6 +749,8 @@ class App {
   }
 
   sendPlan(): void {
+    this.plan.move = null;
+    this.plan.partial = null;
     const plan = [this.plan.slots[0] ?? { kind: "idle" }, this.plan.slots[1] ?? { kind: "idle" }] as [Action, Action];
     this.conn?.send({ type: "plan", plan });
     this.plan.sent = JSON.stringify(plan);
@@ -572,11 +761,13 @@ class App {
 
   drawScreen(): void {
     if (this.screen === "title") return this.drawTitle();
+    if (this.screen === "career") return this.career.draw();
     if (this.screen === "connecting") return this.drawCentered(this.discord ? "SIGNING IN WITH DISCORD..." : "LINKING TO THE ARENA...");
     if (this.screen === "error") return this.drawError();
     const r = this.room;
     if (!r) return this.drawCentered("WAITING FOR THE SERVER...");
     this.drawTopBar();
+    if (this.screen !== "room" || !this.room) return;
     if (r.phase === "lobby") return this.drawLobby();
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
@@ -675,6 +866,11 @@ class App {
     });
     if (this.ui.hover(nameRect)) this.ui.hot = true;
     y += 26;
+    if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "CAREER", { color: C.gold, icon: "plate", selected: true })) {
+      this.career.open();
+      this.screen = "career";
+    }
+    y += 26;
     if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "SOLO VS AI", { color: C.gold, icon: "dash" })) this.solo();
     y += 26;
     if (SOLO_ONLY) {
@@ -747,10 +943,12 @@ class App {
     ctx.fillStyle = blink ? C.live : "#5a1410";
     ctx.fillRect(5, 5, 5, 5);
     drawText(ctx, "LIVE", 13, 4, "#ffffff");
-    const left = this.view.layout.portrait ? "HARDPOINT" : "HARDPOINT // CRUCIBLE CIRCUIT";
-    drawText(ctx, left, 40, 4, C.dim);
+    const left = this.careerFight ? "" : this.view.layout.portrait ? "HARDPOINT" : "HARDPOINT // CRUCIBLE CIRCUIT";
+    if (this.careerFight) {
+      if (this.ui.button({ x: 38, y: 2, w: 54, h: 11 }, "< HANGAR", { font: "mini", quiet: true })) return this.leaveCareerFight();
+    } else drawText(ctx, left, 40, 4, C.dim);
     // hype meter: the crowd
-    const hx = 40 + measure(left) + 10;
+    const hx = this.careerFight ? 100 : 40 + measure(left) + 10;
     if (W > 300 && !this.view.layout.portrait) {
       drawText(ctx, "HYPE", hx, 5, C.faint, { font: "mini" });
       for (let i = 0; i < 8; i++) {
@@ -759,7 +957,7 @@ class App {
       }
     }
     let center = "";
-    if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : "PRE-SHOW LOBBY";
+    if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : r.roomId === "career" ? "CAREER FIGHT" : "PRE-SHOW LOBBY";
     else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
     if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
     if (r.phase === "planning" && !this.replaying()) {
@@ -822,7 +1020,8 @@ class App {
       drawText(ctx, s.name, tx, y + 3, alive ? "#ffffff" : C.dim, { font: portrait ? "mini" : "big" });
       // structure pips
       const py = portrait ? y + 11 : y + 13;
-      for (let k = 0; k < MAX_HP; k++) {
+      const maxHp = mech?.maxHp ?? 4;
+      for (let k = 0; k < maxHp; k++) {
         ctx.fillStyle = k < hp ? (hp <= 1 ? C.live : color) : "#2a2638";
         ctx.fillRect(tx + k * (portrait ? 5 : 7), py, portrait ? 4 : 6, portrait ? 3 : 4);
       }
@@ -903,10 +1102,11 @@ class App {
       const rect = portrait ? { x: P.x + pad + s * (slotW + pad), y, w: slotW, h: 20 } : { x: P.x + pad, y: y + s * 24, w: slotW, h: 20 };
       const a = this.plan.slots[s];
       const sel = this.plan.sel === s && !locked;
-      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : MOVES[a.kind as "swipe"]?.name ?? "PASS") : "EMPTY";
+      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : CARDS[a.kind]?.name ?? "PASS") : "EMPTY";
       if (this.ui.button(rect, "", { color, selected: false, disabled: locked, quiet: !sel })) {
         this.plan.sel = s;
         this.plan.move = null;
+        this.plan.partial = null;
       }
       ctx.fillStyle = sel ? color : C.faint;
       ctx.fillRect(rect.x, rect.y, rect.w, 1);
@@ -926,21 +1126,21 @@ class App {
     const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 26;
     const spent = this.missileSpent(this.plan.sel);
     MOVE_ORDER.forEach((id, i) => {
-      const def = MOVES[id];
+      const def = CARDS[id];
       const rect = { x: P.x + pad + (i % cols) * (bw + pad), y: y + Math.floor(i / cols) * (bh + pad), w: bw, h: bh };
       const disabled = locked || (id === "missile" && spent);
       const sub = id === "missile" && spent ? "USED" : undefined;
-      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id, disabled, font: "mini", hotkey: def.hotkey, sub })) this.pickMove(id);
+      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id, disabled, font: "mini", hotkey: String(i + 1), sub })) this.pickMove(id);
     });
     y += Math.ceil(MOVE_ORDER.length / cols) * (bh + pad);
     // hint / move card
     if (!portrait) {
       const hy = y + 2, maxY = P.y + P.h - 50;
-      const mv = this.plan.move ? MOVES[this.plan.move as "dash"] : null;
+      const mv = this.plan.move ? CARDS[this.plan.move] : null;
       const lines = locked
         ? wrap("ORDERS LOCKED. WAITING FOR THE OTHER PILOTS.", P.w - 14, "mini")
         : mv
-          ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(moveRules(mv.id as "dash", "classic").toUpperCase(), P.w - 14, "mini")]
+          ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(cardRules(mv.id, 1, "classic").toUpperCase(), P.w - 14, "mini")]
           : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
       lines.forEach((l, i) => hy + i * 8 < maxY && drawText(ctx, l, P.x + pad + 2, hy + i * 8, i >= (mv ? wrap(mv.flavour.toUpperCase(), P.w - 14, "mini").length + 1 : 99) ? C.text : C.dim, { font: "mini" }));
     } else {
@@ -962,31 +1162,27 @@ class App {
         if (k === "Escape") this.conn?.send({ type: "unlock" });
         continue;
       }
-      const mv = MOVE_ORDER.find((id) => MOVES[id].hotkey === k);
+      const mv = MOVE_ORDER[Number(k) - 1];
       if (mv && !(mv === "missile" && spent)) this.pickMove(mv);
       if (k === "Enter") this.sendPlan();
       if (k === "Tab") this.plan.sel = 1 - this.plan.sel;
-      if (k === "Backspace") this.plan.slots[this.plan.sel] = null;
-      if (k === "Escape") this.plan.move = null;
+      if (k === "Backspace") this.clearSlot(this.plan.sel);
+      if (k === "Escape") (this.plan.move = null), (this.plan.partial = null);
     }
   }
 
   pass(): void {
-    if (this.view.cardMode) {
-      const f = this.firstEmpty();
-      if (f < 0) return;
-      this.plan.sel = f;
-    }
     this.plan.move = null;
     this.setSlot(IDLE);
   }
 
-  pickMove(id: MoveId): void {
+  pickMove(id: CardId): void {
     if (id === "brace") {
       this.setSlot({ kind: "brace" });
       return;
     }
     this.plan.move = this.plan.move === id ? null : id;
+    this.plan.partial = null;
     sfx.select();
   }
 
@@ -1032,6 +1228,19 @@ class App {
       const spr = mechSprite(s.color, Math.floor(this.scene.time * 2 + i) % 2 ? "idle1" : "idle0");
       ctx.drawImage(spr.n, 4, 8, 28, 20, rect.x + 2, rect.y - 1, 28, 20);
       drawText(ctx, s.name, rect.x + 32, rect.y + 6, "#ffffff");
+      // what they fly: tap to change your own (the host changes the bots')
+      if (r.settings.mode === "cards") {
+        const label = s.build === "garage" ? (s.mechName ?? "OWN MECH") : s.build === "basic" ? "STOCK" : (prebuilt(s.build)?.name ?? s.build.toUpperCase());
+        const br = { x: rect.x + pw - 132, y: rect.y + 4, w: 86, h: 11 };
+        const can = (me || (isHost && s.kind === "ai")) && s.build !== "garage";
+        drawText(ctx, label, br.x, br.y + 2, can && this.ui.hover(br) ? "#ffffff" : C.gold, { font: "mini" });
+        if (can && this.ui.hover(br)) this.ui.hot = true;
+        if (can && this.ui.clicked(br)) {
+          const order = ["basic", ...PREBUILTS.map((p) => p.id)];
+          const next = order[(order.indexOf(s.build) + 1) % order.length];
+          this.conn?.send({ type: "build", build: next, id: me ? undefined : s.id });
+        }
+      }
       const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
       drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
       if (me) {
@@ -1069,12 +1278,26 @@ class App {
         this.conn?.send({ type: "settings", settings: { difficulty: DIFFICULTIES[(di + 1) % DIFFICULTIES.length] } });
       if (this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MODE ${modeName}`, { font: "mini", color: C.gold }))
         this.conn?.send({ type: "settings", settings: { mode: r.settings.mode === "cards" ? "classic" : "cards" } });
+      y += 22;
+      const venues = ["random", ...VENUE_ORDER];
+      const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
+      if (this.ui.button({ x: px, y, w: quarter * 2 + 4, h: 18 }, `VENUE ${vName}`, { font: "mini" }))
+        this.conn?.send({ type: "settings", settings: { venue: venues[(venues.indexOf(r.settings.venue) + 1) % venues.length] } });
+      if (r.settings.mode === "cards") {
+        const open = r.settings.garage === "open";
+        if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, open ? "OPEN GARAGE" : "STANDARD", { font: "mini", color: open ? "#5bff8a" : undefined }))
+          this.conn?.send({ type: "settings", settings: { garage: open ? "standard" : "open" } });
+        if (open && this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MK CAP ${r.settings.mkCap}`, { font: "mini" }))
+          this.conn?.send({ type: "settings", settings: { mkCap: (r.settings.mkCap % 5) + 1 } });
+      }
       y += 24;
       if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
         this.conn?.send({ type: "start" });
     } else {
       drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
-      y += 24;
+      const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
+      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (MK ${r.settings.mkCap} CAP)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      y += 30;
       drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
     y += 30;
@@ -1120,11 +1343,11 @@ class App {
       }
     y += 4;
     for (const id of MOVE_ORDER) {
-      const d = MOVES[id];
+      const d = CARDS[id];
       drawIcon(ctx, id, r.x + 8, y, C.gold);
       drawText(ctx, d.name, r.x + 22, y + 1, "#ffffff", { font: "mini" });
       y += 9;
-      for (const l of wrap(moveRules(id, classic ? "classic" : "cards").toUpperCase(), pw - 30, "mini")) {
+      for (const l of wrap(cardRules(id, 1, classic ? "classic" : "cards").toUpperCase(), pw - 30, "mini")) {
         drawText(ctx, l, r.x + 22, y, C.dim, { font: "mini" });
         y += 7;
       }
@@ -1149,7 +1372,7 @@ class App {
       y += spr.buf.h * s + 2;
       drawText(ctx, winner.name, P.x + P.w / 2, y, PILOT_COLORS[winner.color], { align: "center" });
       y += 10;
-      drawText(ctx, "+100 RENOWN", P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
+      if (!this.careerFight) drawText(ctx, "+100 RENOWN", P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
       y += 12;
     }
     // standings: winner, then the last to fall first
@@ -1163,8 +1386,12 @@ class App {
         drawText(ctx, s.name, P.x + 18, y, PILOT_COLORS[s.color], { font: "mini" });
         y += 8;
       });
-    const isHost = r.hostId === this.you;
     const by = P.y + P.h - 24;
+    if (this.careerFight) {
+      if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REWARDS", { color: C.gold, selected: true })) this.leaveCareerFight();
+      return;
+    }
+    const isHost = r.hostId === this.you;
     if (isHost) {
       if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REMATCH", { color: C.gold, selected: true })) this.conn?.send({ type: "start" });
       if (this.ui.button({ x: P.x + 5, y: by, w: P.w - 10, h: 16 }, "LOBBY", { font: "mini", quiet: true })) this.conn?.send({ type: "rematch" });

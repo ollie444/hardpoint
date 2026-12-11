@@ -1,0 +1,175 @@
+// Kits: what a loadout brings into a fight. The resolver and the planner read only the Kit, never the catalogue's
+// shop data, so a kit can come from the career, a prebuilt or a multiplayer lobby alike.
+
+import type { CardId, Kit } from "./types";
+import { BASIC_CARDS, CARDS } from "./carddefs";
+import {
+  FRAMES,
+  MODULES,
+  fits,
+  frameEnergy,
+  frameStructure,
+  moduleCards,
+  moduleEnergy,
+  type Loadout,
+} from "./catalogue";
+
+export const HAND_SIZE = 4;
+export const MIN_DECK = 8;
+export const MAX_DECK = 20;
+export const MAX_COPIES = 3;
+/** Most Structure a frame can lose to unpaid repair bills. */
+export const MAX_DAMAGE = 2;
+
+/** The stock kit: a Journeyman Mk I with nothing fitted. */
+export function stockKit(): Kit {
+  return kitOf({ frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: [] });
+}
+
+/** Works out a kit from a loadout. It doesn't check the loadout: see loadoutProblem. */
+export function kitOf(l: Loadout): Kit {
+  const f = FRAMES[l.frame] ?? FRAMES.journeyman;
+  const levels: Record<CardId, number> = {};
+  const passives: Record<string, number> = {};
+  const modules: { id: string; mk: number }[] = [];
+  let used = 0;
+  for (const e of l.slots) {
+    if (!e) continue;
+    const def = MODULES[e.module];
+    if (!def) continue;
+    const mk = e.mk >= 2 ? 2 : 1;
+    modules.push({ id: def.id, mk });
+    used += moduleEnergy(def, mk);
+    for (const c of moduleCards(def, mk)) levels[c] = Math.max(levels[c] ?? 0, mk);
+    if (def.passive) passives[def.passive] = Math.max(passives[def.passive] ?? 0, mk);
+  }
+  const energy = frameEnergy(f, l.mk);
+  const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
+  // faulty parts: 30% malfunction chance, 10% less per spare energy, never below 10%
+  const faulty = damaged > 0 ? Math.max(0.1, 0.3 - 0.1 * Math.max(0, energy - used)) : 0;
+  return {
+    frame: f.id,
+    mk: l.mk,
+    levels,
+    passives,
+    trait: f.trait,
+    hand: (f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0),
+    modules,
+    energy,
+    energyUsed: used,
+    faulty,
+  };
+}
+
+/** Max Structure for a kit, before repair damage. */
+export function kitStructure(k: Kit, damaged = 0): number {
+  const f = FRAMES[k.frame] ?? FRAMES.journeyman;
+  let hp = frameStructure(f, k.mk);
+  if (k.passives.reinforced) hp += k.passives.reinforced >= 2 ? 2 : 1;
+  if (k.passives.counterweight) hp += k.passives.counterweight >= 2 ? 3 : 2;
+  return Math.max(1, hp - Math.min(MAX_DAMAGE, damaged));
+}
+
+/** Every card a kit may put in its deck. */
+export function allowedCards(k: Kit): Set<CardId> {
+  return new Set<CardId>([...BASIC_CARDS, ...Object.keys(k.levels)]);
+}
+
+/** A card's level in a kit: 2 for a Mk II module's cards, else 1. */
+export const cardLevel = (k: Kit | undefined, card: CardId): number => k?.levels[card] ?? 1;
+
+/** Problems with a loadout, or an empty list if it's legal. */
+export function loadoutProblems(l: Loadout): string[] {
+  const out: string[] = [];
+  const f = FRAMES[l.frame];
+  if (!f) return [`unknown frame ${l.frame}`];
+  if (!Number.isInteger(l.mk) || l.mk < 1 || l.mk > 5) out.push("frame Mk must be I-V");
+  if (l.slots.length !== f.hardpoints.length) out.push("wrong number of slots for the frame");
+  let used = 0;
+  l.slots.forEach((e, i) => {
+    if (!e) return;
+    const def = MODULES[e.module];
+    if (!def) return out.push(`unknown module ${e.module}`);
+    if (e.mk !== 1 && e.mk !== 2) out.push(`${def.name}: Mk must be I or II`);
+    const h = f.hardpoints[i];
+    if (!h || !fits(def, h)) out.push(`${def.name} doesn't fit that slot`);
+    used += moduleEnergy(def, e.mk);
+  });
+  const ids = l.slots.filter(Boolean).map((e) => e!.module);
+  if (new Set(ids).size !== ids.length) out.push("each module can be fitted once");
+  const energy = frameEnergy(f, l.mk);
+  if (used > energy) out.push(`modules need ${used} energy; the frame has ${energy}`);
+  const deck = deckProblem(l.deck, allowedCards(kitOf(l)));
+  if (deck) out.push(deck);
+  return out;
+}
+
+/** Checks a deck list against the deck-building rules. Returns a reason, or null if it is legal. */
+export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>): string | null {
+  if (cards.length < MIN_DECK) return `a deck needs at least ${MIN_DECK} cards`;
+  if (cards.length > MAX_DECK) return `a deck holds at most ${MAX_DECK} cards`;
+  const counts = new Map<CardId, number>();
+  for (const c of cards) counts.set(c, (counts.get(c) ?? 0) + 1);
+  for (const [c, n] of counts) {
+    if (!CARDS[c]) return `unknown card ${c}`;
+    if (!allowed.has(c)) return `${CARDS[c].name} needs its module fitted`;
+    if (n > MAX_COPIES) return `at most ${MAX_COPIES} copies of ${CARDS[c].name}`;
+  }
+  return null;
+}
+
+/**
+ * Makes a deck legal for a kit: drops cards it can no longer use, trims copies past the limit and the size past the
+ * maximum, then tops it up with basic cards (fewest copies first) to the minimum.
+ */
+export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>): CardId[] {
+  const counts = new Map<CardId, number>();
+  const out: CardId[] = [];
+  for (const c of deck) {
+    if (!allowed.has(c) || !CARDS[c]) continue;
+    const n = counts.get(c) ?? 0;
+    if (n >= MAX_COPIES || out.length >= MAX_DECK) continue;
+    counts.set(c, n + 1);
+    out.push(c);
+  }
+  while (out.length < MIN_DECK) {
+    const basic = [...BASIC_CARDS].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0];
+    counts.set(basic, (counts.get(basic) ?? 0) + 1);
+    out.push(basic);
+  }
+  return out;
+}
+
+/** A frame at a Mk with nothing fitted and the basic deck: the Standard lobby's frame pick. */
+export function bareLoadout(frame: string, mk = 1): Loadout {
+  const f = FRAMES[frame] ?? FRAMES.journeyman;
+  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK] };
+}
+
+/** The deck every pilot starts with: two of each basic card. */
+export const BASIC_DECK: CardId[] = ["dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
+
+/** Copies only the fields a loadout may have, so junk from the network never reaches the engine. Null if malformed. */
+export function cleanLoadout(raw: unknown): Loadout | null {
+  const x = raw as Record<string, unknown> | null;
+  if (!x || typeof x !== "object" || typeof x.frame !== "string" || !FRAMES[x.frame]) return null;
+  const mk = Number(x.mk);
+  const slots = Array.isArray(x.slots) ? x.slots.slice(0, 8) : [];
+  const deck = Array.isArray(x.deck) ? x.deck.slice(0, MAX_DECK + 1).filter((c): c is CardId => typeof c === "string") : [];
+  return {
+    frame: x.frame,
+    mk: Number.isInteger(mk) ? mk : 1,
+    slots: slots.map((e) => {
+      const q = e as Record<string, unknown> | null;
+      return q && typeof q === "object" && typeof q.module === "string" ? { module: q.module, mk: Number(q.mk) === 2 ? 2 : 1 } : null;
+    }),
+    deck,
+  };
+}
+
+/** Open Garage: problems with a mech brought to a lobby with these caps. */
+export function garageProblems(l: Loadout, mkCap: number): string[] {
+  const out = loadoutProblems(l);
+  if (l.mk > mkCap) out.push(`this lobby allows frames up to Mk ${mkCap}`);
+  return out;
+}

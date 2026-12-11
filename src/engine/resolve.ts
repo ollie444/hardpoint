@@ -1,22 +1,52 @@
 // The simultaneous resolver. Given every pilot's two-slot plan, it plays the round out and returns the new state
 // plus an ordered event log for the client to animate. Nothing here depends on player order, so the same plans
 // always give the same result.
+//
+// Each slot: choose what every pilot does (charges, jams, faulty parts), then Guard, Move, Strike and Effects, with
+// eliminations after the moves and after the effects. The round ends with expiries, the cull, the final bell and
+// the card cycle.
 
-import { type Hex, key, eq, step, ring, ringOf, roughDir, dirIndex } from "./hex";
-import { MOVES, BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, isLegal, plannedEnd, strikeTiles, type Exists } from "./moves";
-import { HAND_SIZE, cloneDeck, discardHand, drawCards, handCounts, redactDeck } from "./cards";
+import { type Hex, key, eq, step, ring, ringOf, roughDir, distance, dirIndex, opposite, hexesWithin, add } from "./hex";
+import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, WIND } from "./moves";
+import { CARDS, BASIC_CARDS, cardAp, isInstant, type FxKind } from "./carddefs";
+import { CARD_MODULE } from "./catalogue";
+import { allowedCards, cardLevel } from "./kit";
+import { cloneDeck, drawCards, handCounts, redactDeck, rngNext, takeFromHand, HIDDEN } from "./cards";
+import {
+  aimOk,
+  boardOf,
+  existsIn,
+  footprint,
+  inRedline,
+  lineTiles,
+  movesYou,
+  nearPath,
+  plannedEnd,
+  playedCard,
+  standable,
+  zipEnd,
+  HARPOON_RANGE,
+  type Area,
+  type Board,
+} from "./targets";
 import type {
   Action,
+  ArenaObject,
   Blocked,
   Bump,
+  CardId,
   DamageNote,
   GameEvent,
+  GuardKind,
   Hit,
   MatchState,
   Mech,
   MoveStep,
   Plan,
+  Private,
   Resolution,
+  Status,
+  StatusNote,
   Strike,
 } from "./types";
 
@@ -28,54 +58,129 @@ export const MIN_RING = 1;
 export const STAGGER_RING = MIN_RING + 1;
 /** If nobody has won by the end of this round, the match goes to a decision on Structure. */
 export const MAX_ROUNDS = 15;
+export const MINE_DAMAGE = 2;
+export const MAX_MINES = 3;
+/** The most 0 AP cards a pilot can play in one round. */
+export const MAX_FREE_INSTANTS = 2;
 
-export function existsIn(s: MatchState): Exists {
-  if (!s.holes.length) return (h: Hex) => ringOf(h) <= s.maxRing;
-  const holes = new Set(s.holes.map(key));
-  return (h: Hex) => ringOf(h) <= s.maxRing && !holes.has(key(h));
-}
+export { existsIn };
+
+// ================================================================================================ arena
 
 /** The plates the cull flags next, or null once the arena is at its minimum. */
 export function nextCull(s: MatchState): { ring: number; tiles: Hex[] } | null {
-  const n = s.maxRing;
+  const ex = existsIn(s);
+  let n = s.maxRing;
+  // a ring with no plates left (holes everywhere) folds away without a warning
+  while (n > MIN_RING && ring(n).every((h) => !ex(h))) n--;
   if (n <= MIN_RING) return null;
-  if (n > STAGGER_RING) return { ring: n, tiles: ring(n) };
+  const all = ring(n).filter((h) => !s.voids.some((v) => eq(v, h)));
+  if (n > STAGGER_RING) return { ring: n, tiles: all };
   // the last ring that can fall: every other plate first, then the rest
-  const holes = new Set(s.holes.map(key));
-  const all = ring(n);
-  const left = all.filter((h) => !holes.has(key(h)));
+  const left = all.filter((h) => ex(h));
   const tiles = left.length === all.length ? all.filter((_, i) => i % 2 === 0) : left;
   return tiles.length ? { ring: n, tiles } : null;
 }
 
-/** Remove plates from the arena, folding a fully dropped outer ring back into maxRing. */
+/** Remove plates from the arena, with anything standing on them, folding a fully dropped outer ring away. */
 function dropTiles(s: MatchState, tiles: Hex[]): void {
+  const keys = new Set(tiles.map(key));
   s.holes = [...s.holes, ...tiles.map((h) => ({ ...h }))];
-  const ex = existsIn(s);
+  s.terrain = s.terrain.filter((t) => !keys.has(key(t.at)));
+  s.objects = s.objects.filter((o) => !keys.has(key(o.at)));
+  let ex = existsIn(s);
   while (s.maxRing > 0 && ring(s.maxRing).every((h) => !ex(h))) {
     const gone = s.maxRing;
     s.maxRing--;
     s.holes = s.holes.filter((h) => ringOf(h) !== gone);
+    ex = existsIn(s);
   }
+}
+
+// ================================================================================================ state helpers
+
+export function freshStatus(hp: number): Status {
+  return {
+    plating: [],
+    healCap: hp,
+    jammed: false,
+    markUntil: 0,
+    anchorUntil: 0,
+    charge: null,
+    moved: [false, false],
+    lastMoved: false,
+    furnace: false,
+    rangedBonusUsed: false,
+    jamIgnored: false,
+    martyrUsed: false,
+    off: [],
+    returnCard: null,
+    last: null,
+  };
+}
+
+export function freshPrivate(): Private {
+  return { discount: 0, instants: [], selfDamage: 0, keep: 0, kept: null, spent: [], top: [], peek: {} };
+}
+
+function cloneMech(m: Mech): Mech {
+  return {
+    ...m,
+    pos: { ...m.pos },
+    cards: m.cards && cloneDeck(m.cards),
+    deckList: m.deckList,
+    played: [...m.played],
+    st: {
+      ...m.st,
+      plating: m.st.plating.map((p) => ({ ...p })),
+      moved: [...m.st.moved] as [boolean, boolean],
+      off: [...m.st.off],
+      charge: m.st.charge && { ...m.st.charge, action: cloneAction(m.st.charge.action) },
+    },
+    priv: {
+      ...m.priv,
+      instants: [...m.priv.instants],
+      spent: [...m.priv.spent],
+      top: [...m.priv.top],
+      kept: m.priv.kept && [...m.priv.kept],
+      peek: { ...m.priv.peek },
+    },
+  };
+}
+
+export function cloneAction(a: Action): Action {
+  const out: Action = { ...a };
+  if (a.target) out.target = { ...a.target };
+  if (a.targets) out.targets = a.targets.map((t) => ({ ...t }));
+  return out;
 }
 
 export function cloneState(s: MatchState): MatchState {
   return {
     ...s,
-    mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && cloneDeck(m.cards), played: [...m.played] })),
+    holes: [...s.holes],
+    flagged: [...s.flagged],
+    terrain: s.terrain.map((t) => ({ ...t })),
+    objects: s.objects.map((o) => ({ ...o })),
+    mechs: s.mechs.map(cloneMech),
   };
 }
 
-/** The match as `viewer` may see it: draw piles are face down, and only the viewer's own hand is face up. */
+/**
+ * The match as `viewer` may see it: draw piles are face down, only the viewer's own hand is face up (plus cards a
+ * Predictive Suite peeked), and every other pilot's planning choices are hidden.
+ */
 export function redactState(s: MatchState, viewer: string): MatchState {
+  const me = s.mechs.find((m) => m.id === viewer);
   return {
     ...s,
-    mechs: s.mechs.map((m) => ({
-      ...m,
-      pos: { ...m.pos },
-      cards: m.cards && redactDeck(m.cards, m.id === viewer),
-      played: [...m.played],
-    })),
+    mechs: s.mechs.map((m) => {
+      const own = m.id === viewer;
+      const c = cloneMech(m);
+      c.cards = m.cards && redactDeck(m.cards, own, me?.priv.peek[m.id] ?? []);
+      if (!own) c.priv = freshPrivate();
+      return c;
+    }),
   };
 }
 
@@ -83,171 +188,452 @@ export function redactResolution(r: Resolution, viewer: string): Resolution {
   return { ...r, before: redactState(r.before, viewer), after: redactState(r.after, viewer) };
 }
 
+// ================================================================================================ plans
+
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const hexOf = (v: unknown): Hex | undefined => {
+  const h = v as Record<string, unknown> | null;
+  return h && typeof h === "object" ? { q: Number(h.q), r: Number(h.r) } : undefined;
+};
+
 /** Copies only the fields an action may have, so junk from the network never reaches the resolver. */
 export function normalizeAction(a: unknown): Action {
   const x = a as Record<string, unknown> | null;
-  if (!x || typeof x !== "object") return IDLE;
-  switch (x.kind) {
-    case "dash":
-      return { kind: "dash", dir: Number(x.dir), dist: Number(x.dist) };
-    case "swipe":
-      return { kind: "swipe", dir: Number(x.dir) };
-    case "missile": {
-      const t = x.target as Record<string, unknown> | undefined;
-      return { kind: "missile", target: { q: Number(t?.q), r: Number(t?.r) } };
-    }
-    case "brace":
-      return { kind: "brace" };
-    default:
-      return IDLE;
-  }
+  if (!x || typeof x !== "object" || typeof x.kind !== "string" || !CARDS[x.kind]) return IDLE;
+  const out: Action = { kind: x.kind };
+  if (num(x.dir) !== undefined) out.dir = num(x.dir);
+  if (num(x.dist) !== undefined) out.dist = num(x.dist);
+  if (num(x.dir2) !== undefined) out.dir2 = num(x.dir2);
+  if (num(x.x) !== undefined) out.x = num(x.x);
+  if (x.target) out.target = hexOf(x.target);
+  if (Array.isArray(x.targets)) out.targets = x.targets.slice(0, 6).map(hexOf).filter((h): h is Hex => !!h);
+  if (typeof x.of === "string" && CARDS[x.of]) out.of = x.of;
+  return out;
+}
+
+/** How many slots at the start of this round a charge from last round holds. */
+export function lockedSlots(s: MatchState, m: Mech): number {
+  const c = m.st.charge;
+  return c && c.round === s.round ? c.slot + 1 : 0;
+}
+
+/** The AP a card costs this pilot. */
+export const costOf = (m: Mech, card: CardId): number => cardAp(card, cardLevel(m.kit, card));
+
+/** May Echo repeat this card? */
+export function echoable(m: Mech, card: CardId | null): boolean {
+  if (!card || card === "echo" || !CARDS[card] || isInstant(card)) return false;
+  return costOf(m, card) <= (cardLevel(m.kit, "echo") >= 2 ? 2 : 1);
 }
 
 /**
- * Replaces illegal actions with PASS. Slot 2 is checked from slot 1's planned end, as the planner saw it, and every
- * card played must be in the pilot's hand (two copies to play it twice). Classic allows one missile a round.
+ * Replaces illegal actions with PASS and fills in what the plan implies: windup slots, AP after discounts, and the
+ * card Echo repeats. Each slot is checked from where the slot before leaves the mech, as the planner saw it. Every
+ * card must be in the hand (two copies to play it twice); classic allows one missile a round.
  */
 export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
-  const ex = existsIn(s);
+  const b = boardOf(s);
   const raw = Array.isArray(plan) ? plan : [];
+  const out: Action[] = [IDLE, IDLE];
+  const free = [true, true];
+  const locked = lockedSlots(s, mech);
+  for (let k = 0; k < locked; k++) (out[k] = WIND), (free[k] = false);
+  for (const c of mech.priv.spent) {
+    const k = free.indexOf(true);
+    if (k < 0) break;
+    out[k] = { kind: c, cost: 1 };
+    free[k] = false;
+  }
+  const classic = s.mode === "classic";
   const hand = mech.cards ? handCounts(mech.cards.hand) : null;
-  let missiles = s.mode === "classic" ? CLASSIC_MISSILES : Infinity;
-  const take = (a: Action): boolean => {
-    if (a.kind === "missile" && missiles-- <= 0) return false;
-    if (a.kind === "idle" || !hand) return true;
-    const n = hand.get(a.kind) ?? 0;
-    if (n <= 0) return false;
-    hand.set(a.kind, n - 1);
-    return true;
-  };
-  const a1 = normalizeAction(raw[0]);
-  const p1 = isLegal(mech.pos, a1, ex) && take(a1) ? a1 : IDLE;
-  const mid = plannedEnd(mech.pos, p1, ex);
-  const a2 = normalizeAction(raw[1]);
-  const p2 = isLegal(mid, a2, ex) && take(a2) ? a2 : IDLE;
-  return [p1, p2];
+  const allowed = classic ? null : mech.kit ? allowedCards(mech.kit) : new Set<CardId>(BASIC_CARDS);
+  let missiles = classic ? CLASSIC_MISSILES : Infinity;
+  let discount = mech.priv.discount;
+  let origin = mech.pos;
+  let movedBefore = mech.st.lastMoved;
+  let prev: CardId | null = mech.st.last;
+  if (locked) {
+    // the charge goes off in the last locked slot: plan the next slot from where it leaves you
+    const ch = mech.st.charge!.action;
+    prev = playedCard(ch);
+    origin = plannedEnd(b, mech, ch, origin);
+  }
+  if (mech.priv.spent.length) prev = null;
+  for (let k = 0; k < 2; k++) {
+    if (!free[k]) {
+      movedBefore = locked === k + 1 && movesYou(mech, mech.st.charge!.action);
+      continue;
+    }
+    const a = normalizeAction(raw[k]);
+    const ok = (() => {
+      if (a.kind === "idle" || a.kind === "wind") return false;
+      const def = CARDS[a.kind];
+      if (!def || def.phase === "instant") return false;
+      if (classic && (def.maker !== "basic" || (a.kind === "missile" && missiles <= 0))) return false;
+      if (allowed && !allowed.has(a.kind)) return false;
+      if (hand) {
+        const n = hand.get(a.kind) ?? 0;
+        if (n <= 0) return false;
+      }
+      if (a.kind === "echo") {
+        if (!echoable(mech, prev)) return false;
+        a.of = prev!;
+      } else delete a.of;
+      return aimOk(b, mech, a, origin, movedBefore);
+    })();
+    if (!ok) {
+      movedBefore = false;
+      prev = null;
+      continue;
+    }
+    if (hand) hand.set(a.kind, hand.get(a.kind)! - 1);
+    if (a.kind === "missile") missiles--;
+    let cost = classic ? 1 : costOf(mech, a.kind);
+    if (discount > 0 && cost >= 2) {
+      cost = Math.max(1, cost - discount);
+      discount = 0;
+    }
+    a.cost = cost;
+    out[k] = a;
+    if (cost > 1) {
+      for (let j = k + 1; j <= Math.min(1, k + cost - 1); j++) (out[j] = WIND), (free[j] = false);
+      prev = null;
+      movedBefore = false;
+    } else {
+      movedBefore = movesYou(mech, a);
+      origin = plannedEnd(b, mech, a, origin);
+      prev = playedCard(a);
+    }
+  }
+  return [out[0], out[1]];
 }
+
+/** What the planner needs to aim one slot: where the mech starts it, and what came before. */
+export interface SlotFrame {
+  origin: Hex;
+  movedBefore: boolean;
+  /** The card Echo would repeat here, or null. */
+  prev: CardId | null;
+  /** Can the pilot put a card here? False when a charge, a windup or a spent Instant holds it. */
+  open: boolean;
+  /** What holds the slot when it isn't open. */
+  held: "charge" | "wind" | "spent" | null;
+}
+
+/** Walks a sanitized plan the way sanitizePlan does, and returns each slot's starting point. */
+export function slotFrames(s: MatchState, mech: Mech, plan: Plan): [SlotFrame, SlotFrame] {
+  const b = boardOf(s);
+  const locked = lockedSlots(s, mech);
+  let origin = mech.pos;
+  let movedBefore = mech.st.lastMoved;
+  let prev: CardId | null = mech.st.last;
+  const ch = locked ? mech.st.charge!.action : null;
+  if (ch) {
+    prev = playedCard(ch);
+    origin = plannedEnd(b, mech, ch, origin);
+  }
+  if (mech.priv.spent.length) prev = null;
+  let spent = mech.priv.spent.length;
+  const out: SlotFrame[] = [];
+  for (let k = 0; k < 2; k++) {
+    const a = plan[k];
+    const held = k < locked ? "charge" : a.kind === "wind" ? "wind" : spent > 0 && isInstant(a.kind) ? "spent" : null;
+    out.push({ origin, movedBefore, prev, open: !held, held });
+    if (held === "charge") {
+      movedBefore = locked === k + 1 && movesYou(mech, ch!);
+      continue;
+    }
+    if (held === "spent") {
+      spent--;
+      movedBefore = false;
+      continue;
+    }
+    if (held === "wind") continue;
+    if (a.kind === "idle") {
+      movedBefore = false;
+      prev = null;
+      continue;
+    }
+    if ((a.cost ?? costOf(mech, a.kind)) > 1) {
+      prev = null;
+      movedBefore = false;
+    } else {
+      movedBefore = movesYou(mech, a);
+      origin = plannedEnd(b, mech, a, origin);
+      prev = playedCard(a);
+    }
+  }
+  return [out[0], out[1]];
+}
+
+// ================================================================================================ resolution context
+
+interface Ctx {
+  s: MatchState;
+  b: Board;
+  events: GameEvent[];
+  byId: Map<string, Mech>;
+  slot: number;
+  /** This slot: Brace (-1 per hit, can't be moved). */
+  braced: Set<string>;
+  /** This slot: Sidestep (can't be shoved). */
+  noShove: Set<string>;
+  /** This slot: Flutter Dodge (melee misses). */
+  dodge: Set<string>;
+  shields: Map<string, { dir: number; level: number }>;
+}
+
+const passive = (m: Mech, id: string): number => (m.st.off.includes(id) ? 0 : m.kit?.passives[id] ?? 0);
+const level = (m: Mech, card: CardId): number => cardLevel(m.kit, card);
+const anchored = (c: Ctx, m: Mech): boolean => m.st.anchorUntil >= c.s.round;
+
+interface Hurt {
+  amount: number;
+  braced: boolean;
+  absorbed: number;
+}
+
+/** Deals damage through Brace and Plating. Self-inflicted costs skip both. */
+function hurt(c: Ctx, m: Mech, amount: number, self = false): Hurt {
+  let n = Math.max(0, amount);
+  let braced = false;
+  if (!self && n > 0 && c.braced.has(m.id)) {
+    n -= 1;
+    braced = true;
+  }
+  let absorbed = 0;
+  if (!self && n > 0) {
+    for (const p of m.st.plating) {
+      const t = Math.min(p.n, n);
+      p.n -= t;
+      n -= t;
+      absorbed += t;
+    }
+    m.st.plating = m.st.plating.filter((p) => p.n > 0);
+  }
+  if (n > 0) {
+    m.hp = Math.max(0, m.hp - n);
+    m.st.healCap = Math.min(m.maxHp, m.hp + 1);
+    if (self && m.kit?.trait === "furnace") m.st.furnace = true;
+  }
+  return { amount: n, braced, absorbed };
+}
+
+/** Restore: never past max Structure, and never more than 1 above the lowest since the last hit. */
+function restore(m: Mech, n: number): number {
+  const cap = Math.min(m.maxHp, m.st.healCap);
+  const gained = Math.max(0, Math.min(cap, m.hp + n) - m.hp);
+  m.hp += gained;
+  return gained;
+}
+
+function addPlating(m: Mech, n: number, until: number): void {
+  m.st.plating.push({ n, until });
+  m.st.plating.sort((a, b) => a.until - b.until);
+}
+
+const hitOf = (target: Mech, src: string, move: CardId, h: Hurt, note?: Hit["note"]): Hit => ({
+  target: target.id,
+  src,
+  move,
+  amount: h.amount,
+  braced: h.braced || h.absorbed > 0,
+  hp: target.hp,
+  ...(note ? { note } : h.absorbed > 0 && h.amount === 0 ? { note: "plating" as const } : {}),
+});
+
+function face(m: Mech, a: Action): void {
+  if (typeof a.dir === "number") m.facing = a.dir;
+  else if (a.target && !eq(a.target, m.pos)) m.facing = roughDir(m.pos, a.target);
+  else if (a.targets?.length) m.facing = roughDir(m.pos, a.targets[0]);
+}
+
+// ================================================================================================ movement steps
 
 interface Intent {
   id: string;
   to: Hex;
+  /** May fall off the arena (shoves). Walking and pulls stop at the edge instead. */
+  fall: boolean;
+  /** Shoved: running into a wall, barrier or mech is a bump. */
+  shove: boolean;
+  /** Pulled: stops quietly at anything in the way. */
+  soft?: boolean;
+}
+
+interface Block extends Blocked {
+  by?: string;
+  why: "edge" | "wall" | "crowd" | "swap" | "occupied";
 }
 
 interface StepResult {
   moved: MoveStep[];
   fell: MoveStep[];
-  blocked: Blocked[];
-  bumps: Bump[];
+  blocked: Block[];
 }
 
 /**
  * Moves every intent one plate at once. Rules:
- * - two or more mechs entering the same plate all stop and bump;
- * - two mechs swapping plates head-on both stop and bump;
- * - a mech entering a plate whose mech is not leaving stops, and both bump;
+ * - two or more mechs entering the same plate all stop;
+ * - two mechs swapping plates head-on both stop;
+ * - a mech entering a plate whose mech is not leaving stops;
  * - entering a plate another mech leaves this tick is fine (chains and rotations move together);
- * - with allowFall, a mech sent onto a missing plate falls.
+ * - walls, pillars and barriers stop movers; a mech that may fall goes over the edge.
  */
-function runStep(s: MatchState, intents: Intent[], allowFall: boolean): StepResult {
-  const ex = existsIn(s);
-  const byId = new Map(s.mechs.map((m) => [m.id, m]));
+function runStep(c: Ctx, intents: Intent[]): StepResult {
+  const { b, byId } = c;
   const occ = new Map<string, string>();
-  for (const m of s.mechs) if (m.alive) occ.set(key(m.pos), m.id);
+  for (const m of c.s.mechs) if (m.alive) occ.set(key(m.pos), m.id);
   const to = new Map(intents.map((i) => [i.id, i.to]));
-  const blocked = new Set<string>();
+  const blocked = new Map<string, Block>();
   const falling = new Set<string>();
-  const bumps: Bump[] = [];
+  const block = (i: Intent, why: Block["why"], by?: string) => {
+    if (!blocked.has(i.id)) blocked.set(i.id, { id: i.id, from: { ...byId.get(i.id)!.pos }, toward: i.to, why, by });
+  };
 
   for (const i of intents) {
-    if (!ex(i.to)) (allowFall ? falling : blocked).add(i.id);
+    if (!b.exists(i.to)) i.fall ? falling.add(i.id) : block(i, "edge");
+    else if (!standable(b, i.to)) block(i, "wall");
   }
   const live = () => intents.filter((i) => !blocked.has(i.id) && !falling.has(i.id));
 
-  // several mechs into one plate
-  const groups = new Map<string, string[]>();
-  for (const i of live()) {
-    const k = key(i.to);
-    groups.set(k, [...(groups.get(k) ?? []), i.id]);
-  }
-  for (const [, ids] of groups)
-    if (ids.length > 1) {
-      ids.forEach((id) => blocked.add(id));
-      bumps.push({ ids: [...ids].sort(), at: to.get(ids[0])! });
-    }
+  const groups = new Map<string, Intent[]>();
+  for (const i of live()) groups.set(key(i.to), [...(groups.get(key(i.to)) ?? []), i]);
+  for (const [, g] of groups) if (g.length > 1) g.forEach((i) => block(i, "crowd", g.find((o) => o !== i)!.id));
 
-  // head-on swaps
   const cur = live();
-  for (let a = 0; a < cur.length; a++)
-    for (let b = a + 1; b < cur.length; b++) {
-      const A = cur[a], B = cur[b];
+  for (let x = 0; x < cur.length; x++)
+    for (let y = x + 1; y < cur.length; y++) {
+      const A = cur[x], B = cur[y];
       if (blocked.has(A.id) || blocked.has(B.id)) continue;
       if (eq(A.to, byId.get(B.id)!.pos) && eq(B.to, byId.get(A.id)!.pos)) {
-        blocked.add(A.id);
-        blocked.add(B.id);
-        bumps.push({ ids: [A.id, B.id].sort(), at: A.to });
+        block(A, "swap", B.id);
+        block(B, "swap", A.id);
       }
     }
 
-  // into a plate whose mech stays put (repeat: a blocked mech can block the one behind it)
   for (let changed = true; changed; ) {
     changed = false;
     for (const i of live()) {
       const occupant = occ.get(key(i.to));
       if (!occupant || occupant === i.id) continue;
-      const leaving = to.has(occupant) && !blocked.has(occupant);
+      const leaving = to.has(occupant) && !blocked.has(occupant) && !falling.has(occupant);
       if (!leaving) {
-        blocked.add(i.id);
-        bumps.push({ ids: [i.id, occupant], at: i.to });
+        block(i, "occupied", occupant);
         changed = true;
       }
     }
   }
 
-  const moved: MoveStep[] = [], fell: MoveStep[] = [], blockedOut: Blocked[] = [];
+  const moved: MoveStep[] = [], fell: MoveStep[] = [];
   for (const i of intents) {
+    if (blocked.has(i.id)) continue;
     const m = byId.get(i.id)!;
-    const from = { ...m.pos };
-    if (blocked.has(i.id)) blockedOut.push({ id: i.id, from, toward: i.to });
-    else if (falling.has(i.id)) fell.push({ id: i.id, from, to: i.to });
-    else moved.push({ id: i.id, from, to: i.to });
+    (falling.has(i.id) ? fell : moved).push({ id: i.id, from: { ...m.pos }, to: { ...i.to } });
   }
   for (const mv of [...moved, ...fell]) byId.get(mv.id)!.pos = { ...mv.to };
-  return { moved, fell, blocked: blockedOut, bumps };
+  return { moved, fell, blocked: [...blocked.values()] };
 }
 
-function applyBumps(s: MatchState, bumps: Bump[], braced: Set<string>): DamageNote[] {
-  const byId = new Map(s.mechs.map((m) => [m.id, m]));
-  const total = new Map<string, number>();
-  for (const b of bumps)
-    for (const id of b.ids) {
-      const amount = Math.max(0, BUMP_DAMAGE - (braced.has(id) ? 1 : 0));
-      total.set(id, (total.get(id) ?? 0) + amount);
+/** Turns blocked hard movers into bumps. Pairs are listed once. `skip` ids take part but aren't listed. */
+function bumpsOf(r: StepResult, intents: Intent[], skip: (b: Block) => boolean = () => false): Bump[] {
+  const byId = new Map(intents.map((i) => [i.id, i]));
+  const out: Bump[] = [];
+  const seen = new Set<string>();
+  for (const bl of r.blocked) {
+    const i = byId.get(bl.id)!;
+    if (i.soft || skip(bl)) continue;
+    if (bl.why === "edge") continue;
+    if (bl.why === "wall") {
+      if (i.shove) out.push({ ids: [bl.id], at: bl.toward });
+      continue;
     }
-  const notes: DamageNote[] = [];
-  for (const [id, amount] of total) {
-    const m = byId.get(id)!;
-    m.hp = Math.max(0, m.hp - amount);
-    notes.push({ id, amount, hp: m.hp, braced: braced.has(id) });
+    if (!i.shove && bl.why !== "crowd" && bl.why !== "swap" && bl.why !== "occupied") continue;
+    const other = bl.by;
+    if (!other) continue;
+    const ids = bl.why === "crowd" ? r.blocked.filter((x) => x.why === "crowd" && eq(x.toward, bl.toward)).map((x) => x.id) : [bl.id, other];
+    const k = [...ids].sort().join("|");
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ ids: [...ids].sort(), at: { ...bl.toward } });
   }
-  return notes;
+  return out;
 }
+
+/** Bump damage: 1 each, +1 from a Heavy frame or Counterweight Core on the other side; Anchor and Stubborn take none. */
+function applyBumps(c: Ctx, bumps: Bump[], immune: ReadonlySet<string> = new Set()): DamageNote[] {
+  const notes = new Map<string, DamageNote>();
+  for (const bp of bumps)
+    for (const id of bp.ids) {
+      const m = c.byId.get(id)!;
+      if (!m.alive) continue;
+      let amount = BUMP_DAMAGE;
+      for (const o of bp.ids) {
+        if (o === id) continue;
+        const om = c.byId.get(o)!;
+        if (om.kit?.trait === "heavy") amount++;
+        if (passive(om, "counterweight")) amount++;
+      }
+      if (anchored(c, m) || immune.has(id) || m.kit?.trait === "stubborn") amount = 0;
+      const h = hurt(c, m, amount);
+      const prev = notes.get(id);
+      notes.set(id, { id, amount: (prev?.amount ?? 0) + h.amount, hp: m.hp, braced: (prev?.braced ?? false) || h.braced || h.absorbed > 0 });
+    }
+  return [...notes.values()];
+}
+
+/** Mines go off under any mech that ends a step on them. */
+function checkMines(c: Ctx, ids: string[]): void {
+  for (const id of ids) {
+    const m = c.byId.get(id)!;
+    if (!m.alive) continue;
+    const i = c.s.objects.findIndex((o) => o.kind === "mine" && eq(o.at, m.pos));
+    if (i < 0) continue;
+    const at = { ...c.s.objects[i].at };
+    c.s.objects.splice(i, 1);
+    const h = hurt(c, m, MINE_DAMAGE);
+    c.events.push({ t: "mine", at, id, amount: h.amount, hp: m.hp });
+  }
+}
+
+// ================================================================================================ eliminations
 
 const hpMap = (s: MatchState) => new Map(s.mechs.map((m) => [m.id, m.hp]));
 
-/** Removes wrecks and fallen mechs, logs it, and settles the match if one mech or none is left. */
-function eliminate(s: MatchState, events: GameEvent[], hpBefore: Map<string, number>, fell: MoveStep[] = []): void {
-  const fellIds = new Set(fell.map((f) => f.id));
+/** Removes wrecks and fallen mechs (after Martyr Engines go off), logs it, and settles the match if one or none is left. */
+function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): void {
+  const fellIds = new Set(fell);
+  for (let guard = 0; guard < 6; guard++) {
+    const saves = c.s.mechs.filter((m) => m.alive && m.hp <= 0 && !fellIds.has(m.id) && passive(m, "martyr") && !m.st.martyrUsed);
+    if (!saves.length) break;
+    const hits: Hit[] = [];
+    const notes: StatusNote[] = [];
+    for (const m of saves) {
+      m.st.martyrUsed = true;
+      m.hp = passive(m, "martyr") >= 2 ? 2 : 1;
+      m.st.healCap = m.hp;
+      notes.push({ id: m.id, kind: "martyr", hp: m.hp });
+      for (const o of c.s.mechs)
+        if (o.alive && o.id !== m.id && distance(o.pos, m.pos) === 1) hits.push(hitOf(o, m.id, "martyr", hurt(c, o, 2), "martyr"));
+    }
+    c.events.push({ t: "status", notes });
+    if (hits.length) c.events.push({ t: "hits", hits });
+  }
   const elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] = [];
-  for (const m of s.mechs) {
+  for (const m of c.s.mechs) {
     if (!m.alive) continue;
     if (fellIds.has(m.id)) elims.push({ id: m.id, cause: "ringout", at: { ...m.pos } });
     else if (m.hp <= 0) elims.push({ id: m.id, cause: "destroyed", at: { ...m.pos } });
   }
   if (!elims.length) return;
   const gone = new Set(elims.map((e) => e.id));
-  for (const m of s.mechs) if (gone.has(m.id)) m.alive = false;
-  events.push({ t: "elim", elims });
-  settle(s, events, [...gone], hpBefore);
+  for (const m of c.s.mechs)
+    if (gone.has(m.id)) {
+      m.alive = false;
+      m.st.charge = null;
+    }
+  c.events.push({ t: "elim", elims });
+  settle(c.s, c.events, [...gone], hpBefore);
 }
 
 function settle(s: MatchState, events: GameEvent[], justGone: string[], hpBefore: Map<string, number>): void {
@@ -266,10 +652,763 @@ function settle(s: MatchState, events: GameEvent[], justGone: string[], hpBefore
   events.push({ t: "end", winner: s.winner, draw: s.draw });
 }
 
-function face(m: Mech, a: Action): void {
-  if (a.kind === "dash" || a.kind === "swipe") m.facing = a.dir;
-  else if (a.kind === "missile") m.facing = roughDir(m.pos, a.target);
+// ================================================================================================ choosing acts
+
+function rollFault(c: Ctx, m: Mech): boolean {
+  if (!m.kit?.faulty) return false;
+  const [v, next] = rngNext(c.s.rng);
+  c.s.rng = next;
+  return v < m.kit.faulty;
 }
+
+/** What each pilot does this slot: a charge going off, a plan card, or nothing (PASS, windup, jammed, malfunction). */
+function chooseActs(c: Ctx, plans: Record<string, Plan>): Map<string, Action> {
+  const acts = new Map<string, Action>();
+  const notes: StatusNote[] = [];
+  const { s, slot } = c;
+  for (const m of s.mechs) {
+    if (!m.alive || m.hp <= 0) continue;
+    let a: Action | null = null;
+    const ch = m.st.charge;
+    if (ch) {
+      if (ch.round !== s.round || ch.slot !== slot) continue; // winding up
+      a = ch.action;
+      m.st.charge = null;
+    } else {
+      const p = plans[m.id]?.[slot];
+      if (!p || p.kind === "idle" || p.kind === "wind" || isInstant(p.kind)) continue;
+      if (m.st.jammed) {
+        m.st.jammed = false;
+        notes.push({ id: m.id, kind: "jammed", card: p.kind });
+        continue;
+      }
+      const cost = p.cost ?? 1;
+      if (cost > 1) {
+        const g = slot + cost - 1;
+        m.st.charge = { action: cloneAction(p), round: g <= 1 ? s.round : s.round + 1, slot: g <= 1 ? g : g - 2 };
+        notes.push({ id: m.id, kind: "charge", card: p.kind });
+        face(m, p);
+        continue;
+      }
+      a = p;
+    }
+    // a Damaged frame's parts can fail (basic cards come with the frame and always work)
+    if (CARD_MODULE[a.kind] && rollFault(c, m)) {
+      notes.push({ id: m.id, kind: "malfunction", card: a.kind });
+      continue;
+    }
+    acts.set(m.id, a);
+  }
+  if (notes.length) c.events.push({ t: "status", notes });
+  return acts;
+}
+
+// ================================================================================================ guard
+
+function guardPhase(c: Ctx, acts: Map<string, Action>): void {
+  const guards: Extract<GameEvent, { t: "guard" }>["guards"] = [];
+  const add = (m: Mech, kind: GuardKind, card: CardId, extra: { amount?: number; dir?: number } = {}) =>
+    guards.push({ id: m.id, kind, card, ...extra, hp: m.hp });
+  for (const [id, a] of acts) {
+    const m = c.byId.get(id)!;
+    const card = playedCard(a);
+    const lv = level(m, card);
+    switch (card) {
+      case "brace":
+        c.braced.add(id);
+        add(m, "brace", card);
+        break;
+      case "fortify":
+        addPlating(m, lv >= 2 ? 3 : 2, c.s.round);
+        add(m, "plating", card, { amount: lv >= 2 ? 3 : 2 });
+        break;
+      case "anchor":
+        m.st.anchorUntil = c.s.round;
+        if (lv >= 2) c.braced.add(id);
+        add(m, "anchor", card);
+        break;
+      case "shieldwall":
+        c.shields.set(id, { dir: a.dir ?? m.facing, level: lv });
+        m.facing = a.dir ?? m.facing;
+        add(m, "shield", card, { dir: a.dir });
+        break;
+      case "flutter":
+        c.dodge.add(id);
+        add(m, "dodge", card);
+        break;
+      case "patch":
+        add(m, "restore", card, { amount: restore(m, 1) });
+        break;
+      case "fieldrepair": {
+        const gained = restore(m, 1);
+        addPlating(m, lv >= 2 ? 2 : 1, c.s.round + 1);
+        add(m, "restore", card, { amount: gained });
+        add(m, "plating", card, { amount: lv >= 2 ? 2 : 1 });
+        break;
+      }
+      case "sidestep":
+        c.noShove.add(id);
+        add(m, "steady", card);
+        break;
+    }
+  }
+  if (guards.length) c.events.push({ t: "guard", guards });
+}
+
+// ================================================================================================ blows
+
+/** One strike, or one effect that touches plates, ready to land. */
+interface Blow {
+  src: string;
+  card: CardId;
+  fx: FxKind;
+  dir: number;
+  target: Hex;
+  tiles: Area[];
+  melee: boolean;
+  ranged: boolean;
+  /** Counts as a strike for Momentum, Redline, Furnace and Stabiliser bonuses. */
+  strike: boolean;
+  self?: number;
+  jam?: boolean;
+  disrupt?: number;
+  bite?: boolean;
+  throwDir?: number;
+  throwN?: number;
+  /** Railshot Mk I: only the first mech in the line. */
+  firstOnly?: boolean;
+}
+
+/** A strike-phase card as a blow, from where the striker stands now. */
+function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
+  const card = playedCard(a);
+  const def = CARDS[card];
+  if (!def) return null;
+  const lv = level(m, card);
+  const tiles = footprint(c.b, m, a, m.pos, slotMovedBefore(c, m));
+  if (!tiles.length && card !== "echo") return null;
+  const target = a.target ? { ...a.target } : tiles[0]?.at ?? m.pos;
+  const blow: Blow = {
+    src: m.id,
+    card,
+    fx: def.fx,
+    dir: typeof a.dir === "number" ? a.dir : roughDir(m.pos, target),
+    target,
+    tiles,
+    melee: def.tags.includes("melee"),
+    ranged: def.tags.includes("ranged"),
+    strike: true,
+  };
+  switch (card) {
+    case "furnace":
+      blow.self = 1;
+      break;
+    case "scrapburst":
+      blow.self = lv >= 2 ? 1 : 2;
+      break;
+    case "allin":
+      blow.self = a.x ?? 1;
+      break;
+    case "bite":
+      blow.bite = true;
+      break;
+    case "jam":
+      blow.jam = true;
+      blow.strike = false;
+      break;
+    case "disrupt":
+      blow.disrupt = lv;
+      blow.strike = false;
+      break;
+    case "grab":
+      blow.throwDir = a.dir2 ?? 0;
+      blow.throwN = lv >= 2 ? 3 : 2;
+      break;
+    case "railshot":
+      blow.firstOnly = lv < 2;
+      break;
+  }
+  return blow;
+}
+
+function slotMovedBefore(c: Ctx, m: Mech): boolean {
+  return c.slot === 0 ? m.st.lastMoved : m.st.moved[0];
+}
+
+/** The +1s a striker brings to its first hit. Returns the bonus and a function that spends it. */
+function strikeBonus(c: Ctx, m: Mech, blow: Blow): { n: number; spend: () => void } {
+  if (!blow.strike) return { n: 0, spend: () => {} };
+  let n = 0;
+  const spends: (() => void)[] = [];
+  if (passive(m, "momentum") && slotMovedBefore(c, m)) n++;
+  if (passive(m, "redline") && inRedline(m)) n++;
+  if (m.kit?.trait === "furnace" && m.st.furnace) {
+    n++;
+    spends.push(() => (m.st.furnace = false));
+  }
+  if (blow.ranged && passive(m, "stabiliser") >= 2 && !m.st.rangedBonusUsed && !m.st.moved[0] && !m.st.moved[1]) {
+    n++;
+    spends.push(() => (m.st.rangedBonusUsed = true));
+  }
+  return { n, spend: () => spends.forEach((f) => f()) };
+}
+
+/** Does a Shield Wall on `m` face the attacker? Its front is the 120 degrees around its direction. */
+function shieldBlocks(c: Ctx, m: Mech, attacker: Mech): boolean {
+  const sh = c.shields.get(m.id);
+  if (!sh || eq(attacker.pos, m.pos)) return false;
+  const ax = 0.75 * (attacker.pos.q - m.pos.q), ay = attacker.pos.r - m.pos.r + (attacker.pos.q - m.pos.q) / 2;
+  const angles = [-90, -30, 30, 90, 150, -150];
+  const a = (Math.atan2(ay, ax) * 180) / Math.PI;
+  let diff = Math.abs(a - angles[sh.dir]) % 360;
+  if (diff > 180) diff = 360 - diff;
+  return diff <= 60.5;
+}
+
+interface Displace {
+  id: string;
+  kind: "shove" | "pull" | "throw";
+  dir: number;
+  n: number;
+  /** Pulls toward a plate re-aim every step. */
+  toward?: Hex;
+  src: string;
+}
+
+interface Queued {
+  displace: Displace[];
+  status: { target: string; src: string; jam?: boolean; disrupt?: number; mark?: boolean }[];
+}
+
+const leverage = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" ? 1 : 0);
+
+/** Lands a set of blows at once: misses, shields, bonuses, Mark, Brace, Plating, then the side effects. */
+function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
+  if (!blows.length) return;
+  c.events.push({
+    t: "strikes",
+    strikes: blows.map((bw): Strike => ({ id: bw.src, move: bw.card, fx: bw.fx, dir: bw.dir, target: { ...bw.target }, tiles: bw.tiles.map((t) => ({ ...t.at })) })),
+  });
+  interface Landed {
+    blow: Blow;
+    target: Mech;
+    area: Area;
+    amount: number;
+  }
+  const landed: Landed[] = [];
+  const hits: Hit[] = [];
+  const pillarHits = new Map<string, number>();
+  const shieldBack: { src: Mech; by: Mech }[] = [];
+  for (const blow of [...blows].sort((x, y) => (x.src < y.src ? -1 : x.src > y.src ? 1 : 0))) {
+    const src = c.byId.get(blow.src)!;
+    const bonus = strikeBonus(c, src, blow);
+    let bonusLeft = bonus.n > 0;
+    let first = true;
+    for (const area of blow.tiles) {
+      const t = c.b.terrain(area.at);
+      if (t?.kind === "pillar" && area.dmg > 0) pillarHits.set(key(t.at), (pillarHits.get(key(t.at)) ?? 0) + area.dmg);
+      const tm = c.b.mech(area.at);
+      if (!tm || tm.id === blow.src) continue;
+      if (blow.firstOnly && !first) continue;
+      first = false;
+      if (blow.melee && c.dodge.has(tm.id)) {
+        hits.push({ target: tm.id, src: blow.src, move: blow.card, amount: 0, braced: true, hp: tm.hp, note: "miss" });
+        continue;
+      }
+      if (shieldBlocks(c, tm, src)) {
+        hits.push({ target: tm.id, src: blow.src, move: blow.card, amount: 0, braced: true, hp: tm.hp, note: "shield" });
+        if ((c.shields.get(tm.id)?.level ?? 1) >= 2) shieldBack.push({ src, by: tm });
+        continue;
+      }
+      let amount = area.dmg;
+      if (amount > 0 && bonusLeft) {
+        amount += bonus.n;
+        bonusLeft = false;
+        bonus.spend();
+      }
+      landed.push({ blow, target: tm, area, amount });
+    }
+  }
+  // Mark: the next hit on a marked mech deals +1 (its biggest hit this phase)
+  const byTarget = new Map<string, Landed[]>();
+  for (const l of landed) byTarget.set(l.target.id, [...(byTarget.get(l.target.id) ?? []), l]);
+  for (const [id, ls] of byTarget) {
+    const m = c.byId.get(id)!;
+    const dmg = ls.filter((l) => l.amount > 0);
+    if (m.st.markUntil >= c.s.round && dmg.length) {
+      dmg.sort((x, y) => y.amount - x.amount)[0].amount += 1;
+      m.st.markUntil = 0;
+    }
+  }
+  for (const l of landed) {
+    if (l.amount > 0 || l.area.dmg > 0) hits.push(hitOf(l.target, l.blow.src, l.blow.card, hurt(c, l.target, l.amount)));
+    else hits.push({ target: l.target.id, src: l.blow.src, move: l.blow.card, amount: 0, braced: false, hp: l.target.hp, note: "effect" });
+  }
+  // what landing does besides damage
+  const restores: StatusNote[] = [];
+  for (const l of landed) {
+    const src = c.byId.get(l.blow.src)!;
+    if (l.blow.bite) {
+      const g = restore(src, 1);
+      if (g) restores.push({ id: src.id, kind: "restore", amount: g, hp: src.hp, card: "bite" });
+    }
+    if (l.blow.melee && passive(l.target, "retaliation")) {
+      const n = passive(l.target, "retaliation") >= 2 ? 2 : 1;
+      hits.push(hitOf(src, l.target.id, "retaliation", hurt(c, src, n), "retaliate"));
+    }
+    if (l.area.shove) q.displace.push({ id: l.target.id, kind: "shove", dir: l.area.shove.dir, n: l.area.shove.n + leverage(src), src: src.id });
+    if (l.blow.throwDir !== undefined) q.displace.push({ id: l.target.id, kind: "throw", dir: l.blow.throwDir, n: l.blow.throwN ?? 2, src: src.id });
+    if (l.blow.jam) q.status.push({ target: l.target.id, src: src.id, jam: true });
+    if (l.blow.disrupt) q.status.push({ target: l.target.id, src: src.id, disrupt: l.blow.disrupt });
+  }
+  for (const { src, by } of shieldBack) hits.push(hitOf(src, by.id, "shieldwall", hurt(c, src, 1), "shield"));
+  for (const blow of blows) {
+    if (!blow.self) continue;
+    const src = c.byId.get(blow.src)!;
+    hits.push(hitOf(src, src.id, blow.card, hurt(c, src, blow.self, true), "self"));
+  }
+  if (hits.length) c.events.push({ t: "hits", hits });
+  if (restores.length) c.events.push({ t: "status", notes: restores });
+  for (const [k, dmg] of pillarHits) {
+    const t = c.s.terrain.find((x) => key(x.at) === k);
+    if (!t) continue;
+    t.hp = Math.max(0, t.hp - dmg);
+    const broken = t.hp <= 0;
+    if (broken) c.s.terrain = c.s.terrain.filter((x) => x !== t);
+    c.events.push({ t: "terrain", at: { ...t.at }, hp: t.hp, broken });
+  }
+}
+
+// ================================================================================================ move
+
+interface Walker {
+  id: string;
+  steps: number[];
+  i: number;
+  card: CardId;
+  ram?: { dir: number; hit: boolean; level: number };
+  dozer?: { level: number; pushed: Set<string>; hurt: Set<string> };
+}
+
+function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
+  const walkers: Walker[] = [];
+  const teleports: { id: string; to: Hex; card: CardId; level: number }[] = [];
+  const zips: { id: string; dir: number; reached: boolean }[] = [];
+  const fellAll: string[] = [];
+  for (const [id, a] of acts) {
+    const m = c.byId.get(id)!;
+    if (!movesYou(m, a)) continue;
+    const card = playedCard(a);
+    const lv = level(m, card);
+    face(m, a);
+    if (card === "blink" || card === "leap") {
+      if (a.target) teleports.push({ id, to: { ...a.target }, card, level: lv });
+      continue;
+    }
+    let steps: number[];
+    if (card === "sidestep" && lv >= 2) {
+      const path = (a.target && nearPath(c.b, m.pos, a.target)) || [];
+      let at = m.pos;
+      steps = path.map((h) => {
+        const d = [0, 1, 2, 3, 4, 5].find((x) => eq(step(at, x), h))!;
+        at = h;
+        return d;
+      });
+    } else if (card === "zipline") {
+      const z = zipEnd(c.b, m.pos, a.dir ?? 0, id);
+      steps = Array(z.dist).fill(a.dir ?? 0);
+      if (lv >= 2) zips.push({ id, dir: a.dir ?? 0, reached: !!z.reached });
+    } else if (card === "flutter") steps = [a.dir ?? 0];
+    else steps = Array(Math.max(0, a.dist ?? 0)).fill(a.dir ?? 0);
+    const w: Walker = { id, steps, i: 0, card };
+    if (card === "ram") w.ram = { dir: a.dir ?? 0, hit: false, level: lv };
+    if (card === "bulldoze") w.dozer = { level: lv, pushed: new Set(), hurt: new Set() };
+    walkers.push(w);
+  }
+
+  // teleports land first, all at once: a plate two of them pick, or one with a mech on it, refuses them
+  if (teleports.length) {
+    const moves: MoveStep[] = [], blocked: Blocked[] = [];
+    for (const t of teleports) {
+      const m = c.byId.get(t.id)!;
+      const clash = teleports.some((o) => o !== t && eq(o.to, t.to));
+      if (clash || !standable(c.b, t.to) || c.b.mech(t.to)) blocked.push({ id: t.id, from: { ...m.pos }, toward: t.to });
+      else moves.push({ id: t.id, from: { ...m.pos }, to: { ...t.to } });
+    }
+    for (const mv of moves) {
+      const m = c.byId.get(mv.id)!;
+      m.pos = { ...mv.to };
+      m.st.moved[c.slot] = true;
+    }
+    c.events.push({ t: "move", tick: 0, moves, blocked, teleports: teleports.map((t) => t.id) });
+    checkMines(c, moves.map((mv) => mv.id));
+    for (const t of teleports)
+      if (t.card === "leap" && moves.some((mv) => mv.id === t.id)) {
+        const m = c.byId.get(t.id)!;
+        blows.push({
+          src: t.id, card: "leap", fx: "pulse", dir: m.facing, target: { ...m.pos },
+          tiles: [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(m.pos, d), dmg: t.level >= 2 ? 1 : 0, shove: { dir: d, n: 1 } })),
+          melee: false, ranged: false, strike: false,
+        });
+      }
+  }
+
+  const selfHits: Hit[] = [];
+  const maxSteps = Math.max(0, ...walkers.map((w) => w.steps.length));
+  for (let tick = 1; tick <= maxSteps; tick++) {
+    const intents: Intent[] = [];
+    const active: Walker[] = [];
+    for (const w of walkers) {
+      const m = c.byId.get(w.id)!;
+      if (w.i >= w.steps.length || !m.alive || m.hp <= 0) continue;
+      const next = step(m.pos, w.steps[w.i]);
+      if (!standable(c.b, next)) {
+        w.i = w.steps.length; // walking stops at edges, walls and barriers; it never carries you off
+        continue;
+      }
+      intents.push({ id: w.id, to: next, fall: false, shove: false });
+      active.push(w);
+    }
+    if (!intents.length) break;
+    // bulldozers push whatever stands still in front of them
+    const moving = new Set(intents.map((i) => i.id));
+    for (const w of active) {
+      if (!w.dozer) continue;
+      const dir = w.steps[w.i];
+      const chain: Mech[] = [];
+      let at = step(c.byId.get(w.id)!.pos, dir);
+      for (let o = c.b.mech(at); o && !moving.has(o.id); o = c.b.mech(at)) {
+        chain.push(o);
+        at = step(at, dir);
+      }
+      if (!chain.length) continue;
+      if (chain.some((o) => c.braced.has(o.id) || anchored(c, o))) continue; // can't push: the bulldozer is blocked
+      for (const o of chain) {
+        intents.push({ id: o.id, to: step(o.pos, dir), fall: true, shove: true });
+        moving.add(o.id);
+        w.dozer.pushed.add(o.id);
+      }
+    }
+    const r = runStep(c, intents);
+    const walkerOf = new Map(walkers.map((w) => [w.id, w]));
+    for (const mv of r.moved) {
+      const w = walkerOf.get(mv.id);
+      if (w && moving.has(mv.id) && w.i < w.steps.length && eq(mv.to, step(mv.from, w.steps[w.i]))) {
+        w.i++;
+        c.byId.get(mv.id)!.st.moved[c.slot] = true;
+      }
+    }
+    // rams that reach a mech strike it instead of bumping
+    const ramHits = new Set<string>();
+    for (const bl of r.blocked) {
+      const w = walkerOf.get(bl.id);
+      const done = w ? w.i : 0;
+      if (w && active.includes(w)) w.i = w.steps.length;
+      if (w?.ram && active.includes(w) && bl.by && (bl.why === "occupied" || bl.why === "swap")) {
+        const target = c.byId.get(bl.by)!;
+        w.ram.hit = true;
+        ramHits.add(bl.id);
+        const moved = Math.max(1, done);
+        blows.push({
+          src: w.id, card: "ram", fx: "ram", dir: w.ram.dir, target: { ...target.pos },
+          tiles: [{ at: { ...target.pos }, dmg: moved, shove: { dir: w.ram.dir, n: 1 } }],
+          melee: true, ranged: false, strike: true,
+        });
+      }
+    }
+    const immune = new Set(walkers.filter((w) => w.dozer).map((w) => w.id));
+    const bumps = bumpsOf(r, intents, (bl) => ramHits.has(bl.id) || (!!bl.by && ramHits.has(bl.by) && walkerOf.get(bl.by)?.ram?.hit === true && r.blocked.some((x) => x.id === bl.by && x.by === bl.id)));
+    c.events.push({ t: "move", tick, moves: r.moved, blocked: r.blocked.map(({ id, from, toward }) => ({ id, from, toward })) });
+    if (r.fell.length) {
+      c.events.push({ t: "push", moves: [], fell: r.fell, blocked: [], pinned: [] });
+      fellAll.push(...r.fell.map((f) => f.id));
+    }
+    if (bumps.length) c.events.push({ t: "bump", bumps, damage: applyBumps(c, bumps, immune) });
+    // Bulldoze Mk II: everything it pushes takes 1
+    const dozed: Hit[] = [];
+    for (const w of walkers)
+      if (w.dozer && w.dozer.level >= 2)
+        for (const id of w.dozer.pushed) {
+          const o = c.byId.get(id)!;
+          if (r.moved.some((mv) => mv.id === id) && !w.dozer.hurt.has(id)) {
+            w.dozer.hurt.add(id);
+            dozed.push(hitOf(o, w.id, "bulldoze", hurt(c, o, 1)));
+          }
+        }
+    if (dozed.length) c.events.push({ t: "hits", hits: dozed });
+    checkMines(c, r.moved.map((mv) => mv.id));
+  }
+
+  // Reckless Ram costs 1 (Mk II: only on a miss)
+  for (const w of walkers)
+    if (w.ram && (w.ram.level < 2 || !w.ram.hit)) {
+      const m = c.byId.get(w.id)!;
+      if (m.alive) selfHits.push(hitOf(m, m.id, "ram", hurt(c, m, 1, true), "self"));
+    }
+  if (selfHits.length) c.events.push({ t: "hits", hits: selfHits });
+  // Zipline Mk II shoves the mech it reached
+  for (const z of zips) {
+    if (!z.reached) continue;
+    const m = c.byId.get(z.id)!;
+    const at = step(m.pos, z.dir);
+    if (!c.b.mech(at)) continue;
+    blows.push({ src: z.id, card: "zipline", fx: "pulse", dir: z.dir, target: at, tiles: [{ at, dmg: 0, shove: { dir: z.dir, n: 1 } }], melee: false, ranged: false, strike: false });
+  }
+  return fellAll;
+}
+
+// ================================================================================================ effects
+
+function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
+  const visuals: Strike[] = [];
+  const afterHits: { m: Mech; src: string; card: CardId; n: number }[] = [];
+  const singularities: { src: string; at: Hex }[] = [];
+  const places: { kind: "mine" | "barrier"; at: Hex; owner: string; until: number }[] = [];
+  const spots: { at: Hex; until: number; src: string }[] = [];
+  for (const [id, a] of acts) {
+    const m = c.byId.get(id)!;
+    const card = playedCard(a);
+    if (CARDS[card]?.phase !== "effects" || !m.alive || m.hp <= 0) continue;
+    const lv = level(m, card);
+    face(m, a);
+    const tiles = footprint(c.b, m, a, m.pos);
+    visuals.push({ id, move: card, fx: CARDS[card].fx, dir: m.facing, target: a.target ? { ...a.target } : tiles[0]?.at ?? { ...m.pos }, tiles: tiles.map((t) => ({ ...t.at })) });
+    switch (card) {
+      case "spot":
+        if (a.target) spots.push({ at: { ...a.target }, until: c.s.round + (lv >= 2 ? 1 : 0), src: id });
+        break;
+      case "mine":
+      case "barrier":
+        for (const t of a.targets ?? (a.target ? [a.target] : [])) places.push({ kind: card, at: { ...t }, owner: id, until: card === "barrier" ? c.s.round + 1 : 0 });
+        break;
+      case "harpoon": {
+        const line = lineTiles(c.b, m.pos, a.dir ?? 0, HARPOON_RANGE);
+        const hitM = line.map((h) => c.b.mech(h)).find((x) => x && x.id !== id);
+        if (hitM) {
+          q.displace.push({ id: hitM.id, kind: "pull", dir: opposite(a.dir ?? 0), n: 2 + leverage(m), src: id });
+          if (lv >= 2) afterHits.push({ m: hitM, src: id, card, n: 1 });
+        }
+        break;
+      }
+      case "repulse":
+        for (let d = 0; d < 6; d++) {
+          const o = c.b.mech(step(m.pos, d));
+          if (o) q.displace.push({ id: o.id, kind: "shove", dir: d, n: (lv >= 2 ? 2 : 1) + leverage(m), src: id });
+        }
+        break;
+      case "singularity": {
+        if (!a.target) break;
+        const at = a.target;
+        for (const o of c.s.mechs) {
+          if (!o.alive || o.id === id || o.hp <= 0) continue;
+          const d = distance(o.pos, at);
+          if (d >= 1 && d <= 2) q.displace.push({ id: o.id, kind: "pull", dir: roughDir(o.pos, at), n: (lv >= 2 ? 2 : 1) + leverage(m), toward: { ...at }, src: id });
+        }
+        singularities.push({ src: id, at: { ...at } });
+        break;
+      }
+    }
+  }
+  if (visuals.length) c.events.push({ t: "strikes", strikes: visuals });
+
+  const fell = displace(c, q.displace);
+
+  // damage that follows the pulls
+  const hits: Hit[] = [];
+  for (const sg of singularities)
+    for (const o of c.s.mechs)
+      if (o.alive && o.id !== sg.src && distance(o.pos, sg.at) <= 1 && !fell.includes(o.id)) hits.push(hitOf(o, sg.src, "singularity", hurt(c, o, 1)));
+  for (const h of afterHits) if (h.m.alive && !fell.includes(h.m.id)) hits.push(hitOf(h.m, h.src, h.card, hurt(c, h.m, h.n)));
+  if (hits.length) c.events.push({ t: "hits", hits });
+
+  // jams, disrupts and marks from this slot's strikes
+  const notes: StatusNote[] = [];
+  for (const st of q.status) {
+    const m = c.byId.get(st.target)!;
+    if (!m.alive) continue;
+    const doJam = st.jam || (st.disrupt ?? 0) >= 2;
+    if (st.disrupt && m.st.charge) {
+      cancelCharge(m, notes);
+      continue;
+    }
+    if (st.disrupt) {
+      m.st.markUntil = Math.max(m.st.markUntil, c.s.round);
+      notes.push({ id: m.id, kind: "mark" });
+    }
+    if (doJam) {
+      if (passive(m, "faulttol") && !m.st.jamIgnored) {
+        m.st.jamIgnored = true;
+        notes.push({ id: m.id, kind: "jam", amount: 0 });
+      } else if (m.st.charge) cancelCharge(m, notes);
+      else {
+        m.st.jammed = true;
+        notes.push({ id: m.id, kind: "jam", amount: 1 });
+      }
+    }
+  }
+
+  // placements: barriers and mines on plates that are still empty
+  const placed: ArenaObject[] = [];
+  for (const p of places) {
+    if (!c.b.exists(p.at) || c.b.terrain(p.at) || c.b.object(p.at) || c.b.mech(p.at)) continue;
+    const o: ArenaObject = { kind: p.kind, at: p.at, owner: p.owner, until: p.until, n: ++c.s.objectSeq };
+    c.s.objects.push(o);
+    placed.push({ ...o });
+    if (p.kind === "mine") {
+      const mine = c.s.objects.filter((x) => x.kind === "mine" && x.owner === p.owner).sort((x, y) => x.n - y.n);
+      if (mine.length > MAX_MINES) c.s.objects = c.s.objects.filter((x) => x !== mine[0]);
+    }
+  }
+  if (placed.length) c.events.push({ t: "place", objects: placed });
+
+  // Spot: whoever stands on the plate at the end of the slot is Marked
+  for (const sp of spots) {
+    const m = c.b.mech(sp.at);
+    if (m && m.id !== sp.src) {
+      m.st.markUntil = Math.max(m.st.markUntil, sp.until);
+      notes.push({ id: m.id, kind: "mark" });
+    }
+  }
+  if (notes.length) c.events.push({ t: "status", notes });
+  return fell;
+}
+
+function cancelCharge(m: Mech, notes: StatusNote[]): void {
+  const card = m.st.charge ? playedCard(m.st.charge.action) : undefined;
+  m.st.charge = null;
+  notes.push({ id: m.id, kind: "cancel", card });
+  if (card && passive(m, "faulttol") >= 2) m.st.returnCard = card;
+}
+
+/**
+ * Shoves, pulls and throws, all at once. Brace and Anchor hold you still, Sidestep and Stubborn shrug off shoves,
+ * and being pushed two different ways pins you for a bump. Returns the mechs that went over the edge.
+ */
+function displace(c: Ctx, reqs: Displace[]): string[] {
+  if (!reqs.length) return [];
+  const pinned: string[] = [];
+  const byMech = new Map<string, Displace[]>();
+  for (const r of reqs) {
+    const m = c.byId.get(r.id)!;
+    if (!m.alive || m.hp <= 0) continue; // wrecks stay where they fell
+    if (c.braced.has(m.id) || anchored(c, m)) continue;
+    if (r.kind === "shove" && c.noShove.has(m.id)) continue;
+    byMech.set(m.id, [...(byMech.get(m.id) ?? []), r]);
+  }
+  const plan: Displace[] = [];
+  for (const [id, rs] of byMech) {
+    const m = c.byId.get(id)!;
+    const dirs = new Set(rs.map((r) => r.dir));
+    if (dirs.size > 1) pinned.push(id);
+    else {
+      const kind = rs.some((r) => r.kind === "throw") ? "throw" : rs.some((r) => r.kind === "shove") ? "shove" : "pull";
+      const best = rs.filter((r) => r.kind === kind).sort((x, y) => y.n - x.n)[0];
+      plan.push(best);
+    }
+  }
+  const fell: string[] = [];
+  const moves: MoveStep[] = [], fellSteps: MoveStep[] = [], blocked: Blocked[] = [];
+  const bumps: Bump[] = [];
+  const throws: string[] = [], pulls: string[] = [];
+
+  // throws fly over everything and land all at once
+  for (const t of plan.filter((p) => p.kind === "throw")) {
+    const m = c.byId.get(t.id)!;
+    const from = { ...m.pos };
+    const landing = step(from, t.dir, t.n);
+    throws.push(m.id);
+    if (!c.b.exists(landing)) {
+      m.pos = landing;
+      fellSteps.push({ id: m.id, from, to: landing });
+      fell.push(m.id);
+      continue;
+    }
+    if (standable(c.b, landing) && !c.b.mech(landing)) {
+      m.pos = landing;
+      moves.push({ id: m.id, from, to: landing });
+      continue;
+    }
+    const other = c.b.mech(landing);
+    bumps.push({ ids: other ? [m.id, other.id].sort() : [m.id], at: landing });
+    for (let i = t.n - 1; i >= 0; i--) {
+      const h = step(from, t.dir, i);
+      if (i === 0 || (standable(c.b, h) && !c.b.mech(h))) {
+        m.pos = h;
+        if (i > 0) moves.push({ id: m.id, from, to: h });
+        else blocked.push({ id: m.id, from, toward: landing });
+        break;
+      }
+    }
+  }
+  if (throws.length) {
+    c.events.push({ t: "push", moves: [...moves], fell: [...fellSteps], blocked: [...blocked], pinned: [], throws });
+    if (bumps.length) c.events.push({ t: "bump", bumps: [...bumps], damage: applyBumps(c, bumps) });
+    checkMines(c, moves.map((m) => m.id));
+    moves.length = 0;
+    fellSteps.length = 0;
+    blocked.length = 0;
+    bumps.length = 0;
+  }
+
+  if (pinned.length) {
+    c.events.push({ t: "push", moves: [], fell: [], blocked: [], pinned: [...pinned].sort() });
+    const pb = pinned.map((id) => ({ ids: [id], at: { ...c.byId.get(id)!.pos } }));
+    c.events.push({ t: "bump", bumps: pb, damage: applyBumps(c, pb) });
+  }
+
+  // shoves and pulls go a plate at a time, together
+  const left = new Map(plan.filter((p) => p.kind !== "throw").map((p) => [p.id, p]));
+  const remaining = new Map([...left].map(([id, p]) => [id, p.n]));
+  for (let tick = 0; tick < 6 && [...remaining.values()].some((n) => n > 0); tick++) {
+    const intents: Intent[] = [];
+    for (const [id, p] of left) {
+      if ((remaining.get(id) ?? 0) <= 0) continue;
+      const m = c.byId.get(id)!;
+      if (!m.alive || fell.includes(id)) continue;
+      let dir = p.dir;
+      if (p.toward) {
+        if (eq(m.pos, p.toward)) {
+          remaining.set(id, 0);
+          continue;
+        }
+        dir = roughDir(m.pos, p.toward);
+        if (distance(step(m.pos, dir), p.toward) >= distance(m.pos, p.toward)) {
+          remaining.set(id, 0);
+          continue;
+        }
+      }
+      const to = step(m.pos, dir);
+      if (p.kind === "pull" && (!standable(c.b, to) || (c.b.mech(to) && !left.has(c.b.mech(to)!.id)))) {
+        remaining.set(id, 0);
+        continue;
+      }
+      intents.push({ id, to, fall: p.kind === "shove", shove: p.kind === "shove", soft: p.kind === "pull" });
+      if (p.kind === "pull") pulls.push(id);
+    }
+    if (!intents.length) break;
+    const r = runStep(c, intents);
+    for (const mv of r.moved) remaining.set(mv.id, (remaining.get(mv.id) ?? 1) - 1);
+    for (const bl of r.blocked) remaining.set(bl.id, 0);
+    for (const f of r.fell) {
+      remaining.set(f.id, 0);
+      fell.push(f.id);
+    }
+    const tickBumps = bumpsOf(r, intents);
+    c.events.push({
+      t: "push",
+      moves: r.moved,
+      fell: r.fell,
+      blocked: r.blocked.map(({ id, from, toward }) => ({ id, from, toward })),
+      pinned: [],
+      ...(pulls.length ? { pulls: [...new Set(pulls)] } : {}),
+    });
+    if (tickBumps.length) c.events.push({ t: "bump", bumps: tickBumps, damage: applyBumps(c, tickBumps) });
+    checkMines(c, r.moved.map((mv) => mv.id));
+  }
+  return fell;
+}
+
+// ================================================================================================ the round
 
 export function resolveRound(state: MatchState, plans: Record<string, Plan | undefined>): Resolution {
   const before = cloneState(state);
@@ -277,115 +1416,70 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   const events: GameEvent[] = [];
   const sane: Record<string, Plan> = {};
   for (const m of s.mechs) if (m.alive) sane[m.id] = sanitizePlan(s, m, plans[m.id]);
-  const byId = new Map(s.mechs.map((m) => [m.id, m]));
+  const c: Ctx = {
+    s,
+    b: boardOf(s),
+    events,
+    byId: new Map(s.mechs.map((m) => [m.id, m])),
+    slot: 0,
+    braced: new Set(),
+    noShove: new Set(),
+    dodge: new Set(),
+    shields: new Map(),
+  };
 
-  for (let slot = 0; slot < 2 && !s.over; slot++) {
-    events.push({ t: "slot", slot });
-    const acts = new Map<string, Action>();
-    for (const m of s.mechs) if (m.alive) acts.set(m.id, sane[m.id][slot]);
-    const braced = new Set([...acts].filter(([, a]) => a.kind === "brace").map(([id]) => id));
-    if (braced.size) events.push({ t: "brace", ids: [...braced].sort() });
-
-    // ---- move phase: dashes advance a plate per tick
-    let hpBefore = hpMap(s);
-    const dashing = new Map<string, { dir: number; left: number }>();
-    for (const [id, a] of acts)
-      if (a.kind === "dash") {
-        dashing.set(id, { dir: a.dir, left: a.dist });
-        face(byId.get(id)!, a);
-      }
-    const ex = existsIn(s);
-    for (let tick = 1; tick <= 2; tick++) {
-      const intents: Intent[] = [];
-      for (const [id, d] of dashing) {
-        const m = byId.get(id)!;
-        if (d.left <= 0 || !m.alive) continue;
-        const next = step(m.pos, d.dir);
-        if (!ex(next)) {
-          d.left = 0; // a dash stops at the edge, it never carries you off
-          continue;
-        }
-        intents.push({ id, to: next });
-      }
-      if (!intents.length) break;
-      const r = runStep(s, intents, false);
-      for (const mv of r.moved) dashing.get(mv.id)!.left--;
-      for (const b of r.blocked) dashing.get(b.id)!.left = 0;
-      events.push({ t: "move", tick, moves: r.moved, blocked: r.blocked });
-      if (r.bumps.length) events.push({ t: "bump", bumps: r.bumps, damage: applyBumps(s, r.bumps, braced) });
-    }
-    eliminate(s, events, hpBefore);
-    if (s.over) break;
-
-    // ---- strike phase: every footprint is measured after the moves, all damage lands at once
-    hpBefore = hpMap(s);
-    const strikes: Strike[] = [];
-    for (const [id, a] of acts) {
-      const m = byId.get(id)!;
-      if (!m.alive || (a.kind !== "swipe" && a.kind !== "missile")) continue;
-      face(m, a);
-      strikes.push({
-        id,
-        move: a.kind,
-        dir: a.kind === "swipe" ? a.dir : roughDir(m.pos, a.target),
-        target: a.kind === "swipe" ? step(m.pos, a.dir) : { ...a.target },
-        tiles: strikeTiles(m.pos, a),
-      });
-    }
-    if (!strikes.length) continue;
-    events.push({ t: "strikes", strikes });
-
-    const at = new Map<string, string>();
-    for (const m of s.mechs) if (m.alive) at.set(key(m.pos), m.id);
-    const hits: Hit[] = [];
-    const pushDirs = new Map<string, Set<number>>();
-    for (const st of strikes) {
-      const def = MOVES[st.move];
-      let dmg = 0, push = 0;
-      for (const e of def.effects) {
-        if (e.type === "damage") dmg += e.amount;
-        if (e.type === "push") push = e.plates;
-      }
-      st.tiles.forEach((tile, i) => {
-        const tid = at.get(key(tile));
-        if (!tid || tid === st.id) return;
-        const br = braced.has(tid);
-        hits.push({ target: tid, src: st.id, move: st.move, amount: Math.max(0, dmg - (br ? 1 : 0)), braced: br, hp: 0 });
-        if (push && !br && st.move === "swipe") {
-          const dir = dirIndex(st.dir + (i - 1)); // each plate of the arc is shoved straight away from the swiper
-          pushDirs.set(tid, (pushDirs.get(tid) ?? new Set()).add(dir));
-        }
-      });
-    }
-    if (!hits.length) continue;
-    for (const h of hits) {
-      const m = byId.get(h.target)!;
-      m.hp = Math.max(0, m.hp - h.amount);
-      h.hp = m.hp;
-    }
-    events.push({ t: "hits", hits });
-
-    // shoves: one direction moves you, shoves from different directions pin you in place for a bump
-    const intents: Intent[] = [];
-    const pinned: string[] = [];
-    for (const [id, dirs] of pushDirs) {
-      const m = byId.get(id)!;
-      if (m.hp <= 0) continue; // wrecks stay where they fell
-      if (dirs.size === 1) intents.push({ id, to: step(m.pos, [...dirs][0]) });
-      else pinned.push(id);
-    }
-    let fell: MoveStep[] = [];
-    if (intents.length || pinned.length) {
-      const r = intents.length ? runStep(s, intents, true) : { moved: [], fell: [], blocked: [], bumps: [] };
-      fell = r.fell;
-      events.push({ t: "push", moves: r.moved, fell: r.fell, blocked: r.blocked, pinned: pinned.sort() });
-      const bumps = [...r.bumps, ...pinned.map((id) => ({ ids: [id], at: { ...byId.get(id)!.pos } }))];
-      if (bumps.length) events.push({ t: "bump", bumps, damage: applyBumps(s, bumps, braced) });
-    }
-    eliminate(s, events, hpBefore, fell);
+  // ---- Overclock's cost comes due as the round starts
+  const costs: Hit[] = [];
+  for (const m of s.mechs)
+    if (m.alive && m.priv.selfDamage > 0) costs.push(hitOf(m, m.id, "overclock", hurt(c, m, m.priv.selfDamage, true), "self"));
+  if (costs.length) {
+    const hp0 = hpMap(s);
+    events.push({ t: "hits", hits: costs });
+    eliminate(c, hp0);
   }
 
-  // ---- end of round: Cull Protocol
+  for (let slot = 0; slot < 2 && !s.over; slot++) {
+    c.slot = slot;
+    c.braced = new Set();
+    c.noShove = new Set();
+    c.dodge = new Set();
+    c.shields = new Map();
+    events.push({ t: "slot", slot });
+    const acts = chooseActs(c, sane);
+
+    guardPhase(c, acts);
+
+    let hpBefore = hpMap(s);
+    const blows: Blow[] = [];
+    const fellMove = movePhase(c, acts, blows);
+    eliminate(c, hpBefore, fellMove);
+    if (s.over) break;
+
+    hpBefore = hpMap(s);
+    for (const [id, a] of acts) {
+      const m = c.byId.get(id)!;
+      if (!m.alive || m.hp <= 0 || CARDS[playedCard(a)]?.phase !== "strike") continue;
+      face(m, a);
+      const bw = blowOf(c, m, a);
+      if (bw) blows.push(bw);
+    }
+    const q: Queued = { displace: [], status: [] };
+    landBlows(c, blows.filter((bw) => c.byId.get(bw.src)!.alive), q);
+    const fellFx = effectsPhase(c, acts, q);
+    eliminate(c, hpBefore, fellFx);
+
+    for (const m of s.mechs) if (m.alive) m.st.last = acts.has(m.id) ? playedCard(acts.get(m.id)!) : null;
+  }
+
+  // ---- end of round: what wears off
+  for (const m of s.mechs) {
+    m.st.plating = m.st.plating.filter((p) => p.until > s.round);
+    if (m.st.markUntil <= s.round) m.st.markUntil = 0;
+    if (m.st.anchorUntil <= s.round) m.st.anchorUntil = 0;
+  }
+  s.objects = s.objects.filter((o) => o.kind !== "barrier" || o.until > s.round);
+
+  // ---- the cull
   if (!s.over) {
     const hpBefore = hpMap(s);
     let dropped = false;
@@ -398,7 +1492,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
       s.flagged = [];
       dropTiles(s, tiles);
       events.push({ t: "cull", ring: r, tiles, fell: fellMechs.map((m) => m.id) });
-      eliminate(s, events, hpBefore, fellMechs.map((m) => ({ id: m.id, from: m.pos, to: m.pos })));
+      eliminate(c, hpBefore, fellMechs.map((m) => m.id));
     }
     if (!s.over && (dropped || s.round >= FIRST_FLAG_ROUND)) {
       const next = nextCull(s);
@@ -420,16 +1514,97 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   }
   // ---- the record: what everyone played is public from now on
   for (const m of s.mechs) {
+    for (const card of [...m.priv.instants, ...m.priv.spent]) m.played.push({ round: before.round, slot: -1, card });
     const p = sane[m.id];
-    if (p) p.forEach((a, i) => a.kind !== "idle" && m.played.push({ round: before.round, slot: i, card: a.kind }));
+    if (p) p.forEach((a, i) => a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && m.played.push({ round: before.round, slot: i, card: a.kind }));
   }
-  // ---- cards: the whole hand goes to the discard pile, then everyone still fighting draws a new one
-  if (!s.over)
-    for (const m of s.mechs)
-      if (m.alive && m.cards) {
-        discardHand(m.cards);
-        s.rng = drawCards(m.cards, HAND_SIZE, s.rng);
-      }
+  // ---- cards: played and unkept cards go to the discard pile, then everyone still fighting draws
+  const bonus = new Map<string, number>();
+  for (const m of s.mechs) {
+    if (passive(m, "momentum") >= 2 && m.st.moved[0] && m.st.moved[1]) bonus.set(m.id, 1);
+    m.st.lastMoved = m.st.moved[1];
+    m.st.moved = [false, false];
+    m.st.furnace = false;
+    m.st.rangedBonusUsed = false;
+    m.st.jamIgnored = false;
+    if (!m.cards) continue;
+    const d = m.cards;
+    const p = sane[m.id];
+    if (p) for (const a of p) if (a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && takeFromHand(d, a.kind)) d.discard.push(a.kind);
+    d.discard.push(...m.priv.instants, ...m.priv.spent);
+    const keep = m.alive && !s.over ? keptCards(m) : [];
+    const kept: CardId[] = [];
+    for (const k of keep) if (takeFromHand(d, k)) kept.push(k);
+    for (const x of d.hand) if (x !== HIDDEN) d.discard.push(x);
+    d.hand = kept;
+  }
   s.round++;
+  if (!s.over) dealRound(s, bonus);
+  else for (const m of s.mechs) m.priv = freshPrivate();
   return { before, after: s, plans: sane, events };
 }
+
+/** Stash: the cards a pilot keeps. Their pick if they made one, else the costliest unplayed cards. */
+function keptCards(m: Mech): CardId[] {
+  const n = m.priv.keep;
+  if (!n || !m.cards) return [];
+  const hand = m.cards.hand.filter((x): x is CardId => x !== HIDDEN);
+  if (m.priv.kept) {
+    const left = [...hand];
+    return m.priv.kept.filter((k) => {
+      const i = left.indexOf(k);
+      if (i < 0) return false;
+      left.splice(i, 1);
+      return true;
+    }).slice(0, n);
+  }
+  return [...hand].sort((a, b) => costOf(m, b) - costOf(m, a)).slice(0, n);
+}
+
+/**
+ * The start of a round for every pilot still fighting: faulty passives roll, hands are drawn (Fault Tolerance Mk II
+ * hands back a lost charge first), and Predictive Suites take their peek.
+ */
+export function dealRound(s: MatchState, bonus: Map<string, number> = new Map()): void {
+  for (const m of s.mechs) {
+    m.priv = freshPrivate();
+    m.st.off = [];
+    if (!m.alive) continue;
+    if (m.kit?.faulty)
+      for (const [id] of Object.entries(m.kit.passives)) {
+        const [v, next] = rngNext(s.rng);
+        s.rng = next;
+        if (v < m.kit.faulty) m.st.off.push(id);
+      }
+    if (!m.cards) continue;
+    if (m.st.returnCard) {
+      const i = m.cards.discard.indexOf(m.st.returnCard);
+      if (i >= 0) {
+        m.cards.discard.splice(i, 1);
+        m.cards.hand.push(m.st.returnCard);
+      }
+      m.st.returnCard = null;
+    }
+    const n = (m.kit?.hand ?? 4) - (m.kit && m.st.off.includes("epu") ? 1 : 0) + (bonus.get(m.id) ?? 0);
+    s.rng = drawCards(m.cards, n, s.rng);
+  }
+  for (const m of s.mechs) {
+    if (!m.alive || !passive(m, "predictive")) continue;
+    const per = passive(m, "predictive") >= 2 ? 2 : 1;
+    for (const o of s.mechs) {
+      if (o === m || !o.alive || !o.cards) continue;
+      const pool = o.cards.hand.filter((x): x is CardId => x !== HIDDEN);
+      const seen: CardId[] = [];
+      for (let i = 0; i < per && pool.length; i++) {
+        const [v, next] = rngNext(s.rng);
+        s.rng = next;
+        seen.push(pool.splice(Math.floor(v * pool.length), 1)[0]);
+      }
+      m.priv.peek[o.id] = seen;
+    }
+  }
+}
+
+/** For tests and tools: every plate within the arena's starting radius. */
+export const arenaPlates = (s: MatchState): Hex[] => hexesWithin(s.radius).filter(existsIn(s));
+export { dirIndex, add };

@@ -7,14 +7,14 @@
 // The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
 // moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
 
-import { MOVES, type Action, type CardId, type MoveId } from "../engine";
+import { CARDS, cardRules, cardAp, isInstant, type Action, type CardId } from "../engine";
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
 import { drawText, wrap } from "./gfx/font";
 import { sfx } from "./audio";
 import { badge } from "./telegraph";
-import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS } from "./cardart";
+import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS, shortName } from "./cardart";
 
 /** What the hand needs from the app. */
 export interface HandHost {
@@ -30,12 +30,32 @@ export interface HandHost {
   /** Planning, my mech alive, no replay playing (locked or not). */
   planning(): boolean;
   locked(): boolean;
+  /**
+   * What each order slot holds: a card's action, PASS ("idle"), or what holds it: "wind" (winding up a multi-AP
+   * card, `of` is the card), "lock" (a charge from last round, `of` is the card) or a spent Instant (Reboot).
+   */
   slots(): (Action | null)[];
-  /** The action a card would play if dropped at this screen point, or null. */
-  actionAt(id: CardId, x: number, y: number): Action | null;
+  /** The slot the next card goes into, or -1 when both are set. */
+  nextSlot(): number;
+  /** The level of one of my cards (Mk II cards are level 2). */
+  level(id: CardId): number;
+  /** Can this card be played right now (AP, Echo, Instant limits)? */
+  canPlay(id: CardId): boolean;
+  /** Does it need a plate (or several) picked on the board? */
+  needsAim(id: CardId): boolean;
+  /** Is there a plate to pick at this screen point? */
+  canAim(id: CardId, x: number, y: number): boolean;
+  /** Pick the plate at this point: "done" plays the card, "step" waits for the next plate, null if nothing there. */
+  aimAt(id: CardId, x: number, y: number): "done" | "step" | null;
   /** Show (or clear) the glowing plates for a card about to be played. */
-  setTargeting(id: MoveId | null): void;
-  play(a: Action): void;
+  setTargeting(id: CardId | null): void;
+  /** A hint for the current aiming step, if the card needs more than one. */
+  aimHint(): string;
+  /** Play a card that needs no aim. */
+  playFree(id: CardId): void;
+  /** Recalibrate: the top of my draw pile, and a new order for it. */
+  topCards(): CardId[];
+  reorder(order: number[]): void;
   unplay(slot: number): void;
   pass(): void;
   lock(): void;
@@ -173,7 +193,7 @@ export class HandUI {
   }
 
   private firstEmpty(): number {
-    return this.host.slots().findIndex((a) => !a);
+    return this.host.nextSlot();
   }
 
   /** Can cards be played right now? */
@@ -182,7 +202,7 @@ export class HandUI {
   }
 
   private needsTarget(id: CardId): boolean {
-    return MOVES[id].targeting.type !== "none";
+    return this.host.needsAim(id);
   }
 
   // ------------------------------------------------------------------------------------------ sync
@@ -272,10 +292,28 @@ export class HandUI {
 
   /** Make the pictures agree with the plan: each played card in its slot, everything else in hand. */
   private reconcile(): void {
+    // the hand itself can change mid-round: Instants leave it, Reboot and Overclock draw into it
+    const want = new Map<CardId, number>();
+    for (const c of this.host.hand()) want.set(c, (want.get(c) ?? 0) + 1);
+    const have = this.cards.filter((c) => c.zone === "hand" || c.zone === "slot");
+    const seen = new Map<CardId, number>();
+    let order = Math.max(-1, ...have.map((c) => c.order));
+    for (const c of [...have].sort((a, b) => (a.zone === b.zone ? b.order - a.order : a.zone === "hand" ? 1 : -1))) {
+      const n = (seen.get(c.id) ?? 0) + 1;
+      seen.set(c.id, n);
+      if (n > (want.get(c.id) ?? 0)) {
+        if (c.uid === this.held) this.drop();
+        c.zone = "discard";
+        c.delay = 0;
+        c.launched = false;
+      }
+    }
+    let k = 0;
+    for (const [id, n] of want) for (let i = seen.get(id) ?? 0; i < n; i++) this.spawn(id, ++order, this.drawPile(), 0.1 + k++ * 0.09);
     const slots = this.host.slots();
     for (let s = 0; s < 2; s++) {
       const a = slots[s];
-      const want = a && a.kind !== "idle" ? a.kind : null;
+      const want = a && CARDS[a.kind] && !isInstant(a.kind) ? a.kind : null;
       const cur = this.cards.find((c) => c.zone === "slot" && c.slot === s);
       if (cur && cur.id !== want) {
         cur.zone = "hand";
@@ -330,16 +368,21 @@ export class HandUI {
   }
 
   /** Try to play the held card at the pointer. True if it was played. */
-  private release(x: number, y: number): boolean {
+  private release(x: number, y: number): "done" | "step" | null {
     const c = this.heldCard();
-    if (!c || this.firstEmpty() < 0) return false;
-    let a: Action | null = null;
-    if (this.needsTarget(c.id)) a = this.aboveHand(y) ? this.host.actionAt(c.id, x, y) : null;
-    else if (this.aboveHand(y)) a = { kind: c.id } as Action;
-    if (!a) return false;
+    if (!c || (this.firstEmpty() < 0 && !isInstant(c.id))) return null;
+    if (!this.aboveHand(y)) return null;
+    if (this.needsTarget(c.id)) {
+      const r = this.host.aimAt(c.id, x, y);
+      if (r === "done") {
+        this.held = null;
+        this.press = null;
+      }
+      return r;
+    }
     this.drop();
-    this.host.play(a);
-    return true;
+    this.host.playFree(c.id);
+    return "done";
   }
 
   private input(): void {
@@ -361,7 +404,8 @@ export class HandUI {
       }
       return;
     }
-    const canPlay = this.firstEmpty() >= 0;
+    const slotFree = this.firstEmpty() >= 0;
+    const canPlay = (id: CardId) => (slotFree || isInstant(id)) && this.host.canPlay(id);
     // cancel
     if (p.rightPressed && this.held !== null) {
       this.drop();
@@ -379,19 +423,22 @@ export class HandUI {
     // a press that moves becomes a drag
     if (this.press && p.down && this.held !== this.press.uid && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 4) {
       const c = this.cards.find((k) => k.uid === this.press!.uid);
-      if (c && canPlay) this.pickUp(c, "drag");
+      if (c && canPlay(c.id)) this.pickUp(c, "drag");
       else this.press = null;
     }
     if (p.released) {
       if (this.held !== null && this.heldMode === "drag") {
-        if (!this.release(p.x, p.y)) this.drop();
+        const r = this.release(p.x, p.y);
+        if (!r) this.drop();
+        // a card that needs more plates stays in hand as a click-aim
+        else if (r === "step") this.heldMode = "click";
         this.press = null;
         this.consumed = true;
       } else if (this.press) {
         // a click on a card: pick it up (or put it back if it was the one in hand)
         const c = this.cards.find((k) => k.uid === this.press!.uid);
         if (c && this.held === c.uid) this.drop();
-        else if (c && canPlay) this.pickUp(c, "click");
+        else if (c && canPlay(c.id)) this.pickUp(c, "click");
         this.press = null;
         this.consumed = true;
       } else if (this.held !== null) {
@@ -408,12 +455,12 @@ export class HandUI {
     for (const k of v.keys) {
       const n = Number(k);
       const list = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
-      if (Number.isInteger(n) && n >= 1 && n <= list.length && canPlay) {
+      if (Number.isInteger(n) && n >= 1 && n <= list.length && canPlay(list[n - 1].id)) {
         const c = list[n - 1];
         if (this.held === c.uid) this.drop();
         else if (!this.needsTarget(c.id)) {
           this.drop();
-          this.host.play({ kind: c.id } as Action);
+          this.host.playFree(c.id);
         } else this.pickUp(c, "click");
       }
       if (k === "Escape" && this.held !== null) {
@@ -426,7 +473,7 @@ export class HandUI {
         const s = slots[1] ? 1 : slots[0] ? 0 : -1;
         if (s >= 0) this.host.unplay(s);
       }
-      if ((k === "p" || k === "P") && canPlay) this.host.pass();
+      if ((k === "p" || k === "P") && slotFree) this.host.pass();
     }
   }
 
@@ -535,7 +582,8 @@ export class HandUI {
     const dw = Math.max(1, Math.round(w * sx)), dh = Math.round(h);
     const x = Math.round(cx - dw / 2), y = Math.round(cy - dh / 2);
     const mini = c.zone === "slot" && c.s < MW / CW + 0.04 && f > 0.99;
-    const img = f < 0.5 ? cardBack() : mini ? cardMini(c.id) : cardFace(c.id);
+    const lv = this.host.level(c.id);
+    const img = f < 0.5 ? cardBack() : mini ? cardMini(c.id, lv) : cardFace(c.id, lv);
     if (glow) {
       const a = 0.55 + 0.35 * Math.sin(this.time * 5);
       ctx.globalAlpha = a;
@@ -626,17 +674,19 @@ export class HandUI {
 
   private tooltip(ctx: CanvasRenderingContext2D, c: VCard): void {
     const L = this.host.view.layout;
-    const def = MOVES[c.id], ty = typeOf(c.id), col = TYPE_COLORS[ty];
-    const w = 112;
-    const rules = wrap(def.rules.toUpperCase(), w - 10, "mini");
+    const def = CARDS[c.id], ty = typeOf(c.id), col = TYPE_COLORS[ty];
+    const lv = this.host.level(c.id);
+    const ap = cardAp(c.id, lv);
+    const w = 118;
+    const rules = wrap(cardRules(c.id, lv).toUpperCase(), w - 10, "mini");
     const flavour = wrap(def.flavour.toUpperCase(), w - 10, "mini");
     const h = 22 + rules.length * 7 + 4 + flavour.length * 7 + 4;
     let x = Math.round(c.x + CW + 4);
     if (x + w > L.W - 4) x = Math.round(c.x - w - 4);
     const y = Math.max(20, Math.round(c.y + CH - h));
     this.host.ui.panel({ x, y, w, h }, col.frame, "#100e1e");
-    drawText(ctx, def.name, x + 6, y + 4, "#ffffff");
-    drawText(ctx, `${ty} - 1 SLOT`, x + 6, y + 13, col.light, { font: "mini" });
+    drawText(ctx, def.name + (lv >= 2 ? " MK II" : ""), x + 6, y + 4, "#ffffff");
+    drawText(ctx, `${ty} - ${ap} AP${ap > 1 ? " (CHARGES)" : ap === 0 ? " (FREE)" : ""}`, x + 6, y + 13, col.light, { font: "mini" });
     rules.forEach((l, i) => drawText(ctx, l, x + 6, y + 22 + i * 7, C.text, { font: "mini" }));
     const fy = y + 22 + rules.length * 7 + 4;
     flavour.forEach((l, i) => drawText(ctx, l, x + 6, fy + i * 7, C.dim, { font: "mini" }));
@@ -689,16 +739,18 @@ export class HandUI {
         ctx.fillRect(r.x + r.w - 1, r.y + j, 1, 2);
       }
       const a = slots[s];
-      if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);
-      else if (!a || !this.cards.some((c) => c.zone === "slot" && c.slot === s)) drawText(ctx, `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, next ? color : C.faint, { font: "big", align: "center" });
+      const filled = this.cards.some((c) => c.zone === "slot" && c.slot === s);
+      if (a && (a.kind === "idle" || a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
+      else if (a && CARDS[a.kind] && !filled) ctx.drawImage(cardMini(a.kind, h.level(a.kind)), r.x, r.y);
+      else if (!a || !filled) drawText(ctx, `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, next ? color : C.faint, { font: "big", align: "center" });
       if (this.slotFlash[s] > 0) {
         ctx.globalAlpha = this.slotFlash[s] * 0.5;
         ctx.fillStyle = color;
         ctx.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
         ctx.globalAlpha = 1;
       }
-      // take a played card back
-      if (live && a && this.held === null) {
+      // take a played card back (a windup or a charge can't be)
+      if (live && a && a.kind !== "wind" && a.kind !== "lock" && !isInstant(a.kind) && this.held === null) {
         if (ui.hover(r)) ui.hot = true;
         if (ui.clicked(r)) {
           h.unplay(s);
@@ -715,15 +767,16 @@ export class HandUI {
         badge(ctx, this.slotRect(c.slot).x - 2, this.slotRect(c.slot).y - 2, c.slot, rep?.slot === c.slot ? "#ffffff" : color);
         continue;
       }
-      const playable = live && c.zone === "hand" && first >= 0 && this.held === null && c.face >= 1;
-      this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && !live && planning);
+      const can = c.zone === "hand" && (first >= 0 || isInstant(c.id)) && h.canPlay(c.id);
+      const playable = live && can && this.held === null && c.face >= 1;
+      this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && ((!live && planning) || (live && !can)));
     }
     // aiming
     const held = this.heldCard();
     if (held && live) {
       const target = this.needsTarget(held.id);
       if (target && this.aboveHand(p.y) && (this.heldMode === "click" || p.down)) {
-        const ok = !!h.actionAt(held.id, p.x, p.y);
+        const ok = h.canAim(held.id, p.x, p.y);
         this.drawArrow(ctx, held.x + CW / 2, held.y + 2, p.x, p.y, ok ? color : "#d8d4e4");
       }
       if (!target && this.aboveHand(p.y) && p.inside) {
@@ -737,12 +790,36 @@ export class HandUI {
     const tip = held ?? this.cards.find((c) => c.uid === this.hover);
     if (tip && (!held || this.heldMode === "click" || !this.aboveHand(p.y))) this.tooltip(ctx, tip);
 
+    // Recalibrate: the top of the draw pile, face up; click a card to put it on top
+    const top = live ? h.topCards() : [];
+    if (top.length) {
+      const dp = this.drawPile();
+      const tx = dp.x, ty = dp.y - MH - 22;
+      drawText(ctx, "TOP OF DECK", tx, ty - 8, C.gold, { font: "mini" });
+      top.forEach((id, i) => {
+        const r = { x: tx + i * (MW + 3), y: ty, w: MW, h: MH };
+        ctx.drawImage(cardMini(id, h.level(id)), r.x, r.y);
+        drawText(ctx, `${i + 1}`, r.x + 2, r.y + MH + 2, i === 0 ? C.gold : C.dim, { font: "mini" });
+        if (ui.hover(r)) {
+          ui.hot = true;
+          if (i > 0) drawText(ctx, "TO TOP", r.x + MW / 2, r.y + MH + 2, "#ffffff", { font: "mini", align: "center" });
+        }
+        if (i > 0 && ui.clicked(r)) {
+          const order = top.map((_, k) => k);
+          order.splice(i, 1);
+          order.unshift(i);
+          h.reorder(order);
+          this.consumed = true;
+        }
+      });
+    }
+
     // hint, buttons
     let hint = "";
     if (rep) hint = rep.reveal ? "ORDERS REVEALED" : rep.slot !== null ? `SLOT ${rep.slot + 1} RESOLVING` : "RESOLVING";
     else if (!planning) hint = h.idleText();
     else if (h.locked()) hint = "LOCKED IN. WAITING FOR THE OTHER PILOTS.";
-    else if (held) hint = this.needsTarget(held.id) ? "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
+    else if (held) hint = this.needsTarget(held.id) ? h.aimHint() || "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
     else if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
     else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR PASS`;
     if (this.portrait) {

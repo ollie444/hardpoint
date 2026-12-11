@@ -10,8 +10,12 @@ import {
   hexesWithin,
   ring,
   ringOf,
-  legalActions,
+  aimActions,
+  boardOf,
   existsIn,
+  freshStatus,
+  freshPrivate,
+  stockKit,
   MAX_HP,
   MAX_ROUNDS,
   key,
@@ -37,6 +41,11 @@ const plan = (a: Action, b: Action = idle): Plan => [a, b];
 
 function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchState> = {}): MatchState {
   return {
+    venue: "pit",
+    voids: [],
+    terrain: [],
+    objects: [],
+    objectSeq: 0,
     radius: 5,
     maxRing: 5,
     holes: [],
@@ -49,7 +58,7 @@ function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchSt
     rng: 1,
     mechs: Object.entries(mechs).map(([id, v]) => {
       const [pos, hp] = Array.isArray(v) ? v : [v, MAX_HP];
-      return { id, pos, hp, alive: true, facing: 0, played: [] };
+      return { id, pos, hp, maxHp: MAX_HP, alive: true, facing: 0, played: [], kit: stockKit(), st: freshStatus(hp), priv: freshPrivate() };
     }),
     ...opts,
   };
@@ -69,11 +78,11 @@ describe("hex helpers", () => {
     }
   });
 
-  it("offers 37 actions from the open middle of the arena, fewer with a smaller hand", () => {
+  it("offers 37 basic actions from the open middle of the arena", () => {
     const s = state({ a: H(0, 0) });
-    expect(legalActions(H(0, 0), existsIn(s)).length).toBe(1 + 12 + 6 + 18);
-    expect(legalActions(H(0, 0), existsIn(s), new Set(["dash", "swipe"] as const)).length).toBe(12 + 6);
-    expect(legalActions(H(0, 0), existsIn(s), new Set(["brace"] as const), true).length).toBe(2);
+    const b = boardOf(s);
+    const n = (card: string) => aimActions(b, mech(s, "a"), card, H(0, 0)).length;
+    expect([n("brace"), n("dash"), n("swipe"), n("missile")]).toEqual([1, 12, 6, 18]);
   });
 });
 
@@ -293,9 +302,9 @@ describe("cull protocol", () => {
     expect(mech(r.after, "b").alive).toBe(false);
     expect(r.after.winner).toBe("a");
     // you can't plan a dash into a hole
-    const ex = existsIn(s0);
-    expect(legalActions(H(0, 1), ex).some((a) => a.kind === "dash" && a.dir === 3)).toBe(false);
-    expect(legalActions(H(0, 0), ex).some((a) => a.kind === "dash" && a.dir === 3 && a.dist === 2)).toBe(false);
+    const b = boardOf(s0);
+    expect(aimActions(b, mech(s0, "a"), "dash", H(0, 1)).some((a) => a.dir === 3)).toBe(false);
+    expect(aimActions(b, mech(s0, "a"), "dash", H(0, 0)).some((a) => a.dir === 3 && a.dist === 2)).toBe(false);
   });
 
   it("goes to a decision on Structure at the final bell", () => {

@@ -1,23 +1,40 @@
-// AI pilots. Moves are simultaneous, so there is no single right answer: the AI plays each of its ~1,000 plans
-// against sampled guesses of what its rivals will do, using the real resolver, and keeps the plans that do well
-// on average. Higher difficulties sample more, and smarter, rival plans.
+// AI pilots. Moves are simultaneous, so there is no single right answer: the AI plays each of its plans against
+// sampled guesses of what its rivals will do, using the real resolver, and keeps the plans that do well on average.
+// Higher difficulties sample more, and smarter, rival plans.
 
 import {
   type Action,
+  type CardId,
+  type Hex,
   type MatchState,
   type Mech,
   type Plan,
-  legalActions,
+  type PlanningMove,
+  aimActions,
+  boardOf,
   plannedEnd,
   existsIn,
   resolveRound,
   ringOf,
   distance,
   mulberry32,
-  key,
   step,
+  key,
   handCounts,
-  type CardId,
+  lockedSlots,
+  costOf,
+  echoable,
+  movesYou,
+  playedCard,
+  cardLevel,
+  CARDS,
+  BASIC_CARDS,
+  IDLE,
+  WIND,
+  CLASSIC_MISSILES,
+  freshPrivate,
+  instantProblem,
+  HIDDEN,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -33,14 +50,16 @@ interface Weights {
   center: number;
   danger: number;
   proximity: number;
+  /** Rivals standing on the rim. */
+  edge: number;
 }
 
-const BASE: Weights = { myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2 };
+const BASE: Weights = { myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4 };
 const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 20, proximity: 5 },
   sniper: { proximity: -2, theirHp: 18 },
   cautious: { myHp: 55, center: 5 },
-  edgehunter: { kill: 130 },
+  edgehunter: { kill: 130, edge: 10 },
 };
 
 const PROFILE: Record<Difficulty, { samples: number; greedyShare: number; greedyTop: number; pickTop: number; temp: number }> = {
@@ -49,33 +68,111 @@ const PROFILE: Record<Difficulty, { samples: number; greedyShare: number; greedy
   ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25 },
 };
 
-const NO_SECOND_MISSILE: ReadonlySet<CardId> = new Set<CardId>(["dash", "swipe", "brace"]);
+/** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
+const MAX_PLANS = 1400;
 
-/**
- * Every legal two-slot plan for a mech. With a hand, only its cards (and PASS) are used, and a card can fill both
- * slots only if the hand holds two copies. Without one (a rival whose hand is unknown), any basic move is allowed.
- */
-export function allPlans(s: MatchState, m: Mech): Plan[] {
+/** Plates worth aiming at: where each rival stands, could step to, or dash to. */
+function focusFor(s: MatchState, me: Mech): Hex[] {
   const ex = existsIn(s);
-  const hand = m.cards ? handCounts(m.cards.hand) : null;
-  const kinds = hand ? new Set<CardId>(hand.keys()) : undefined;
-  const out: Plan[] = [];
-  for (const a1 of legalActions(m.pos, ex, kinds, !!hand)) {
-    const mid = plannedEnd(m.pos, a1, ex);
-    let k2: ReadonlySet<CardId> | undefined = kinds;
-    if (hand && kinds && a1.kind !== "idle" && (hand.get(a1.kind) ?? 0) < 2) {
-      const fewer = new Set(kinds);
-      fewer.delete(a1.kind);
-      k2 = fewer;
-    } else if (s.mode === "classic" && a1.kind === "missile") k2 = NO_SECOND_MISSILE;
-    for (const a2 of legalActions(mid, ex, k2, !!hand)) out.push([a1, a2]);
+  const out = new Map<string, Hex>();
+  for (const r of s.mechs) {
+    if (!r.alive || r.id === me.id) continue;
+    const add = (h: Hex) => ex(h) && out.set(key(h), h);
+    add(r.pos);
+    for (let d = 0; d < 6; d++) {
+      add(step(r.pos, d));
+      add(step(r.pos, d, 2));
+    }
+    // a charge going off lands where it was locked
+    if (r.st.charge?.action.target) add(r.st.charge.action.target);
   }
+  return [...out.values()];
+}
+
+/** The cards a pilot may play into slots this round: its hand, or for a rival with a hidden hand, its deck list. */
+function playable(s: MatchState, m: Mech): Map<CardId, number> {
+  if (s.mode === "classic") return new Map(BASIC_CARDS.map((c) => [c, c === "missile" ? CLASSIC_MISSILES : 2]));
+  if (m.cards && !m.cards.hand.includes(HIDDEN)) return handCounts(m.cards.hand);
+  const out = new Map<CardId, number>();
+  for (const c of m.deckList ?? BASIC_CARDS) out.set(c, Math.min(2, (out.get(c) ?? 0) + 1));
   return out;
 }
 
-/** The match as `me` knows it: its own hand, and rivals who could hold anything. Keeps the AI from peeking. */
+/**
+ * Plans worth trying for a mech: every card it may play (and PASS) in each free slot, aimed at plates near rivals
+ * for the cards that pick plates. Charges and Instants already paid for hold their slots.
+ */
+export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
+  const b = boardOf(s);
+  const focus = focusFor(s, m);
+  const counts = playable(s, m);
+  const locked = lockedSlots(s, m);
+  const fixed: (Action | null)[] = [null, null];
+  for (let k = 0; k < locked; k++) fixed[k] = WIND;
+  for (const c of m.priv.spent) {
+    const k = fixed.indexOf(null);
+    if (k >= 0) fixed[k] = { kind: c };
+  }
+  let origin0 = m.pos;
+  let moved0 = m.st.lastMoved;
+  let prev0: CardId | null = m.st.last;
+  if (locked && m.st.charge) {
+    origin0 = plannedEnd(b, m, m.st.charge.action, m.pos);
+    moved0 = movesYou(m, m.st.charge.action);
+    prev0 = playedCard(m.st.charge.action);
+  }
+  const optionsAt = (from: Hex, movedBefore: boolean, prev: CardId | null, left: Map<CardId, number>): Action[] => {
+    const out: Action[] = [IDLE];
+    for (const [card, n] of left) {
+      if (n <= 0) continue;
+      const def = CARDS[card];
+      if (!def || def.phase === "instant") continue;
+      if (card === "echo") {
+        if (!echoable(m, prev)) continue;
+        for (const a of aimActions(b, m, prev!, from, movedBefore, focus)) out.push({ ...a, kind: "echo", of: prev! });
+        continue;
+      }
+      out.push(...aimActions(b, m, card, from, movedBefore, focus));
+    }
+    return out;
+  };
+  const minus = (left: Map<CardId, number>, card: string) => {
+    const next = new Map(left);
+    if (next.has(card)) next.set(card, next.get(card)! - 1);
+    return next;
+  };
+  const plans: Plan[] = [];
+  if (fixed[0] && fixed[1]) return [[fixed[0], fixed[1]]];
+  if (fixed[0]) {
+    for (const a of optionsAt(origin0, locked === 1 && moved0, locked === 1 ? prev0 : null, counts)) plans.push([fixed[0], a]);
+    return plans;
+  }
+  for (const a1 of optionsAt(origin0, moved0, prev0, counts)) {
+    if (a1.kind !== "idle" && costOf(m, a1.kind) > 1 && s.mode !== "classic") {
+      plans.push([a1, WIND]);
+      continue;
+    }
+    const mid = plannedEnd(b, m, a1, origin0);
+    const moved = a1.kind !== "idle" && movesYou(m, a1);
+    const left = a1.kind === "idle" ? counts : minus(counts, a1.kind);
+    const prev = a1.kind === "idle" ? null : playedCard(a1);
+    for (const a2 of optionsAt(mid, moved, prev, left)) plans.push([a1, a2]);
+  }
+  if (plans.length <= MAX_PLANS) return plans;
+  // too many: keep every plan built only from non-aimed cards and a seeded sample of the rest
+  const rand = mulberry32(seed);
+  const out: Plan[] = [];
+  const keep = MAX_PLANS / plans.length;
+  for (const p of plans) if (rand() < keep) out.push(p);
+  return out;
+}
+
+/** The match as `me` knows it: its own hand and choices, and rivals whose hands and choices are unknown. */
 export function beliefState(s: MatchState, me: string): MatchState {
-  return { ...s, mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined })) };
+  return {
+    ...s,
+    mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined, priv: freshPrivate() })),
+  };
 }
 
 /** How good a finished round looks from `me`'s seat. */
@@ -87,46 +184,77 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   }
   if (!self.alive) return -10000 + self.hp;
   let score = w.myHp * self.hp;
+  // armour still on, and a big card already winding up, are worth something
+  for (const p of self.st.plating) score += 12 * p.n;
+  if (self.st.charge) score += 10 * Math.max(1, costOf(self, playedCard(self.st.charge.action)));
+  if (self.st.jammed) score -= 15;
   const rivals = after.mechs.filter((m) => m.id !== me);
   for (const r of rivals) {
     if (!r.alive) score += w.kill;
     else {
       score -= w.theirHp * r.hp;
+      for (const p of r.st.plating) score -= 6 * p.n;
+      if (r.st.markUntil >= after.round) score += 6;
+      if (r.st.jammed) score += 10;
       const d = distance(self.pos, r.pos);
       score -= w.proximity * Math.min(d, 6);
       // being next to someone while low is how you get shoved off
       if (d === 1 && self.hp <= 2) score -= 12;
+      // standing where a locked charge lands
+      const ch = r.st.charge?.action;
+      if (ch?.target && distance(ch.target, self.pos) <= 1) score -= 25;
     }
   }
   const ring = ringOf(self.pos);
   score -= w.center * ring;
   if (after.flagged.some((h) => h.q === self.pos.q && h.r === self.pos.r)) score -= w.danger;
   // edge plates: one shove from a ring-out
+  const ex = existsIn(after);
   if (ring === after.maxRing) score -= 10;
-  else if (after.holes.length) {
-    const ex = existsIn(after);
+  else
     for (let d = 0; d < 6; d++)
       if (!ex(step(self.pos, d))) {
         score -= 10;
         break;
       }
+  for (const o of after.objects) {
+    if (o.kind !== "mine") continue;
+    if (o.owner !== me) {
+      if (distance(o.at, self.pos) === 1) score -= 3;
+      continue;
+    }
+    // my mines are worth something when they sit where a rival will have to step
+    let best = 9;
+    for (const r of rivals) if (r.alive) best = Math.min(best, distance(o.at, r.pos));
+    score += best <= 1 ? 6 : best === 2 ? 2 : 0;
+  }
+  // a rival on the rim is one shove from a ring-out
+  for (const r of rivals) {
+    if (!r.alive) continue;
+    const rr = ringOf(r.pos);
+    if (rr === after.maxRing) score += w.edge;
+    if (after.flagged.some((h) => h.q === r.pos.q && h.r === r.pos.r)) score += w.edge;
   }
   return score;
 }
 
 const STILL: Plan = [{ kind: "brace" }, { kind: "brace" }];
-const IDLE_PLAN: Plan = [{ kind: "idle" }, { kind: "idle" }];
+const IDLE_PLAN: Plan = [IDLE, IDLE];
 
 function weightsFor(p: Personality | undefined): Weights {
   return { ...BASE, ...(p ? PERSONA[p] : {}) };
 }
 
 /** Plans `id` would pick if everyone else stood still: a cheap model of a rival who goes for it. */
-function greedyPlans(s: MatchState, id: string, top: number): Plan[] {
+function greedyPlans(s: MatchState, id: string, top: number, seed: number): Plan[] {
   const m = s.mechs.find((x) => x.id === id)!;
   const others: Record<string, Plan> = {};
   for (const o of s.mechs) if (o.alive && o.id !== id) others[o.id] = IDLE_PLAN;
-  const scored = allPlans(s, m).map((p) => ({ p, v: evaluate(resolveRound(s, { ...others, [id]: p }).after, id) }));
+  const pool = allPlans(s, m, seed);
+  const rand = mulberry32(seed ^ 0x5bd1);
+  // greedy guesses don't need the whole space
+  const sample = pool.length > 300 ? pool.filter(() => rand() < 300 / pool.length) : pool;
+  const scored = sample.map((p) => ({ p, v: evaluate(resolveRound(s, { ...others, [id]: p }).after, id) }));
   scored.sort((a, b) => b.v - a.v);
   return scored.slice(0, top).map((x) => x.p);
 }
@@ -150,8 +278,8 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const pools = new Map<string, { greedy: Plan[]; all: Plan[] }>();
   for (const r of rivals)
     pools.set(r.id, {
-      greedy: prof.greedyShare > 0 ? greedyPlans(s, r.id, prof.greedyTop) : [],
-      all: allPlans(s, r),
+      greedy: prof.greedyShare > 0 ? greedyPlans(s, r.id, prof.greedyTop, opt.seed) : [],
+      all: allPlans(s, r, opt.seed),
     });
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
@@ -168,10 +296,11 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   }
 
   // prefilter with the cheapest sample, then score the best candidates against every sample
-  const mine = allPlans(s, me);
+  const mine = allPlans(s, me, opt.seed);
+  if (!mine.length) return IDLE_PLAN;
   const first = mine.map((p) => ({ p, v: evaluate(resolveRound(s, { ...samples[0], [id]: p }).after, id, w) }));
   first.sort((a, b) => b.v - a.v);
-  const shortlist = first.slice(0, opt.difficulty === "rookie" ? 40 : 160);
+  const shortlist = first.slice(0, opt.difficulty === "rookie" ? 40 : 120);
   const scored = shortlist.map(({ p }) => {
     let total = 0;
     for (const joint of samples) total += evaluate(resolveRound(s, { ...joint, [id]: p }).after, id, w);
@@ -193,6 +322,23 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   return clonePlan(top[0].p);
 }
 
+/**
+ * Instant cards the AI plays before it plans, simplest first: Recalibrate and Stash are free value, Overclock when a
+ * big card is in hand and Structure can spare it, Reboot when the hand has nothing to hit with.
+ */
+export function chooseInstants(s: MatchState, id: string): PlanningMove[] {
+  const m = s.mechs.find((x) => x.id === id);
+  if (!m?.cards || s.mode !== "cards") return [];
+  const hand = m.cards.hand.filter((c): c is CardId => c !== HIDDEN);
+  const out: PlanningMove[] = [];
+  const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
+  if (can("recalibrate")) out.push({ kind: "instant", card: "recalibrate" });
+  if (can("stash") && hand.length >= 4) out.push({ kind: "instant", card: "stash" });
+  if (can("overclock") && m.hp >= 3 && hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant")) out.push({ kind: "instant", card: "overclock" });
+  if (can("reboot") && !hand.some((c) => CARDS[c]?.phase === "strike")) out.push({ kind: "instant", card: "reboot" });
+  return out.slice(0, 2);
+}
+
 function pick<T>(xs: T[], rand: () => number): T {
   return xs[Math.floor(rand() * xs.length)];
 }
@@ -211,3 +357,5 @@ export function aiCallsign(seed: number, taken: string[]): string {
   const free = CALLSIGNS.filter((c) => !taken.includes(c));
   return free.length ? pick(free, rand) : `BOT ${Math.floor(rand() * 90 + 10)}`;
 }
+
+export { cardLevel };

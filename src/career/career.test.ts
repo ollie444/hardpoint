@@ -1,0 +1,313 @@
+import { describe, expect, it } from "vitest";
+import {
+  newCareer,
+  loadoutOf,
+  buyModule,
+  equip,
+  energyUsed,
+  energyOf,
+  frameOf,
+  setCopies,
+  deckIssue,
+  upgradeModule,
+  sellModule,
+  buyFrame,
+  upgradeFrame,
+  frameUpgradeCost,
+  repair,
+  standing,
+  addRep,
+  acceptSponsor,
+  sponsorOffers,
+  shopModules,
+  refreshBoard,
+  makeBuild,
+  startFight,
+  finishFight,
+  takeSalvage,
+  forfeit,
+  fightProblem,
+  serialize,
+  load,
+  exportCode,
+  importCode,
+  migrate,
+  LEAGUES,
+  BOARD_SIZE,
+  type Career,
+  type Tally,
+} from "./career";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES } from "../engine";
+
+const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
+
+function rich(c: Career, n = 10_000): Career {
+  c.credits = n;
+  return c;
+}
+
+describe("a new career", () => {
+  it("starts with a legal stock Journeyman and a full board", () => {
+    const c = newCareer(1, "TESTER", 0, 42);
+    expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    expect(deckIssue(c)).toBeNull();
+    expect(c.board.length).toBe(BOARD_SIZE);
+    expect(c.rivals.length).toBe(3);
+    for (const f of c.board) {
+      expect(f.league).toBe("undercard");
+      expect(f.rivals.length).toBeGreaterThan(0);
+      for (const r of f.rivals) expect(loadoutProblems(r.loadout)).toEqual([]);
+      expect(f.rivals.every((r) => r.color !== c.color)).toBe(true);
+    }
+  });
+  it("has no title bout until the fame mark", () => {
+    const c = newCareer(1, "T", 0, 1);
+    expect(c.board.some((f) => f.kind === "title")).toBe(false);
+    c.fame = LEAGUES.undercard.mark;
+    refreshBoard(c);
+    expect(c.board[0].kind).toBe("title");
+  });
+});
+
+describe("the shop and the hangar", () => {
+  it("buys a walk-in module, fits it and unlocks its card", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    expect(buyModule(c, "tusk")).toBeNull(); // head, 1 energy
+    const m = c.modules.at(-1)!;
+    const f = frameOf(c)!;
+    expect(equip(c, f.uid, 0, m.uid)).toBeNull();
+    expect(energyUsed(c, f)).toBe(1);
+    expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
+    expect(f.deck.filter((x) => x === "ram").length).toBe(2);
+    expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    expect(c.rep.brannock).toBe(20);
+  });
+  it("refuses partner parts, wrong slots and too much energy", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    expect(buyModule(c, "clamps")).toMatch(/PARTNER/);
+    buyModule(c, "tusk");
+    const f = frameOf(c)!;
+    expect(equip(c, f.uid, 1, c.modules.at(-1)!.uid)).toMatch(/fit/); // head module in the chassis slot
+    buyModule(c, "blinkdrive"); // chassis, 2
+    buyModule(c, "wings"); // back, 2
+    expect(equip(c, f.uid, 1, c.modules.at(-2)!.uid)).toBeNull();
+    expect(equip(c, f.uid, 2, c.modules.at(-1)!.uid)).toMatch(/energy/); // 4 > 3
+  });
+  it("drops cards the new fit no longer allows", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    buyModule(c, "tusk");
+    const f = frameOf(c)!;
+    equip(c, f.uid, 0, c.modules.at(-1)!.uid);
+    setCopies(c, f.uid, "ram", 3);
+    equip(c, f.uid, 0, null);
+    expect(f.deck.includes("ram")).toBe(false);
+    expect(deckIssue(c)).toBeNull();
+  });
+  it("standing opens partner parts and discounts them", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    addRep(c, "brannock", 300);
+    expect(standing(c, "brannock")).toBe("partner");
+    expect(buyModule(c, "clamps")).toBeNull();
+    const item = shopModules(c).find((i) => i.id === "clamps")!;
+    expect(item.price).toBe(Math.round(150 * 2 * 0.9));
+  });
+  it("sponsors halve their rival's reputation", () => {
+    const c = newCareer(1, "T", 0, 3);
+    c.rep.calder = 700;
+    expect(sponsorOffers(c)).toContain("calder");
+    expect(acceptSponsor(c, "calder")).toBeNull();
+    expect(standing(c, "calder")).toBe("sponsor");
+    // Calder's rival is Bastion
+    expect(addRep(c, "bastion", 40)).toBe(20);
+  });
+  it("upgrades a module to Mk II only with energy to spare", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    buyModule(c, "tusk");
+    const m = c.modules.at(-1)!;
+    expect(upgradeModule(c, m.uid)).toMatch(/CUSTOMER/);
+    c.rep.brannock = 100;
+    const f = frameOf(c)!;
+    equip(c, f.uid, 0, m.uid);
+    expect(upgradeModule(c, m.uid)).toBeNull();
+    expect(m.mk).toBe(2);
+    expect(energyUsed(c, f)).toBe(2);
+  });
+  it("sells for half and unfits first", () => {
+    const c = rich(newCareer(1, "T", 0, 3), 150);
+    buyModule(c, "tusk");
+    const f = frameOf(c)!;
+    equip(c, f.uid, 0, c.modules.at(-1)!.uid);
+    expect(sellModule(c, c.modules.at(-1)!.uid)).toBeNull();
+    expect(c.credits).toBe(75);
+    expect(f.slots[0]).toBeNull();
+  });
+  it("buys frames at partner standing and upgrades Mk (Workhorse 25% off)", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    expect(buyFrame(c, "rampart")).toMatch(/PARTNER/);
+    c.rep.bastion = 300;
+    expect(buyFrame(c, "rampart")).toBeNull();
+    const ramp = c.frames.at(-1)!;
+    expect(frameUpgradeCost(ramp)).toBe(300);
+    expect(frameUpgradeCost(frameOf(c)!)).toBe(225);
+    expect(upgradeFrame(c, ramp.uid)).toBeNull();
+    expect(ramp.mk).toBe(2);
+    expect(energyOf(ramp)).toBe(4);
+  });
+});
+
+describe("fights and rewards", () => {
+  it("a win pays, earns fame and offers salvage", () => {
+    const c = newCareer(1, "T", 0, 5);
+    const duel = c.board.find((f) => f.kind === "duel") ?? c.board[0];
+    expect(typeof startFight(c, duel.id, 9)).toBe("object");
+    expect(c.pending).not.toBeNull();
+    expect(fightProblem(c, c.board[0].id)).toMatch(/progress/);
+    const before = c.credits;
+    const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
+    expect(r.won).toBe(true);
+    expect(c.credits).toBe(before + LEAGUES.undercard.pay[0]);
+    expect(r.fame).toBe(Math.round(30 * 1.1));
+    expect(r.salvage.length).toBeGreaterThan(0);
+    expect(c.pending).toBeNull();
+    expect(c.board.length).toBe(BOARD_SIZE);
+    expect(c.board.some((f) => f.id === duel.id)).toBe(false);
+    takeSalvage(c, r.salvage[0]);
+  });
+  it("a loss costs fame, never below the floor, and leaves a repair bill", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.fame = 12;
+    const duel = c.board.find((f) => f.rivals.length === 1)!;
+    startFight(c, duel.id);
+    const r = finishFight(c, 2, tally())!;
+    expect(r.lost).toBe(true);
+    expect(c.fame).toBe(7);
+    const f = frameOf(c)!;
+    expect(f.bills).toBe(1);
+    expect(f.owed).toBe(30);
+    // damaged frames fight with 1 less Structure and faulty parts
+    const l = loadoutOf(c);
+    expect(kitStructure(kitOf(l), l.damaged)).toBe(3);
+    expect(kitOf(l).faulty).toBeGreaterThan(0);
+    // losing streaks hurt more
+    const d2 = c.board.find((x) => x.rivals.length === 1)!;
+    startFight(c, d2.id);
+    finishFight(c, 2, tally());
+    expect(c.fame).toBe(0);
+    c.credits = 1000;
+    expect(repair(c, f.uid)).toBeNull();
+    expect(f.bills).toBe(0);
+    expect(c.credits).toBe(940);
+  });
+  it("a title win promotes, and the champion's league is the last", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.fame = 160;
+    refreshBoard(c);
+    const t = c.board.find((f) => f.kind === "title")!;
+    startFight(c, t.id);
+    const r = finishFight(c, 1, tally())!;
+    expect(r.promoted).toBe("regional");
+    expect(c.league).toBe("regional");
+    expect(c.board.every((f) => f.league === "regional")).toBe(true);
+    c.league = "crucible";
+    c.fame = 2000;
+    c.credits = 1000;
+    refreshBoard(c);
+    const final = c.board.find((f) => f.kind === "title")!;
+    startFight(c, final.id);
+    expect(finishFight(c, 1, tally())!.champion).toBe(true);
+    expect(c.champion).toBe(true);
+  });
+  it("contracts pay out when their goal is met", () => {
+    const c = newCareer(1, "T", 0, 11);
+    c.rep.lumen = 100;
+    for (let k = 0; k < 20 && !c.board.some((f) => f.contract); k++) {
+      c.board = [];
+      refreshBoard(c);
+    }
+    const f = c.board.find((x) => x.contract)!;
+    expect(f).toBeDefined();
+    f.contract = { maker: "lumen", goal: "ringout", rep: 80, credits: 50 };
+    startFight(c, f.id);
+    const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
+    expect(r.contract).toEqual({ done: true, rep: 80, credits: 50 });
+    expect(c.rep.lumen).toBe(180);
+  });
+  it("beaten named rivals come back built to counter you", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.stats.makerUse.calder = 5;
+    c.stats.fights = 3;
+    c.board = [];
+    refreshBoard(c);
+    const g = c.board.find((f) => f.kind === "grudge")!;
+    expect(g).toBeDefined();
+    startFight(c, g.id);
+    finishFight(c, 1, tally());
+    const nr = c.rivals.find((r) => r.id === g.rivals[0].rival)!;
+    expect(nr.counter).toBe("bastion");
+  });
+  it("walking out of a fight counts as a loss", () => {
+    const c = newCareer(1, "T", 0, 5);
+    startFight(c, c.board[0].id);
+    const r = forfeit(c)!;
+    expect(r.won).toBe(false);
+    expect(c.pending).toBeNull();
+  });
+});
+
+describe("rival builds", () => {
+  it("are legal for every maker in every league", () => {
+    const rand = mulberry32(7);
+    for (const league of LEAGUE_ORDER)
+      for (const maker of MAKER_ORDER) {
+        if (maker === "circuit") continue;
+        for (let k = 0; k < 5; k++) {
+          const l = makeBuild(rand, league, maker);
+          expect(loadoutProblems(l)).toEqual([]);
+          expect(l.deck.length).toBeGreaterThanOrEqual(8);
+        }
+      }
+  });
+  it("use partner parts only from the Prime Circuit on", () => {
+    const rand = mulberry32(8);
+    for (let k = 0; k < 30; k++) {
+      const l = makeBuild(rand, "regional", "brannock");
+      for (const e of l.slots) if (e) expect(MODULES[e.module].standing).toBe("walkin");
+    }
+  });
+});
+
+describe("saves", () => {
+  it("round-trip through JSON and the text code", () => {
+    const c = rich(newCareer(2, "SAVER", 3, 9));
+    buyModule(c, "visor");
+    const back = load(serialize(c));
+    expect(back.modules).toEqual(c.modules);
+    expect(back.board).toEqual(c.board);
+    const moved = importCode(exportCode(c), 3);
+    expect(moved.slot).toBe(3);
+    expect(moved.pilot).toBe("SAVER");
+  });
+  it("keeps a mid-fight resume", () => {
+    const c = newCareer(1, "T", 0, 5);
+    startFight(c, c.board[0].id, 77);
+    const back = load(serialize(c));
+    expect(back.pending?.seed).toBe(77);
+    expect(back.pending?.fight.id).toBe(c.board[0].id);
+  });
+  it("drops parts the catalogue no longer has", () => {
+    const c = rich(newCareer(1, "T", 0, 5));
+    buyModule(c, "tusk");
+    equip(c, c.active, 0, c.modules[0].uid);
+    const raw = JSON.parse(serialize(c));
+    raw.modules[0].id = "retired_part";
+    const back = migrate(raw);
+    expect(back.modules.length).toBe(0);
+    expect(back.frames[0].slots[0]).toBeNull();
+    expect(loadoutProblems(loadoutOf(back))).toEqual([]);
+  });
+  it("refuses newer saves and junk", () => {
+    expect(() => migrate({ version: 99, frames: [] })).toThrow(/newer/);
+    expect(() => load("{}")).toThrow();
+    expect(() => importCode("hello", 1)).toThrow();
+  });
+});

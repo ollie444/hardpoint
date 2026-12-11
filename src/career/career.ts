@@ -1,0 +1,959 @@
+// Career mode: everything that persists between fights. Pure data and rules, no screen code, so the hangar, the
+// shop, the fight board and the rewards can be tested on their own. The save holds only the player's choices and
+// progress; the catalogue lives in the game, so balance changes reach old saves.
+
+import {
+  type CardId,
+  type Loadout,
+  type MatchState,
+  type MakerId,
+  type League,
+  type Standing,
+  CARDS,
+  FRAMES,
+  MODULES,
+  MAKERS,
+  MAKER_ORDER,
+  FRAME_MK_PRICE,
+  MAX_MK,
+  STANDING_ORDER,
+  STANDING_REP,
+  LEAGUE_ORDER,
+  BASIC_CARDS,
+  BASIC_DECK,
+  MAX_COPIES,
+  MAX_DECK,
+  frameEnergy,
+  frameStructure,
+  fits,
+  moduleEnergy,
+  modulePrice,
+  upgradePrice,
+  kitOf,
+  kitStructure,
+  allowedCards,
+  deckProblem,
+  fixDeck,
+  loadoutProblems,
+  venuesFor,
+  mulberry32,
+  hashString,
+  isInstant,
+} from "../engine";
+import type { Difficulty, Personality } from "../ai/ai";
+
+export const SAVE_VERSION = 1;
+export const SAVE_SLOTS = 3;
+export const saveKey = (slot: number): string => `hp.career.${slot}`;
+
+// ================================================================================================ leagues
+
+export interface LeagueInfo {
+  id: League;
+  name: string;
+  entry: number;
+  /** Credits for 1st, 2nd, 3rd and below. */
+  pay: [number, number, number];
+  /** Fame for 1st (2nd gets half, 3rd a quarter). */
+  fame: number;
+  fameLoss: number;
+  bill: number;
+  /** Fame never drops below this once you're in the league. */
+  floor: number;
+  /** Fame that calls the league's title bout. */
+  mark: number;
+  champion: string;
+}
+
+export const LEAGUES: Record<League, LeagueInfo> = {
+  undercard: { id: "undercard", name: "UNDERCARD", entry: 0, pay: [120, 60, 30], fame: 30, fameLoss: 5, bill: 30, floor: 0, mark: 150, champion: "GRAVEL KING" },
+  regional: { id: "regional", name: "REGIONAL CIRCUIT", entry: 50, pay: [250, 120, 50], fame: 50, fameLoss: 10, bill: 80, floor: 150, mark: 450, champion: "THE METRONOME" },
+  prime: { id: "prime", name: "PRIME CIRCUIT", entry: 100, pay: [450, 220, 80], fame: 80, fameLoss: 15, bill: 150, floor: 450, mark: 1000, champion: "SAINT RIVET" },
+  crucible: { id: "crucible", name: "CRUCIBLE CHAMPIONSHIP", entry: 200, pay: [800, 380, 150], fame: 120, fameLoss: 25, bill: 250, floor: 1000, mark: 1800, champion: "NULL CROWN" },
+};
+
+export const nextLeague = (l: League): League | null => LEAGUE_ORDER[LEAGUE_ORDER.indexOf(l) + 1] ?? null;
+
+// ================================================================================================ the save
+
+export interface OwnedFrame {
+  uid: number;
+  frame: string;
+  mk: number;
+  /** Module uids, one per hardpoint. */
+  slots: (number | null)[];
+  deck: CardId[];
+  /** Unpaid repair bills (each: -1 Structure up to 2, and faulty parts). */
+  bills: number;
+  /** Credits owed for them. */
+  owed: number;
+  name: string;
+}
+
+export interface OwnedModule {
+  uid: number;
+  id: string;
+  mk: number;
+}
+
+export type FightKind = "duel" | "brawl" | "contract" | "grudge" | "title";
+export type ContractGoal = "ringout" | "makercard" | "flawless" | "quick" | "destroy";
+
+export interface Contract {
+  maker: Exclude<MakerId, "basic">;
+  goal: ContractGoal;
+  rep: number;
+  credits: number;
+}
+
+export interface RivalSpec {
+  name: string;
+  color: number;
+  loadout: Loadout;
+  personality: Personality;
+  difficulty: Difficulty;
+  /** A named rival's id. */
+  rival?: string;
+  mechName?: string;
+}
+
+export interface Fight {
+  id: number;
+  kind: FightKind;
+  league: League;
+  venue: string;
+  entry: number;
+  rivals: RivalSpec[];
+  contract?: Contract;
+}
+
+export interface NamedRival {
+  id: string;
+  name: string;
+  color: number;
+  /** The maker they build around. */
+  maker: Exclude<MakerId, "basic">;
+  /** After losing to you: the maker they now build to counter your style. */
+  counter: Exclude<MakerId, "basic"> | null;
+  wins: number;
+  losses: number;
+  /** Fight count when they last fought you. */
+  lastSeen: number;
+}
+
+/** What happened in a fight, as the client saw it. */
+export interface Tally {
+  ringouts: number;
+  /** Rivals destroyed (not rung out). */
+  destroyed: number;
+  /** Lowest Structure you fell to. */
+  minHp: number;
+  startHp: number;
+  rounds: number;
+  /** Cards you played. */
+  played: CardId[];
+}
+
+export interface PendingFight {
+  fight: Fight;
+  seed: number;
+  /** The fight in progress, saved after every round so a closed tab resumes it. */
+  match?: MatchState;
+  /** The player's id in that match. */
+  you?: string;
+  tally?: Tally;
+  /** Who went out, a group per event, in order. */
+  elims?: string[][];
+  /** Set when the match is over, before the rewards are taken. */
+  outcome?: { winner: string | null; draw: boolean };
+}
+
+export interface Stats {
+  fights: number;
+  wins: number;
+  losses: number;
+  ringouts: number;
+  titles: number;
+  /** Fights fought with each maker's modules equipped. */
+  makerUse: Record<string, number>;
+}
+
+export interface Career {
+  version: number;
+  slot: number;
+  pilot: string;
+  color: number;
+  created: number;
+  updated: number;
+  credits: number;
+  fame: number;
+  league: League;
+  champion: boolean;
+  frames: OwnedFrame[];
+  /** The frame you fight in (a uid). */
+  active: number;
+  modules: OwnedModule[];
+  nextUid: number;
+  rep: Record<string, number>;
+  sponsor: Exclude<MakerId, "basic"> | null;
+  streak: number;
+  board: Fight[];
+  nextFight: number;
+  rivals: NamedRival[];
+  stats: Stats;
+  pending: PendingFight | null;
+  log: string[];
+  rng: number;
+}
+
+const RIVAL_NAMES = ["VESPER", "OXBLOOD", "HALCYON", "BRAVURA", "PALEHORSE", "SILT", "MAGNA", "CINDERJAW"];
+const PILOT_NAMES = [
+  "RUST BUCKET", "HALFLIFE", "VANTAGE", "COLD OPEN", "DEADLIFT", "MAGPIE", "STATIC", "LONGSHOT", "BRICKWALL", "FERRYMAN",
+  "KETTLE", "OVERPASS", "GRAVELY", "SIDEBAR", "NINEPIN", "TALLOW", "RIPCORD", "GANTRY", "SPARROW", "HEXHEAD",
+];
+const MECH_NAMES = ["OLD FAITHFUL", "SCRAPHEAP", "THE KETTLE", "NIGHT SHIFT", "LUCKY STRIKE", "BIG IRON", "LOW TIDE", "HAYWIRE", "SUNDAY BEST", "HARD LUCK"];
+
+/** A fresh career: a stock Journeyman, the basic deck and a little money. */
+export function newCareer(slot: number, pilot: string, color: number, seed = Date.now()): Career {
+  const rand = mulberry32(seed);
+  const makers = shuffled(MAKER_ORDER.filter((m) => m !== "circuit"), rand);
+  const c: Career = {
+    version: SAVE_VERSION,
+    slot,
+    pilot,
+    color,
+    created: Date.now(),
+    updated: Date.now(),
+    credits: 100,
+    fame: 0,
+    league: "undercard",
+    champion: false,
+    frames: [{ uid: 1, frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: "STOCK JOURNEYMAN" }],
+    active: 1,
+    modules: [],
+    nextUid: 2,
+    rep: Object.fromEntries(MAKER_ORDER.map((m) => [m, 0])),
+    sponsor: null,
+    streak: 0,
+    board: [],
+    nextFight: 1,
+    rivals: shuffled(RIVAL_NAMES, rand)
+      .slice(0, 3)
+      .map((name, i) => ({ id: `rival${i}`, name, color: 0, maker: makers[i], counter: null, wins: 0, losses: 0, lastSeen: -1 })),
+    stats: { fights: 0, wins: 0, losses: 0, ringouts: 0, titles: 0, makerUse: {} },
+    pending: null,
+    log: ["SIGNED WITH THE CRUCIBLE CIRCUIT. THE UNDERCARD AWAITS."],
+    rng: seed >>> 0,
+  };
+  refreshBoard(c);
+  return c;
+}
+
+function shuffled<T>(xs: readonly T[], rand: () => number): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** The career's own random stream, advanced each use so the board doesn't repeat. */
+function rng(c: Career): () => number {
+  const r = mulberry32(c.rng);
+  c.rng = (c.rng + 0x9e3779b9) >>> 0;
+  return r;
+}
+
+const pick = <T>(xs: readonly T[], rand: () => number): T => xs[Math.floor(rand() * xs.length)];
+
+export function note(c: Career, line: string): void {
+  c.log.unshift(line);
+  c.log.length = Math.min(c.log.length, 30);
+}
+
+// ================================================================================================ standing
+
+export function standing(c: Career, maker: string): Standing {
+  if (maker === "circuit") return "walkin";
+  if (c.sponsor === maker) return "sponsor";
+  const rep = c.rep[maker] ?? 0;
+  return rep >= STANDING_REP.partner ? "partner" : rep >= STANDING_REP.customer ? "customer" : "walkin";
+}
+
+export const atLeast = (s: Standing, need: Standing): boolean => STANDING_ORDER.indexOf(s) >= STANDING_ORDER.indexOf(need);
+
+/** Reputation gained with a maker, halved with your sponsor's rival. */
+export function addRep(c: Career, maker: string, n: number): number {
+  if (!(maker in c.rep)) return 0;
+  const sponsorRival = c.sponsor ? MAKERS[c.sponsor].rival : null;
+  const got = maker === sponsorRival ? Math.floor(n / 2) : n;
+  c.rep[maker] += got;
+  return got;
+}
+
+/** Makers who'd sponsor you: 700 reputation. */
+export const sponsorOffers = (c: Career): Exclude<MakerId, "basic">[] => MAKER_ORDER.filter((m) => m !== "circuit" && m !== c.sponsor && (c.rep[m] ?? 0) >= STANDING_REP.sponsor);
+
+export function acceptSponsor(c: Career, maker: Exclude<MakerId, "basic">): string | null {
+  if (!sponsorOffers(c).includes(maker)) return "they haven't made an offer";
+  if (c.sponsor) {
+    c.rep[c.sponsor] = Math.max(0, c.rep[c.sponsor] - 100);
+    note(c, `DROPPED ${MAKERS[c.sponsor].short} AS SPONSOR (-100 REP).`);
+  }
+  c.sponsor = maker;
+  note(c, `SPONSORED BY ${MAKERS[maker].name.toUpperCase()}.`);
+  return null;
+}
+
+export function dropSponsor(c: Career): void {
+  if (!c.sponsor) return;
+  c.rep[c.sponsor] = Math.max(0, c.rep[c.sponsor] - 100);
+  note(c, `DROPPED ${MAKERS[c.sponsor].short} AS SPONSOR (-100 REP).`);
+  c.sponsor = null;
+}
+
+// ================================================================================================ the hangar
+
+export const frameOf = (c: Career, uid = c.active): OwnedFrame | undefined => c.frames.find((f) => f.uid === uid);
+export const moduleOf = (c: Career, uid: number | null): OwnedModule | undefined => (uid === null ? undefined : c.modules.find((m) => m.uid === uid));
+
+/** The frame a module is fitted to, if any. */
+export function fittedIn(c: Career, moduleUid: number): OwnedFrame | undefined {
+  return c.frames.find((f) => f.slots.includes(moduleUid));
+}
+
+export function loadoutOf(c: Career, uid = c.active): Loadout {
+  const f = frameOf(c, uid)!;
+  return {
+    frame: f.frame,
+    mk: f.mk,
+    slots: f.slots.map((u) => {
+      const m = moduleOf(c, u);
+      return m ? { module: m.id, mk: m.mk } : null;
+    }),
+    deck: [...f.deck],
+    damaged: Math.min(2, f.bills),
+  };
+}
+
+export function energyUsed(c: Career, f: OwnedFrame): number {
+  return f.slots.reduce<number>((n, u) => {
+    const m = moduleOf(c, u);
+    return n + (m ? moduleEnergy(MODULES[m.id], m.mk) : 0);
+  }, 0);
+}
+
+export const energyOf = (f: OwnedFrame): number => frameEnergy(FRAMES[f.frame], f.mk);
+
+/** Cards a frame's modules allow. */
+export const allowedFor = (c: Career, uid = c.active): Set<CardId> => allowedCards(kitOf(loadoutOf(c, uid)));
+
+/**
+ * Fit a module (or take one out, with null). A module fitted to another frame moves here. The deck loses cards the
+ * new fit no longer allows.
+ */
+export function equip(c: Career, frameUid: number, slot: number, moduleUid: number | null): string | null {
+  const f = frameOf(c, frameUid);
+  if (!f || slot < 0 || slot >= f.slots.length) return "no such slot";
+  if (moduleUid !== null) {
+    const m = moduleOf(c, moduleUid);
+    if (!m) return "no such module";
+    const def = MODULES[m.id];
+    if (!fits(def, FRAMES[f.frame].hardpoints[slot])) return `${def.name} doesn't fit that slot`;
+    if (f.slots.some((u, i) => i !== slot && moduleOf(c, u)?.id === m.id)) return "each module can be fitted once";
+    const before = f.slots[slot];
+    const used = energyUsed(c, f) - (before !== null ? moduleEnergy(MODULES[moduleOf(c, before)!.id], moduleOf(c, before)!.mk) : 0) + (f.slots.includes(moduleUid) ? 0 : moduleEnergy(def, m.mk));
+    if (used > energyOf(f)) return `not enough energy: ${used}/${energyOf(f)}`;
+    const other = fittedIn(c, moduleUid);
+    if (other) other.slots[other.slots.indexOf(moduleUid)] = null;
+    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid));
+  }
+  f.slots[slot] = moduleUid;
+  const allowed = allowedFor(c, f.uid);
+  f.deck = f.deck.filter((card) => allowed.has(card));
+  if (f.deck.length < 8) f.deck = fixDeck(f.deck, allowed);
+  return null;
+}
+
+/** Set how many copies of a card the deck holds. */
+export function setCopies(c: Career, frameUid: number, card: CardId, n: number): string | null {
+  const f = frameOf(c, frameUid);
+  if (!f) return "no such frame";
+  if (!allowedFor(c, frameUid).has(card)) return "fit the module that unlocks it first";
+  n = Math.max(0, Math.min(MAX_COPIES, Math.round(n)));
+  const others = f.deck.filter((x) => x !== card);
+  if (others.length + n > MAX_DECK) return `a deck holds at most ${MAX_DECK} cards`;
+  f.deck = [...others, ...Array<CardId>(n).fill(card)];
+  return null;
+}
+
+export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid));
+
+export function setActive(c: Career, uid: number): void {
+  if (frameOf(c, uid)) c.active = uid;
+}
+
+/** Threat: Structure plus energy, the fight board's yardstick. */
+export const threatOf = (l: Loadout): number => kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], l.mk);
+export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
+export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
+
+// ================================================================================================ the shop
+
+/** The 10% discount at Partner. */
+const priceFor = (c: Career, maker: string, base: number): number => (atLeast(standing(c, maker), "partner") && maker !== "circuit" ? Math.round(base * 0.9) : base);
+
+export interface ShopItem {
+  id: string;
+  price: number;
+  /** Why it can't be bought yet, or null. */
+  locked: string | null;
+}
+
+export function shopModules(c: Career): ShopItem[] {
+  return Object.values(MODULES).map((def) => {
+    const st = standing(c, def.maker);
+    const locked = atLeast(st, def.standing) ? null : `needs ${def.standing === "sponsor" ? "their sponsorship" : def.standing.toUpperCase()} standing`;
+    return { id: def.id, price: priceFor(c, def.maker, modulePrice(def)), locked };
+  });
+}
+
+export function buyModule(c: Career, id: string): string | null {
+  const item = shopModules(c).find((i) => i.id === id);
+  if (!item) return "not for sale";
+  if (item.locked) return item.locked;
+  if (c.credits < item.price) return "not enough credits";
+  c.credits -= item.price;
+  c.modules.push({ uid: c.nextUid++, id, mk: 1 });
+  const maker = MODULES[id].maker;
+  addRep(c, maker, 20);
+  note(c, `BOUGHT ${MODULES[id].name.toUpperCase()} FOR ${item.price} CR.`);
+  return null;
+}
+
+export const upgradeCost = (c: Career, m: OwnedModule): number => priceFor(c, MODULES[m.id].maker, upgradePrice(MODULES[m.id]));
+
+export function upgradeModule(c: Career, uid: number): string | null {
+  const m = moduleOf(c, uid);
+  if (!m) return "no such module";
+  if (m.mk >= 2) return "already Mk II";
+  const def = MODULES[m.id];
+  if (!atLeast(standing(c, def.maker), "customer")) return "needs CUSTOMER standing";
+  const price = upgradeCost(c, m);
+  if (c.credits < price) return "not enough credits";
+  // Mk II takes 1 more energy: the frame it's fitted to must have room
+  const f = fittedIn(c, uid);
+  if (f && energyUsed(c, f) + 1 > energyOf(f)) return "the frame it's fitted to has no energy to spare";
+  c.credits -= price;
+  m.mk = 2;
+  addRep(c, def.maker, 30);
+  note(c, `UPGRADED ${def.name.toUpperCase()} TO MK II.`);
+  return null;
+}
+
+export const sellPrice = (m: OwnedModule): number => Math.floor((modulePrice(MODULES[m.id]) + (m.mk >= 2 ? upgradePrice(MODULES[m.id]) : 0)) / 2);
+
+export function sellModule(c: Career, uid: number): string | null {
+  const m = moduleOf(c, uid);
+  if (!m) return "no such module";
+  const f = fittedIn(c, uid);
+  if (f) equip(c, f.uid, f.slots.indexOf(uid), null);
+  c.modules = c.modules.filter((x) => x.uid !== uid);
+  const p = sellPrice(m);
+  c.credits += p;
+  note(c, `SOLD ${MODULES[m.id].name.toUpperCase()} FOR ${p} CR.`);
+  return null;
+}
+
+export function shopFrames(c: Career): ShopItem[] {
+  return Object.values(FRAMES)
+    .filter((f) => f.id !== "journeyman")
+    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), "partner") ? null : "needs PARTNER standing" }));
+}
+
+export function buyFrame(c: Career, id: string): string | null {
+  const item = shopFrames(c).find((i) => i.id === id);
+  if (!item) return "not for sale";
+  if (item.locked) return item.locked;
+  if (c.credits < item.price) return "not enough credits";
+  c.credits -= item.price;
+  const f = FRAMES[id];
+  c.frames.push({ uid: c.nextUid++, frame: id, mk: 1, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: f.name.toUpperCase() });
+  addRep(c, f.maker, 20);
+  note(c, `BOUGHT A ${f.name.toUpperCase()} FRAME.`);
+  return null;
+}
+
+/** The next Mk's price (the Journeyman's Workhorse trait takes 25% off). */
+export function frameUpgradeCost(f: OwnedFrame): number | null {
+  if (f.mk >= MAX_MK) return null;
+  const base = FRAME_MK_PRICE[f.mk + 1];
+  return FRAMES[f.frame].trait === "workhorse" ? Math.round(base * 0.75) : base;
+}
+
+export function upgradeFrame(c: Career, uid: number): string | null {
+  const f = frameOf(c, uid);
+  if (!f) return "no such frame";
+  const cost = frameUpgradeCost(f);
+  if (cost === null) return "already Mk V";
+  if (c.credits < cost) return "not enough credits";
+  c.credits -= cost;
+  f.mk++;
+  addRep(c, FRAMES[f.frame].maker, 30);
+  note(c, `${FRAMES[f.frame].name.toUpperCase()} UPGRADED TO MK ${["", "I", "II", "III", "IV", "V"][f.mk]}.`);
+  return null;
+}
+
+export function repair(c: Career, uid: number): string | null {
+  const f = frameOf(c, uid);
+  if (!f || !f.owed) return "nothing to repair";
+  if (c.credits < f.owed) return "not enough credits";
+  c.credits -= f.owed;
+  note(c, `PAID ${f.owed} CR OF REPAIRS.`);
+  f.owed = 0;
+  f.bills = 0;
+  return null;
+}
+
+export function renameFrame(c: Career, uid: number, name: string): void {
+  const f = frameOf(c, uid);
+  if (f && name.trim()) f.name = name.trim().toUpperCase().slice(0, 14);
+}
+
+// ================================================================================================ rival builds
+
+const PERSONA_OF: Record<string, Personality> = {
+  circuit: "cautious", calder: "sniper", brannock: "brawler", lumen: "sniper", bastion: "cautious", kestrel: "edgehunter", redledger: "brawler", meridian: "cautious",
+};
+
+/** The maker that answers each style: its rival in the maker table. */
+const COUNTER: Record<string, Exclude<MakerId, "basic">> = {
+  calder: "bastion", bastion: "calder", brannock: "lumen", lumen: "brannock", kestrel: "redledger", redledger: "kestrel", circuit: "kestrel", meridian: "brannock",
+};
+
+/**
+ * A legal build for a league: the maker's frame (or a Journeyman early on) at a Mk the league allows, as many of
+ * the maker's parts as its energy fits (plus Circuit stock parts), and a deck built around their cards.
+ */
+export function makeBuild(rand: () => number, league: League, maker: Exclude<MakerId, "basic">, boost = 0): Loadout {
+  const tier = LEAGUE_ORDER.indexOf(league);
+  const ownFrame = Object.values(FRAMES).find((f) => f.maker === maker);
+  const frameId = tier === 0 && rand() < 0.65 ? "journeyman" : (ownFrame?.id ?? "journeyman");
+  const f = FRAMES[frameId];
+  const mkRange = [[1, 1], [1, 2], [2, 3], [3, 5]][tier];
+  const mk = Math.min(5, mkRange[0] + Math.floor(rand() * (mkRange[1] - mkRange[0] + 1)) + boost);
+  const allowedStanding: Standing[] = tier <= 1 ? ["walkin"] : tier === 2 ? ["walkin", "partner"] : ["walkin", "partner", "sponsor"];
+  const own = shuffled(Object.values(MODULES).filter((m) => m.maker === maker && allowedStanding.includes(m.standing)), rand);
+  const stock = shuffled(Object.values(MODULES).filter((m) => m.maker === "circuit"), rand);
+  const energy = frameEnergy(f, mk);
+  const slots: ({ module: string; mk: number } | null)[] = f.hardpoints.map(() => null);
+  let used = 0;
+  const wantMk2 = tier >= 2 ? 0.5 : tier === 1 ? 0.2 : 0;
+  for (const def of [...own, ...stock]) {
+    const i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(def, h));
+    if (i < 0) continue;
+    const mmk = rand() < wantMk2 && used + moduleEnergy(def, 2) <= energy ? 2 : 1;
+    const e = moduleEnergy(def, mmk);
+    if (used + e > energy) continue;
+    slots[i] = { module: def.id, mk: mmk };
+    used += e;
+  }
+  const base: Loadout = { frame: frameId, mk, slots, deck: [] };
+  const allowed = allowedCards(kitOf(base));
+  // their cards first, then the basics to round it out
+  const deck: CardId[] = [];
+  for (const card of allowed) {
+    if (BASIC_CARDS.includes(card)) continue;
+    const n = isInstant(card) ? 2 : 3;
+    for (let k = 0; k < n; k++) deck.push(card);
+  }
+  const basics: [CardId, number][] = [["dash", 2], ["swipe", 2], ["missile", 2], ["brace", 1]];
+  for (const [card, n] of basics) for (let k = 0; k < n && deck.length < 14; k++) deck.push(card);
+  const l: Loadout = { ...base, deck: fixDeck(deck, allowed) };
+  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
+}
+
+function difficultyFor(league: League, rand: () => number): Difficulty {
+  const tier = LEAGUE_ORDER.indexOf(league);
+  if (tier === 0) return rand() < 0.6 ? "rookie" : "veteran";
+  if (tier === 1) return "veteran";
+  if (tier === 2) return rand() < 0.5 ? "veteran" : "ace";
+  return "ace";
+}
+
+/** The maker whose parts you've fought with most. */
+export function favouriteMaker(c: Career): string | null {
+  let best: string | null = null;
+  let n = 0;
+  for (const [m, k] of Object.entries(c.stats.makerUse)) {
+    if (m !== "circuit" && k > n) {
+      best = m;
+      n = k;
+    }
+  }
+  return best;
+}
+
+function rivalSpec(c: Career, rand: () => number, league: League, color: number, used: Set<string>): RivalSpec {
+  const maker = pick(MAKER_ORDER.filter((m) => m !== "circuit"), rand);
+  let name = pick(PILOT_NAMES, rand);
+  for (let k = 0; k < 20 && used.has(name); k++) name = pick(PILOT_NAMES, rand);
+  used.add(name);
+  return { name, color, loadout: makeBuild(rand, league, maker), personality: PERSONA_OF[maker], difficulty: difficultyFor(league, rand), mechName: pick(MECH_NAMES, rand) };
+}
+
+function namedSpec(c: Career, r: NamedRival, rand: () => number, color: number): RivalSpec {
+  const maker = r.counter ?? r.maker;
+  return { name: r.name, color, loadout: makeBuild(rand, c.league, maker, 1), personality: PERSONA_OF[maker], difficulty: LEAGUE_ORDER.indexOf(c.league) >= 1 ? "ace" : "veteran", rival: r.id, mechName: `${r.name}'S ${MAKERS[maker].short}` };
+}
+
+// ================================================================================================ the fight board
+
+export const BOARD_SIZE = 6;
+
+const otherColors = (c: Career): number[] => [0, 1, 2, 3, 4, 5].filter((k) => k !== c.color);
+
+function makeFight(c: Career, kind: FightKind, rand: () => number): Fight {
+  const league = c.league;
+  const L = LEAGUES[league];
+  const colors = shuffled(otherColors(c), rand);
+  const used = new Set<string>([c.pilot]);
+  const venue = pick(venuesFor(league), rand).id;
+  const f: Fight = { id: c.nextFight++, kind, league, venue, entry: L.entry, rivals: [] };
+  if (kind === "title") {
+    const champ: RivalSpec = {
+      name: L.champion,
+      color: colors[0],
+      loadout: makeBuild(rand, league, pick(MAKER_ORDER.filter((m) => m !== "circuit"), rand), 1),
+      personality: "cautious",
+      difficulty: "ace",
+      mechName: "THE TITLE HOLDER",
+    };
+    champ.personality = PERSONA_OF[FRAMES[champ.loadout.frame].maker];
+    f.rivals = [champ];
+  } else if (kind === "grudge") {
+    const r = [...c.rivals].sort((a, b) => a.lastSeen - b.lastSeen)[0];
+    f.rivals = [namedSpec(c, r, rand, colors[0])];
+  } else if (kind === "brawl") {
+    const n = rand() < 0.5 ? 2 : 3;
+    f.rivals = Array.from({ length: n }, (_, i) => rivalSpec(c, rand, league, colors[i], used));
+  } else f.rivals = [rivalSpec(c, rand, league, colors[0], used)];
+  if (kind === "contract") {
+    const makers = MAKER_ORDER.filter((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
+    const maker = pick(makers, rand);
+    const goal = pick<ContractGoal>(["ringout", "makercard", "flawless", "quick", "destroy"], rand);
+    f.contract = { maker, goal, rep: 60 + Math.floor(rand() * 10) * 10, credits: Math.round(L.pay[0] * 0.4) };
+  }
+  return f;
+}
+
+export function contractText(k: Contract): string {
+  const m = MAKERS[k.maker].short;
+  switch (k.goal) {
+    case "ringout":
+      return "WIN WITH A RING-OUT";
+    case "makercard":
+      return `WIN PLAYING 3+ ${m} CARDS`;
+    case "flawless":
+      return "WIN AT FULL STRUCTURE";
+    case "quick":
+      return "WIN BY ROUND 5";
+    case "destroy":
+      return "WIN, DESTROYING EVERY RIVAL";
+  }
+}
+
+/** Fill the board back up to six fights: the title bout when it's earned, a grudge match now and then, contracts. */
+export function refreshBoard(c: Career): void {
+  const rand = rng(c);
+  c.board = c.board.filter((f) => f.league === c.league);
+  const L = LEAGUES[c.league];
+  const titleDue = c.fame >= L.mark && !(c.league === "crucible" && c.champion);
+  if (titleDue && !c.board.some((f) => f.kind === "title")) c.board.unshift(makeFight(c, "title", rand));
+  if (!titleDue) c.board = c.board.filter((f) => f.kind !== "title");
+  const grudgeDue = c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
+  if (grudgeDue) c.board.push(makeFight(c, "grudge", rand));
+  const canContract = MAKER_ORDER.some((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
+  while (c.board.length < BOARD_SIZE) {
+    const contracts = c.board.filter((f) => f.kind === "contract").length;
+    const roll = rand();
+    const kind: FightKind = canContract && contracts < 2 && roll < 0.25 ? "contract" : roll < 0.55 ? "brawl" : "duel";
+    c.board.push(makeFight(c, kind, rand));
+  }
+}
+
+/** Can you take this fight? */
+export function fightProblem(c: Career, id: number): string | null {
+  const f = c.board.find((x) => x.id === id);
+  if (!f) return "that fight is gone";
+  if (c.pending) return "finish the fight in progress first";
+  if (c.credits < f.entry) return `the entry fee is ${f.entry} CR`;
+  const deck = deckIssue(c);
+  if (deck) return deck;
+  return null;
+}
+
+/** Pay the entry fee and start: the fight is saved as pending, so it survives a closed tab. */
+export function startFight(c: Career, id: number, seed = Date.now()): Fight | string {
+  const why = fightProblem(c, id);
+  if (why) return why;
+  const f = c.board.find((x) => x.id === id)!;
+  c.credits -= f.entry;
+  c.pending = { fight: f, seed: seed >>> 0 };
+  return f;
+}
+
+// ================================================================================================ results
+
+export interface Salvage {
+  kind: "credits" | "module" | "rep";
+  credits?: number;
+  module?: string;
+  maker?: string;
+  rep?: number;
+}
+
+export interface Rewards {
+  fight: Fight;
+  /** 1 for a win. */
+  place: number;
+  pilots: number;
+  won: boolean;
+  lost: boolean;
+  credits: number;
+  fame: number;
+  hype: number;
+  rep: Record<string, number>;
+  bill: number;
+  stipend: number;
+  contract: { done: boolean; rep: number; credits: number } | null;
+  promoted: League | null;
+  champion: boolean;
+  salvage: Salvage[];
+  lines: string[];
+}
+
+/** The crowd's bonus: ring-outs, comebacks and flawless wins pay in fame (up to +50%). */
+export function hypeOf(t: Tally, won: boolean): number {
+  let h = Math.min(0.3, 0.1 * t.ringouts);
+  if (won && t.minHp >= t.startHp) h += 0.2;
+  if (won && t.minHp <= 1) h += 0.2;
+  return Math.min(0.5, h);
+}
+
+function contractDone(k: Contract, t: Tally, won: boolean, pilots: number): boolean {
+  if (!won) return false;
+  switch (k.goal) {
+    case "ringout":
+      return t.ringouts > 0;
+    case "makercard":
+      return t.played.filter((card) => CARDS[card]?.maker === k.maker).length >= 3;
+    case "flawless":
+      return t.minHp >= t.startHp;
+    case "quick":
+      return t.rounds <= 5;
+    case "destroy":
+      return t.destroyed >= pilots - 1;
+  }
+}
+
+/**
+ * Settle a fight: payout, fame (with the crowd's bonus), reputation, repairs on a loss, the contract, a title. A
+ * win also offers three salvage picks; take one with takeSalvage.
+ */
+export function finishFight(c: Career, place: number, tally: Tally): Rewards | null {
+  const p = c.pending;
+  if (!p) return null;
+  const f = p.fight;
+  const L = LEAGUES[f.league];
+  const pilots = f.rivals.length + 1;
+  const won = place === 1;
+  const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
+  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
+  const rand = rng(c);
+  r.credits = L.pay[Math.min(2, place - 1)];
+  c.credits += r.credits;
+  r.hype = hypeOf(tally, won);
+  if (lost) {
+    c.streak++;
+    const loss = L.fameLoss * Math.min(3, c.streak);
+    const before = c.fame;
+    c.fame = Math.max(LEAGUES[c.league].floor, c.fame - loss);
+    r.fame = c.fame - before;
+    const fr = frameOf(c)!;
+    fr.bills++;
+    fr.owed += L.bill;
+    r.bill = L.bill;
+  } else {
+    if (won) c.streak = 0;
+    const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
+    r.fame = Math.round(L.fame * share * (1 + r.hype));
+    c.fame += r.fame;
+  }
+  // reputation: every module you fought with
+  const lo = loadoutOf(c);
+  for (const e of lo.slots) {
+    if (!e) continue;
+    const maker = MODULES[e.module].maker;
+    const got = addRep(c, maker, won ? 10 : 5);
+    r.rep[maker] = (r.rep[maker] ?? 0) + got;
+    c.stats.makerUse[maker] = (c.stats.makerUse[maker] ?? 0) + 1;
+  }
+  if (c.sponsor) {
+    r.stipend = 50;
+    c.credits += 50;
+  }
+  if (f.contract) {
+    const done = contractDone(f.contract, tally, won, pilots);
+    r.contract = { done, rep: done ? f.contract.rep : 0, credits: done ? f.contract.credits : 0 };
+    if (done) {
+      c.credits += f.contract.credits;
+      const got = addRep(c, f.contract.maker, f.contract.rep);
+      r.rep[f.contract.maker] = (r.rep[f.contract.maker] ?? 0) + got;
+    }
+  }
+  // named rivals remember
+  for (const rs of f.rivals) {
+    const nr = rs.rival ? c.rivals.find((x) => x.id === rs.rival) : undefined;
+    if (!nr) continue;
+    nr.lastSeen = c.stats.fights;
+    if (won) {
+      nr.losses++;
+      const fav = favouriteMaker(c);
+      nr.counter = fav ? COUNTER[fav] : null;
+      r.lines.push(`${nr.name} WILL BE BACK${nr.counter ? `, BUILT ON ${MAKERS[nr.counter].short} PARTS` : ""}.`);
+    } else nr.wins++;
+  }
+  c.stats.fights++;
+  if (won) c.stats.wins++;
+  if (lost) c.stats.losses++;
+  c.stats.ringouts += tally.ringouts;
+  if (won && f.kind === "title") {
+    c.stats.titles++;
+    const next = nextLeague(f.league);
+    if (next) {
+      c.league = next;
+      r.promoted = next;
+      r.lines.push(`PROMOTED TO THE ${LEAGUES[next].name}.`);
+    } else {
+      c.champion = true;
+      r.champion = true;
+      r.lines.push("CRUCIBLE CHAMPION.");
+    }
+  }
+  if (won) {
+    // salvage: credits, a part off a beaten rival, or reputation with a maker you fought
+    const parts = f.rivals.flatMap((rs) => rs.loadout.slots.filter((e): e is { module: string; mk: number } => !!e).map((e) => e.module));
+    const makers = [...new Set(parts.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
+    r.salvage.push({ kind: "credits", credits: Math.round(L.pay[0] * 0.4) });
+    if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
+    if (makers.length) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
+  }
+  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${f.venue.toUpperCase()}. ${r.credits} CR, ${r.fame >= 0 ? "+" : ""}${r.fame} FAME.`);
+  c.board = c.board.filter((x) => x.id !== f.id);
+  c.pending = null;
+  refreshBoard(c);
+  return r;
+}
+
+export function takeSalvage(c: Career, s: Salvage): void {
+  if (s.kind === "credits" && s.credits) c.credits += s.credits;
+  if (s.kind === "module" && s.module && MODULES[s.module]) {
+    c.modules.push({ uid: c.nextUid++, id: s.module, mk: 1 });
+    note(c, `SALVAGED ${MODULES[s.module].name.toUpperCase()}.`);
+  }
+  if (s.kind === "rep" && s.maker) addRep(c, s.maker, s.rep ?? 40);
+}
+
+/** Walk away from a fight in progress: it counts as a loss. */
+export function forfeit(c: Career): Rewards | null {
+  if (!c.pending) return null;
+  const t = c.pending.tally ?? { ringouts: 0, destroyed: 0, minHp: 0, startHp: 1, rounds: 0, played: [] };
+  return finishFight(c, c.pending.fight.rivals.length + 1, t);
+}
+
+/** Where you finished: 1 for a win; mechs that went out at the same moment as you count as finishing ahead. */
+export function placeOf(p: PendingFight): number {
+  const you = p.you ?? "";
+  if (p.outcome?.winner === you && !p.outcome.draw) return 1;
+  const pilots = p.fight.rivals.length + 1;
+  const groups = p.elims ?? [];
+  const k = groups.findIndex((g) => g.includes(you));
+  // still standing but beaten on Structure at the bell
+  if (k < 0) return 2;
+  return pilots - groups.slice(0, k).reduce((n, g) => n + g.length, 0);
+}
+
+/** The local room for a fight: every seat, build and venue fixed in advance. */
+export function fightSetup(c: Career, p: PendingFight) {
+  const f = p.fight;
+  const fr = frameOf(c)!;
+  return {
+    settings: { mode: "cards" as const, venue: f.venue, garage: "open" as const },
+    bots: f.rivals.map((r) => ({ name: r.name, color: r.color, build: "garage", loadout: r.loadout, mechName: r.mechName, personality: r.personality, difficulty: r.difficulty })),
+    you: { color: c.color, loadout: loadoutOf(c), mechName: fr.name },
+    autostart: true,
+    seed: p.seed,
+    resume: p.match,
+  };
+}
+
+// ================================================================================================ saving
+
+/** Brings an older save up to date. Throws if it can't be read. */
+export function migrate(raw: unknown): Career {
+  const x = raw as Partial<Career> | null;
+  if (!x || typeof x !== "object" || typeof x.version !== "number" || !Array.isArray(x.frames)) throw new Error("not a career save");
+  if (x.version > SAVE_VERSION) throw new Error("this save is from a newer version of the game");
+  const c = x as Career;
+  // v1 is current. Later versions add their steps here, oldest first.
+  // Parts the catalogue no longer has are dropped, so balance changes never break a save.
+  c.modules = c.modules.filter((m) => MODULES[m.id]);
+  for (const f of c.frames) {
+    if (!FRAMES[f.frame]) f.frame = "journeyman";
+    const hp = FRAMES[f.frame].hardpoints;
+    f.slots = hp.map((_, i) => (f.slots[i] !== undefined && moduleOf(c, f.slots[i]) ? f.slots[i] : null));
+    f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
+  }
+  if (!frameOf(c)) c.active = c.frames[0].uid;
+  for (const m of MAKER_ORDER) c.rep[m] ??= 0;
+  c.version = SAVE_VERSION;
+  return c;
+}
+
+export function serialize(c: Career): string {
+  c.updated = Date.now();
+  return JSON.stringify(c);
+}
+
+export function load(text: string): Career {
+  return migrate(JSON.parse(text));
+}
+
+const CODE_PREFIX = "HPC1:";
+
+/** The save as a text code: a backup, and how a career moves between devices. */
+export function exportCode(c: Career): string {
+  const bytes = new TextEncoder().encode(serialize(c));
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return CODE_PREFIX + btoa(bin);
+}
+
+export function importCode(code: string, slot: number): Career {
+  const s = code.trim();
+  if (!s.startsWith(CODE_PREFIX)) throw new Error("that isn't a HARDPOINT save code");
+  const bin = atob(s.slice(CODE_PREFIX.length));
+  const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  const c = load(new TextDecoder().decode(bytes));
+  c.slot = slot;
+  return c;
+}
+
+/** One line for a save slot. */
+export function summary(c: Career): string {
+  return `${c.pilot}  ${LEAGUES[c.league].name}  ${c.fame} FAME  ${c.credits} CR`;
+}
+
+export { frameStructure, hashString };
