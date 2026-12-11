@@ -12,6 +12,7 @@ import {
   CARDS,
   FRAMES,
   MODULES,
+  moduleCards,
   MAKERS,
   MAKER_ORDER,
   FRAME_MK_PRICE,
@@ -409,6 +410,29 @@ export interface ShopItem {
   price: number;
   /** Why it can't be bought yet, or null. */
   locked: string | null;
+}
+
+/** What a part is for, as the shop sorts it. */
+export type Role = "attack" | "move" | "block" | "utility";
+export const ROLE_ORDER: Role[] = ["attack", "move", "block", "utility"];
+export const ROLE_NAMES: Record<Role, string> = { attack: "ATTACK", move: "MOVEMENT", block: "BLOCKING", utility: "UTILITY" };
+// parts whose first card's phase doesn't say what they're for
+const ROLE_OVERRIDES: Record<string, Role> = {
+  tusk: "attack", // Reckless Ram moves, but it is a charge attack
+  echo: "utility",
+  emp: "utility", // Jam and Disrupt hit, but to stop plans, not to deal damage
+  interdictor: "utility",
+  emitter: "block",
+  reinforced: "block", retaliation: "block", counterweight: "block", martyr: "block",
+  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack",
+  epu: "utility", predictive: "utility", faulttol: "utility",
+};
+
+export function moduleRole(id: string): Role {
+  if (ROLE_OVERRIDES[id]) return ROLE_OVERRIDES[id];
+  const card = moduleCards(MODULES[id], 1)[0] ?? MODULES[id].mk2Cards?.[0];
+  const phase = card ? CARDS[card].phase : null;
+  return phase === "strike" ? "attack" : phase === "move" ? "move" : phase === "guard" ? "block" : "utility";
 }
 
 export function shopModules(c: Career): ShopItem[] {

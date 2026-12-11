@@ -53,6 +53,10 @@ import {
   placeOf,
   fightSetup,
   nextLeague,
+  moduleRole,
+  ROLE_ORDER,
+  ROLE_NAMES,
+  type Role,
 } from "../career/career";
 import {
   type CardId,
@@ -81,6 +85,7 @@ import {
   moduleEnergy,
   MAX_DECK,
   MAX_COPIES,
+  cardAp,
   garageProblems,
   type Loadout,
 } from "../engine";
@@ -93,8 +98,9 @@ import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite } from "./scene";
 import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
-import { drawLogo, iconOf, TYPE_COLORS, typeOf } from "./cardart";
+import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem } from "./cardart";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
+import { type Tip, drawTip, moduleTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, ROLE_COLOR, ROLE_ICON, SLOT_NAMES } from "./careerwidgets";
 import { sfx } from "./audio";
 
 export interface CareerHost {
@@ -125,7 +131,14 @@ const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contr
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
 const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
-const makerColor = (m: string): string => (m in MAKERS ? MAKERS[m as Exclude<MakerId, "basic">].colors[0] : C.dim);
+/** A maker's colour for text: its main colour, or its accent when the main one is too dark to read. */
+const makerColor = (m: string): string => {
+  if (!(m in MAKERS)) return C.dim;
+  const [main, accent] = MAKERS[m as Exclude<MakerId, "basic">].colors;
+  const n = parseInt(main.slice(1), 16);
+  const lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return lum < 0.3 ? accent : main;
+};
 
 export class CareerUI {
   page: Page = "slots";
@@ -140,13 +153,19 @@ export class CareerUI {
   /** Hangar: the hardpoint being fitted. */
   private fitting: number | null = null;
   /** Shop: which shelf. */
-  private shelf: string = "parts";
+  private shelf: string = "all";
   /** Fight board: the fight being scouted. */
   private scout: number | null = null;
   private rewards: Rewards | null = null;
   private salvaged = false;
   private resumeAsk = false;
-  private detail: string[] = [];
+  /** The tooltip for whatever the pointer is over this frame; on touch, the last thing tapped. */
+  private tip: Tip | null = null;
+  private pinned: { tip: Tip; x: number; y: number } | null = null;
+  /** Shop: the slot filter. */
+  private slotFilter = "any";
+  /** Scroll offsets (in rows) of the scrolling lists, by list. */
+  private scroll: Record<string, number> = {};
   private bad: Record<number, boolean> = {};
   /** Hangar: the hardpoint row under the pointer (last frame's, so the mech view can mark it). */
   private hoverHp: number | null = null;
@@ -333,7 +352,8 @@ export class CareerUI {
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
-    this.detail = [];
+    this.tip = null;
+    if (this.h.view.pointer.pressed) this.pinned = null;
     // a save that didn't reach the server: say so once
     if (this.store.problem !== this.lastProblem) {
       this.lastProblem = this.store.problem;
@@ -344,6 +364,42 @@ export class CareerUI {
     else if (this.page === "results") this.drawResults();
     else this.drawHub();
     this.drawToast();
+    const { W: w, H: h } = this.h.view.layout, p = this.h.view.pointer;
+    if (this.tip && p.inside) drawTip(ctx, this.tip, p.x, p.y, w, h);
+    else if (this.pinned) drawTip(ctx, this.pinned.tip, this.pinned.x, this.pinned.y, w, h);
+  }
+
+  /** Over r: show this tip by the pointer. A tap on touch pins it until the next tap. */
+  private hint(r: Rect, tip: () => Tip): void {
+    if (this.ui.hover(r)) this.tip = tip();
+    else if (this.ui.clicked(r) && !this.h.view.pointer.inside) {
+      const p = this.h.view.pointer;
+      this.pinned = { tip: tip(), x: p.x, y: p.y };
+    }
+  }
+
+  /** A list that scrolls (mouse wheel, or drag the bar on the right) when it has more rows than fit. */
+  private list<T>(key: string, P: Rect, items: T[], rh: number, drawRow: (item: T, r: Rect) => void): void {
+    const n = Math.max(1, Math.floor((P.h + 2) / rh));
+    const max = Math.max(0, items.length - n);
+    const p = this.h.view.pointer;
+    let off = Math.min(this.scroll[key] ?? 0, max);
+    if (p.wheel && inRect(P, p.x, p.y)) off += Math.sign(p.wheel) * Math.max(1, Math.round(Math.abs(p.wheel) / 60));
+    const bar = { x: P.x + P.w - 5, y: P.y, w: 5, h: n * rh - 2 };
+    if (max && p.down && inRect({ x: bar.x - 4, y: bar.y, w: bar.w + 8, h: bar.h }, p.x, p.y)) off = Math.round(((p.y - bar.y) / bar.h) * (max + 1) - 0.5);
+    off = Math.max(0, Math.min(max, off));
+    this.scroll[key] = off;
+    const w = max ? P.w - 8 : P.w;
+    items.slice(off, off + n).forEach((it, i) => drawRow(it, { x: P.x, y: P.y + i * rh, w, h: rh - 2 }));
+    if (max) {
+      const ctx = this.ctx;
+      ctx.fillStyle = "#221e33";
+      ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
+      const th = Math.max(10, Math.round((bar.h * n) / items.length));
+      ctx.fillStyle = inRect({ x: bar.x - 4, y: bar.y, w: bar.w + 8, h: bar.h }, p.x, p.y) ? C.gold : C.edgeLit;
+      ctx.fillRect(bar.x, bar.y + Math.round(((bar.h - th) * off) / max), bar.w, th);
+      if (off < max) drawText(ctx, `${items.length - off - n} MORE`, bar.x - 3, P.y + n * rh - 1, C.faint, { font: "mini", align: "right" });
+    }
   }
 
   private get ctx(): CanvasRenderingContext2D {
@@ -403,21 +459,6 @@ export class CareerUI {
     for (let i = 0; i < of; i++) {
       this.ctx.fillStyle = i < n ? color : "#2a2638";
       this.ctx.fillRect(x + i * 4, y, 3, 3);
-    }
-  }
-
-  /** The text box for whatever the pointer is over. */
-  private drawDetail(r: Rect): void {
-    if (!this.detail.length) return;
-    const ctx = this.ctx;
-    this.ui.panel(r, undefined, "#100e1e");
-    let y = r.y + 4;
-    for (const para of this.detail) {
-      for (const line of wrap(para, r.w - 10, "mini")) {
-        if (y > r.y + r.h - 8) return;
-        drawText(ctx, line, r.x + 5, y, y === r.y + 4 ? "#ffffff" : C.dim, { font: "mini" });
-        y += 7;
-      }
     }
   }
 
@@ -684,7 +725,7 @@ export class CareerUI {
     this.pips(x + 42, y + 1, hp, full, f.bills ? C.hazard : "#5bff8a");
     y += 8;
     drawText(ctx, "ENERGY", x, y, C.faint, { font: "mini" });
-    this.pips(x + 42, y + 1, energyUsed(c, f), energyOf(f), "#33c4ff");
+    bolts(ctx, x + 42, y - 1, energyUsed(c, f), energyOf(f));
     y += 9;
     const tw = portrait ? P.x + P.w - x - 6 : P.w - 16;
     for (const line of wrap(`${def.traitName}: ${def.traitText}`, tw, "mini").slice(0, 2)) {
@@ -766,27 +807,34 @@ export class CareerUI {
     const def = FRAMES[f.frame];
     this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
-    drawText(ctx, `ENERGY ${energyUsed(c, f)}/${energyOf(f)}`, P.x + P.w - 6, P.y + 5, "#33c4ff", { font: "mini", align: "right" });
-    let y = P.y + 15;
+    // energy: used of the frame's budget, as bolts
+    const used = energyUsed(c, f), cap = energyOf(f);
+    const ew = bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
+    drawText(ctx, `${used}/${cap}`, P.x + P.w - 6, P.y + 5, used > cap ? C.hazard : ENERGY, { font: "mini", align: "right" });
+    void ew;
+    let y = P.y + 16;
+    const rh = 16;
     def.hardpoints.forEach((hpType, i) => {
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
+      const r = { x: P.x + 4, y, w: P.w - 8, h: rh - 2 };
       const m = moduleOf(c, f.slots[i]);
       const md = m && MODULES[m.id];
       if (this.row(r, this.fitting === i, md ? makerColor(md.maker) : undefined)) this.fitting = this.fitting === i ? null : i;
       if (this.ui.hover(r)) this.hoverNext = i;
-      drawText(ctx, SLOT_LABEL[hpType], r.x + 5, r.y + 4, C.faint, { font: "mini" });
+      tag(ctx, r.x + 5, r.y + 3, SLOT_LABEL[hpType], C.faint);
+      const nx = r.x + 48;
       if (md && m) {
-        drawLogo(ctx, md.maker, r.x + 42, r.y + 2);
-        drawText(ctx, md.name.toUpperCase(), r.x + 52, r.y + 3, "#ffffff", { font: "mini" });
-        drawText(ctx, `${m.mk >= 2 ? "MK II " : ""}${moduleEnergy(md, m.mk)}E`, r.x + r.w - 4, r.y + 4, C.dim, { font: "mini", align: "right" });
-        if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk);
-      } else drawText(ctx, "EMPTY: CLICK TO FIT", r.x + 42, r.y + 4, C.faint, { font: "mini" });
-      y += 14;
+        roleIcon(ctx, nx, r.y + 3, moduleRole(m.id));
+        drawText(ctx, md.name.toUpperCase(), nx + 12, r.y + 5, "#ffffff", { font: "mini" });
+        const e = moduleEnergy(md, m.mk);
+        bolts(ctx, r.x + r.w - 4 - e * 5, r.y + 5, e);
+        if (m.mk >= 2) tag(ctx, r.x + r.w - 10 - e * 5 - 22, r.y + 3, "MK II", ENERGY, true);
+        this.hint(r, () => moduleTip(m.id, m.mk));
+      } else drawText(ctx, "EMPTY: CLICK TO FIT", nx, r.y + 5, C.faint, { font: "mini" });
+      y += rh;
     });
     const why = deckIssue(c);
-    if (why) drawText(ctx, why.toUpperCase(), P.x + 6, y + 2, C.hazard, { font: "mini" });
+    if (why) for (const l of wrap(why.toUpperCase(), P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.hazard, { font: "mini" }), (y += 7));
     else if (this.fitting === null) drawText(ctx, "CLICK A HARDPOINT TO FIT A PART.", P.x + 6, y + 2, C.faint, { font: "mini" });
-    if (!this.h.view.layout.portrait) this.drawDetail({ x: P.x + 4, y: P.y + P.h - 60, w: P.w - 8, h: 56 });
   }
 
   private drawPicker(P: Rect, f: ReturnType<typeof frameOf> & object, slot: number): void {
@@ -795,37 +843,43 @@ export class CareerUI {
     const type = hardpointType(hp);
     this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, `FIT ${SLOT_LABEL[hp]}`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    const free = energyOf(f) - energyUsed(c, f) + (moduleOf(c, f.slots[slot]) ? moduleEnergy(MODULES[moduleOf(c, f.slots[slot])!.id], moduleOf(c, f.slots[slot])!.mk) : 0);
+    drawText(ctx, `${free} ENERGY FREE`, P.x + P.w - 50, P.y + 5, ENERGY, { font: "mini", align: "right" });
     if (this.ui.button({ x: P.x + P.w - 44, y: P.y + 3, w: 40, h: 11 }, "DONE", { font: "mini" })) {
       this.fitting = null;
       return;
     }
     let y = P.y + 18;
     if (f.slots[slot] !== null) {
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 14 };
       if (this.row(r, false, C.hazard)) this.act(() => equip(c, f.uid, slot, null));
-      drawText(ctx, "TAKE IT OUT", r.x + 6, r.y + 4, C.hazard, { font: "mini" });
-      y += 14;
+      drawText(ctx, "TAKE IT OUT", r.x + 6, r.y + 5, C.hazard, { font: "mini" });
+      y += 16;
     }
     const parts = c.modules.filter((m) => MODULES[m.id].slot === type && m.uid !== f.slots[slot]);
     if (!parts.length) {
-      for (const l of wrap(`NO ${type.toUpperCase()} PARTS IN STORAGE. THE SHOP SELLS THEM.`, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.faint, { font: "mini" }), (y += 7));
+      for (const l of wrap(`NO ${type.toUpperCase()} PARTS IN STORAGE.`, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.faint, { font: "mini" }), (y += 7));
+      if (this.ui.button({ x: P.x + 6, y: y + 4, w: 120, h: 13 }, `SHOP ${type.toUpperCase()} PARTS`, { font: "mini", color: C.gold })) {
+        this.tab = "shop";
+        this.shelf = "all";
+        this.slotFilter = type;
+        this.fitting = null;
+      }
+      return;
     }
-    const maxY = P.y + P.h - (this.h.view.layout.portrait ? 50 : 64);
-    for (const m of parts) {
-      if (y > maxY) break;
+    this.list(`fit${slot}`, { x: P.x + 4, y, w: P.w - 8, h: P.y + P.h - 4 - y }, parts, 16, (m, r) => {
       const md = MODULES[m.id];
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 12 };
       const where = fittedIn(c, m.uid);
+      const e = moduleEnergy(md, m.mk);
       if (this.row(r, false, makerColor(md.maker))) {
         if (this.act(() => equip(c, f.uid, slot, m.uid))) this.fitting = null;
       }
-      drawLogo(ctx, md.maker, r.x + 5, r.y + 2);
-      drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 15, r.y + 3, "#ffffff", { font: "mini" });
-      drawText(ctx, where ? `ON ${where.name.slice(0, 8)}  ${moduleEnergy(md, m.mk)}E` : `${moduleEnergy(md, m.mk)}E`, r.x + r.w - 4, r.y + 4, where ? C.gold : C.dim, { font: "mini", align: "right" });
-      if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk);
-      y += 14;
-    }
-    this.drawDetail({ x: P.x + 4, y: P.y + P.h - (this.h.view.layout.portrait ? 46 : 60), w: P.w - 8, h: this.h.view.layout.portrait ? 42 : 56 });
+      roleIcon(ctx, r.x + 5, r.y + 3, moduleRole(m.id));
+      drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 17, r.y + 5, e > free ? C.dim : "#ffffff", { font: "mini" });
+      bolts(ctx, r.x + r.w - 4 - e * 5, r.y + 5, e, e, e > free ? C.hazard : ENERGY);
+      if (where) drawText(ctx, `ON ${where.name.slice(0, 10)}`, r.x + r.w - 10 - e * 5, r.y + 5, C.gold, { font: "mini", align: "right" });
+      this.hint(r, () => moduleTip(m.id, m.mk));
+    });
   }
 
   private drawDeck(P: Rect, f: ReturnType<typeof frameOf> & object): void {
@@ -836,30 +890,23 @@ export class CareerUI {
     const why = deckIssue(c, f.uid);
     drawText(ctx, `DECK ${f.deck.length}/${MAX_DECK}`, P.x + 6, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
     drawText(ctx, why ? why.toUpperCase() : "8-20 CARDS, UP TO 3 OF EACH", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
-    let y = P.y + 15;
-    const rh = this.h.view.layout.portrait ? 12 : 13;
-    const maxY = P.y + P.h - (this.h.view.layout.portrait ? 40 : 52);
-    for (const id of allowed) {
-      if (y > maxY) break;
-      const def = CARDS[id];
+    const rh = 15;
+    const top = P.y + 16;
+    const foot = allowed.length <= 4 ? 12 : 0;
+    this.list(`deck${f.uid}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top - foot }, allowed, rh, (id, r) => {
       const n = f.deck.filter((x) => x === id).length;
-      const r = { x: P.x + 4, y, w: P.w - 8, h: rh - 1 };
-      const col = TYPE_COLORS[typeOf(id)].frame;
-      this.row(r, false, col);
-      if (this.ui.hover(r)) this.detail = [`${def.name}  ${def.ap[cardLevel(kit, id) >= 2 ? 1 : 0]} AP`, cardRules(id, cardLevel(kit, id))];
-      drawIcon(ctx, iconOf(id), r.x + 4, r.y + 1, col);
-      drawText(ctx, def.name, r.x + 16, r.y + 3, n ? "#ffffff" : C.dim, { font: "mini" });
-      const ap = def.ap[cardLevel(kit, id) >= 2 ? 1 : 0];
-      drawText(ctx, `${ap}AP`, r.x + r.w - 72, r.y + 3, C.faint, { font: "mini" });
-      this.pips(r.x + r.w - 52, r.y + 4, n, MAX_COPIES, C.gold);
-      if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 3 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
-      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 3 }, "+", { font: "mini", disabled: n >= MAX_COPIES || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
-      y += rh;
-    }
-    if (allowed.length <= 4) {
-      for (const l of wrap("FIT MODULES TO UNLOCK THEIR CARDS.", P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 3, C.faint, { font: "mini" }), (y += 7));
-    }
-    this.drawDetail({ x: P.x + 4, y: P.y + P.h - (this.h.view.layout.portrait ? 36 : 48), w: P.w - 8, h: this.h.view.layout.portrait ? 32 : 44 });
+      const lv = cardLevel(kit, id);
+      const t = TYPE_COLORS[typeOf(id)];
+      this.row(r, false, t.frame);
+      this.hint(r, () => cardTip(id, lv));
+      drawIcon(ctx, iconOf(id), r.x + 5, r.y + 2, t.light);
+      drawText(ctx, CARDS[id].name + (lv >= 2 ? "+" : ""), r.x + 17, r.y + 5, n ? "#ffffff" : C.dim, { font: "mini" });
+      gem(ctx, cardAp(id, lv), r.x + r.w - 76, r.y + 2);
+      this.pips(r.x + r.w - 52, r.y + 6, n, MAX_COPIES, C.gold);
+      if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 4 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
+      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 4 }, "+", { font: "mini", disabled: n >= MAX_COPIES || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
+    });
+    if (foot) drawText(ctx, "FIT MODULES TO UNLOCK THEIR CARDS.", P.x + 6, P.y + P.h - 12, C.faint, { font: "mini" });
   }
 
   // ------------------------------------------------------------------------------------------ shop
@@ -867,118 +914,194 @@ export class CareerUI {
   private drawShop(A: Rect): void {
     const c = this.career!, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
-    const shelves: [string, string][] = [
-      ["parts", "YOUR PARTS"],
-      ["frames", "FRAMES"],
-      ...MAKER_ORDER.map((m): [string, string] => [m, MAKERS[m].short]),
+    const shop = shopModules(c);
+    const avail = (pred: (id: string) => boolean) => shop.filter((i) => !i.locked && pred(i.id)).length;
+    type Shelf = { id: string; label: string; color: string; icon?: string; maker?: MakerId; count?: number };
+    const byType: Shelf[] = [
+      { id: "all", label: "ALL PARTS", color: C.gold, icon: "cards", count: avail(() => true) },
+      ...ROLE_ORDER.map((r): Shelf => ({ id: r, label: ROLE_NAMES[r], color: ROLE_COLOR[r].light, icon: ROLE_ICON[r], count: avail((id) => moduleRole(id) === r) })),
+    ];
+    const byMaker: Shelf[] = MAKER_ORDER.map((m): Shelf => ({ id: m, label: MAKERS[m].short, color: makerColor(m), maker: m }));
+    const yours: Shelf[] = [
+      { id: "parts", label: `YOUR PARTS (${c.modules.length})`, color: C.gold, icon: "plate" },
+      { id: "frames", label: "FRAMES", color: C.gold, icon: "step" },
     ];
     let main: Rect;
     if (portrait) {
+      const all = [...byType, ...byMaker, ...yours];
       const w = Math.floor(A.w / 5);
-      shelves.forEach(([id, label], i) => {
+      all.forEach((s, i) => {
         const r = { x: A.x + (i % 5) * w, y: A.y + Math.floor(i / 5) * 15, w: w - 3, h: 13 };
-        if (this.ui.button(r, label.slice(0, 9), { font: "mini", selected: this.shelf === id, color: id in MAKERS ? makerColor(id) : undefined })) this.shelf = id;
+        if (this.ui.button(r, s.label.replace("YOUR PARTS", "MINE").slice(0, 9), { font: "mini", selected: this.shelf === s.id, color: s.color })) this.shelf = s.id;
       });
-      main = { x: A.x, y: A.y + 32, w: A.w, h: A.h - 32 };
+      const rows = Math.ceil(all.length / 5);
+      main = { x: A.x, y: A.y + rows * 15 + 2, w: A.w, h: A.h - rows * 15 - 2 };
     } else {
-      shelves.forEach(([id, label], i) => {
-        const r = { x: A.x, y: A.y + i * 16, w: 108, h: 14 };
-        if (this.row(r, this.shelf === id, id in MAKERS ? makerColor(id) : C.gold)) this.shelf = id;
-        if (id in MAKERS) {
-          drawLogo(ctx, id as MakerId, r.x + 5, r.y + 3);
-          drawText(ctx, label, r.x + 16, r.y + 5, this.shelf === id ? "#ffffff" : C.text, { font: "mini" });
-          const st = standing(c, id);
-          if (st !== "walkin") drawText(ctx, STANDING_NAMES[st].slice(0, 4), r.x + r.w - 4, r.y + 5, C.gold, { font: "mini", align: "right" });
-        } else drawText(ctx, label, r.x + 6, r.y + 5, this.shelf === id ? "#ffffff" : C.text, { font: "mini" });
-      });
-      main = { x: A.x + 114, y: A.y, w: A.w - 114, h: A.h };
+      const nw = 112;
+      let y = A.y;
+      const section = (title: string, list: Shelf[]) => {
+        drawText(ctx, title, A.x + 2, y + 1, C.faint, { font: "mini" });
+        y += 9;
+        for (const s of list) {
+          const r = { x: A.x, y, w: nw, h: 13 };
+          if (this.row(r, this.shelf === s.id, s.color)) this.shelf = s.id;
+          if (s.maker) drawLogo(ctx, s.maker, r.x + 5, r.y + 3);
+          else if (s.icon) drawIcon(ctx, s.icon, r.x + 4, r.y + 2, s.color);
+          drawText(ctx, s.label, r.x + 16, r.y + 4, this.shelf === s.id ? "#ffffff" : C.text, { font: "mini" });
+          if (s.count !== undefined) drawText(ctx, String(s.count), r.x + r.w - 4, r.y + 4, C.faint, { font: "mini", align: "right" });
+          if (s.maker) {
+            const st = standing(c, s.maker);
+            if (st !== "walkin") drawText(ctx, STANDING_NAMES[st].slice(0, 4), r.x + r.w - 4, r.y + 4, C.gold, { font: "mini", align: "right" });
+          }
+          y += 14;
+        }
+        y += 4;
+      };
+      section("BROWSE BY TYPE", byType);
+      section("BY MAKER", byMaker);
+      section("YOURS", yours);
+      main = { x: A.x + nw + 6, y: A.y, w: A.w - nw - 6, h: A.h };
     }
-    const detailH = portrait ? 46 : 50;
-    const list: Rect = { x: main.x, y: main.y, w: main.w, h: main.h - detailH - 4 };
-    this.ui.panel(list, undefined, "#100e1e");
-    if (this.shelf === "parts") this.drawOwned(list);
-    else if (this.shelf === "frames") this.drawFrameShop(list);
-    else this.drawMakerShop(list, this.shelf);
-    this.drawDetail({ x: main.x, y: main.y + main.h - detailH, w: main.w, h: detailH });
+    this.ui.panel(main, undefined, "#100e1e");
+    if (this.shelf === "parts") this.drawOwned(main);
+    else if (this.shelf === "frames") this.drawFrameShop(main);
+    else this.drawModuleShop(main);
   }
 
-  private drawMakerShop(P: Rect, maker: string): void {
+  /** Parts for sale: by type (every maker), or one maker's, narrowed by slot. */
+  private drawModuleShop(P: Rect): void {
     const c = this.career!, ctx = this.ctx;
-    const mk = MAKERS[maker as Exclude<MakerId, "basic">];
-    const st = standing(c, maker);
-    drawText(ctx, mk.name.toUpperCase(), P.x + 6, P.y + 5, mk.colors[1] === "#2b2b2b" ? mk.colors[0] : mk.colors[1], { font: "mini" });
-    drawText(ctx, `${STANDING_NAMES[st]}${maker !== "circuit" ? `  ${c.rep[maker] ?? 0} REP` : ""}`, P.x + P.w - 6, P.y + 5, C.gold, { font: "mini", align: "right" });
-    let y = P.y + 15;
-    const items = shopModules(c).filter((i) => MODULES[i.id].maker === maker);
-    for (const it of items) {
-      const md = MODULES[it.id];
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
-      this.row(r, false, it.locked ? C.faint : mk.colors[0]);
-      const owned = c.modules.filter((m) => m.id === it.id).length;
-      drawText(ctx, md.name.toUpperCase(), r.x + 6, r.y + 4, it.locked ? C.faint : "#ffffff", { font: "mini" });
-      drawText(ctx, `${md.slot.toUpperCase()} ${md.energy}E${owned ? `  OWNED ${owned}` : ""}`, r.x + Math.min(120, r.w * 0.45), r.y + 4, C.dim, { font: "mini" });
-      if (this.ui.hover(r)) this.detail = moduleDetail(it.id, 1, it.locked);
-      const bw = 58;
-      const br = { x: r.x + r.w - bw - 2, y: r.y + 1, w: bw, h: 11 };
-      if (it.locked) drawText(ctx, STANDING_NAMES[md.standing], br.x + bw, r.y + 4, C.faint, { font: "mini", align: "right" });
-      else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyModule(c, it.id));
-      y += 15;
+    const shelf = this.shelf;
+    const isRole = (ROLE_ORDER as string[]).includes(shelf);
+    const maker = !isRole && shelf !== "all" ? (shelf as Exclude<MakerId, "basic">) : null;
+    // heading
+    if (maker) {
+      const mk = MAKERS[maker];
+      drawLogo(ctx, maker, P.x + 6, P.y + 4);
+      drawText(ctx, mk.name.toUpperCase(), P.x + 17, P.y + 5, mk.colors[1] === "#2b2b2b" ? mk.colors[0] : mk.colors[1], { font: "mini" });
+      const st = standing(c, maker);
+      drawText(ctx, `${STANDING_NAMES[st]}${maker !== "circuit" ? `  ${c.rep[maker] ?? 0} REP` : ""}`, P.x + P.w - 6, P.y + 5, C.gold, { font: "mini", align: "right" });
+    } else if (isRole) {
+      const role = shelf as Role;
+      roleIcon(ctx, P.x + 5, P.y + 3, role);
+      drawText(ctx, `${ROLE_NAMES[role]} PARTS FROM EVERY MAKER`, P.x + 17, P.y + 5, ROLE_COLOR[role].light, { font: "mini" });
+    } else drawText(ctx, "EVERY PART, FROM EVERY MAKER", P.x + 6, P.y + 5, C.gold, { font: "mini" });
+    // slot filter
+    const slots = ["any", "head", "chassis", "back", "arm", "legs", "generic"];
+    let sx = P.x + 6;
+    const sy = P.y + 15;
+    drawText(ctx, "SLOT", sx, sy + 3, C.faint, { font: "mini" });
+    sx += 20;
+    for (const s of slots) {
+      const label = s === "any" ? "ALL" : s === "generic" ? "GENERIC" : SLOT_NAMES[s];
+      const w = measure(label, "mini") + 8;
+      if (this.ui.button({ x: sx, y: sy, w, h: 11 }, label, { font: "mini", selected: this.slotFilter === s, color: "#c9c3e0" })) this.slotFilter = s;
+      sx += w + 3;
     }
+    const roleRank = (id: string) => ROLE_ORDER.indexOf(moduleRole(id));
+    const items = shopModules(c)
+      .filter((i) => {
+        const md = MODULES[i.id];
+        if (maker && md.maker !== maker) return false;
+        if (isRole && moduleRole(i.id) !== shelf) return false;
+        return this.slotFilter === "any" || md.slot === this.slotFilter;
+      })
+      .sort((a, b) => (a.locked ? 1 : 0) - (b.locked ? 1 : 0) || (shelf === "all" ? roleRank(a.id) - roleRank(b.id) : 0) || MAKER_ORDER.indexOf(MODULES[a.id].maker) - MAKER_ORDER.indexOf(MODULES[b.id].maker) || a.price - b.price);
+    const top = P.y + 30;
+    if (!items.length) {
+      drawText(ctx, "NOTHING HERE FOR THAT SLOT.", P.x + 6, top + 4, C.faint, { font: "mini" });
+      return;
+    }
+    const wide = P.w > 330;
+    this.list(`shop:${shelf}:${this.slotFilter}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, 21, (it, r) => {
+      const md = MODULES[it.id];
+      const role = moduleRole(it.id);
+      const owned = c.modules.filter((m) => m.id === it.id).length;
+      this.row(r, false, it.locked ? C.faint : makerColor(md.maker));
+      this.hint(r, () => moduleTip(it.id, 1, { locked: it.locked, owned }));
+      const lockedCol = (col: string) => (it.locked ? C.faint : col);
+      roleIcon(ctx, r.x + 5, r.y + 5, role);
+      drawText(ctx, md.name.toUpperCase(), r.x + 18, r.y + 3, lockedCol("#ffffff"), { font: "mini" });
+      drawLogo(ctx, md.maker, r.x + 18, r.y + 10);
+      drawText(ctx, MAKERS[md.maker].short, r.x + 28, r.y + 12, lockedCol(makerColor(md.maker)), { font: "mini" });
+      // where it fits and what it draws
+      let cx = r.x + Math.floor(r.w * (wide ? 0.38 : 0.46));
+      cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], lockedCol("#c9c3e0")) + 4;
+      cx += bolts(ctx, cx, r.y + 8, md.energy, md.energy, lockedCol(ENERGY)) + 8;
+      // the cards it brings, with their cost
+      if (wide)
+        for (const card of moduleCards(md, 1)) {
+          const t = TYPE_COLORS[typeOf(card)];
+          drawIcon(ctx, iconOf(card), cx, r.y + 6, lockedCol(t.light));
+          gem(ctx, cardAp(card, 1), cx + 10, r.y + 5);
+          cx += 26;
+        }
+      if (owned) drawText(ctx, `x${owned}`, r.x + r.w - 70, r.y + 8, C.gold, { font: "mini", align: "right" });
+      const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
+      if (it.locked) {
+        drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
+        drawText(ctx, STANDING_NAMES[md.standing], br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
+      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyModule(c, it.id));
+    });
   }
 
   private drawFrameShop(P: Rect): void {
     const c = this.career!, ctx = this.ctx;
-    drawText(ctx, "FRAMES: SOLD BY THEIR MAKER TO PARTNERS", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
-    let y = P.y + 15;
-    for (const it of shopFrames(c)) {
+    drawText(ctx, "FRAMES: EACH MAKER SELLS ITS FRAME TO PARTNERS", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    const top = P.y + 16;
+    this.list("frames", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, shopFrames(c), 21, (it, r) => {
       const f = FRAMES[it.id];
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
-      this.row(r, false, it.locked ? C.faint : makerColor(f.maker));
-      drawLogo(ctx, f.maker, r.x + 5, r.y + 3);
-      drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 4, it.locked ? C.faint : "#ffffff", { font: "mini" });
-      drawText(ctx, `${f.structure} STR  ${f.energy} EN  ${f.size.toUpperCase()}`, r.x + Math.min(110, r.w * 0.42), r.y + 4, C.dim, { font: "mini" });
       const owned = c.frames.some((x) => x.frame === it.id);
-      if (this.ui.hover(r)) this.detail = [`${f.name.toUpperCase()} (${MAKERS[f.maker].short})`, `${f.traitName}: ${f.traitText}`, `SLOTS: ${f.hardpoints.map((h) => SLOT_LABEL[h]).join(", ")}. STRUCTURE ${f.structure}, ENERGY ${f.energy} (UP TO ${f.energyCap}).`];
-      const br = { x: r.x + r.w - 60, y: r.y + 1, w: 58, h: 11 };
-      if (owned) drawText(ctx, "OWNED", br.x + 58, r.y + 4, C.gold, { font: "mini", align: "right" });
-      else if (it.locked) drawText(ctx, "PARTNER", br.x + 58, r.y + 4, C.faint, { font: "mini", align: "right" });
-      else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyFrame(c, it.id));
-      y += 15;
-    }
+      this.row(r, false, it.locked ? C.faint : makerColor(f.maker));
+      this.hint(r, () => frameTip(it.id, { locked: it.locked ? "needs Partner standing" : null, owned }));
+      drawLogo(ctx, f.maker, r.x + 5, r.y + 4);
+      drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 3, it.locked ? C.faint : "#ffffff", { font: "mini" });
+      drawText(ctx, f.traitName.toUpperCase() === f.size.toUpperCase() ? f.size.toUpperCase() : `${f.size.toUpperCase()}  ${f.traitName.toUpperCase()}`, r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
+      let cx = r.x + Math.floor(r.w * 0.42);
+      this.pips(cx, r.y + 9, f.structure, f.structure, "#5bff8a");
+      cx += f.structure * 4 + 8;
+      bolts(ctx, cx, r.y + 8, f.energy);
+      const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
+      if (owned) drawText(ctx, "OWNED", br.x + br.w, r.y + 7, C.gold, { font: "mini", align: "right" });
+      else if (it.locked) {
+        drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
+        drawText(ctx, "PARTNER", br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
+      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyFrame(c, it.id));
+    });
   }
 
   private drawOwned(P: Rect): void {
     const c = this.career!, ctx = this.ctx;
     drawText(ctx, `YOUR PARTS (${c.modules.length})`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
-    let y = P.y + 15;
+    const top = P.y + 16;
     if (!c.modules.length) {
-      drawText(ctx, "NOTHING YET. PICK A MAKER ON THE LEFT TO BROWSE THEIR PARTS.", P.x + 6, y + 2, C.faint, { font: "mini" });
+      drawText(ctx, "NOTHING YET. BROWSE BY TYPE OR BY MAKER ON THE LEFT.", P.x + 6, top + 2, C.faint, { font: "mini" });
       return;
     }
-    const maxY = P.y + P.h - 14;
-    for (const m of c.modules as OwnedModule[]) {
-      if (y > maxY) break;
+    this.list("owned", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, c.modules as OwnedModule[], 21, (m, r) => {
       const md = MODULES[m.id];
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
       this.row(r, false, makerColor(md.maker));
-      drawLogo(ctx, md.maker, r.x + 5, r.y + 3);
-      drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 16, r.y + 4, "#ffffff", { font: "mini" });
+      this.hint(r, () => moduleTip(m.id, m.mk, { next: m.mk < 2 }));
+      roleIcon(ctx, r.x + 5, r.y + 5, moduleRole(m.id));
+      drawText(ctx, md.name.toUpperCase(), r.x + 18, r.y + 3, "#ffffff", { font: "mini" });
+      if (m.mk >= 2) tag(ctx, r.x + 22 + measure(md.name.toUpperCase(), "mini"), r.y + 1, "MK II", ENERGY, true);
       const where = fittedIn(c, m.uid);
-      if (where && r.w > 260) drawText(ctx, `ON ${where.name}`, r.x + r.w - 130, r.y + 4, C.gold, { font: "mini", align: "right" });
-      if (this.ui.hover(r)) this.detail = moduleDetail(m.id, m.mk >= 2 ? 1 : 2, null, m.mk < 2);
+      drawText(ctx, where ? `ON ${where.name}` : "IN STORAGE", r.x + 18, r.y + 12, where ? C.gold : C.faint, { font: "mini" });
+      let cx = r.x + Math.floor(r.w * 0.42);
+      cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], "#c9c3e0") + 4;
+      bolts(ctx, cx, r.y + 8, moduleEnergy(md, m.mk));
       const sell = sellPrice(m);
       const key = `sell${m.uid}`;
-      if (this.ui.button({ x: r.x + r.w - 60, y: r.y + 1, w: 58, h: 11 }, this.confirm === key ? "SURE?" : `SELL ${sell}`, { font: "mini", color: C.hazard }))
+      if (this.ui.button({ x: r.x + r.w - 60, y: r.y + 4, w: 56, h: 12 }, this.confirm === key ? "SURE?" : `SELL ${sell}`, { font: "mini", color: C.hazard }))
         if (this.confirm === key) {
           this.confirm = "";
           this.act(() => sellModule(c, m.uid));
         } else this.confirm = key;
       if (m.mk < 2) {
         const cost = upgradeCost(c, m);
-        if (this.ui.button({ x: r.x + r.w - 124, y: r.y + 1, w: 62, h: 11 }, `MK II ${cost}`, { font: "mini", color: "#33c4ff", disabled: c.credits < cost })) this.act(() => upgradeModule(c, m.uid));
+        if (this.ui.button({ x: r.x + r.w - 124, y: r.y + 4, w: 60, h: 12 }, `MK II ${cost}`, { font: "mini", color: ENERGY, disabled: c.credits < cost })) this.act(() => upgradeModule(c, m.uid));
       }
-      y += 15;
-    }
+    });
   }
 
   // ------------------------------------------------------------------------------------------ makers
@@ -1018,24 +1141,24 @@ export class CareerUI {
       } else if (offers.includes(m)) {
         if (this.ui.button({ x: brx, y: r.y + (portrait ? 18 : 6), w: 72, h: 12 }, "SIGN SPONSOR", { font: "mini", color: C.gold, selected: true })) this.act(() => acceptSponsor(c, m));
       }
-      if (this.ui.hover(r)) {
-        this.ui.hot = true;
-        const rival = mk.rival ? MAKERS[mk.rival as Exclude<MakerId, "basic">]?.short : null;
-        this.detail = [
-          `${mk.name.toUpperCase()}${rival ? `  (RIVAL: ${rival})` : ""}`,
-          "CUSTOMER (100 REP): MK II UPGRADES AND CONTRACTS. PARTNER (300): PARTNER PARTS, THEIR FRAME AND 10% OFF. SPONSOR (700): THEIR TOP PARTS AND A 50 CR STIPEND EACH FIGHT, BUT THEIR RIVAL GIVES YOU HALF REPUTATION.",
-        ];
-      }
+      const rival = mk.rival ? MAKERS[mk.rival as Exclude<MakerId, "basic">]?.name.toUpperCase() : null;
+      this.hint(r, () => ({
+        accent: mk.colors[0],
+        w: 210,
+        parts: [
+          { k: "title", text: mk.name.toUpperCase(), logo: m, sub: `${mk.archetype.toUpperCase()}${rival ? `  RIVAL: ${rival}` : ""}`, subColor: mk.colors[0] },
+          { k: "chips", chips: [{ k: "tag", label: "100 CUSTOMER", color: "#ffffff", filled: rep >= 100 }, { k: "text", label: "MK II UPGRADES, CONTRACTS", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: "300 PARTNER", color: "#ffffff", filled: rep >= 300 }, { k: "text", label: "PARTNER PARTS, FRAME, 10% OFF", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: "700 SPONSOR", color: C.gold, filled: rep >= 700 }, { k: "text", label: "TOP PARTS, 50 CR A FIGHT", color: C.text }] },
+          { k: "text", text: "A SPONSOR'S RIVAL GIVES YOU HALF REPUTATION.", color: C.dim },
+        ],
+      }));
       y += rh;
     }
-    const left = A.y + A.h - y;
-    if (left > 30) {
-      this.drawDetail({ x: A.x, y, w: A.w, h: Math.min(left, 50) });
-      if (!this.detail.length) {
-        const lines = ["REPUTATION: +20 PER PART BOUGHT, +30 PER UPGRADE, +5 PER FITTED PART EACH FIGHT (+10 ON A WIN), AND CONTRACTS ON THE FIGHT BOARD."];
-        let yy = y + 4;
-        for (const l of wrap(lines[0], A.w - 8, "mini")) (drawText(ctx, l, A.x + 4, yy, C.faint, { font: "mini" }), (yy += 7));
-      }
+    if (A.y + A.h - y > 20) {
+      let yy = y + 4;
+      for (const l of wrap("EARN REPUTATION: +20 PER PART BOUGHT, +30 PER UPGRADE, +5 PER FITTED PART EACH FIGHT (+10 ON A WIN), AND CONTRACTS ON THE FIGHT BOARD. HOVER A MAKER FOR WHAT EACH STANDING UNLOCKS.", A.w - 8, "mini"))
+        (drawText(ctx, l, A.x + 4, yy, C.dim, { font: "mini" }), (yy += 7));
     }
   }
 
@@ -1115,9 +1238,10 @@ export class CareerUI {
       for (const e of rv.loadout.slots) {
         if (!e || yy > P.y + P.h - 22) continue;
         const md = MODULES[e.module];
-        drawLogo(ctx, md.maker, P.x + 6, yy - 1);
-        drawText(ctx, `${md.name.toUpperCase()}${e.mk >= 2 ? " MK II" : ""}`, P.x + 16, yy, C.text, { font: "mini" });
-        yy += 8;
+        roleIcon(ctx, P.x + 5, yy - 2, moduleRole(e.module));
+        drawText(ctx, `${md.name.toUpperCase()}${e.mk >= 2 ? " MK II" : ""}`, P.x + 17, yy, C.text, { font: "mini" });
+        this.hint({ x: P.x + 4, y: yy - 2, w: P.w - 8, h: 9 }, () => moduleTip(e.module, e.mk));
+        yy += 10;
       }
       // the deck, as icons
       const counts = new Map<CardId, number>();
@@ -1130,7 +1254,7 @@ export class CareerUI {
         drawIcon(ctx, iconOf(card), ix, iy, col);
         drawText(ctx, `${k}`, ix + 10, iy + 4, C.dim, { font: "mini" });
         const hr = { x: ix, y: iy, w: 16, h: 10 };
-        if (this.ui.hover(hr)) this.detail = [CARDS[card].name, cardRules(card, cardLevel(kit, card))];
+        this.hint(hr, () => cardTip(card, cardLevel(kit, card), `${k} IN THEIR DECK.`));
         ix += 17;
       }
     });
@@ -1139,7 +1263,6 @@ export class CareerUI {
     const why = fightProblem(c, f.id);
     if (why) drawText(ctx, why.toUpperCase(), A.x + A.w - 132, by + 5, C.hazard, { font: "mini", align: "right" });
     if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.begin(f.id);
-    if (this.detail.length) this.drawDetail({ x: A.x + 76, y: by - 30, w: Math.min(260, A.w - 210), h: 44 });
   }
 
   /** A small top-down map of a venue, centred on (cx, y). */
@@ -1249,7 +1372,7 @@ export class CareerUI {
           this.salvaged = true;
           this.persist();
         }
-        if (s.kind === "module" && this.ui.hover(br)) this.detail = moduleDetail(s.module!, 1);
+        if (s.kind === "module") this.hint(br, () => moduleTip(s.module!, 1));
         y += 17;
       }
     }
@@ -1258,7 +1381,6 @@ export class CareerUI {
       this.tab = r.promoted ? "fights" : "hangar";
       this.rewards = null;
     }
-    if (this.detail.length) this.drawDetail({ x: P.x + 8, y: P.y + h + 4 > H - 40 ? P.y + h - 70 : P.y + h + 4, w: w - 16, h: 40 });
   }
 }
 
@@ -1267,16 +1389,6 @@ function anchorKey(hps: readonly string[], i: number): string {
   const h = hps[i];
   const before = hps.slice(0, i).filter((x) => x === h).length;
   return before && (h === "back" || h === "generic") ? `${h}2` : h;
-}
-
-/** What a module does, for the detail box. */
-function moduleDetail(id: string, mk: number, locked?: string | null, showNext = false): string[] {
-  const md = MODULES[id];
-  const out = [`${md.name.toUpperCase()}  ${MAKERS[md.maker].short}  ${md.slot.toUpperCase()}  ${moduleEnergy(md, mk)} ENERGY${locked ? `  (${locked.toUpperCase()})` : ""}`];
-  if (md.text) out.push(md.text[mk >= 2 ? 1 : 0].toUpperCase());
-  for (const card of moduleCards(md, mk)) out.push(`${CARDS[card].name} (${CARDS[card].ap[mk >= 2 ? 1 : 0]} AP): ${cardRules(card, mk).toUpperCase()}`);
-  if (showNext && md.text) out.push(`MK II: ${md.text[1].toUpperCase()}`);
-  return out;
 }
 
 void inRect;

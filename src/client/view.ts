@@ -38,13 +38,14 @@ export class View {
   H = 360;
   scale = 2;
   layout!: Layout;
-  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false };
+  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false, wheel: 0 };
   cardMode = true;
   private portrait = false;
   private pendingRight = false;
   keys: string[] = [];
   private pendingPress = false;
   private pendingRelease = false;
+  private pendingWheel = 0;
   onResize: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -80,6 +81,7 @@ export class View {
     });
     canvas.addEventListener("pointerleave", () => (this.pointer.inside = false));
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("wheel", (e) => (this.pendingWheel += e.deltaY * (e.deltaMode === 1 ? 33 : 1)), { passive: true });
     window.addEventListener("keydown", (e) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       this.keys.push(e.key);
@@ -92,6 +94,8 @@ export class View {
     this.pointer.pressed = this.pendingPress;
     this.pointer.released = this.pendingRelease;
     this.pointer.rightPressed = this.pendingRight;
+    this.pointer.wheel = this.pendingWheel;
+    this.pendingWheel = 0;
     this.pendingPress = this.pendingRelease = this.pendingRight = false;
   }
 
