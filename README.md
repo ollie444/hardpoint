@@ -76,8 +76,11 @@ The basic deck is 2 each of:
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
-credits and fame; you buy, upgrade and fit modules and frames in the hangar and shop, earn standing with the
-makers (and a sponsor), repair damage, and take salvage after wins. A fight saves at the start of every round, so
+credits and fame. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
+the hangar and the shop on one screen: drag a part from the shop (or your spares) onto the mech to try it on,
+and its cards join your deck at once; parts sit on a receipt until you pay for them, and leaving the workshop
+asks you to pay or hand them back. Earn standing with the makers (and a sponsor), repair damage, and take
+salvage after wins. A fight saves at the start of every round, so
 you can quit and carry on later. Three save slots; saves export and import as a code. Outside Discord, saves
 live in the browser; in the Discord Activity they live on the game server, tied to your Discord account.
 
@@ -114,7 +117,7 @@ For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md).
 ```
 src/engine    rules: hex maths, cards and keywords, frames, modules and builds, venues, the resolver (pure, deterministic, tested)
 src/ai        AI pilots: plan search scored with the real resolver
-src/career    career mode rules: leagues, shop, hangar, fight board, rivals, rewards, saves (pure, tested)
+src/career    career mode rules: leagues, shop and cart, hangar, fight board, rivals, rewards, saves (pure, tested)
 src/net       protocol and the authoritative Room (used by the server, solo play and career fights)
 src/server    Node HTTP + WebSocket server, Discord OAuth exchange, career saves for Discord players
 src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio

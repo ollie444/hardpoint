@@ -95,6 +95,15 @@ export interface OwnedModule {
   uid: number;
   id: string;
   mk: number;
+  /** In the workshop cart: fitted or kept to try, not paid for yet. Its price. */
+  unpaid?: number;
+}
+
+/** How a frame was fitted when the cart was started, so cancelling puts it back. */
+export interface FitSnapshot {
+  uid: number;
+  slots: (number | null)[];
+  deck: CardId[];
 }
 
 export type FightKind = "duel" | "brawl" | "contract" | "grudge" | "title";
@@ -194,6 +203,8 @@ export interface Career {
   /** The frame you fight in (a uid). */
   active: number;
   modules: OwnedModule[];
+  /** Every frame's fit from before the first part went in the cart. */
+  cartRestore?: FitSnapshot[];
   nextUid: number;
   rep: Record<string, number>;
   sponsor: Exclude<MakerId, "basic"> | null;
@@ -362,7 +373,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
     if (!m) return "no such module";
     const def = MODULES[m.id];
     if (!fits(def, FRAMES[f.frame].hardpoints[slot])) return `${def.name} doesn't fit that slot`;
-    if (f.slots.some((u, i) => i !== slot && moduleOf(c, u)?.id === m.id)) return "each module can be fitted once";
+    if (f.slots.some((u, i) => i !== slot && u !== moduleUid && moduleOf(c, u)?.id === m.id)) return "each module can be fitted once";
     const before = f.slots[slot];
     const used = energyUsed(c, f) - (before !== null ? moduleEnergy(MODULES[moduleOf(c, before)!.id], moduleOf(c, before)!.mk) : 0) + (f.slots.includes(moduleUid) ? 0 : moduleEnergy(def, m.mk));
     if (used > energyOf(f)) return `not enough energy: ${used}/${energyOf(f)}`;
@@ -456,12 +467,87 @@ export function buyModule(c: Career, id: string): string | null {
   return null;
 }
 
+// ------------------------------------------------------------------------------------------------ the cart
+// Parts from the shop can be fitted before they are paid for. They sit in the cart until you pay for them all,
+// or cancel, which takes them away and puts your frames back as they were.
+
+export const cartOf = (c: Career): OwnedModule[] => c.modules.filter((m) => m.unpaid !== undefined);
+export const cartTotal = (c: Career): number => cartOf(c).reduce((n, m) => n + (m.unpaid ?? 0), 0);
+
+/** Put a part from the shop in the cart. Returns its uid, or why not. */
+export function tryModule(c: Career, id: string): number | string {
+  const item = shopModules(c).find((i) => i.id === id);
+  if (!item) return "not for sale";
+  if (item.locked) return item.locked;
+  if (!cartOf(c).length) c.cartRestore = c.frames.map((f) => ({ uid: f.uid, slots: [...f.slots], deck: [...f.deck] }));
+  const uid = c.nextUid++;
+  c.modules.push({ uid, id, mk: 1, unpaid: item.price });
+  return uid;
+}
+
+/** Take one part out of the cart (and off the mech). */
+export function dropFromCart(c: Career, uid: number): string | null {
+  const m = moduleOf(c, uid);
+  if (!m || m.unpaid === undefined) return "that part isn't in the cart";
+  const f = fittedIn(c, uid);
+  if (f) equip(c, f.uid, f.slots.indexOf(uid), null);
+  c.modules = c.modules.filter((x) => x.uid !== uid);
+  if (!cartOf(c).length) delete c.cartRestore;
+  return null;
+}
+
+/** Pay for everything in the cart. */
+export function checkout(c: Career): string | null {
+  const cart = cartOf(c);
+  if (!cart.length) return "the cart is empty";
+  const total = cartTotal(c);
+  if (c.credits < total) return `not enough credits: ${total - c.credits} CR short`;
+  for (const m of cart) {
+    c.credits -= m.unpaid!;
+    addRep(c, MODULES[m.id].maker, 20);
+    note(c, `BOUGHT ${MODULES[m.id].name.toUpperCase()} FOR ${m.unpaid} CR.`);
+    delete m.unpaid;
+  }
+  delete c.cartRestore;
+  return null;
+}
+
+/** Hand back everything in the cart, and put every frame back as it was fitted before. */
+export function cancelCart(c: Career): void {
+  const gone = new Set(cartOf(c).map((m) => m.uid));
+  c.modules = c.modules.filter((m) => !gone.has(m.uid));
+  const snap = new Map((c.cartRestore ?? []).map((s) => [s.uid, s]));
+  const used = new Set<number>();
+  for (const f of c.frames) {
+    const now = f.slots.map((u) => (u !== null && gone.has(u) ? null : u));
+    const was = snap.get(f.uid);
+    // the old fit comes back only if it still holds up (a part may have been sold or upgraded meanwhile)
+    const hps = FRAMES[f.frame].hardpoints;
+    const ok =
+      was &&
+      was.slots.length === hps.length &&
+      was.slots.every((u, i) => u === null || (moduleOf(c, u) && !used.has(u) && fits(MODULES[moduleOf(c, u)!.id], hps[i]))) &&
+      was.slots.reduce<number>((n, u) => n + (u === null ? 0 : moduleEnergy(MODULES[moduleOf(c, u)!.id], moduleOf(c, u)!.mk)), 0) <= energyOf(f);
+    f.slots = ok ? [...was.slots] : now;
+    for (const u of f.slots) if (u !== null) used.add(u);
+    const allowed = allowedFor(c, f.uid);
+    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed);
+  }
+  // a part the old fit put back can't also stay fitted to a frame we kept as it is
+  for (const f of c.frames) {
+    const seen = new Set<number>();
+    f.slots = f.slots.map((u) => (u !== null && seen.has(u) ? null : (u !== null && seen.add(u), u)));
+  }
+  delete c.cartRestore;
+}
+
 export const upgradeCost = (c: Career, m: OwnedModule): number => priceFor(c, MODULES[m.id].maker, upgradePrice(MODULES[m.id]));
 
 export function upgradeModule(c: Career, uid: number): string | null {
   const m = moduleOf(c, uid);
   if (!m) return "no such module";
   if (m.mk >= 2) return "already Mk II";
+  if (m.unpaid !== undefined) return "pay for it first";
   const def = MODULES[m.id];
   if (!atLeast(standing(c, def.maker), "customer")) return "needs CUSTOMER standing";
   const price = upgradeCost(c, m);
@@ -481,6 +567,7 @@ export const sellPrice = (m: OwnedModule): number => Math.floor((modulePrice(MOD
 export function sellModule(c: Career, uid: number): string | null {
   const m = moduleOf(c, uid);
   if (!m) return "no such module";
+  if (m.unpaid !== undefined) return dropFromCart(c, uid);
   const f = fittedIn(c, uid);
   if (f) equip(c, f.uid, f.slots.indexOf(uid), null);
   c.modules = c.modules.filter((x) => x.uid !== uid);
@@ -712,6 +799,7 @@ export function fightProblem(c: Career, id: number): string | null {
   const f = c.board.find((x) => x.id === id);
   if (!f) return "that fight is gone";
   if (c.pending) return "finish the fight in progress first";
+  if (cartOf(c).length) return "pay for or cancel the parts in your cart first";
   if (c.credits < f.entry) return `the entry fee is ${f.entry} CR`;
   const deck = deckIssue(c);
   if (deck) return deck;
@@ -940,6 +1028,8 @@ export function migrate(raw: unknown): Career {
     f.slots = hp.map((_, i) => (f.slots[i] !== undefined && moduleOf(c, f.slots[i]) ? f.slots[i] : null));
     f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
   }
+  // a cart left open when the game closed: hand the parts back
+  if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);
   if (!frameOf(c)) c.active = c.frames[0].uid;
   for (const m of MAKER_ORDER) c.rep[m] ??= 0;
   c.version = SAVE_VERSION;

@@ -31,7 +31,12 @@ import {
   fightThreat,
   shopModules,
   shopFrames,
-  buyModule,
+  tryModule,
+  dropFromCart,
+  checkout,
+  cancelCart,
+  cartOf,
+  cartTotal,
   buyFrame,
   upgradeModule,
   upgradeCost,
@@ -87,6 +92,7 @@ import {
   MAX_COPIES,
   cardAp,
   garageProblems,
+  fits,
   type Loadout,
 } from "../engine";
 import type { RoomSetup } from "../net/room";
@@ -116,20 +122,33 @@ export interface CareerHost {
 }
 
 type Page = "slots" | "new" | "hub" | "results";
-type Tab = "hangar" | "shop" | "makers" | "fights" | "log";
+/** The hub's home, and the screens its cards open. */
+type Tab = "home" | "workshop" | "makers" | "fights" | "log";
 
-const TABS: [Tab, string][] = [
-  ["hangar", "HANGAR"],
-  ["shop", "SHOP"],
-  ["makers", "MAKERS"],
-  ["fights", "FIGHTS"],
-  ["log", "RECORD"],
-];
+/** A part being dragged in the workshop: from the shop, a spare, or off a hardpoint. */
+interface Drag {
+  kind: "shop" | "part" | "fitted";
+  id: string;
+  uid?: number;
+  sx: number;
+  sy: number;
+  /** It became a drag (the pointer moved); until then a release is a click. */
+  live: boolean;
+}
+
+const WORKSHOP = "#9d8cff";
 
 const SLOT_LABEL: Record<string, string> = { head: "HEAD", chassis: "CHASSIS", back: "BACK", armL: "ARM L", armR: "ARM R", legs: "LEGS", generic: "GENERIC" };
 const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
+/** Text cut to fit a width, with ".." when it doesn't. */
+const clip = (text: string, w: number, font: "mini" | "big" = "mini"): string => {
+  if (measure(text, font) <= w) return text;
+  let t = text;
+  while (t.length && measure(`${t}..`, font) > w) t = t.slice(0, -1);
+  return `${t.trimEnd()}..`;
+};
 const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
 /** A maker's colour for text: its main colour, or its accent when the main one is too dark to read. */
 const makerColor = (m: string): string => {
@@ -142,7 +161,7 @@ const makerColor = (m: string): string => {
 
 export class CareerUI {
   page: Page = "slots";
-  tab: Tab = "hangar";
+  tab: Tab = "home";
   career: Career | null = null;
   slot = 1;
   private toastText = "";
@@ -170,6 +189,14 @@ export class CareerUI {
   /** Hangar: the hardpoint row under the pointer (last frame's, so the mech view can mark it). */
   private hoverHp: number | null = null;
   private hoverNext: number | null = null;
+  /** Workshop: the part being dragged, where it can go this frame, and the mech's side of the screen. */
+  private drag: Drag | null = null;
+  private drops: { r: Rect; slot: number | "mech" | "cart" }[] = [];
+  private mechArea: Rect | null = null;
+  /** Workshop: shopping for this hardpoint (its price buttons fit there). */
+  private shopFor: number | null = null;
+  /** Leaving the workshop with unpaid parts: where to, once they're settled. */
+  private leaveAsk: Tab | "exit" | null = null;
 
   /** Where saves live: this browser, or the game server for Discord players. */
   store: CareerStore = new LocalCareerStore();
@@ -235,8 +262,10 @@ export class CareerUI {
     this.career = c;
     this.slot = c.slot;
     this.page = "hub";
-    this.tab = c.pending ? "fights" : "hangar";
+    this.tab = c.pending ? "fights" : "home";
     this.fitting = null;
+    this.leaveAsk = null;
+    this.drag = null;
     this.scout = null;
     this.resumeAsk = !!c.pending;
     // a fight that ended while the tab was closed: settle it now
@@ -353,7 +382,11 @@ export class CareerUI {
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     this.tip = null;
-    if (this.h.view.pointer.pressed) this.pinned = null;
+    const ptr = this.h.view.pointer;
+    if (ptr.pressed) this.pinned = null;
+    // a press on a part turns into a drag once the pointer moves
+    if (this.drag && !this.drag.live && ptr.down && Math.abs(ptr.x - this.drag.sx) + Math.abs(ptr.y - this.drag.sy) > 4) this.drag.live = true;
+    this.drops = [];
     // a save that didn't reach the server: say so once
     if (this.store.problem !== this.lastProblem) {
       this.lastProblem = this.store.problem;
@@ -363,6 +396,12 @@ export class CareerUI {
     else if (this.page === "new") this.drawNew();
     else if (this.page === "results") this.drawResults();
     else this.drawHub();
+    if (this.drag?.live && this.career && this.page === "hub" && this.tab === "workshop") {
+      this.tip = null;
+      this.drawGhost();
+      if (ptr.released) this.finishDrag();
+    }
+    if (ptr.released || !ptr.down) this.drag = null;
     this.drawToast();
     const { W: w, H: h } = this.h.view.layout, p = this.h.view.pointer;
     if (this.tip && p.inside) drawTip(ctx, this.tip, p.x, p.y, w, h);
@@ -371,6 +410,7 @@ export class CareerUI {
 
   /** Over r: show this tip by the pointer. A tap on touch pins it until the next tap. */
   private hint(r: Rect, tip: () => Tip): void {
+    if (this.drag?.live) return;
     if (this.ui.hover(r)) this.tip = tip();
     else if (this.ui.clicked(r) && !this.h.view.pointer.inside) {
       const p = this.h.view.pointer;
@@ -589,6 +629,9 @@ export class CareerUI {
     const c = this.career!;
     const { W, H } = this.h.view.layout, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
+    // an overlay owns the pointer: nothing under it reacts
+    const resume = this.resumeAsk && !!c.pending;
+    this.ui.muted = resume || this.leaveAsk !== null;
     this.header(portrait ? c.pilot : `CAREER // ${c.pilot}`);
     // money and fame, right-aligned
     const L = LEAGUES[c.league];
@@ -600,30 +643,78 @@ export class CareerUI {
     this.bar(rx - fameW, 10, fameW, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
     drawText(ctx, `FAME ${c.fame}/${L.mark}`, rx, 3, "#e8b8ff", { font: "mini", align: "right" });
     if (!portrait) drawText(ctx, `${L.name}${c.champion ? " CHAMPION" : ""}`, rx - fameW - 10, 4, C.dim, { align: "right" });
-    // tabs
-    const tw = Math.floor((W - 12 - (portrait ? 0 : 74)) / TABS.length);
-    TABS.forEach(([id, label], i) => {
-      const r = { x: 6 + i * tw, y: 20, w: tw - 3, h: 14 };
-      if (this.ui.button(r, label, { font: "mini", selected: this.tab === id, color: id === "fights" && c.pending ? C.hazard : undefined })) {
-        this.tab = id;
-        this.fitting = null;
-        this.scout = null;
-      }
-    });
-    const exitR = portrait ? { x: W - 40, y: H - 18, w: 36, h: 14 } : { x: W - 72, y: 20, w: 66, h: 14 };
-    if (this.ui.button(exitR, portrait ? "EXIT" : "SAVE AND EXIT", { font: "mini", quiet: true })) {
+    // where you are, and the way back to the hub
+    if (this.tab === "home") drawText(ctx, "HUB", 8, 24, "#ffffff");
+    else {
+      if (this.ui.button({ x: 6, y: 20, w: 46, h: 14 }, "< HUB", { font: "mini", color: C.gold })) this.leave("home");
+      const trail = this.trail();
+      let tx = 58;
+      trail.forEach((t, i) => {
+        const last = i === trail.length - 1;
+        drawText(ctx, t, tx, 24, last ? "#ffffff" : C.dim, { font: "mini" });
+        tx += measure(t, "mini") + 3;
+        if (!last) (drawText(ctx, "/", tx, 24, C.faint, { font: "mini" }), (tx += 7));
+      });
+    }
+    const exitR = portrait ? { x: W - 40, y: 20, w: 34, h: 14 } : { x: W - 72, y: 20, w: 66, h: 14 };
+    if (this.ui.button(exitR, portrait ? "EXIT" : "SAVE AND EXIT", { font: "mini", quiet: true })) this.leave("exit");
+    if (!this.career) return;
+    const area: Rect = { x: 6, y: 40, w: W - 12, h: H - 44 };
+    if (this.tab === "home") this.drawHome(area);
+    else if (this.tab === "workshop") this.drawWorkshop(area);
+    else if (this.tab === "makers") this.drawMakers(area);
+    else if (this.tab === "fights") this.drawFights(area);
+    else this.drawRecord(area);
+    this.ui.muted = false;
+    if (resume) this.drawResume();
+    else if (this.leaveAsk !== null) this.drawLeave();
+  }
+
+  /** The breadcrumb after HUB. */
+  private trail(): string[] {
+    const names: Record<Tab, string> = { home: "HUB", workshop: "WORKSHOP", makers: "MAKERS", fights: "FIGHTS", log: "RECORD" };
+    const out = ["HUB", names[this.tab]];
+    if (this.tab === "workshop") {
+      if (this.fitting !== null) out.push(`FIT ${SLOT_LABEL[FRAMES[frameOf(this.career!)!.frame].hardpoints[this.fitting]]}`);
+      else out.push(this.shelfName());
+    }
+    if (this.tab === "fights" && this.scout !== null) out.push("SCOUTING");
+    return out;
+  }
+
+  private shelfName(): string {
+    const s = this.shelf;
+    if (s === "all") return "ALL PARTS";
+    if ((ROLE_ORDER as string[]).includes(s)) return `${ROLE_NAMES[s as Role]} PARTS`;
+    if (s === "parts") return "YOUR PARTS";
+    if (s === "deck") return "DECK";
+    if (s === "frames") return "FRAMES";
+    return MAKERS[s as Exclude<MakerId, "basic">]?.short ?? s.toUpperCase();
+  }
+
+  /** Leave the screen you're on; parts not paid for have to be settled first. */
+  private leave(to: Tab | "exit"): void {
+    if (this.career && cartOf(this.career).length) {
+      this.leaveAsk = to;
+      return;
+    }
+    this.go(to);
+  }
+
+  private go(to: Tab | "exit"): void {
+    this.leaveAsk = null;
+    this.fitting = null;
+    this.scout = null;
+    this.drag = null;
+    this.shopFor = null;
+    this.confirm = "";
+    if (to === "exit") {
       this.persist();
       this.page = "slots";
       this.career = null;
       return;
     }
-    const area: Rect = { x: 6, y: 40, w: W - 12, h: H - 44 - (portrait ? 20 : 0) };
-    if (this.tab === "hangar") this.drawHangar(area);
-    else if (this.tab === "shop") this.drawShop(area);
-    else if (this.tab === "makers") this.drawMakers(area);
-    else if (this.tab === "fights") this.drawFights(area);
-    else this.drawRecord(area);
-    if (this.resumeAsk && c.pending) this.drawResume();
+    this.tab = to;
   }
 
   private drawResume(): void {
@@ -661,47 +752,261 @@ export class CareerUI {
     }
   }
 
-  // ------------------------------------------------------------------------------------------ hangar
-
-  private drawHangar(A: Rect): void {
+  /** Leaving the workshop with parts in the cart: pay for them, or hand them back. */
+  private drawLeave(): void {
     const c = this.career!;
-    this.hoverHp = this.hoverNext;
-    this.hoverNext = null;
-    const portrait = this.h.view.layout.portrait;
-    const f = frameOf(c)!;
-    const def = FRAMES[f.frame];
-    const colA: Rect = portrait ? { x: A.x, y: A.y, w: A.w, h: 104 } : { x: A.x, y: A.y, w: A.w >= 560 ? 178 : 140, h: A.h };
-    const slotsH = 18 + def.hardpoints.length * 14 + 14;
-    const restX = portrait ? A.x : colA.x + colA.w + 6;
-    const restW = portrait ? A.w : A.x + A.w - restX;
-    const colB: Rect = portrait ? { x: A.x, y: colA.y + colA.h + 4, w: A.w, h: slotsH } : { x: restX, y: A.y, w: Math.floor(restW * 0.46), h: A.h };
-    const colC: Rect = portrait ? { x: A.x, y: colB.y + colB.h + 4, w: A.w, h: A.y + A.h - (colB.y + colB.h + 4) } : { x: colB.x + colB.w + 6, y: A.y, w: restX + restW - (colB.x + colB.w + 6), h: A.h };
-    this.drawFrameCard(colA, f);
-    this.drawHardpoints(colB, f);
-    if (this.fitting !== null) this.drawPicker(colC, f, this.fitting);
-    else this.drawDeck(colC, f);
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 17, W, H);
+    ctx.globalAlpha = 1;
+    const cart = cartOf(c);
+    const shown = cart.slice(0, 8);
+    const w = Math.min(280, W - 20), h = 92 + shown.length * 11 + (cart.length > shown.length ? 8 : 0);
+    const P = { x: Math.round(W / 2 - w / 2), y: Math.round(H / 2 - h / 2), w, h };
+    this.ui.panel(P, C.gold, "#100e1e");
+    drawText(ctx, "PARTS NOT PAID FOR", P.x + w / 2, P.y + 8, C.gold, { align: "center" });
+    drawText(ctx, "PAY FOR THEM, OR HAND THEM BACK, BEFORE YOU LEAVE.", P.x + w / 2, P.y + 19, C.dim, { font: "mini", align: "center" });
+    let y = P.y + 30;
+    for (const m of shown) {
+      this.receiptLine({ x: P.x + 10, y, w: w - 20, h: 9 }, m, false);
+      y += 11;
+    }
+    if (cart.length > shown.length) (drawText(ctx, `AND ${cart.length - shown.length} MORE`, P.x + 10, y, C.faint, { font: "mini" }), (y += 8));
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(P.x + 10, y, w - 20, 1);
+    const total = cartTotal(c), short = total - c.credits;
+    drawText(ctx, "TOTAL", P.x + 10, y + 4, "#ffffff", { font: "mini" });
+    drawText(ctx, `${total} CR`, P.x + w - 10, y + 4, C.gold, { font: "mini", align: "right" });
+    drawText(ctx, short > 0 ? `YOU ARE ${short} CR SHORT` : `YOU HAVE ${c.credits} CR`, P.x + w / 2, y + 4, short > 0 ? C.hazard : C.dim, { font: "mini", align: "center" });
+    const to = this.leaveAsk!;
+    const by = P.y + h - 42;
+    if (this.ui.button({ x: P.x + 8, y: by, w: w - 16, h: 16 }, `PAY ${total} CR AND LEAVE`, { color: C.gold, selected: short <= 0, disabled: short > 0 })) {
+      if (this.pay()) this.go(to);
+      return;
+    }
+    const bw = Math.floor((w - 20) / 2);
+    if (this.ui.button({ x: P.x + 8, y: by + 20, w: bw, h: 14 }, "HAND THEM BACK", { font: "mini", color: C.hazard })) {
+      cancelCart(c);
+      this.persist();
+      this.toast("parts handed back");
+      this.go(to);
+      return;
+    }
+    if (this.ui.button({ x: P.x + 12 + bw, y: by + 20, w: bw, h: 14 }, "KEEP SHOPPING", { font: "mini" })) this.leaveAsk = null;
   }
 
-  private drawFrameCard(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+  // ------------------------------------------------------------------------------------------ the hub's cards
+
+  private drawHome(A: Rect): void {
+    const portrait = this.h.view.layout.portrait;
+    let F: Rect, WS: Rect, MK: Rect, RC: Rect;
+    if (portrait) {
+      F = { x: A.x, y: A.y, w: A.w, h: Math.min(290, Math.floor(A.h * 0.42)) };
+      WS = { x: A.x, y: F.y + F.h + 6, w: A.w, h: 140 };
+      const y = WS.y + WS.h + 6, hw = Math.floor((A.w - 6) / 2);
+      MK = { x: A.x, y, w: hw, h: Math.min(150, A.y + A.h - y) };
+      RC = { x: A.x + hw + 6, y, w: A.w - hw - 6, h: MK.h };
+    } else {
+      F = { x: A.x, y: A.y, w: 206, h: A.h };
+      const x2 = F.x + F.w + 6, w2 = A.x + A.w - x2;
+      WS = { x: x2, y: A.y, w: w2, h: Math.floor(A.h * 0.52) };
+      const y = WS.y + WS.h + 6, hw = Math.floor((w2 - 6) / 2);
+      MK = { x: x2, y, w: hw, h: A.y + A.h - y };
+      RC = { x: x2 + hw + 6, y, w: w2 - hw - 6, h: MK.h };
+    }
+    this.fightsCard(F);
+    this.workshopCard(WS);
+    this.makersCard(MK);
+    this.recordCard(RC);
+  }
+
+  /** A hub card: big title and icon; lights up under the pointer. True when clicked. */
+  private card(r: Rect, accent: string, title: string, icon: string, sub: string): boolean {
+    const ctx = this.ctx;
+    const hover = this.ui.hover(r);
+    this.ui.panel(r, accent, hover ? "#1d1838" : C.panel);
+    if (hover) {
+      this.ui.hot = true;
+      ctx.fillStyle = accent;
+      ctx.fillRect(r.x, r.y, r.w, 1);
+      ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+      ctx.fillRect(r.x + r.w - 1, r.y, 1, r.h);
+    }
+    drawIcon(ctx, icon, r.x + 8, r.y + 6, accent, 2);
+    drawText(ctx, title, r.x + 30, r.y + 6, accent, { scale: 2 });
+    drawText(ctx, sub, r.x + 30, r.y + 22, C.dim, { font: "mini" });
+    const hit = this.ui.clicked(r);
+    if (hit) sfx.click();
+    return hit;
+  }
+
+  private fightsCard(F: Rect): void {
     const c = this.career!, ctx = this.ctx;
+    const L = LEAGUES[c.league];
+    const hit = this.card(F, C.gold, "FIGHTS", "fist", c.pending ? "A FIGHT IS IN PROGRESS" : `${c.board.length} ON THE BOARD`);
+    let took = false;
+    let y = F.y + 36;
+    if (c.pending) {
+      if (this.ui.button({ x: F.x + 8, y, w: F.w - 16, h: 16 }, "RESUME THE FIGHT", { font: "mini", color: C.hazard, selected: true })) {
+        took = true;
+        this.go("fights");
+        this.resumeAsk = true;
+      }
+      y += 22;
+    }
+    const mine = myThreat(c);
+    const foot = 50;
+    const fit = Math.max(1, Math.floor((F.y + F.h - foot - y) / 24));
+    const shown = c.board.slice(0, fit);
+    for (const f of shown) {
+      const r = { x: F.x + 6, y, w: F.w - 12, h: 22 };
+      if (this.row(r, false, KIND_COLOR[f.kind])) {
+        took = true;
+        this.go("fights");
+        this.scout = f.id;
+      }
+      drawText(ctx, `${KIND_LABEL[f.kind]}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
+      const k = fightThreat(f) / Math.max(1, f.rivals.length) / Math.max(1, mine);
+      drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", r.x + r.w - 5, r.y + 4, k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a", { font: "mini", align: "right" });
+      const pay = `WIN ${L.pay[0] + (f.contract?.credits ?? 0)} CR`;
+      drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
+      drawText(ctx, clip(`VS ${f.rivals.map((x) => x.name).join(", ")}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
+      y += 24;
+    }
+    if (c.board.length > shown.length) drawText(ctx, `AND ${c.board.length - shown.length} MORE`, F.x + 10, y, C.faint, { font: "mini" });
+    const fy = F.y + F.h - foot + 4;
+    drawText(ctx, c.champion ? "LEAGUE CHAMPION" : `TITLE BOUT AT ${L.mark} FAME`, F.x + 8, fy, C.dim, { font: "mini" });
+    this.bar(F.x + 8, fy + 8, F.w - 16, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
+    if (this.ui.button({ x: F.x + 8, y: F.y + F.h - 28, w: F.w - 16, h: 20 }, "PICK A FIGHT >", { color: C.gold, selected: true })) {
+      took = true;
+      this.go("fights");
+    }
+    if (hit && !took) this.go("fights");
+  }
+
+  private workshopCard(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const f = frameOf(c)!;
+    const def = FRAMES[f.frame];
+    const hit = this.card(P, WORKSHOP, "WORKSHOP", "crate", "FIT PARTS, BUY PARTS, BUILD YOUR DECK");
+    const bay: Rect = { x: P.x + 8, y: P.y + 32, w: 64, h: P.h - 40 };
+    this.drawMech(bay, f, null);
+    const x = bay.x + bay.w + 8;
+    let y = bay.y + 2;
+    drawText(ctx, f.name, x, y, "#ffffff");
+    y += 10;
+    drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
+    y += 10;
+    const l = loadoutOf(c, f.uid);
+    drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
+    this.pips(x + 42, y + 1, kitStructure(kitOf(l), l.damaged ?? 0), kitStructure(kitOf({ ...l, damaged: 0 })), f.bills ? C.hazard : "#5bff8a");
+    y += 9;
+    drawText(ctx, "ENERGY", x, y, C.faint, { font: "mini" });
+    bolts(ctx, x + 42, y - 1, energyUsed(c, f), energyOf(f));
+    y += 9;
+    const why = deckIssue(c);
+    drawText(ctx, "DECK", x, y, C.faint, { font: "mini" });
+    drawText(ctx, why ? clip(why.toUpperCase(), P.x + P.w - 8 - x - 42) : `${f.deck.length} CARDS`, x + 42, y, why ? C.hazard : "#ffffff", { font: "mini" });
+    y += 11;
+    if (f.owed) (drawText(ctx, `DAMAGED: REPAIR FOR ${f.owed} CR`, x, y, C.hazard, { font: "mini" }), (y += 9));
+    // what's fitted, as icons, in a second column when there's room
+    const cx = P.x + P.w - 120;
+    if (cx > x + 100) {
+      let yy = bay.y + 2;
+      drawText(ctx, "FITTED", cx, yy, C.faint, { font: "mini" });
+      yy += 9;
+      f.slots.forEach((u) => {
+        const m = moduleOf(c, u);
+        if (!m || yy > P.y + P.h - 10) return;
+        roleIcon(ctx, cx, yy - 2, moduleRole(m.id));
+        drawText(ctx, clip(MODULES[m.id].name.toUpperCase(), 104), cx + 12, yy, C.text, { font: "mini" });
+        yy += 10;
+      });
+    } else {
+      const avail = shopModules(c).filter((i) => !i.locked).length;
+      drawText(ctx, `${avail} PARTS FOR SALE`, x, y, C.gold, { font: "mini" });
+    }
+    if (hit) this.go("workshop");
+  }
+
+  private makersCard(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const offers = sponsorOffers(c);
+    const hit = this.card(P, "#2fd1c4", "MAKERS", "flag", offers.length ? "A SPONSOR WANTS YOU" : "YOUR STANDING");
+    const makers = MAKER_ORDER.filter((m) => m !== "circuit").sort((a, b) => (c.rep[b] ?? 0) - (c.rep[a] ?? 0));
+    let y = P.y + 34;
+    for (const m of makers) {
+      if (y > P.y + P.h - 14) break;
+      const rep = c.rep[m] ?? 0;
+      const next = STANDING_ORDER.find((s) => STANDING_REP[s] > rep);
+      const prev = [...STANDING_ORDER].reverse().find((s) => STANDING_REP[s] <= rep) ?? "walkin";
+      drawLogo(ctx, m, P.x + 8, y);
+      drawText(ctx, MAKERS[m].short, P.x + 18, y + 1, makerColor(m), { font: "mini" });
+      const st = standing(c, m);
+      drawText(ctx, STANDING_NAMES[st], P.x + P.w - 8, y + 1, st === "walkin" ? C.dim : "#ffffff", { font: "mini", align: "right" });
+      this.bar(P.x + 18, y + 8, P.w - 26, next ? (rep - STANDING_REP[prev]) / (STANDING_REP[next] - STANDING_REP[prev]) : 1, makerColor(m), 2);
+      y += 15;
+    }
+    if (hit) this.go("makers");
+  }
+
+  private recordCard(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const hit = this.card(P, "#e8b8ff", "RECORD", "trophy", "WINS, RIVALS, THE LOG");
+    let y = P.y + 34;
+    drawText(ctx, `${c.stats.wins} WINS`, P.x + 8, y, "#ffffff");
+    drawText(ctx, `${c.stats.losses} LOSSES`, P.x + 8 + measure(`${c.stats.wins} WINS`) + 10, y, C.dim);
+    y += 12;
+    drawText(ctx, `${c.stats.ringouts} RING-OUTS  ${c.stats.titles} TITLES`, P.x + 8, y, C.dim, { font: "mini" });
+    y += 11;
+    for (const l of wrap(c.log[0] ?? "", P.w - 16, "mini")) {
+      if (y > P.y + P.h - 9) break;
+      drawText(ctx, l, P.x + 8, y, C.faint, { font: "mini" });
+      y += 7;
+    }
+    if (hit) this.go("log");
+  }
+
+  // ------------------------------------------------------------------------------------------ the workshop
+  // The hangar and the shop on one screen: the mech on the left, parts on the right. Parts from the shop go in
+  // the cart when you fit them (drag them onto the mech, or press their price); you pay before you leave.
+
+  private drawWorkshop(A: Rect): void {
+    const c = this.career!;
+    const f = frameOf(c)!;
     const def = FRAMES[f.frame];
     const portrait = this.h.view.layout.portrait;
-    this.ui.panel(P, makerColor(def.maker));
-    // the hangar bay, and the mech in it as built
+    this.hoverHp = this.hoverNext;
+    this.hoverNext = null;
+    const lw = portrait ? A.w : 190;
+    const P1: Rect = { x: A.x, y: A.y, w: lw, h: 92 };
+    const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + def.hardpoints.length * 15 + (deckIssue(c) ? 8 : 0) };
+    const cart = cartOf(c);
+    const y3 = P2.y + P2.h + 4;
+    const P3: Rect = portrait ? { x: A.x, y: y3, w: lw, h: cart.length ? 52 + Math.min(4, cart.length) * 11 : 22 } : { x: A.x, y: y3, w: lw, h: A.y + A.h - y3 };
+    const R: Rect = portrait ? { x: A.x, y: P3.y + P3.h + 4, w: A.w, h: A.y + A.h - (P3.y + P3.h + 4) } : { x: A.x + lw + 6, y: A.y, w: A.w - lw - 6, h: A.h };
+    this.mechArea = portrait ? { x: A.x, y: A.y, w: A.w, h: P3.y + P3.h - A.y } : { x: A.x, y: A.y, w: lw, h: A.h };
+    this.drawMechPanel(P1, f);
+    this.drawHardpoints(P2, f);
+    this.drawReceipt(P3);
+    this.drawShop(R);
+  }
+
+  /** The mech as built in its bay. Marks one hardpoint, if given. */
+  private drawMech(bay: Rect, f: ReturnType<typeof frameOf> & object, mark: number | null): void {
+    const c = this.career!, ctx = this.ctx;
+    const def = FRAMES[f.frame];
     const pose = Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0";
     const spr = mechSprite(c.color, pose, this.lookOf(f));
-    const bay: Rect = portrait ? { x: P.x + 4, y: P.y + 4, w: 92, h: P.h - 8 } : { x: P.x + 4, y: P.y + 4, w: P.w - 8, h: Math.min(156, P.h - 120) };
     this.drawBay(bay);
     const box = spr.box;
-    const s = Math.max(1, Math.min(4, Math.floor((bay.w - 6) / box.w), Math.floor((bay.h - 10) / box.h)));
+    const s = Math.max(1, Math.min(3, Math.floor((bay.w - 6) / box.w), Math.floor((bay.h - 10) / box.h)));
     const dx = Math.round(bay.x + bay.w / 2 - (box.w * s) / 2) - box.x * s;
     const dy = bay.y + bay.h - 5 - (box.y + box.h) * s;
     ctx.drawImage(spr.n, dx, dy, spr.buf.w * s, spr.buf.h * s);
-    // the hardpoint under the pointer (or being fitted), marked on the mech
-    const mark = this.fitting ?? this.hoverHp;
     if (mark !== null && mark < def.hardpoints.length) {
-      const k = anchorKey(def.hardpoints, mark);
-      const a = anchorsFor(f.frame, PARAMS[pose])[k];
+      const a = anchorsFor(f.frame, PARAMS[pose])[anchorKey(def.hardpoints, mark)];
       if (a && Math.floor(this.h.time() * 4) % 2 === 0) {
         const mx = dx + a[0] * s, my = dy + a[1] * s;
         ctx.strokeStyle = C.gold;
@@ -711,65 +1016,65 @@ export class CareerUI {
         ctx.fillRect(mx, my, 2, 2);
       }
     }
-    let x = portrait ? bay.x + bay.w + 6 : P.x + 8;
-    let y = portrait ? P.y + 6 : bay.y + bay.h + 4;
-    drawText(ctx, f.name, x, y, "#ffffff");
+  }
+
+  private drawMechPanel(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    const def = FRAMES[f.frame];
+    const p = this.h.view.pointer;
+    this.ui.panel(P, makerColor(def.maker));
+    const bay: Rect = { x: P.x + 4, y: P.y + 4, w: 74, h: P.h - 8 };
+    const live = this.drag?.live ? this.drag : null;
+    this.drops.push({ r: bay, slot: "mech" });
+    const over = live && inRect(bay, p.x, p.y);
+    const mark = over ? this.freeSlot(f, MODULES[live!.id], 1, true) : this.fitting ?? this.hoverHp;
+    this.drawMech(bay, f, mark);
+    if (live) {
+      ctx.strokeStyle = over ? (mark !== null && this.dropVerdict(f, live, mark) === "ok" ? "#5bff8a" : C.hazard) : C.edgeLit;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bay.x + 0.5, bay.y + 0.5, bay.w - 1, bay.h - 1);
+      if (over) {
+        const v = mark === null ? "no" : this.dropVerdict(f, live!, mark);
+        drawText(ctx, v === "ok" ? "DROP TO FIT" : v === "energy" ? "NO ENERGY" : "NO SLOT", bay.x + bay.w / 2, bay.y + 4, v === "ok" ? "#5bff8a" : C.hazard, { font: "mini", align: "center" });
+      }
+    } else this.hint(bay, () => frameTip(f.frame, { owned: true }));
+    const x = bay.x + bay.w + 6, tw = P.x + P.w - 6 - x;
+    let y = P.y + 6;
+    drawText(ctx, clip(f.name, tw, "big"), x, y, "#ffffff");
     y += 10;
-    drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
-    drawLogo(ctx, def.maker, x + measure(`${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, "mini") + 4, y - 1);
+    const fn = `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`;
+    drawText(ctx, fn, x, y, C.dim, { font: "mini" });
+    drawLogo(ctx, def.maker, x + measure(fn, "mini") + 4, y - 1);
     y += 9;
     const l = loadoutOf(c, f.uid);
-    const full = kitStructure(kitOf({ ...l, damaged: 0 }));
-    const hp = kitStructure(kitOf(l), l.damaged ?? 0);
     drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
-    this.pips(x + 42, y + 1, hp, full, f.bills ? C.hazard : "#5bff8a");
+    this.pips(x + 40, y + 1, kitStructure(kitOf(l), l.damaged ?? 0), kitStructure(kitOf({ ...l, damaged: 0 })), f.bills ? C.hazard : "#5bff8a");
     y += 8;
     drawText(ctx, "ENERGY", x, y, C.faint, { font: "mini" });
-    bolts(ctx, x + 42, y - 1, energyUsed(c, f), energyOf(f));
+    bolts(ctx, x + 40, y - 1, energyUsed(c, f), energyOf(f));
     y += 9;
-    const tw = portrait ? P.x + P.w - x - 6 : P.w - 16;
-    for (const line of wrap(`${def.traitName}: ${def.traitText}`, tw, "mini").slice(0, 2)) {
-      drawText(ctx, line, x, y, "#e8b8ff", { font: "mini" });
-      y += 7;
-    }
-    if (f.bills) {
-      drawText(ctx, `DAMAGED: ${f.owed} CR OWED`, x, y, C.hazard, { font: "mini" });
-      y += 8;
-    }
-    // buttons
-    const bw = portrait ? 74 : P.w - 16;
-    let by = portrait ? P.y + P.h - 16 : P.y + P.h - 18;
-    const bx = portrait ? P.x + P.w - bw - 6 : P.x + 8;
-    const step = portrait ? 0 : -17;
+    if (f.bills) drawText(ctx, `DAMAGED: ${f.owed} CR OWED`, x, y, C.hazard, { font: "mini" });
+    else drawText(ctx, clip(def.traitName.toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
+    // the frame's own buttons, two to a row, from the bottom
+    const btns: [string, { color?: string; disabled?: boolean }, () => void][] = [];
     const cost = frameUpgradeCost(f);
-    const place = (label: string, o: { color?: string; disabled?: boolean } = {}): boolean => {
-      const r = portrait ? { x: bx - (stack++) * (bw + 4), y: by, w: bw, h: 13 } : { x: bx, y: by, w: bw, h: 13 };
-      by += step;
-      return this.ui.button(r, label, { font: "mini", ...o });
-    };
-    let stack = 0;
-    if (cost !== null && place(`${MK_NAMES[f.mk + 1]}: ${cost} CR`, { color: "#33c4ff", disabled: c.credits < cost })) this.act(() => upgradeFrame(c, f.uid));
-    if (f.owed && place(`REPAIR: ${f.owed} CR`, { color: C.hazard, disabled: c.credits < f.owed })) this.act(() => repair(c, f.uid));
-    if (place("RENAME")) this.h.editText({ x: P.x + 4, y: P.y + 4, w: Math.min(P.w - 8, 140), h: 14 }, f.name, 14, (v) => this.act(() => renameFrame(c, f.uid, v.toUpperCase())));
+    if (cost !== null) btns.push([`${MK_NAMES[f.mk + 1]} ${cost}`, { color: ENERGY, disabled: c.credits < cost }, () => this.act(() => upgradeFrame(c, f.uid))]);
+    if (f.owed) btns.push([`REPAIR ${f.owed}`, { color: C.hazard, disabled: c.credits < f.owed }, () => this.act(() => repair(c, f.uid))]);
+    btns.push(["RENAME", {}, () => this.h.editText({ x: P.x + 4, y: P.y + 4, w: Math.min(P.w - 8, 140), h: 14 }, f.name, 14, (v) => this.act(() => renameFrame(c, f.uid, v.toUpperCase())))]);
     if (c.frames.length > 1) {
       const i = c.frames.indexOf(f);
-      if (place(`FRAME ${i + 1}/${c.frames.length} >`, { color: C.gold })) {
+      btns.push([`FRAME ${i + 1}/${c.frames.length} >`, { color: C.gold }, () => {
         setActive(c, c.frames[(i + 1) % c.frames.length].uid);
         this.fitting = null;
         this.persist();
-      }
+      }]);
     }
-  }
-
-  /** A frame as it will fight: its parts, and soot while repair bills are unpaid. */
-  private lookOf(f: ReturnType<typeof frameOf> & object): Look {
-    const c = this.career!;
-    const hps = FRAMES[f.frame].hardpoints;
-    const fits = f.slots.flatMap((u, i) => {
-      const m = moduleOf(c, u);
-      return m ? [{ hp: hps[i], id: m.id, mk: m.mk }] : [];
+    const bw = Math.floor((tw - 3) / 2);
+    const rows = Math.ceil(btns.length / 2);
+    btns.forEach(([label, o, fn], i) => {
+      const r = { x: x + (i % 2) * (bw + 3), y: P.y + P.h - 4 - (rows - Math.floor(i / 2)) * 14, w: bw, h: 12 };
+      if (this.ui.button(r, label, { font: "mini", ...o })) fn();
     });
-    return { frame: f.frame, fits, scorch: Math.min(2, f.bills) };
   }
 
   /** A hangar bay: back wall with gantry posts, a light from above, a striped floor edge. */
@@ -785,7 +1090,7 @@ export class CareerUI {
     ctx.globalAlpha = 0.07;
     ctx.fillStyle = "#fff2c0";
     for (let j = 0; j < r.h - 8; j++) {
-      const w = 10 + j * 0.8;
+      const w = Math.min(r.w, 10 + j * 0.8);
       ctx.fillRect(Math.round(r.x + r.w / 2 - w / 2), r.y + j, Math.round(w), 1);
     }
     ctx.globalAlpha = 1;
@@ -802,48 +1107,275 @@ export class CareerUI {
     }
   }
 
+  /** A frame as it will fight: its parts, and soot while repair bills are unpaid. */
+  private lookOf(f: ReturnType<typeof frameOf> & object): Look {
+    const c = this.career!;
+    const hps = FRAMES[f.frame].hardpoints;
+    const fits = f.slots.flatMap((u, i) => {
+      const m = moduleOf(c, u);
+      return m ? [{ hp: hps[i], id: m.id, mk: m.mk }] : [];
+    });
+    return { frame: f.frame, fits, scorch: Math.min(2, f.bills) };
+  }
+
   private drawHardpoints(P: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
     const def = FRAMES[f.frame];
+    const p = this.h.view.pointer;
+    const live = this.drag?.live ? this.drag : null;
     this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
-    // energy: used of the frame's budget, as bolts
     const used = energyUsed(c, f), cap = energyOf(f);
-    const ew = bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
+    bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
     drawText(ctx, `${used}/${cap}`, P.x + P.w - 6, P.y + 5, used > cap ? C.hazard : ENERGY, { font: "mini", align: "right" });
-    void ew;
     let y = P.y + 16;
-    const rh = 16;
     def.hardpoints.forEach((hpType, i) => {
-      const r = { x: P.x + 4, y, w: P.w - 8, h: rh - 2 };
+      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
+      this.drops.push({ r, slot: i });
       const m = moduleOf(c, f.slots[i]);
       const md = m && MODULES[m.id];
-      if (this.row(r, this.fitting === i, md ? makerColor(md.maker) : undefined)) this.fitting = this.fitting === i ? null : i;
+      if (this.row(r, this.fitting === i, md ? makerColor(md.maker) : undefined)) {
+        this.fitting = this.fitting === i ? null : i;
+        this.shopFor = null;
+      }
       if (this.ui.hover(r)) this.hoverNext = i;
-      tag(ctx, r.x + 5, r.y + 3, SLOT_LABEL[hpType], C.faint);
-      const nx = r.x + 48;
+      if (m) this.dragStart(r, { kind: "fitted", id: m.id, uid: m.uid });
+      const verdict = live ? this.dropVerdict(f, live, i) : null;
+      if (live) {
+        const ok = verdict === "ok";
+        const over = inRect(r, p.x, p.y);
+        ctx.strokeStyle = ok ? (over ? "#5bff8a" : "#2f7a4a") : verdict === "energy" ? (over ? C.hazard : "#5a2a2a") : "#3a2633";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      }
+      tag(ctx, r.x + 5, r.y + 2, SLOT_LABEL[hpType], C.faint);
+      const nx = r.x + 42;
       if (md && m) {
-        roleIcon(ctx, nx, r.y + 3, moduleRole(m.id));
-        drawText(ctx, md.name.toUpperCase(), nx + 12, r.y + 5, "#ffffff", { font: "mini" });
+        roleIcon(ctx, nx, r.y + 2, moduleRole(m.id));
         const e = moduleEnergy(md, m.mk);
-        bolts(ctx, r.x + r.w - 4 - e * 5, r.y + 5, e);
-        if (m.mk >= 2) tag(ctx, r.x + r.w - 10 - e * 5 - 22, r.y + 3, "MK II", ENERGY, true);
-        this.hint(r, () => moduleTip(m.id, m.mk));
-      } else drawText(ctx, "EMPTY: CLICK TO FIT", nx, r.y + 5, C.faint, { font: "mini" });
-      y += rh;
+        let right = r.x + r.w - 4 - e * 5;
+        bolts(ctx, right, r.y + 4, e);
+        if (m.unpaid !== undefined) right -= tag(ctx, right - 26, r.y + 2, "CART", C.gold, true) + 4;
+        else if (m.mk >= 2) right -= tag(ctx, right - 26, r.y + 2, "MK II", ENERGY, true) + 4;
+        drawText(ctx, clip(md.name.toUpperCase(), right - nx - 16), nx + 12, r.y + 4, "#ffffff", { font: "mini" });
+        if (!live) this.hint(r, () => moduleTip(m.id, m.mk, { price: m.unpaid }));
+        if (verdict === "energy" && inRect(r, p.x, p.y)) drawText(ctx, "NO ENERGY", r.x + r.w - 4, r.y + 4, C.hazard, { font: "mini", align: "right" });
+      } else if (verdict === "ok") drawText(ctx, "DROP HERE", nx, r.y + 4, "#5bff8a", { font: "mini" });
+      else if (verdict === "energy") drawText(ctx, "NOT ENOUGH ENERGY", nx, r.y + 4, C.hazard, { font: "mini" });
+      else drawText(ctx, "EMPTY", nx, r.y + 4, C.faint, { font: "mini" });
+      y += 15;
     });
     const why = deckIssue(c);
-    if (why) for (const l of wrap(why.toUpperCase(), P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.hazard, { font: "mini" }), (y += 7));
-    else if (this.fitting === null) drawText(ctx, "CLICK A HARDPOINT TO FIT A PART.", P.x + 6, y + 2, C.faint, { font: "mini" });
+    if (why) drawText(ctx, clip(why.toUpperCase(), P.w - 12), P.x + 6, y + 1, C.hazard, { font: "mini" });
   }
+
+  /** The cart: what you'd buy, and the button that buys it. */
+  private drawReceipt(P: Rect): void {
+    const c = this.career!, ctx = this.ctx;
+    const p = this.h.view.pointer;
+    const cart = cartOf(c);
+    const live = this.drag?.live && this.drag.kind === "shop";
+    this.ui.panel(P, cart.length ? C.gold : undefined, "#100e1e");
+    if (live) {
+      this.drops.push({ r: P, slot: "cart" });
+      if (inRect(P, p.x, p.y)) {
+        ctx.strokeStyle = C.gold;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(P.x + 0.5, P.y + 0.5, P.w - 1, P.h - 1);
+      }
+    }
+    if (!cart.length) {
+      let y = P.y + 5;
+      const text = live ? "DROP HERE TO BUY IT AS A SPARE." : "DRAG A PART ONTO YOUR MECH OR A HARDPOINT TO TRY IT ON. YOU PAY BEFORE YOU LEAVE.";
+      for (const l of wrap(text, P.w - 12, "mini")) {
+        if (y > P.y + P.h - 8) break;
+        drawText(ctx, l, P.x + 6, y, live ? C.gold : C.faint, { font: "mini" });
+        y += 7;
+      }
+      return;
+    }
+    drawText(ctx, `RECEIPT (${cart.length})`, P.x + 6, P.y + 5, C.gold, { font: "mini" });
+    if (this.ui.button({ x: P.x + P.w - 52, y: P.y + 3, w: 48, h: 10 }, "CANCEL ALL", { font: "mini", color: C.hazard })) {
+      cancelCart(c);
+      this.persist();
+      this.toast("parts handed back");
+      return;
+    }
+    const foot = 34;
+    const top = P.y + 17;
+    this.list("cart", { x: P.x + 5, y: top, w: P.w - 10, h: P.y + P.h - foot - top }, cart, 11, (m, r) => this.receiptLine(r, m, true));
+    const total = cartTotal(c), short = total - c.credits;
+    const y = P.y + P.h - foot + 1;
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(P.x + 6, y, P.w - 12, 1);
+    drawText(ctx, "TOTAL", P.x + 6, y + 4, "#ffffff", { font: "mini" });
+    if (short > 0) drawText(ctx, `${short} CR SHORT`, P.x + P.w / 2, y + 4, C.hazard, { font: "mini", align: "center" });
+    drawText(ctx, `${total} CR`, P.x + P.w - 6, y + 4, C.gold, { font: "mini", align: "right" });
+    if (this.ui.button({ x: P.x + 4, y: P.y + P.h - 20, w: P.w - 8, h: 16 }, "COMPLETE PURCHASE", { color: C.gold, selected: short <= 0, disabled: short > 0 })) this.pay();
+  }
+
+  /** One line of the receipt: the part, where it's fitted, its price, and (in the cart) a button to drop it. */
+  private receiptLine(r: Rect, m: OwnedModule, remove: boolean): void {
+    const c = this.career!, ctx = this.ctx;
+    const md = MODULES[m.id];
+    const f = fittedIn(c, m.uid);
+    const where = f ? SLOT_LABEL[FRAMES[f.frame].hardpoints[f.slots.indexOf(m.uid)]] : "SPARE";
+    const end = r.x + r.w - (remove ? 13 : 0);
+    roleIcon(ctx, r.x, r.y, moduleRole(m.id));
+    drawText(ctx, `${m.unpaid} CR`, end, r.y + 2, C.gold, { font: "mini", align: "right" });
+    const wx = end - 30;
+    drawText(ctx, where, wx, r.y + 2, f ? C.dim : C.faint, { font: "mini", align: "right" });
+    drawText(ctx, clip(md.name.toUpperCase(), wx - measure(where, "mini") - 4 - (r.x + 12)), r.x + 12, r.y + 2, "#ffffff", { font: "mini" });
+    if (remove) {
+      if (this.ui.button({ x: r.x + r.w - 10, y: r.y, w: 10, h: 9 }, "X", { font: "mini", color: C.hazard })) this.act(() => dropFromCart(c, m.uid));
+      this.hint({ x: r.x, y: r.y, w: r.w - 12, h: r.h }, () => moduleTip(m.id, 1, { price: m.unpaid }));
+    }
+  }
+
+  private pay(): boolean {
+    const c = this.career!;
+    const total = cartTotal(c);
+    if (!this.act(() => checkout(c))) return false;
+    sfx.click();
+    this.toast(`paid ${total} cr: the parts are yours`);
+    return true;
+  }
+
+  // ------------------------------------------------------------------------------------------ dragging parts
+
+  /** A press on r may become a drag once the pointer moves. */
+  private dragStart(r: Rect, d: { kind: Drag["kind"]; id: string; uid?: number }): void {
+    const p = this.h.view.pointer;
+    if (p.pressed && !this.ui.muted && inRect(r, p.x, p.y)) this.drag = { ...d, sx: p.x, sy: p.y, live: false };
+  }
+
+  /** What's being dragged, under the pointer. */
+  private drawGhost(): void {
+    const d = this.drag!, ctx = this.ctx, p = this.h.view.pointer;
+    const md = MODULES[d.id];
+    const price = d.kind === "shop" ? shopModules(this.career!).find((i) => i.id === d.id)?.price : undefined;
+    const label = md.name.toUpperCase();
+    const w = measure(label, "mini") + 20 + (price !== undefined ? measure(`${price} CR`, "mini") + 6 : 0);
+    const r = { x: Math.min(this.h.view.layout.W - w - 2, p.x + 8), y: p.y + 6, w, h: 13 };
+    this.ui.panel(r, makerColor(md.maker), "#231e3e");
+    roleIcon(ctx, r.x + 4, r.y + 2, moduleRole(d.id));
+    drawText(ctx, label, r.x + 15, r.y + 4, "#ffffff", { font: "mini" });
+    if (price !== undefined) drawText(ctx, `${price} CR`, r.x + r.w - 4, r.y + 4, C.gold, { font: "mini", align: "right" });
+  }
+
+  /** The drag ended: fit the part where it was dropped. */
+  private finishDrag(): void {
+    const d = this.drag!, p = this.h.view.pointer, c = this.career!;
+    const f = frameOf(c)!;
+    const t = this.drops.find((x) => inRect(x.r, p.x, p.y));
+    if (d.kind === "shop") {
+      if (t) this.addToCart(d.id, t.slot);
+      return;
+    }
+    if (!t || t.slot === "cart") {
+      // a fitted part dragged off the mech comes out
+      if (d.kind === "fitted" && !(this.mechArea && inRect(this.mechArea, p.x, p.y))) {
+        const at = f.slots.indexOf(d.uid!);
+        if (at >= 0 && this.act(() => equip(c, f.uid, at, null))) sfx.click();
+      }
+      return;
+    }
+    if (typeof t.slot === "number" && f.slots[t.slot] === d.uid) return;
+    this.fitPart(d.uid!, t.slot);
+  }
+
+  /** Would the dragged part go in this slot? */
+  private dropVerdict(f: ReturnType<typeof frameOf> & object, d: Drag, slot: number): "ok" | "energy" | "no" {
+    const c = this.career!;
+    const md = MODULES[d.id];
+    if (!fits(md, FRAMES[f.frame].hardpoints[slot])) return "no";
+    if (d.uid !== undefined && f.slots[slot] === d.uid) return "ok";
+    const mine = d.uid !== undefined ? moduleOf(c, d.uid) : undefined;
+    const e = moduleEnergy(md, mine?.mk ?? 1);
+    const there = moduleOf(c, f.slots[slot]);
+    const already = d.uid !== undefined && f.slots.includes(d.uid);
+    const used = energyUsed(c, f) - (there ? moduleEnergy(MODULES[there.id], there.mk) : 0) + (already ? 0 : e);
+    return used > energyOf(f) ? "energy" : "ok";
+  }
+
+  /** The slot a part would go in: a free one with the energy for it, or (to replace) any it fits. */
+  private freeSlot(f: ReturnType<typeof frameOf> & object, md: (typeof MODULES)[string], mk: number, replace: boolean): number | null {
+    const c = this.career!;
+    const hps = FRAMES[f.frame].hardpoints;
+    const free = energyOf(f) - energyUsed(c, f);
+    const e = moduleEnergy(md, mk);
+    const twin = (i: number) => f.slots.some((u, j) => j !== i && moduleOf(c, u)?.id === md.id);
+    const i = hps.findIndex((h, k) => fits(md, h) && f.slots[k] === null && e <= free && !twin(k));
+    if (i >= 0 || !replace) return i >= 0 ? i : null;
+    const j = hps.findIndex((h, k) => fits(md, h) && f.slots[k] === null);
+    if (j >= 0) return j;
+    const k = hps.findIndex((h) => fits(md, h));
+    return k >= 0 ? k : null;
+  }
+
+  private fail(why: string): void {
+    this.toast(why);
+    sfx.clank();
+  }
+
+  /**
+   * Put a shop part in the cart. Dropped on a hardpoint (or the mech) it is fitted there, or not taken at all;
+   * from its price button it goes in a free slot if there is one, else it waits in the cart as a spare.
+   */
+  private addToCart(id: string, target: number | "mech" | "cart" | null = null): void {
+    const c = this.career!, f = frameOf(c)!;
+    const hps = FRAMES[f.frame].hardpoints, md = MODULES[id];
+    let slot: number | null = null;
+    let explicit = target === "mech" || typeof target === "number";
+    if (typeof target === "number") {
+      if (!fits(md, hps[target])) return this.fail(`${md.name} doesn't fit the ${SLOT_LABEL[hps[target]]} slot`);
+      slot = target;
+    } else if (target === "mech") {
+      slot = this.freeSlot(f, md, 1, true);
+      if (slot === null) return this.fail(`this frame has no ${SLOT_NAMES[md.slot]} slot`);
+    } else if (target === null) {
+      if (this.shopFor !== null && fits(md, hps[this.shopFor])) {
+        slot = this.shopFor;
+        explicit = true;
+      } else slot = this.freeSlot(f, md, 1, false);
+    }
+    const uid = tryModule(c, id);
+    if (typeof uid === "string") return this.fail(uid);
+    let why = "";
+    if (slot !== null) {
+      const err = equip(c, f.uid, slot, uid);
+      if (err && explicit) {
+        dropFromCart(c, uid);
+        return this.fail(err);
+      }
+      if (err) why = err;
+    } else if (target === null) why = hps.some((h) => fits(md, h)) ? `no free ${SLOT_NAMES[md.slot]} slot` : `no ${SLOT_NAMES[md.slot]} slot on this frame`;
+    this.persist();
+    sfx.click();
+    if (slot !== null && !why) this.toast(`${md.name} fitted: pay before you leave`);
+    else this.toast(`${md.name} in the cart as a spare${why ? `: ${why}` : ""}`);
+  }
+
+  /** Fit a part you have (paid or in the cart). */
+  private fitPart(uid: number, target: number | "mech"): void {
+    const c = this.career!, f = frameOf(c)!;
+    const m = moduleOf(c, uid);
+    if (!m) return;
+    const md = MODULES[m.id];
+    const slot = typeof target === "number" ? target : this.freeSlot(f, md, m.mk, true);
+    if (slot === null) return this.fail(`this frame has no ${SLOT_NAMES[md.slot]} slot`);
+    if (this.act(() => equip(c, f.uid, slot, uid))) sfx.click();
+  }
+
+  // ------------------------------------------------------------------------------------------ parts, deck and frames
 
   private drawPicker(P: Rect, f: ReturnType<typeof frameOf> & object, slot: number): void {
     const c = this.career!, ctx = this.ctx;
     const hp = FRAMES[f.frame].hardpoints[slot];
     const type = hardpointType(hp);
-    this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, `FIT ${SLOT_LABEL[hp]}`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
-    const free = energyOf(f) - energyUsed(c, f) + (moduleOf(c, f.slots[slot]) ? moduleEnergy(MODULES[moduleOf(c, f.slots[slot])!.id], moduleOf(c, f.slots[slot])!.mk) : 0);
+    const now = moduleOf(c, f.slots[slot]);
+    const free = energyOf(f) - energyUsed(c, f) + (now ? moduleEnergy(MODULES[now.id], now.mk) : 0);
     drawText(ctx, `${free} ENERGY FREE`, P.x + P.w - 50, P.y + 5, ENERGY, { font: "mini", align: "right" });
     if (this.ui.button({ x: P.x + P.w - 44, y: P.y + 3, w: 40, h: 11 }, "DONE", { font: "mini" })) {
       this.fitting = null;
@@ -856,18 +1388,20 @@ export class CareerUI {
       drawText(ctx, "TAKE IT OUT", r.x + 6, r.y + 5, C.hazard, { font: "mini" });
       y += 16;
     }
-    const parts = c.modules.filter((m) => MODULES[m.id].slot === type && m.uid !== f.slots[slot]);
-    if (!parts.length) {
-      for (const l of wrap(`NO ${type.toUpperCase()} PARTS IN STORAGE.`, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.faint, { font: "mini" }), (y += 7));
-      if (this.ui.button({ x: P.x + 6, y: y + 4, w: 120, h: 13 }, `SHOP ${type.toUpperCase()} PARTS`, { font: "mini", color: C.gold })) {
-        this.tab = "shop";
-        this.shelf = "all";
-        this.slotFilter = type;
-        this.fitting = null;
-      }
+    const shopR = { x: P.x + 4, y: P.y + P.h - 18, w: P.w - 8, h: 14 };
+    if (this.ui.button(shopR, `SHOP FOR ${SLOT_LABEL[hp]} PARTS`, { font: "mini", color: C.gold, selected: true })) {
+      this.fitting = null;
+      this.shopFor = slot;
+      this.shelf = "all";
+      this.slotFilter = type;
       return;
     }
-    this.list(`fit${slot}`, { x: P.x + 4, y, w: P.w - 8, h: P.y + P.h - 4 - y }, parts, 16, (m, r) => {
+    const parts = c.modules.filter((m) => MODULES[m.id].slot === type && m.uid !== f.slots[slot]);
+    if (!parts.length) {
+      for (const l of wrap(`YOU HAVE NO SPARE ${type.toUpperCase()} PARTS.`, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y + 2, C.faint, { font: "mini" }), (y += 7));
+      return;
+    }
+    this.list(`fit${slot}`, { x: P.x + 4, y, w: P.w - 8, h: shopR.y - 4 - y }, parts, 16, (m, r) => {
       const md = MODULES[m.id];
       const where = fittedIn(c, m.uid);
       const e = moduleEnergy(md, m.mk);
@@ -877,19 +1411,19 @@ export class CareerUI {
       roleIcon(ctx, r.x + 5, r.y + 3, moduleRole(m.id));
       drawText(ctx, `${md.name.toUpperCase()}${m.mk >= 2 ? " MK II" : ""}`, r.x + 17, r.y + 5, e > free ? C.dim : "#ffffff", { font: "mini" });
       bolts(ctx, r.x + r.w - 4 - e * 5, r.y + 5, e, e, e > free ? C.hazard : ENERGY);
-      if (where) drawText(ctx, `ON ${where.name.slice(0, 10)}`, r.x + r.w - 10 - e * 5, r.y + 5, C.gold, { font: "mini", align: "right" });
-      this.hint(r, () => moduleTip(m.id, m.mk));
+      const note = m.unpaid !== undefined ? "IN CART" : where ? `ON ${where.name.slice(0, 10)}` : "";
+      if (note) drawText(ctx, note, r.x + r.w - 10 - e * 5, r.y + 5, C.gold, { font: "mini", align: "right" });
+      this.hint(r, () => moduleTip(m.id, m.mk, { price: m.unpaid }));
     });
   }
 
   private drawDeck(P: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
-    this.ui.panel(P, undefined, "#100e1e");
     const kit = kitOf(loadoutOf(c, f.uid));
     const allowed = [...allowedFor(c, f.uid)].sort((a, b) => (CARDS[a].maker === "basic" ? 0 : 1) - (CARDS[b].maker === "basic" ? 0 : 1) || a.localeCompare(b));
     const why = deckIssue(c, f.uid);
     drawText(ctx, `DECK ${f.deck.length}/${MAX_DECK}`, P.x + 6, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
-    drawText(ctx, why ? why.toUpperCase() : "8-20 CARDS, UP TO 3 OF EACH", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
+    drawText(ctx, why ? clip(why.toUpperCase(), P.w - 60) : "8-20 CARDS, UP TO 3 OF EACH", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
     const rh = 15;
     const top = P.y + 16;
     const foot = allowed.length <= 4 ? 12 : 0;
@@ -906,49 +1440,56 @@ export class CareerUI {
       if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 4 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
       if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 4 }, "+", { font: "mini", disabled: n >= MAX_COPIES || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
     });
-    if (foot) drawText(ctx, "FIT MODULES TO UNLOCK THEIR CARDS.", P.x + 6, P.y + P.h - 12, C.faint, { font: "mini" });
+    if (foot) drawText(ctx, "FIT PARTS TO UNLOCK THEIR CARDS.", P.x + 6, P.y + P.h - 12, C.faint, { font: "mini" });
   }
 
-  // ------------------------------------------------------------------------------------------ shop
-
+  /** The right side of the workshop: the shop's shelves, your parts, your deck and frames. */
   private drawShop(A: Rect): void {
     const c = this.career!, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
+    const f = frameOf(c)!;
     const shop = shopModules(c);
     const avail = (pred: (id: string) => boolean) => shop.filter((i) => !i.locked && pred(i.id)).length;
-    type Shelf = { id: string; label: string; color: string; icon?: string; maker?: MakerId; count?: number };
+    type Shelf = { id: string; label: string; color: string; icon?: string; maker?: MakerId; count?: number | string };
     const byType: Shelf[] = [
       { id: "all", label: "ALL PARTS", color: C.gold, icon: "cards", count: avail(() => true) },
       ...ROLE_ORDER.map((r): Shelf => ({ id: r, label: ROLE_NAMES[r], color: ROLE_COLOR[r].light, icon: ROLE_ICON[r], count: avail((id) => moduleRole(id) === r) })),
     ];
     const byMaker: Shelf[] = MAKER_ORDER.map((m): Shelf => ({ id: m, label: MAKERS[m].short, color: makerColor(m), maker: m }));
     const yours: Shelf[] = [
-      { id: "parts", label: `YOUR PARTS (${c.modules.length})`, color: C.gold, icon: "plate" },
+      { id: "parts", label: "YOUR PARTS", color: C.gold, icon: "plate", count: c.modules.length },
+      { id: "deck", label: "DECK", color: C.gold, icon: "cards", count: deckIssue(c) ? "!" : f.deck.length },
       { id: "frames", label: "FRAMES", color: C.gold, icon: "step" },
     ];
+    const pick = (id: string) => {
+      this.shelf = id;
+      this.fitting = null;
+      this.shopFor = null;
+    };
     let main: Rect;
     if (portrait) {
       const all = [...byType, ...byMaker, ...yours];
-      const w = Math.floor(A.w / 5);
+      const w = Math.floor(A.w / 4);
       all.forEach((s, i) => {
-        const r = { x: A.x + (i % 5) * w, y: A.y + Math.floor(i / 5) * 15, w: w - 3, h: 13 };
-        if (this.ui.button(r, s.label.replace("YOUR PARTS", "MINE").slice(0, 9), { font: "mini", selected: this.shelf === s.id, color: s.color })) this.shelf = s.id;
+        const r = { x: A.x + (i % 4) * w, y: A.y + Math.floor(i / 4) * 15, w: w - 3, h: 13 };
+        if (this.ui.button(r, s.label.slice(0, 11), { font: "mini", selected: this.shelf === s.id && this.fitting === null, color: s.color })) pick(s.id);
       });
-      const rows = Math.ceil(all.length / 5);
+      const rows = Math.ceil(all.length / 4);
       main = { x: A.x, y: A.y + rows * 15 + 2, w: A.w, h: A.h - rows * 15 - 2 };
     } else {
-      const nw = 112;
+      const nw = 94;
       let y = A.y;
       const section = (title: string, list: Shelf[]) => {
         drawText(ctx, title, A.x + 2, y + 1, C.faint, { font: "mini" });
         y += 9;
         for (const s of list) {
           const r = { x: A.x, y, w: nw, h: 13 };
-          if (this.row(r, this.shelf === s.id, s.color)) this.shelf = s.id;
+          const on = this.shelf === s.id && this.fitting === null;
+          if (this.row(r, on, s.color)) pick(s.id);
           if (s.maker) drawLogo(ctx, s.maker, r.x + 5, r.y + 3);
           else if (s.icon) drawIcon(ctx, s.icon, r.x + 4, r.y + 2, s.color);
-          drawText(ctx, s.label, r.x + 16, r.y + 4, this.shelf === s.id ? "#ffffff" : C.text, { font: "mini" });
-          if (s.count !== undefined) drawText(ctx, String(s.count), r.x + r.w - 4, r.y + 4, C.faint, { font: "mini", align: "right" });
+          drawText(ctx, s.label, r.x + 16, r.y + 4, on ? "#ffffff" : C.text, { font: "mini" });
+          if (s.count !== undefined) drawText(ctx, String(s.count), r.x + r.w - 4, r.y + 4, s.count === "!" ? C.hazard : C.faint, { font: "mini", align: "right" });
           if (s.maker) {
             const st = standing(c, s.maker);
             if (st !== "walkin") drawText(ctx, STANDING_NAMES[st].slice(0, 4), r.x + r.w - 4, r.y + 4, C.gold, { font: "mini", align: "right" });
@@ -957,13 +1498,15 @@ export class CareerUI {
         }
         y += 4;
       };
-      section("BROWSE BY TYPE", byType);
+      section("SHOP BY TYPE", byType);
       section("BY MAKER", byMaker);
       section("YOURS", yours);
       main = { x: A.x + nw + 6, y: A.y, w: A.w - nw - 6, h: A.h };
     }
     this.ui.panel(main, undefined, "#100e1e");
-    if (this.shelf === "parts") this.drawOwned(main);
+    if (this.fitting !== null) this.drawPicker(main, f, this.fitting);
+    else if (this.shelf === "parts") this.drawOwned(main);
+    else if (this.shelf === "deck") this.drawDeck(main, f);
     else if (this.shelf === "frames") this.drawFrameShop(main);
     else this.drawModuleShop(main);
   }
@@ -974,6 +1517,7 @@ export class CareerUI {
     const shelf = this.shelf;
     const isRole = (ROLE_ORDER as string[]).includes(shelf);
     const maker = !isRole && shelf !== "all" ? (shelf as Exclude<MakerId, "basic">) : null;
+    const f = frameOf(c)!;
     // heading
     if (maker) {
       const mk = MAKERS[maker];
@@ -986,6 +1530,7 @@ export class CareerUI {
       roleIcon(ctx, P.x + 5, P.y + 3, role);
       drawText(ctx, `${ROLE_NAMES[role]} PARTS FROM EVERY MAKER`, P.x + 17, P.y + 5, ROLE_COLOR[role].light, { font: "mini" });
     } else drawText(ctx, "EVERY PART, FROM EVERY MAKER", P.x + 6, P.y + 5, C.gold, { font: "mini" });
+    if (this.shopFor !== null && !maker) drawText(ctx, `FOR YOUR ${SLOT_LABEL[FRAMES[f.frame].hardpoints[this.shopFor]]}`, P.x + P.w - 6, P.y + 5, "#5bff8a", { font: "mini", align: "right" });
     // slot filter
     const slots = ["any", "head", "chassis", "back", "arm", "legs", "generic"];
     let sx = P.x + 6;
@@ -995,7 +1540,10 @@ export class CareerUI {
     for (const s of slots) {
       const label = s === "any" ? "ALL" : s === "generic" ? "GENERIC" : SLOT_NAMES[s];
       const w = measure(label, "mini") + 8;
-      if (this.ui.button({ x: sx, y: sy, w, h: 11 }, label, { font: "mini", selected: this.slotFilter === s, color: "#c9c3e0" })) this.slotFilter = s;
+      if (this.ui.button({ x: sx, y: sy, w, h: 11 }, label, { font: "mini", selected: this.slotFilter === s, color: "#c9c3e0" })) {
+        this.slotFilter = s;
+        this.shopFor = null;
+      }
       sx += w + 3;
     }
     const roleRank = (id: string) => ROLE_ORDER.indexOf(moduleRole(id));
@@ -1013,11 +1561,14 @@ export class CareerUI {
       return;
     }
     const wide = P.w > 330;
+    const budget = c.credits - cartTotal(c);
     this.list(`shop:${shelf}:${this.slotFilter}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, 21, (it, r) => {
       const md = MODULES[it.id];
       const role = moduleRole(it.id);
-      const owned = c.modules.filter((m) => m.id === it.id).length;
+      const owned = c.modules.filter((m) => m.id === it.id && m.unpaid === undefined).length;
+      const inCart = c.modules.filter((m) => m.id === it.id && m.unpaid !== undefined).length;
       this.row(r, false, it.locked ? C.faint : makerColor(md.maker));
+      if (!it.locked) this.dragStart(r, { kind: "shop", id: it.id });
       this.hint(r, () => moduleTip(it.id, 1, { locked: it.locked, owned }));
       const lockedCol = (col: string) => (it.locked ? C.faint : col);
       roleIcon(ctx, r.x + 5, r.y + 5, role);
@@ -1025,7 +1576,7 @@ export class CareerUI {
       drawLogo(ctx, md.maker, r.x + 18, r.y + 10);
       drawText(ctx, MAKERS[md.maker].short, r.x + 28, r.y + 12, lockedCol(makerColor(md.maker)), { font: "mini" });
       // where it fits and what it draws
-      let cx = r.x + Math.floor(r.w * (wide ? 0.38 : 0.46));
+      let cx = r.x + Math.floor(r.w * (wide ? 0.38 : 0.5));
       cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], lockedCol("#c9c3e0")) + 4;
       cx += bolts(ctx, cx, r.y + 8, md.energy, md.energy, lockedCol(ENERGY)) + 8;
       // the cards it brings, with their cost
@@ -1036,12 +1587,13 @@ export class CareerUI {
           gem(ctx, cardAp(card, 1), cx + 10, r.y + 5);
           cx += 26;
         }
-      if (owned) drawText(ctx, `x${owned}`, r.x + r.w - 70, r.y + 8, C.gold, { font: "mini", align: "right" });
+      if (inCart) drawText(ctx, "IN CART", r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
+      else if (owned) drawText(ctx, `x${owned}`, r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
       const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
       if (it.locked) {
         drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
         drawText(ctx, STANDING_NAMES[md.standing], br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
-      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyModule(c, it.id));
+      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: it.price > budget ? C.hazard : C.gold })) this.addToCart(it.id);
     });
   }
 
@@ -1073,23 +1625,30 @@ export class CareerUI {
   private drawOwned(P: Rect): void {
     const c = this.career!, ctx = this.ctx;
     drawText(ctx, `YOUR PARTS (${c.modules.length})`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    drawText(ctx, "DRAG ONE ONTO YOUR MECH TO FIT IT", P.x + P.w - 6, P.y + 5, C.faint, { font: "mini", align: "right" });
     const top = P.y + 16;
     if (!c.modules.length) {
-      drawText(ctx, "NOTHING YET. BROWSE BY TYPE OR BY MAKER ON THE LEFT.", P.x + 6, top + 2, C.faint, { font: "mini" });
+      drawText(ctx, "NOTHING YET. SHOP BY TYPE OR BY MAKER ON THE LEFT.", P.x + 6, top + 2, C.faint, { font: "mini" });
       return;
     }
     this.list("owned", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, c.modules as OwnedModule[], 21, (m, r) => {
       const md = MODULES[m.id];
-      this.row(r, false, makerColor(md.maker));
-      this.hint(r, () => moduleTip(m.id, m.mk, { next: m.mk < 2 }));
+      const where = fittedIn(c, m.uid);
+      if (this.row(r, false, makerColor(md.maker)) && !where) this.fitPart(m.uid, "mech");
+      this.dragStart(r, { kind: where ? "fitted" : "part", id: m.id, uid: m.uid });
+      this.hint(r, () => moduleTip(m.id, m.mk, { next: m.mk < 2 && m.unpaid === undefined, price: m.unpaid }));
       roleIcon(ctx, r.x + 5, r.y + 5, moduleRole(m.id));
       drawText(ctx, md.name.toUpperCase(), r.x + 18, r.y + 3, "#ffffff", { font: "mini" });
       if (m.mk >= 2) tag(ctx, r.x + 22 + measure(md.name.toUpperCase(), "mini"), r.y + 1, "MK II", ENERGY, true);
-      const where = fittedIn(c, m.uid);
-      drawText(ctx, where ? `ON ${where.name}` : "IN STORAGE", r.x + 18, r.y + 12, where ? C.gold : C.faint, { font: "mini" });
+      const status = m.unpaid !== undefined ? `IN CART${where ? ", FITTED" : ""}` : where ? `ON ${where.name}` : "SPARE: CLICK TO FIT";
+      drawText(ctx, status, r.x + 18, r.y + 12, m.unpaid !== undefined || where ? C.gold : C.faint, { font: "mini" });
       let cx = r.x + Math.floor(r.w * 0.42);
       cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], "#c9c3e0") + 4;
       bolts(ctx, cx, r.y + 8, moduleEnergy(md, m.mk));
+      if (m.unpaid !== undefined) {
+        if (this.ui.button({ x: r.x + r.w - 60, y: r.y + 4, w: 56, h: 12 }, "REMOVE", { font: "mini", color: C.hazard })) this.act(() => dropFromCart(c, m.uid));
+        return;
+      }
       const sell = sellPrice(m);
       const key = `sell${m.uid}`;
       if (this.ui.button({ x: r.x + r.w - 60, y: r.y + 4, w: 56, h: 12 }, this.confirm === key ? "SURE?" : `SELL ${sell}`, { font: "mini", color: C.hazard }))
@@ -1376,9 +1935,9 @@ export class CareerUI {
         y += 17;
       }
     }
-    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, "BACK TO THE HANGAR", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
+    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, "BACK TO THE HUB", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
       this.page = "hub";
-      this.tab = r.promoted ? "fights" : "hangar";
+      this.tab = "home";
       this.rewards = null;
     }
   }

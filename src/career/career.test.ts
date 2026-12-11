@@ -32,6 +32,12 @@ import {
   exportCode,
   importCode,
   migrate,
+  tryModule,
+  dropFromCart,
+  checkout,
+  cancelCart,
+  cartOf,
+  cartTotal,
   LEAGUES,
   BOARD_SIZE,
   type Career,
@@ -66,6 +72,64 @@ describe("a new career", () => {
     c.fame = LEAGUES.undercard.mark;
     refreshBoard(c);
     expect(c.board[0].kind).toBe("title");
+  });
+});
+
+describe("the cart", () => {
+  it("fits a part before paying, then pays for it", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    const credits = c.credits;
+    const uid = tryModule(c, "tusk") as number;
+    expect(typeof uid).toBe("number");
+    const f = frameOf(c)!;
+    expect(equip(c, f.uid, 0, uid)).toBeNull();
+    expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
+    expect(c.credits).toBe(credits);
+    expect(cartTotal(c)).toBe(150);
+    expect(fightProblem(c, c.board[0].id)).toMatch(/cart/);
+    expect(upgradeModule(c, uid)).toMatch(/pay/);
+    expect(checkout(c)).toBeNull();
+    expect(c.credits).toBe(credits - 150);
+    expect(cartOf(c)).toEqual([]);
+    expect(c.rep.brannock).toBe(20);
+    expect(f.slots[0]).toBe(uid);
+    expect(c.cartRestore).toBeUndefined();
+  });
+  it("refuses to pay with too few credits", () => {
+    const c = newCareer(1, "T", 0, 3);
+    c.credits = 100;
+    tryModule(c, "tusk");
+    expect(checkout(c)).toMatch(/short/);
+    expect(cartOf(c).length).toBe(1);
+  });
+  it("cancelling takes the parts away and puts the old fit and deck back", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    buyModule(c, "tusk");
+    const old = c.modules.at(-1)!.uid;
+    const f = frameOf(c)!;
+    equip(c, f.uid, 0, old);
+    setCopies(c, f.uid, "ram", 2);
+    const deck = [...f.deck];
+    const credits = c.credits;
+    const uid = tryModule(c, "visor") as number; // another head part replaces the ram
+    expect(equip(c, f.uid, 0, uid)).toBeNull();
+    expect(f.deck).not.toContain("ram");
+    const spare = tryModule(c, "jaws") as number;
+    expect(dropFromCart(c, spare)).toBeNull();
+    cancelCart(c);
+    expect(c.modules.some((m) => m.uid === uid)).toBe(false);
+    expect(f.slots[0]).toBe(old);
+    expect([...f.deck].sort()).toEqual([...deck].sort());
+    expect(c.credits).toBe(credits);
+  });
+  it("a cart left in a save is handed back when it loads", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    const uid = tryModule(c, "tusk") as number;
+    equip(c, frameOf(c)!.uid, 0, uid);
+    const back = load(serialize(c));
+    expect(back.modules.some((m) => m.uid === uid)).toBe(false);
+    expect(frameOf(back)!.slots[0]).toBeNull();
+    expect(deckIssue(back)).toBeNull();
   });
 });
 
