@@ -35,7 +35,7 @@ from any existing tabletop game are used.
 | --- | --- | --- |
 | DASH | 1–2 plates in a straight line | as designed |
 | SWIPE | 3 plates in front, 1 damage, shove 1 | the shove makes ring-outs a real plan |
-| MISSILE | 1 plate at range 1–2, 2 damage, **once per round** | unlimited missiles dominated simulations |
+| MISSILE | 1 plate at range 1–2, 2 damage | the once-per-round limit went when decks arrived: a hand of 4 now limits it |
 | BRACE | **new**: −1 damage from each hit and immune to shoves for that slot | a counter to edge shoving and missile spam |
 
 An empty slot is IDLE. Simulation with veteran AIs (20 matches, 4 pilots): about 5.4 rounds per match, and

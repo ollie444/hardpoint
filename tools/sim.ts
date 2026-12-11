@@ -17,7 +17,7 @@ let draws = 0, aiMs = 0, aiCalls = 0;
 for (let g = 0; g < matches; g++) {
   const ids = Array.from({ length: pilots }, (_, i) => `p${i}`);
   const persona = Object.fromEntries(ids.map((id, i) => [id, PERSONALITIES[(i + g) % PERSONALITIES.length]]));
-  let s: MatchState = newMatch(ids);
+  let s: MatchState = newMatch(ids, 1000 + g);
   while (!s.over && s.round < 20) {
     const plans: Record<string, Plan> = {};
     for (const m of s.mechs)

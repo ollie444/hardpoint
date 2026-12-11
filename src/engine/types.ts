@@ -1,4 +1,5 @@
 import type { Hex } from "./hex";
+import type { Deck } from "./cards";
 
 export type MoveId = "dash" | "swipe" | "missile" | "brace" | "idle";
 
@@ -19,6 +20,8 @@ export interface Mech {
   alive: boolean;
   /** Direction index the mech last faced; purely cosmetic. */
   facing: number;
+  /** The pilot's cards. Absent means no deck limit: used for hypothetical rivals whose hands are unknown. */
+  cards?: Deck;
 }
 
 export interface MatchState {
@@ -36,6 +39,8 @@ export interface MatchState {
   over: boolean;
   winner: string | null;
   draw: boolean;
+  /** Seeded RNG state for shuffles. The rules use no other randomness. */
+  rng: number;
 }
 
 export interface MoveStep {

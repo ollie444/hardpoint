@@ -17,6 +17,10 @@ import {
   newMatch,
   step,
   distance,
+  handCounts,
+  HIDDEN,
+  IDLE,
+  type CardId,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -402,9 +406,7 @@ class App {
 
   optionsFor(move: MoveId | null, slot: number): Action[] {
     if (!move || move === "brace" || move === "idle" || !this.room?.match) return [];
-    const other = this.plan.slots[1 - slot];
-    const missileUsed = other?.kind === "missile";
-    return legalActions(this.slotOrigin(slot), existsIn(this.room.match), missileUsed).filter((a) => a.kind === move);
+    return legalActions(this.slotOrigin(slot), existsIn(this.room.match)).filter((a) => a.kind === move);
   }
 
   /** The plate you tap to choose an action. */
@@ -422,10 +424,42 @@ class App {
     // slot 2 must still make sense from slot 1's new end
     if (s === 0 && this.plan.slots[1] && this.room?.match) {
       const o = this.slotOrigin(1);
-      if (!isLegal(o, this.plan.slots[1]!, existsIn(this.room.match), a.kind === "missile")) this.plan.slots[1] = null;
+      if (!isLegal(o, this.plan.slots[1]!, existsIn(this.room.match))) this.plan.slots[1] = null;
     }
+    // and both slots together must still fit in the hand
+    const other = this.plan.slots[1 - s];
+    if (other && other.kind !== "idle" && other.kind === a.kind && (this.handCount().get(a.kind) ?? 0) < 2) this.plan.slots[1 - s] = null;
     if (s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
     this.plan.move = null;
+  }
+
+  /** My hand this round. Cards I can't see (never mine) are left out. */
+  hand(): CardId[] {
+    const me = this.myMech();
+    return (me?.cards?.hand ?? []).filter((c): c is CardId => c !== HIDDEN);
+  }
+
+  handCount(): Map<CardId, number> {
+    return handCounts(this.hand());
+  }
+
+  /** Can the selected slot take this card, given what the other slot already uses? */
+  cardFree(id: CardId): boolean {
+    const other = this.plan.slots[1 - this.plan.sel];
+    const used = other && other.kind === id ? 1 : 0;
+    return (this.handCount().get(id) ?? 0) > used;
+  }
+
+  /** Which slot (if any) each card in hand is filling, matching cards to slots in hand order. */
+  cardSlots(): (number | null)[] {
+    const hand = this.hand();
+    const out: (number | null)[] = hand.map(() => null);
+    this.plan.slots.forEach((a, si) => {
+      if (!a || a.kind === "idle") return;
+      const i = hand.findIndex((c, j) => c === a.kind && out[j] === null);
+      if (i >= 0) out[i] = si;
+    });
+    return out;
   }
 
   locked(): boolean {
@@ -733,7 +767,7 @@ class App {
       const rect = portrait ? { x: P.x + pad + s * (slotW + pad), y, w: slotW, h: 20 } : { x: P.x + pad, y: y + s * 24, w: slotW, h: 20 };
       const a = this.plan.slots[s];
       const sel = this.plan.sel === s && !locked;
-      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : MOVES[a.kind as "swipe"]?.name ?? "IDLE") : "EMPTY";
+      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : MOVES[a.kind as "swipe"]?.name ?? "PASS") : "EMPTY";
       if (this.ui.button(rect, "", { color, selected: false, disabled: locked, quiet: !sel })) {
         this.plan.sel = s;
         this.plan.move = null;
@@ -749,24 +783,38 @@ class App {
         if (this.ui.hover(xr)) this.ui.hot = true;
         if (this.ui.clicked(xr)) {
           this.plan.slots[s] = null;
-          if (s === 0) this.plan.slots[1] = this.plan.slots[1] && isLegal(me.pos, this.plan.slots[1]!, existsIn(r.match!), false) ? this.plan.slots[1] : null;
+          if (s === 0) this.plan.slots[1] = this.plan.slots[1] && isLegal(me.pos, this.plan.slots[1]!, existsIn(r.match!)) ? this.plan.slots[1] : null;
           this.plan.sel = s;
         }
       }
     }
     y += portrait ? 25 : 52;
-    // move buttons
-    const cols = portrait ? 4 : 2;
-    const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 26;
-    const otherMissile = this.plan.slots[1 - this.plan.sel]?.kind === "missile";
-    MOVE_ORDER.forEach((id, i) => {
-      const def = MOVES[id];
+    // the hand: one button per card, then PASS
+    const hand = this.hand();
+    const inSlot = this.cardSlots();
+    const cols = portrait ? 5 : 2;
+    const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 22;
+    const buttons = hand.length + 1;
+    for (let i = 0; i < buttons; i++) {
       const rect = { x: P.x + pad + (i % cols) * (bw + pad), y: y + Math.floor(i / cols) * (bh + pad), w: bw, h: bh };
-      const disabled = locked || (id === "missile" && otherMissile);
-      const sub = id === "missile" && otherMissile ? "USED" : undefined;
-      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id, disabled, font: "mini", hotkey: def.hotkey, sub })) this.pickMove(id);
-    });
-    y += Math.ceil(MOVE_ORDER.length / cols) * (bh + pad);
+      if (i === hand.length) {
+        const passSel = this.plan.slots[this.plan.sel]?.kind === "idle";
+        if (this.ui.button(rect, "PASS", { color: C.dim, selected: passSel, disabled: locked, font: "mini", hotkey: String(buttons) })) this.pass();
+        continue;
+      }
+      const id = hand[i];
+      const def = MOVES[id];
+      const at = inSlot[i];
+      const sub = at !== null ? `SLOT ${at + 1}` : undefined;
+      const disabled = locked || (at !== null && at !== this.plan.sel) || !this.cardFree(id);
+      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id && at === null, disabled, font: "mini", hotkey: String(i + 1), sub })) this.pickMove(id);
+    }
+    y += Math.ceil(buttons / cols) * (bh + pad);
+    const deck = me.cards;
+    if (deck) {
+      drawText(ctx, `DRAW ${deck.draw.length}  DISCARD ${deck.discard.length}`, P.x + P.w / 2, y, C.faint, { font: "mini", align: "center" });
+      y += 9;
+    }
     // hint / move card
     if (!portrait) {
       const hy = y + 2, maxY = P.y + P.h - 50;
@@ -775,10 +823,10 @@ class App {
         ? wrap("ORDERS LOCKED. WAITING FOR THE OTHER PILOTS.", P.w - 14, "mini")
         : mv
           ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(mv.rules.toUpperCase(), P.w - 14, "mini")]
-          : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
+          : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A CARD FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
       lines.forEach((l, i) => hy + i * 8 < maxY && drawText(ctx, l, P.x + pad + 2, hy + i * 8, i >= (mv ? wrap(mv.flavour.toUpperCase(), P.w - 14, "mini").length + 1 : 99) ? C.text : C.dim, { font: "mini" }));
     } else {
-      const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}`;
+      const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A CARD FOR SLOT ${this.plan.sel + 1}`;
       drawText(ctx, hint, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
     }
     // lock in
@@ -796,13 +844,19 @@ class App {
         if (k === "Escape") this.conn?.send({ type: "unlock" });
         continue;
       }
-      const mv = MOVE_ORDER.find((id) => MOVES[id].hotkey === k);
-      if (mv && !(mv === "missile" && otherMissile)) this.pickMove(mv);
+      const n = Number(k);
+      if (Number.isInteger(n) && n >= 1 && n <= hand.length && this.cardFree(hand[n - 1])) this.pickMove(hand[n - 1]);
+      else if (n === hand.length + 1) this.pass();
       if (k === "Enter") this.sendPlan();
       if (k === "Tab") this.plan.sel = 1 - this.plan.sel;
       if (k === "Backspace") this.plan.slots[this.plan.sel] = null;
       if (k === "Escape") this.plan.move = null;
     }
+  }
+
+  pass(): void {
+    this.plan.move = null;
+    this.setSlot(IDLE);
   }
 
   pickMove(id: MoveId): void {
@@ -917,12 +971,13 @@ class App {
     drawText(ctx, "HOW A ROUND WORKS", r.x + 8, y, C.gold);
     y += 12;
     const steps = [
-      "1 EVERYONE PLANS TWO SLOTS IN SECRET.",
+      "1 EACH ROUND YOU DRAW 4 CARDS. PLAY ONE INTO EACH OF YOUR TWO SLOTS, OR PASS. EVERYONE PLANS IN SECRET.",
       "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT.",
       "3 IN EACH SLOT: BRACES GO UP, ALL DASHES MOVE, THEN ALL STRIKES LAND AT ONCE.",
       "4 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
       "5 END OF ROUND: THE GLOWING RED RING DROPS. ANYONE ON IT IS RUNG OUT.",
       "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
+      "7 UNPLAYED CARDS ARE DISCARDED. YOUR DECK IS 2 OF EACH CARD BELOW, RESHUFFLED WHEN IT RUNS OUT.",
     ];
     for (const s of steps)
       for (const l of wrap(s, pw - 18, "mini")) {
@@ -933,7 +988,7 @@ class App {
     for (const id of MOVE_ORDER) {
       const d = MOVES[id];
       drawIcon(ctx, id, r.x + 8, y, C.gold);
-      drawText(ctx, `${d.name} [${d.hotkey}]`, r.x + 22, y + 1, "#ffffff", { font: "mini" });
+      drawText(ctx, d.name, r.x + 22, y + 1, "#ffffff", { font: "mini" });
       y += 9;
       for (const l of wrap(d.rules.toUpperCase(), pw - 30, "mini")) {
         drawText(ctx, l, r.x + 22, y, C.dim, { font: "mini" });

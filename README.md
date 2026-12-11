@@ -32,15 +32,20 @@ Other scripts:
 
 ## How to play
 
-Each round you fill **two slots**. When everyone has locked in (or the timer runs out), the orders are revealed and
-play out slot by slot. In each slot, braces go up, then all dashes move together, then all strikes land at once.
+Every pilot fights with a **deck** of 8 cards: two each of the four below. Each round you draw 4, play one card into
+each of your **two slots** (or PASS), and the rest of the hand is discarded. The discard pile is reshuffled when the
+draw pile runs out. Your hand is secret; played cards and discard piles are public.
 
-| Move | Key | Effect |
-| --- | --- | --- |
-| DASH | 1 | Move 1–2 plates in a straight line. Moves resolve before strikes, so it dodges. |
-| SWIPE | 2 | Hits the 3 plates in front: 1 damage and a shove 1 plate away. |
-| MISSILE | 3 | Hits 1 plate 1–2 away for 2 damage. Once per round. |
-| BRACE | 4 | This slot: 1 less damage from each hit, and you can't be shoved. |
+When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. In each
+slot, braces go up, then all dashes move together, then all strikes land at once.
+
+| Card | Effect |
+| --- | --- |
+| DASH | Move 1–2 plates in a straight line. Moves resolve before strikes, so it dodges. |
+| SWIPE | Hits the 3 plates in front: 1 damage and a shove 1 plate away. |
+| MISSILE | Hits 1 plate 1–2 away for 2 damage. |
+| BRACE | This slot: 1 less damage from each hit, and you can't be shoved. |
+| PASS | Not a card: does nothing, always available. |
 
 - Every mech has 4 Structure.
 - Running into another mech deals 1 damage to both and neither moves.
@@ -51,7 +56,7 @@ play out slot by slot. In each slot, braces go up, then all dashes move together
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
   you back.
 
-Keyboard: `1`–`4` pick a move, `Tab` switches slot, `Backspace` clears it, `Enter` locks in, `Esc` cancels.
+Keyboard: `1`–`4` pick a card from your hand, `5` passes, `Tab` switches slot, `Backspace` clears it, `Enter` locks in, `Esc` cancels.
 
 ## Deploy
 

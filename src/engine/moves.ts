@@ -3,6 +3,7 @@
 
 import { type Hex, step, distance, hexesWithin, add, dirIndex } from "./hex";
 import type { Action, MoveId } from "./types";
+import type { CardId } from "./cards";
 
 export type Phase = "defend" | "move" | "strike";
 
@@ -34,8 +35,6 @@ export interface MoveDef {
   rules: string;
   hotkey: string;
   phase: Phase;
-  /** How many times the move can be used in one round (two slots). */
-  perRound: number;
   targeting: Targeting;
   footprint: Footprint;
   effects: Effect[];
@@ -52,7 +51,6 @@ export const MOVES: Record<Exclude<MoveId, "idle">, MoveDef> = {
     rules: "Move 1-2 plates in a straight line. Moves happen before strikes, so it dodges.",
     hotkey: "1",
     phase: "move",
-    perRound: 2,
     targeting: { type: "dir-dist", min: 1, max: 2 },
     footprint: "path",
     effects: [{ type: "move" }],
@@ -64,7 +62,6 @@ export const MOVES: Record<Exclude<MoveId, "idle">, MoveDef> = {
     rules: "Hits the 3 plates in front. 1 damage and shoves them 1 plate away. Shove into the drop = ring-out.",
     hotkey: "2",
     phase: "strike",
-    perRound: 2,
     targeting: { type: "dir" },
     footprint: "arc3",
     effects: [
@@ -75,11 +72,10 @@ export const MOVES: Record<Exclude<MoveId, "idle">, MoveDef> = {
   missile: {
     id: "missile",
     name: "MISSILE",
-    flavour: "Shoulder pod, one salvo per reload. Lands after everyone moves.",
-    rules: "Hits 1 plate 1-2 away for 2 damage. Once per round.",
+    flavour: "Shoulder pod salvo. Lands after everyone moves.",
+    rules: "Hits 1 plate 1-2 away for 2 damage.",
     hotkey: "3",
     phase: "strike",
-    perRound: 1,
     targeting: { type: "tile", min: 1, max: 2 },
     footprint: "tile",
     effects: [{ type: "damage", amount: 2 }],
@@ -91,7 +87,6 @@ export const MOVES: Record<Exclude<MoveId, "idle">, MoveDef> = {
     rules: "This slot: take 1 less damage from each hit and can't be shoved.",
     hotkey: "4",
     phase: "defend",
-    perRound: 2,
     targeting: { type: "none" },
     footprint: "self",
     effects: [{ type: "brace", amount: 1 }],
@@ -124,20 +119,27 @@ export function strikeTiles(from: Hex, a: Action): Hex[] {
   return [];
 }
 
-/** Every legal action from `from` this slot. `missileUsed` is true when slot 1 already fired. */
-export function legalActions(from: Hex, exists: Exists, missileUsed: boolean): Action[] {
-  const out: Action[] = [{ kind: "brace" }];
-  for (let dir = 0; dir < 6; dir++) {
-    // a dash may only be planned along plates that exist: you never dash yourself off the edge
-    let at = from;
-    for (let dist = 1; dist <= 2; dist++) {
-      at = step(at, dir);
-      if (!exists(at)) break;
-      out.push({ kind: "dash", dir, dist });
+/**
+ * Every legal action from `from` this slot. `kinds` limits it to the cards in hand (undefined: no limit). PASS
+ * (idle) is always legal and is included when `withPass` is set.
+ */
+export function legalActions(from: Hex, exists: Exists, kinds?: ReadonlySet<CardId>, withPass = false): Action[] {
+  const ok = (k: CardId) => !kinds || kinds.has(k);
+  const out: Action[] = [];
+  if (withPass) out.push(IDLE);
+  if (ok("brace")) out.push({ kind: "brace" });
+  if (ok("dash"))
+    for (let dir = 0; dir < 6; dir++) {
+      // a dash may only be planned along plates that exist: you never dash yourself off the edge
+      let at = from;
+      for (let dist = 1; dist <= 2; dist++) {
+        at = step(at, dir);
+        if (!exists(at)) break;
+        out.push({ kind: "dash", dir, dist });
+      }
     }
-  }
-  for (let dir = 0; dir < 6; dir++) out.push({ kind: "swipe", dir });
-  if (!missileUsed)
+  if (ok("swipe")) for (let dir = 0; dir < 6; dir++) out.push({ kind: "swipe", dir });
+  if (ok("missile"))
     for (const d of hexesWithin(2)) {
       const target = add(from, d);
       const n = distance(from, target);
@@ -146,8 +148,8 @@ export function legalActions(from: Hex, exists: Exists, missileUsed: boolean): A
   return out;
 }
 
-/** Is `a` legal from `from`? Used to validate plans from the network. */
-export function isLegal(from: Hex, a: Action, exists: Exists, missileUsed: boolean): boolean {
+/** Is `a` legal from `from`, ignoring the hand? Used to validate plans from the network. */
+export function isLegal(from: Hex, a: Action, exists: Exists): boolean {
   switch (a.kind) {
     case "idle":
     case "brace":
@@ -160,7 +162,7 @@ export function isLegal(from: Hex, a: Action, exists: Exists, missileUsed: boole
     case "swipe":
       return Number.isInteger(a.dir) && a.dir >= 0 && a.dir <= 5;
     case "missile": {
-      if (missileUsed || !a.target || !Number.isInteger(a.target.q) || !Number.isInteger(a.target.r)) return false;
+      if (!a.target || !Number.isInteger(a.target.q) || !Number.isInteger(a.target.r)) return false;
       const n = distance(from, a.target);
       return n >= 1 && n <= 2 && exists(a.target);
     }
@@ -180,6 +182,6 @@ export function actionLabel(a: Action): string {
     case "brace":
       return "BRACE";
     default:
-      return "IDLE";
+      return "PASS";
   }
 }

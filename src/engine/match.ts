@@ -1,6 +1,8 @@
 import { ring, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
 import type { MatchState } from "./types";
+import { BASIC_DECK, HAND_SIZE, drawCards, newDeck, type CardId } from "./cards";
+import { hashString } from "./rng";
 
 export const MAX_PILOTS = 6;
 
@@ -14,10 +16,22 @@ export function spawnPoints(count: number, radius: number): Hex[] {
   return Array.from({ length: count }, (_, i) => r[(offset + Math.round((i * r.length) / count)) % r.length]);
 }
 
-export function newMatch(ids: string[]): MatchState {
+/**
+ * A fresh match. Every pilot gets a shuffled deck (the basic deck unless `decks` names another) and draws an
+ * opening hand. `seed` makes the shuffles reproducible.
+ */
+export function newMatch(ids: string[], seed = hashString(ids.join("|")), decks: Record<string, CardId[]> = {}): MatchState {
   if (ids.length < 2 || ids.length > MAX_PILOTS) throw new Error(`a match needs 2-${MAX_PILOTS} pilots`);
   const radius = radiusFor(ids.length);
   const spawns = spawnPoints(ids.length, radius);
+  let rng = seed >>> 0;
+  const mechs = ids.map((id, i) => {
+    const pos = spawns[i];
+    const [cards, r1] = newDeck(decks[id] ?? BASIC_DECK, rng);
+    rng = drawCards(cards, HAND_SIZE, r1);
+    // face roughly toward the centre: pick the direction that reduces the distance most
+    return { id, pos, hp: MAX_HP, alive: true, facing: facingToCentre(pos), cards };
+  });
   return {
     radius,
     maxRing: radius,
@@ -27,11 +41,8 @@ export function newMatch(ids: string[]): MatchState {
     over: false,
     winner: null,
     draw: false,
-    mechs: ids.map((id, i) => {
-      const pos = spawns[i];
-      // face roughly toward the centre: pick the direction that reduces the distance most
-      return { id, pos, hp: MAX_HP, alive: true, facing: facingToCentre(pos) };
-    }),
+    rng,
+    mechs,
   };
 }
 

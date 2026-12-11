@@ -1,7 +1,7 @@
 // One match room. It has no idea what carries its messages: the Node server wires it to WebSockets, and solo
 // play runs the very same class inside the browser.
 
-import { newMatch, resolveRound, sanitizePlan, MAX_PILOTS, hashString, type MatchState, type Plan, type Resolution } from "../engine";
+import { newMatch, resolveRound, sanitizePlan, redactState, redactResolution, MAX_PILOTS, hashString, type MatchState, type Plan, type Resolution } from "../engine";
 import { choosePlan, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality } from "../ai/ai";
 import type { ClientMsg, RoomPhase, RoomView, Seat, ServerMsg, Settings } from "./protocol";
 import { PILOT_COLORS } from "./protocol";
@@ -215,8 +215,8 @@ export class Room {
   start(): void {
     if (this.seats.length < 2) return;
     this.clearTimers();
-    this.match = newMatch(this.seats.map((s) => s.id));
     this.matchNo++;
+    this.match = newMatch(this.seats.map((s) => s.id), hashString(`${this.id}:${this.matchNo}:${Date.now()}`));
     this.resolution = null;
     this.beginPlanning();
   }
@@ -320,7 +320,8 @@ export class Room {
 
   // ---------------------------------------------------------------- views
 
-  view(): RoomView {
+  /** The room as `viewer` may see it: rivals' hands and every draw order are face down. */
+  view(viewer = ""): RoomView {
     return {
       roomId: this.id,
       phase: this.phase,
@@ -328,16 +329,18 @@ export class Room {
       settings: { ...this.settings },
       seats: this.seats.map((s) => ({ ...s })),
       spectators: [...this.spectators.values()],
-      match: this.match,
+      match: this.match && redactState(this.match, viewer),
       planMsLeft: this.phase === "planning" ? Math.max(0, this.deadline - this.now()) : 0,
       locked: this.phase === "planning" ? [...this.plans.keys()] : [],
-      resolution: this.resolution,
+      resolution: this.resolution && { ...redactResolution(this.resolution, viewer), seq: this.resolution.seq },
       matchNo: this.matchNo,
     };
   }
 
   broadcast(): void {
-    const room = this.view();
-    for (const { conn, playerId } of this.conns.values()) conn.send({ type: "state", you: playerId ?? conn.id, room });
+    for (const { conn, playerId } of this.conns.values()) {
+      const you = playerId ?? conn.id;
+      conn.send({ type: "state", you, room: this.view(you) });
+    }
   }
 }

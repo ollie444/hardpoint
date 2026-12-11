@@ -4,6 +4,7 @@
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, dirIndex } from "./hex";
 import { MOVES, BUMP_DAMAGE, IDLE, isLegal, plannedEnd, strikeTiles, type Exists } from "./moves";
+import { HAND_SIZE, cloneDeck, discardHand, drawCards, handCounts, redactDeck } from "./cards";
 import type {
   Action,
   Blocked,
@@ -59,7 +60,16 @@ function dropTiles(s: MatchState, tiles: Hex[]): void {
 }
 
 export function cloneState(s: MatchState): MatchState {
-  return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos } })) };
+  return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && cloneDeck(m.cards) })) };
+}
+
+/** The match as `viewer` may see it: draw piles are face down, and only the viewer's own hand is face up. */
+export function redactState(s: MatchState, viewer: string): MatchState {
+  return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos }, cards: m.cards && redactDeck(m.cards, m.id === viewer) })) };
+}
+
+export function redactResolution(r: Resolution, viewer: string): Resolution {
+  return { ...r, before: redactState(r.before, viewer), after: redactState(r.after, viewer) };
 }
 
 /** Copies only the fields an action may have, so junk from the network never reaches the resolver. */
@@ -82,15 +92,26 @@ export function normalizeAction(a: unknown): Action {
   }
 }
 
-/** Replaces illegal actions with idle. Slot 2 is checked from slot 1's planned end, as the planner saw it. */
+/**
+ * Replaces illegal actions with PASS. Slot 2 is checked from slot 1's planned end, as the planner saw it, and every
+ * card played must be in the pilot's hand (two copies to play it twice).
+ */
 export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
   const ex = existsIn(s);
   const raw = Array.isArray(plan) ? plan : [];
+  const hand = mech.cards ? handCounts(mech.cards.hand) : null;
+  const take = (a: Action): boolean => {
+    if (a.kind === "idle" || !hand) return true;
+    const n = hand.get(a.kind) ?? 0;
+    if (n <= 0) return false;
+    hand.set(a.kind, n - 1);
+    return true;
+  };
   const a1 = normalizeAction(raw[0]);
-  const p1 = isLegal(mech.pos, a1, ex, false) ? a1 : IDLE;
+  const p1 = isLegal(mech.pos, a1, ex) && take(a1) ? a1 : IDLE;
   const mid = plannedEnd(mech.pos, p1, ex);
   const a2 = normalizeAction(raw[1]);
-  const p2 = isLegal(mid, a2, ex, p1.kind === "missile") ? a2 : IDLE;
+  const p2 = isLegal(mid, a2, ex) && take(a2) ? a2 : IDLE;
   return [p1, p2];
 }
 
@@ -384,6 +405,13 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     else s.draw = true;
     events.push({ t: "end", winner: s.winner, draw: s.draw, decision: true });
   }
+  // ---- cards: the whole hand goes to the discard pile, then everyone still fighting draws a new one
+  if (!s.over)
+    for (const m of s.mechs)
+      if (m.alive && m.cards) {
+        discardHand(m.cards);
+        s.rng = drawCards(m.cards, HAND_SIZE, s.rng);
+      }
   s.round++;
   return { before, after: s, plans: sane, events };
 }

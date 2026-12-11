@@ -16,6 +16,8 @@ import {
   mulberry32,
   key,
   step,
+  handCounts,
+  type CardId,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -47,15 +49,30 @@ const PROFILE: Record<Difficulty, { samples: number; greedyShare: number; greedy
   ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25 },
 };
 
-/** Every legal two-slot plan for a mech. */
+/**
+ * Every legal two-slot plan for a mech. With a hand, only its cards (and PASS) are used, and a card can fill both
+ * slots only if the hand holds two copies. Without one (a rival whose hand is unknown), any basic move is allowed.
+ */
 export function allPlans(s: MatchState, m: Mech): Plan[] {
   const ex = existsIn(s);
+  const hand = m.cards ? handCounts(m.cards.hand) : null;
+  const kinds = hand ? new Set<CardId>(hand.keys()) : undefined;
   const out: Plan[] = [];
-  for (const a1 of legalActions(m.pos, ex, false)) {
+  for (const a1 of legalActions(m.pos, ex, kinds, !!hand)) {
     const mid = plannedEnd(m.pos, a1, ex);
-    for (const a2 of legalActions(mid, ex, a1.kind === "missile")) out.push([a1, a2]);
+    let k2 = kinds;
+    if (hand && kinds && a1.kind !== "idle" && (hand.get(a1.kind) ?? 0) < 2) {
+      k2 = new Set(kinds);
+      k2.delete(a1.kind);
+    }
+    for (const a2 of legalActions(mid, ex, k2, !!hand)) out.push([a1, a2]);
   }
   return out;
+}
+
+/** The match as `me` knows it: its own hand, and rivals who could hold anything. Keeps the AI from peeking. */
+export function beliefState(s: MatchState, me: string): MatchState {
+  return { ...s, mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined })) };
 }
 
 /** How good a finished round looks from `me`'s seat. */
@@ -117,7 +134,8 @@ export interface AiOptions {
   seed: number;
 }
 
-export function choosePlan(s: MatchState, id: string, opt: AiOptions): Plan {
+export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
+  const s = beliefState(real, id);
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
   const prof = PROFILE[opt.difficulty];

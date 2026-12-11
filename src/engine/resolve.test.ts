@@ -16,6 +16,11 @@ import {
   MAX_ROUNDS,
   key,
   distance,
+  BASIC_DECK,
+  HAND_SIZE,
+  HIDDEN,
+  redactState,
+  deckProblem,
 } from "./index";
 
 const H = (q: number, r: number): Hex => ({ q, r });
@@ -38,6 +43,7 @@ function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchSt
     over: false,
     winner: null,
     draw: false,
+    rng: 1,
     mechs: Object.entries(mechs).map(([id, v]) => {
       const [pos, hp] = Array.isArray(v) ? v : [v, MAX_HP];
       return { id, pos, hp, alive: true, facing: 0 };
@@ -60,10 +66,11 @@ describe("hex helpers", () => {
     }
   });
 
-  it("offers 31 actions from the open middle of the arena, 30 when the missile is spent", () => {
+  it("offers 37 actions from the open middle of the arena, fewer with a smaller hand", () => {
     const s = state({ a: H(0, 0) });
-    expect(legalActions(H(0, 0), existsIn(s), false).length).toBe(1 + 12 + 6 + 18);
-    expect(legalActions(H(0, 0), existsIn(s), true).length).toBe(1 + 12 + 6);
+    expect(legalActions(H(0, 0), existsIn(s)).length).toBe(1 + 12 + 6 + 18);
+    expect(legalActions(H(0, 0), existsIn(s), new Set(["dash", "swipe"] as const)).length).toBe(12 + 6);
+    expect(legalActions(H(0, 0), existsIn(s), new Set(["brace"] as const), true).length).toBe(2);
   });
 });
 
@@ -150,10 +157,17 @@ describe("strike phase", () => {
     expect(mech(r.after, "b").hp).toBe(MAX_HP - 2);
   });
 
-  it("missile can only fire once per round", () => {
-    const r = resolveRound(state({ a: H(0, 0), b: H(0, 2) }), { a: plan(missile(0, 2), missile(0, 2)) });
-    expect(r.plans.a[1].kind).toBe("idle");
-    expect(mech(r.after, "b").hp).toBe(MAX_HP - 2);
+  it("missile fires twice with two Missile cards, once with one", () => {
+    const two = state({ a: H(0, 0), b: H(0, 2) });
+    mech(two, "a").cards = { draw: [], hand: ["missile", "missile", "dash", "dash"], discard: [] };
+    const r2 = resolveRound(two, { a: plan(missile(0, 2), missile(0, 2)) });
+    expect(r2.plans.a[1].kind).toBe("missile");
+    expect(mech(r2.after, "b").hp).toBe(MAX_HP - 4);
+    const one = state({ a: H(0, 0), b: H(0, 2) });
+    mech(one, "a").cards = { draw: [], hand: ["missile", "brace", "dash", "dash"], discard: [] };
+    const r1 = resolveRound(one, { a: plan(missile(0, 2), missile(0, 2)) });
+    expect(r1.plans.a[1].kind).toBe("idle");
+    expect(mech(r1.after, "b").hp).toBe(MAX_HP - 2);
   });
 
   it("brace takes 1 off each hit and ignores shoves", () => {
@@ -277,8 +291,8 @@ describe("cull protocol", () => {
     expect(r.after.winner).toBe("a");
     // you can't plan a dash into a hole
     const ex = existsIn(s0);
-    expect(legalActions(H(0, 1), ex, false).some((a) => a.kind === "dash" && a.dir === 3)).toBe(false);
-    expect(legalActions(H(0, 0), ex, false).some((a) => a.kind === "dash" && a.dir === 3 && a.dist === 2)).toBe(false);
+    expect(legalActions(H(0, 1), ex).some((a) => a.kind === "dash" && a.dir === 3)).toBe(false);
+    expect(legalActions(H(0, 0), ex).some((a) => a.kind === "dash" && a.dir === 3 && a.dist === 2)).toBe(false);
   });
 
   it("goes to a decision on Structure at the final bell", () => {
@@ -301,5 +315,80 @@ describe("spawns", () => {
       expect(keys.size).toBe(n);
       expect(s.mechs.every((m) => ringOf(m.pos) === s.radius - 1)).toBe(true);
     }
+  });
+});
+
+describe("decks", () => {
+  const total = (s: MatchState, id: string) => {
+    const c = mech(s, id).cards!;
+    return c.draw.length + c.hand.length + c.discard.length;
+  };
+
+  it("deals every pilot the basic deck and an opening hand of 4", () => {
+    const s = newMatch(["a", "b"], 7);
+    for (const m of s.mechs) {
+      expect(m.cards!.hand.length).toBe(HAND_SIZE);
+      expect(m.cards!.draw.length).toBe(BASIC_DECK.length - HAND_SIZE);
+      expect([...m.cards!.hand, ...m.cards!.draw].sort()).toEqual([...BASIC_DECK].sort());
+    }
+  });
+
+  it("shuffles the same way for the same seed and differently for another", () => {
+    const hands = (seed: number) => newMatch(["a", "b"], seed).mechs.map((m) => m.cards!.draw.join()).join("/");
+    expect(hands(42)).toBe(hands(42));
+    const seen = new Set([1, 2, 3, 4, 5, 6, 7, 8].map(hands));
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it("turns a card that isn't in hand into PASS", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: [], hand: ["brace", "brace", "swipe", "swipe"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), swipe(3)) });
+    expect(r.plans.a[0].kind).toBe("idle");
+    expect(r.plans.a[1].kind).toBe("swipe");
+  });
+
+  it("discards the whole hand, draws 4, and reshuffles the discard pile when the draw pile runs out", () => {
+    let s = newMatch(["a", "b"], 3);
+    const idlePlans = { a: plan(idle, idle), b: plan(idle, idle) };
+    s = resolveRound(s, idlePlans).after;
+    let c = mech(s, "a").cards!;
+    expect(c.hand.length).toBe(4);
+    expect(c.discard.length).toBe(4);
+    expect(c.draw.length).toBe(0);
+    s = resolveRound(s, idlePlans).after;
+    c = mech(s, "a").cards!;
+    // the draw pile was empty, so the 4 discards became the new draw pile and were all drawn
+    expect(c.hand.length).toBe(4);
+    expect(c.draw.length + c.discard.length).toBe(4);
+    for (let i = 0; i < 5; i++) s = resolveRound(s, idlePlans).after;
+    expect(total(s, "a")).toBe(BASIC_DECK.length);
+  });
+
+  it("played cards go to the discard pile, which is public", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "swipe", "missile", "missile"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
+    const c = mech(r.after, "a").cards!;
+    expect([...c.discard].sort()).toEqual(["dash", "missile", "missile", "swipe"]);
+    expect(c.hand).toEqual(["brace", "brace", "brace", "brace"]);
+  });
+
+  it("hides rivals' hands and every draw order from a viewer", () => {
+    const s = newMatch(["a", "b"], 9);
+    const v = redactState(s, "a");
+    expect(mech(v, "a").cards!.hand).toEqual(mech(s, "a").cards!.hand);
+    expect(mech(v, "b").cards!.hand.every((c) => c === HIDDEN)).toBe(true);
+    expect(mech(v, "a").cards!.draw.every((c) => c === HIDDEN)).toBe(true);
+    expect(mech(v, "b").cards!.hand.length).toBe(HAND_SIZE);
+    // the real state is untouched
+    expect(mech(s, "b").cards!.hand.includes(HIDDEN)).toBe(false);
+  });
+
+  it("checks deck lists against the deck-building rules", () => {
+    const basics = new Set(["dash", "swipe", "missile", "brace"] as const);
+    expect(deckProblem(BASIC_DECK, basics)).toBeNull();
+    expect(deckProblem(BASIC_DECK.slice(1), basics)).toMatch(/at least 8/);
+    expect(deckProblem([...BASIC_DECK, "dash", "dash"], basics)).toMatch(/at most 3/);
   });
 });
