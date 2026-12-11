@@ -194,16 +194,16 @@ describe("multi-AP cards", () => {
   });
 
   it("a charging mech that is moved still fires from where it stands, in its locked direction", () => {
-    const s = arena({ a: { at: H(0, 0), frame: "bullhorn", modules: ["piston"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
-    // haymaker north from slot 1 fires in slot 2; in slot 1 c swipes a north, onto b's... b moved away first
+    const s = arena({ a: { at: H(0, 0), frame: "journeyman", modules: ["allin"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
+    // All In north from slot 1 fires in slot 2; in slot 1 c swipes a north, onto b's... b moved away first
     const r = run(s, {
-      a: plan(A("haymaker", { dir: 0 })),
+      a: plan(A("allin", { dir: 0, x: 1 })),
       b: plan(A("dash", { dir: 1, dist: 1 }), A("dash", { dir: 5, dist: 1 })),
       c: plan(A("swipe", { dir: 0 })),
     });
     // a was shoved north one plate in slot 1, then punched north from there in slot 2
     expect(mech(r.after, "a").pos).toEqual(H(0, -1));
-    expect(mech(r.after, "b").hp).toBe(4 - 3);
+    expect(mech(r.after, "b").hp).toBe(4 - 2);
   });
 
   it("Overclock takes 1 now and makes the first 2+ AP card cost 1 less", () => {
@@ -213,7 +213,7 @@ describe("multi-AP cards", () => {
     const r = run(s, { a: plan(A("allin", { dir: 0, x: 1 }), A("swipe", { dir: 0 })) });
     expect(r.plans.a.map((x) => x.cost)).toEqual([1, 1]);
     // overclock 1 + all in 1 = 2 self damage; b takes 2 then is shoved 1, then swiped
-    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").hp).toBe(5 - 2);
     expect(mech(r.after, "a").played.some((p) => p.card === "overclock" && p.slot === -1)).toBe(true);
   });
 });
@@ -222,7 +222,7 @@ describe("keywords", () => {
   it("Plating absorbs damage until the end of the round", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["ablative"] }, b: { at: H(0, 2) } });
     const r = run(s, { a: plan(A("fortify")), b: plan(A("missile", { target: H(0, 0) }), A("missile", { target: H(0, 0) })) });
-    expect(mech(r.after, "a").hp).toBe(5 - 2);
+    expect(mech(r.after, "a").hp).toBe(4 - 2);
     expect(mech(r.after, "a").st.plating).toEqual([]);
     const hits = ofType(r.events, "hits").flatMap((e) => e.hits);
     expect(hits[0]).toMatchObject({ amount: 0, note: "plating" });
@@ -273,7 +273,7 @@ describe("keywords", () => {
     // 3 plates moved = 3 damage, shoved 1; the ram costs 1
     expect(mech(r.after, "b").hp).toBe(1);
     expect(mech(r.after, "b").pos).toEqual(H(0, 3));
-    expect(mech(r.after, "a").hp).toBe(5 - 1);
+    expect(mech(r.after, "a").hp).toBe(4 - 1);
   });
 
   it("Teleports ignore what is between, but can't land on a mech, terrain or a hole", () => {
@@ -344,7 +344,7 @@ describe("keywords", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["towershield"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
     const r = run(s, { a: plan(A("shieldwall", { dir: 0 })), b: plan(A("swipe", { dir: 3 })), c: plan(A("swipe", { dir: 0 })) });
     // b is in front, c behind: only c's swipe lands; its shove bumps a into b, and Stubborn takes no bump damage
-    expect(mech(r.after, "a").hp).toBe(5 - 1);
+    expect(mech(r.after, "a").hp).toBe(4 - 1);
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
     expect(mech(r.after, "b").hp).toBe(3);
     const f = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: ["wings"] }, b: { at: H(0, -1) } });
@@ -357,7 +357,7 @@ describe("keywords", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["anchorspikes"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("anchor")), b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
-    expect(mech(r.after, "a").hp).toBe(5 - 2);
+    expect(mech(r.after, "a").hp).toBe(4 - 2);
   });
 
   it("Grab & Throw lands its target 2 plates away, or bumps it into whoever is there", () => {
@@ -402,7 +402,7 @@ describe("terrain", () => {
   it("holes ring out what is shoved in, and line cards pass over them", () => {
     const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3), hp: 5 } }, { voids: [H(0, 2)] });
     const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
-    expect(mech(r.after, "b").hp).toBe(1);
+    expect(mech(r.after, "b").hp).toBe(3);
     const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { voids: [H(0, 2)] });
     const r2 = run(s2, { a: plan(A("swipe", { dir: 3 })) });
     expect(mech(r2.after, "b").alive).toBe(false);
@@ -484,13 +484,13 @@ describe("frames, modules and kits", () => {
     const heavy = arena({ a: { at: H(0, 0), frame: "bullhorn" }, b: { at: H(0, 2) } });
     const r = run(heavy, { a: plan(A("dash", { dir: 3, dist: 2 })) });
     expect(mech(r.after, "b").hp).toBe(4 - 2);
-    expect(mech(r.after, "a").hp).toBe(5 - 1);
+    expect(mech(r.after, "a").hp).toBe(4 - 1);
     const lev = arena({ a: { at: H(0, 0), frame: "weaver" }, b: { at: H(0, 1) } });
     expect(mech(run(lev, { a: plan(A("swipe", { dir: 3 })) }).after, "b").pos).toEqual(H(0, 3));
     // Stubborn: a Rampart takes no bump damage, the mech that runs into it does
     const wall = arena({ a: { at: H(0, 0), frame: "rampart" }, b: { at: H(0, 2) } });
     const r3 = run(wall, { b: plan(A("dash", { dir: 0, dist: 2 })) });
-    expect(mech(r3.after, "a").hp).toBe(5);
+    expect(mech(r3.after, "a").hp).toBe(4);
     expect(mech(r3.after, "b").hp).toBe(4 - 1);
   });
 });

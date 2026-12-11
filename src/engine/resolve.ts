@@ -560,7 +560,7 @@ function bumpsOf(r: StepResult, intents: Intent[], skip: (b: Block) => boolean =
   return out;
 }
 
-/** Bump damage: 1 each, +1 from a Heavy frame or Counterweight Core on the other side; Anchor and Stubborn take none. */
+/** Bump damage: 1 each, +1 from a Heavy frame or Counterweight Core on the other side; Anchor takes none, Stubborn shrugs off one a round. */
 function applyBumps(c: Ctx, bumps: Bump[], immune: ReadonlySet<string> = new Set()): DamageNote[] {
   const notes = new Map<string, DamageNote>();
   for (const bp of bumps)
@@ -574,7 +574,11 @@ function applyBumps(c: Ctx, bumps: Bump[], immune: ReadonlySet<string> = new Set
         if (om.kit?.trait === "heavy") amount++;
         if (passive(om, "counterweight")) amount++;
       }
-      if (anchored(c, m) || immune.has(id) || m.kit?.trait === "stubborn") amount = 0;
+      if (anchored(c, m) || immune.has(id)) amount = 0;
+      else if (m.kit?.trait === "stubborn" && !m.st.stubbornUsed && amount > 0) {
+        m.st.stubbornUsed = true;
+        amount = 0;
+      }
       const h = hurt(c, m, amount);
       const prev = notes.get(id);
       notes.set(id, { id, amount: (prev?.amount ?? 0) + h.amount, hp: m.hp, braced: (prev?.braced ?? false) || h.braced || h.absorbed > 0 });
@@ -823,9 +827,6 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
     case "grab":
       blow.throwDir = a.dir2 ?? 0;
       blow.throwN = lv >= 2 ? 3 : 2;
-      break;
-    case "railshot":
-      blow.firstOnly = lv < 2;
       break;
   }
   return blow;
@@ -1526,6 +1527,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     m.st.moved = [false, false];
     m.st.furnace = false;
     m.st.rangedBonusUsed = false;
+    m.st.stubbornUsed = false;
     m.st.jamIgnored = false;
     if (!m.cards) continue;
     const d = m.cards;

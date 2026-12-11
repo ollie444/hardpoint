@@ -5,7 +5,7 @@
 //   brawl: `games` x builds 4-pilot brawls; every build sits in the same number, against varied company.
 //   builds: prebuilt, examples, all, or a comma list of build ids.
 // TWEAK='{"frames":{"rampart":{"structure":5}},"modules":{...},"decks":{"gatehouse":[["fortify",2]]}}' tries
-// changes without editing the catalogue.
+// changes without editing the catalogue. SEED=n plays a fresh set of matches.
 
 import { spawn } from "node:child_process";
 import { PREBUILTS, EXAMPLE_BUILDS, VENUES, FRAMES, MODULES, type Prebuilt, type CardId } from "../src/engine";
@@ -33,6 +33,8 @@ const games = Number(args[1] ?? 12);
 const skill = (args[2] ?? "veteran") as Skill;
 const buildArg = args[3] ?? "all";
 const shards = Number(args[4] ?? 4);
+/** SEED=n plays a different set of matches, to check a result isn't down to the seeds. */
+const SEED = Number(process.env.SEED ?? 0) * 100003;
 
 applyTweak();
 const all = [...PREBUILTS, ...EXAMPLE_BUILDS];
@@ -52,7 +54,7 @@ if (mode === "duel") {
     for (let j = i + 1; j < pool.length; j++)
       for (let g = 0; g < games; g++) {
         const pair = g % 2 ? [pool[j].id, pool[i].id] : [pool[i].id, pool[j].id];
-        jobs.push({ seats: pair, seed: 7000 + n, venue: venues[n % venues.length] });
+        jobs.push({ seats: pair, seed: 7000 + n + SEED, venue: venues[n % venues.length] });
         n++;
       }
 } else {
@@ -61,7 +63,7 @@ if (mode === "duel") {
     const a = g % pool.length, step = 1 + (Math.floor(g / pool.length) % (pool.length - 1));
     let seats = [0, 1, 2, 3].map((k) => pool[(a + k * step) % pool.length].id);
     if (new Set(seats).size < 4) seats = [0, 1, 2, 3].map((k) => pool[(a + k) % pool.length].id);
-    jobs.push({ seats, seed: 9000 + g, venue: venues[g % venues.length] });
+    jobs.push({ seats, seed: 9000 + g + SEED, venue: venues[g % venues.length] });
   }
 }
 
@@ -73,6 +75,7 @@ interface Result {
   destroyed: number;
   played: Record<string, Record<string, number>>;
   idle: Record<string, number>;
+  landed: Record<string, Record<string, { hits: number; dmg: number }>>;
 }
 
 if (shardArg) {
@@ -95,6 +98,7 @@ if (shardArg) {
       destroyed: r.out.filter((x) => x.cause === "destroyed").length,
       played: Object.fromEntries(Object.entries(r.played).map(([k, v]) => [strip(k), v])),
       idle: Object.fromEntries(Object.entries(r.idle).map(([k, v]) => [strip(k), v])),
+      landed: Object.fromEntries(Object.entries(r.landed).map(([k, v]) => [strip(k), v])),
     });
   });
   process.stdout.write(JSON.stringify(out));
@@ -157,6 +161,23 @@ function report(results: Result[], secs: number): void {
     console.log("duel win rates (row beats column):");
     console.log("            " + keys.map((k) => k.slice(0, 6).padStart(7)).join(""));
     for (const p of keys) console.log(`  ${p.padEnd(10)}` + keys.map((q) => (pg[p]?.[q] ? `${Math.round((100 * (pw[p]?.[q] ?? 0)) / pg[p][q])}`.padStart(7) : "      -")).join(""));
+  }
+  // every card: how often it is played, how often it lands on a rival, and the damage it does per play
+  const cards: Record<string, { played: number; hits: number; dmg: number }> = {};
+  for (const r of results)
+    for (const b of r.seats) {
+      for (const [k, v] of Object.entries(r.played[b] ?? {})) (cards[k] ??= { played: 0, hits: 0, dmg: 0 }).played += v;
+      for (const [k, v] of Object.entries(r.landed?.[b] ?? {})) {
+        const c = (cards[k] ??= { played: 0, hits: 0, dmg: 0 });
+        c.hits += v.hits;
+        c.dmg += v.dmg;
+      }
+    }
+  if (process.env.CARDS) {
+    console.log("cards (played, hits that landed on a rival per play, damage per play):");
+    for (const [k, v] of Object.entries(cards).sort((a, b) => b[1].played - a[1].played))
+      if (v.hits || ["haymaker", "railshot", "mortar", "grab", "allin", "ram", "missile", "swipe", "furnace", "bite", "salvo", "cleave", "quake", "siege", "cluster", "scrapburst", "harpoon"].includes(k))
+        console.log(`  ${k.padEnd(11)} ${String(v.played).padStart(5)}  ${(v.hits / Math.max(1, v.played)).toFixed(2)}  ${(v.dmg / Math.max(1, v.played)).toFixed(2)}`);
   }
   const spread = rows.map((b) => (100 * (wins[b] ?? 0)) / seats[b]);
   console.log(`spread: ${Math.min(...spread).toFixed(0)}% - ${Math.max(...spread).toFixed(0)}%`);

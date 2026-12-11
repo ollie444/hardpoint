@@ -70,13 +70,40 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 
 ### Balance
 
-`npm run sim -- 336 2 veteran cards prebuilt random` seats the prebuilt mechs against each other (no mirrors).
-Final duel win rates: Gatehouse 61%, Skylark 55%, Clockwork 51%, Snare 48%, Bonfire 48%, Battering Ram 45%,
-Standard Issue 42%, Long Watch 37%. Getting Gatehouse down from 83% took Rampart from 6 to 5 Structure and changed
-Stubborn from "the first shove each round doesn't move you" to "bumps deal you no damage", plus deck changes to
-Gatehouse, Long Watch and Clockwork. The 0 AP loop hunt found at most 8 cards in a hand and one 0 AP card per
-round. In 4-pilot brawls (60 matches per build, par 25%) Gatehouse wins 43% and Clockwork 38%: the next pass
-starts there.
+`npm run balance -- duel|brawl [games] [skill] [prebuilt|examples|ids] [shards]` plays every build against every
+other with AI pilots in parallel shards, and reports win rates, average rounds, idle rounds, card use and (with
+`CARDS=1`) how often each card lands and the damage it does per play. `SEED=n` plays a fresh set of matches:
+use it, and 24+ games, before trusting a gap. At about 80 games a build, rerunning on new seeds moves a build's
+rate by up to 10 points. `TWEAK='{...}'` tries frame, module and deck changes without editing the catalogue.
+
+The pass in December (veteran AI, final run on fresh seeds, 180-210 games per build):
+
+| Pool | Mode | Par | Before | After |
+| --- | --- | --- | --- | --- |
+| Prebuilts | duel | 50% | 39-58% | 37-54% |
+| Prebuilts | 4-pilot brawl | 25% | 10-56% | 15-33% |
+| Example builds | duel | 50% | 4-79% | 38-57% |
+| Example builds | 4-pilot brawl | 25% | not run | 17-38% |
+
+What was broken, and the fixes:
+
+- **No move card = rung out.** Fortress, Puppeteer and Redliner had no Dash, and the cull pushed them off the
+  arena (they won 17%, 35% and 4% of duels). Every build now carries movement.
+- **Example builds at different Mks.** They now all use a Mk III frame, so they compare at equal cost.
+- **2 AP melee never landed.** A charged card fires a slot late at a plate picked before anyone moved: Haymaker
+  landed on 3% of plays. Haymaker is now 1 AP (2 damage, shove 1; Mk II 3 damage, shove 2) and lands about a
+  quarter of the time. Railshot is 1 AP too (every mech in a 6-plate line takes 2; Mk II 3).
+- **Stubborn farmed bump damage.** Bumps never hurt a Rampart, so the AI dashed into rivals for free damage
+  (Gatehouse won 56% of brawls). Stubborn now shrugs off the first bump each round; Rampart is Structure 4.
+- **Dead cards.** Overclock only discounts 2+ AP cards, and Bonfire and Redliner had none: they now fit Scrap
+  Burst Charges instead. Long Watch's Spotter Drone unlocked Spot, which wasn't in its deck: it fits a Targeting
+  Visor. Card Engine carried 3 Reboots that the AI almost never played.
+- **Frames:** Bullhorn Structure 4, energy 4 (Battering Ram adds Reinforced Plating); Pyre Structure 5; Bulldoze
+  moves 1 plate at Mk I (2 at Mk II); Mortar deals 2 per plate.
+
+Still open: Mortar lands rarely (0.14 damage per play); its worth is in the plates it denies, which the tool
+doesn't measure. Fortress leads example brawls (38%) and Bonfire trails prebuilt brawls (15%), both near the edge
+of the noise.
 
 ## Career
 

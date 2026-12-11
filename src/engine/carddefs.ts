@@ -145,9 +145,9 @@ export const CARDS: Record<CardId, CardDef> = {
     face: ["CHARGE 3-5", "DMG=DIST"], flavour: "Tusk down, throttle open.",
   }),
   haymaker: C({
-    id: "haymaker", name: "HAYMAKER", maker: "brannock", ap: [2, 2], phase: "strike", tags: ["melee"], fx: "slash",
+    id: "haymaker", name: "HAYMAKER", maker: "brannock", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
     aim: same(dir),
-    rules: ["1 adjacent plate: 3 damage, shove 2.", "1 adjacent plate: 3 damage, shove 3."],
+    rules: ["1 adjacent plate: 2 damage, shove 1.", "1 adjacent plate: 3 damage, shove 2."],
     face: ["3 DMG", "SHOVE 2"], flavour: "Piston fist, all the way back, all the way through.",
   }),
   cleave: C({
@@ -161,10 +161,10 @@ export const CARDS: Record<CardId, CardDef> = {
   }),
   bulldoze: C({
     id: "bulldoze", name: "BULLDOZE", maker: "brannock", ap: [1, 1], phase: "move", tags: [], fx: "none",
-    aim: same({ type: "line", min: 1, max: 2, walk: false }),
+    aim: [{ type: "line", min: 1, max: 1, walk: false }, { type: "line", min: 1, max: 2, walk: false }],
     rules: [
-      "Move 1-2 plates in a line. Mechs in the way are pushed ahead of you instead of blocking, and you take no bump damage.",
-      "As Mk I, and pushed mechs take 1.",
+      "Move 1 plate. A mech in the way is pushed ahead of you instead of blocking, and you take no bump damage.",
+      "Move 1-2 plates in a line, pushing mechs ahead of you. Pushed mechs take 1.",
     ],
     face: ["MOVE 1-2", "PUSH AHEAD"], flavour: "The blade drops. Whatever's in front comes along.",
   }),
@@ -201,9 +201,9 @@ export const CARDS: Record<CardId, CardDef> = {
     face: ["MARK A", "PLATE"], flavour: "The drone paints a target. The battery listens.",
   }),
   railshot: C({
-    id: "railshot", name: "RAILSHOT", maker: "lumen", ap: [2, 2], phase: "strike", tags: ["ranged", "line"], fx: "beam",
+    id: "railshot", name: "RAILSHOT", maker: "lumen", ap: [1, 1], phase: "strike", tags: ["ranged", "line"], fx: "beam",
     aim: same(dir),
-    rules: ["A straight line of 6 plates: the first mech in it takes 4. Stops at walls and pillars.", "A straight line of 6 plates: every mech in it takes 4."],
+    rules: ["A straight line of 6 plates: every mech in it takes 2. Stops at walls and pillars.", "As Mk I, but 3 damage."],
     face: ["LINE OF 6", "3 DMG"], flavour: "Longshot rail. The air cracks.",
   }),
   cluster: C({

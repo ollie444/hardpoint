@@ -91,6 +91,8 @@ export interface Status {
   furnace: boolean;
   /** Stabiliser Legs Mk II: the first ranged hit this round has had its bonus. */
   rangedBonusUsed: boolean;
+  /** Stubborn has shrugged off its one bump this round. */
+  stubbornUsed?: boolean;
   /** Fault Tolerance: the first Jam this round has been ignored. */
   jamIgnored: boolean;
   martyrUsed: boolean;

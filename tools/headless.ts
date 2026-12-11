@@ -27,6 +27,10 @@ export interface MatchStats {
   startHp: Record<string, number>;
   /** Rounds a pilot had nothing useful to do (only Idle in its plan). */
   idle: Record<string, number>;
+  /** Who went out, a group per elimination event, in order (as the career's placeOf reads it). */
+  groups: string[][];
+  /** Per pilot and card: hits that landed on a rival, and the damage they did. */
+  landed: Record<string, Record<string, { hits: number; dmg: number }>>;
   state: MatchState;
 }
 
@@ -46,6 +50,8 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
   const minHp: Record<string, number> = {};
   const startHp: Record<string, number> = {};
   const idle: Record<string, number> = {};
+  const landed: MatchStats["landed"] = {};
+  const groups: string[][] = [];
   for (const m of s.mechs) (minHp[m.id] = m.hp), (startHp[m.id] = m.hp), (played[m.id] = {}), (idle[m.id] = 0);
   const rand = mulberry32(seed ^ 0x5bd1e995);
   while (!s.over && s.round <= maxRounds) {
@@ -65,9 +71,18 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
       for (const k of kinds) if (k !== "idle") played[m.id][k] = (played[m.id][k] ?? 0) + 1;
     }
     const r = resolveRound(s, plans);
+    for (const e of r.events)
+      if (e.t === "hits")
+        for (const h of e.hits) {
+          if (h.target === h.src || h.note === "miss" || h.note === "self") continue;
+          const t = ((landed[h.src] ??= {})[h.move] ??= { hits: 0, dmg: 0 });
+          t.hits++;
+          t.dmg += h.amount;
+        }
+    for (const e of r.events) if (e.t === "elim") groups.push(e.elims.map((x) => x.id));
     for (const e of r.events) if (e.t === "elim") for (const x of e.elims) out.push({ id: x.id, cause: x.cause, round: s.round });
     s = r.after;
     for (const m of s.mechs) minHp[m.id] = Math.min(minHp[m.id], Math.max(0, m.hp));
   }
-  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, state: s };
+  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, landed, groups, state: s };
 }

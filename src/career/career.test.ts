@@ -75,6 +75,23 @@ describe("a new career", () => {
   });
 });
 
+describe("fitting parts", () => {
+  it("a part fitted to a mech brings its cards into the deck", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.credits = 1000;
+    expect(buyModule(c, "twinrack")).toBeNull();
+    const f = frameOf(c)!;
+    const uid = c.modules[0].uid;
+    const before = f.deck.length;
+    expect(equip(c, f.uid, f.slots.length - 3, uid)).toBeNull();
+    expect(f.deck.filter((x) => x === "salvo").length).toBe(2);
+    expect(f.deck.length).toBe(before + 2);
+    // taking it out takes its cards with it
+    expect(equip(c, f.uid, f.slots.length - 3, null)).toBeNull();
+    expect(f.deck.includes("salvo")).toBe(false);
+  });
+});
+
 describe("the cart", () => {
   it("fits a part before paying, then pays for it", () => {
     const c = rich(newCareer(1, "T", 0, 3));

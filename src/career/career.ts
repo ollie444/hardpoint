@@ -381,9 +381,18 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
     if (other) other.slots[other.slots.indexOf(moduleUid)] = null;
     if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid));
   }
+  const fresh = moduleUid !== null && !f.slots.includes(moduleUid);
   f.slots[slot] = moduleUid;
   const allowed = allowedFor(c, f.uid);
   f.deck = f.deck.filter((card) => allowed.has(card));
+  // a part just fitted brings its cards along (two copies, one of an Instant), so it is never fitted and unused
+  if (fresh) {
+    const m = moduleOf(c, moduleUid)!;
+    for (const card of moduleCards(MODULES[m.id], m.mk)) {
+      const want = isInstant(card) ? 1 : 2;
+      while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
+    }
+  }
   if (f.deck.length < 8) f.deck = fixDeck(f.deck, allowed);
   return null;
 }
@@ -557,6 +566,8 @@ export function upgradeModule(c: Career, uid: number): string | null {
   if (f && energyUsed(c, f) + 1 > energyOf(f)) return "the frame it's fitted to has no energy to spare";
   c.credits -= price;
   m.mk = 2;
+  // a card Mk II unlocks goes straight in the deck
+  if (f) for (const card of def.mk2Cards ?? []) if (!f.deck.includes(card) && f.deck.length < MAX_DECK) f.deck.push(card);
   addRep(c, def.maker, 30);
   note(c, `UPGRADED ${def.name.toUpperCase()} TO MK II.`);
   return null;

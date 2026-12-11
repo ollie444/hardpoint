@@ -60,10 +60,10 @@ export interface Frame {
 export const FRAMES: Record<string, Frame> = {
   journeyman: { id: "journeyman", name: "Journeyman", maker: "circuit", structure: 4, energy: 3, energyCap: 7, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Mk upgrades cost 25% less.", price: 0, size: "medium" },
   swiftlet: { id: "swiftlet", name: "Swiftlet", maker: "calder", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitName: "LIGHT", traitText: "Dash moves up to 3 plates.", price: 1200, size: "light" },
-  bullhorn: { id: "bullhorn", name: "Bullhorn", maker: "brannock", structure: 5, energy: 3, energyCap: 7, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitName: "HEAVY", traitText: "Your collisions deal +1 to the other mech.", price: 1200, size: "heavy" },
-  pyre: { id: "pyre", name: "Pyre", maker: "redledger", structure: 4, energy: 5, energyCap: 9, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitName: "FURNACE", traitText: "After you take self-damage, your next strike this round deals +1.", price: 1300, size: "medium" },
+  bullhorn: { id: "bullhorn", name: "Bullhorn", maker: "brannock", structure: 4, energy: 4, energyCap: 7, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitName: "HEAVY", traitText: "Your collisions deal +1 to the other mech.", price: 1200, size: "heavy" },
+  pyre: { id: "pyre", name: "Pyre", maker: "redledger", structure: 5, energy: 5, energyCap: 9, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitName: "FURNACE", traitText: "After you take self-damage, your next strike this round deals +1.", price: 1300, size: "medium" },
   spotter: { id: "spotter", name: "Spotter", maker: "lumen", structure: 4, energy: 4, energyCap: 8, hardpoints: ["head", "back", "back", "armR", "generic"], trait: "rangefinder", traitName: "RANGEFINDER", traitText: "Ranged cards get +1 maximum range.", price: 1400, size: "medium" },
-  rampart: { id: "rampart", name: "Rampart", maker: "bastion", structure: 5, energy: 3, energyCap: 6, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitName: "STUBBORN", traitText: "Bumps deal you no damage.", price: 1400, size: "heavy" },
+  rampart: { id: "rampart", name: "Rampart", maker: "bastion", structure: 4, energy: 3, energyCap: 6, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitName: "STUBBORN", traitText: "The first bump each round deals you no damage.", price: 1400, size: "heavy" },
   weaver: { id: "weaver", name: "Weaver", maker: "kestrel", structure: 4, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "armL", "generic"], trait: "leverage", traitName: "LEVERAGE", traitText: "Your shoves and pulls move targets 1 extra plate.", price: 1400, size: "medium" },
   oracle: { id: "oracle", name: "Oracle", maker: "meridian", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "generic", "generic"], trait: "foresight", traitName: "FORESIGHT", traitText: "Draw 5 cards instead of 4.", price: 1500, size: "light" },
 };
@@ -217,31 +217,31 @@ export function buildLoadout(frame: string, mk: number, modules: (string | [stri
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], rep([["missile", 3], ["salvo", 2], ["dash", 2], ["swipe", 2], ["brace", 2], ["patch", 1]])),
+    loadout: buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], rep([["missile", 2], ["salvo", 2], ["dash", 3], ["swipe", 2], ["brace", 2], ["patch", 1]])),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"], rep([["blink", 3], ["flutter", 3], ["dash", 2], ["swipe", 2], ["missile", 2]])),
+    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"], rep([["blink", 3], ["flutter", 2], ["dash", 2], ["swipe", 2], ["missile", 3]])),
   },
   {
     id: "ram", name: "BATTERING RAM", blurb: "Closes fast and shoves you out.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs"], rep([["ram", 3], ["haymaker", 2], ["sidestep", 2], ["swipe", 2], ["dash", 1]])),
+    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs", "reinforced"], rep([["ram", 3], ["haymaker", 2], ["sidestep", 2], ["swipe", 2], ["dash", 1]])),
   },
   {
-    id: "longwatch", name: "LONG WATCH", blurb: "Marks you, then shells the plate.", personality: "sniper",
-    loadout: buildLoadout("spotter", 1, ["drone", "artillery", "rail"], rep([["railshot", 3], ["missile", 3], ["dash", 3], ["swipe", 2], ["mortar", 1]])),
+    id: "longwatch", name: "LONG WATCH", blurb: "Lines up the long shot, then shells the plate.", personality: "sniper",
+    loadout: buildLoadout("spotter", 1, ["visor", "artillery", "rail"], rep([["railshot", 2], ["missile", 2], ["dash", 3], ["swipe", 2], ["mortar", 1], ["brace", 2]])),
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"], rep([["fortify", 2], ["anchor", 2], ["swipe", 3], ["dash", 2], ["brace", 2]])),
+    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"], rep([["fortify", 2], ["anchor", 2], ["swipe", 3], ["dash", 3], ["brace", 1]])),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "visor"], rep([["mine", 2], ["harpoon", 3], ["swipe", 3], ["missile", 2], ["dash", 2]])),
+    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "visor"], rep([["mine", 2], ["harpoon", 2], ["swipe", 3], ["missile", 2], ["dash", 3], ["brace", 1]])),
   },
   {
     id: "bonfire", name: "BONFIRE", blurb: "Burns its own Structure for huge hits.", personality: "brawler",
-    loadout: buildLoadout("pyre", 1, ["overclock", "furnacecannon", "jaws"], rep([["overclock", 2], ["furnace", 3], ["bite", 3], ["swipe", 2], ["dash", 2]])),
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon", "jaws"], rep([["scrapburst", 2], ["furnace", 3], ["bite", 3], ["swipe", 2], ["dash", 3]])),
   },
   {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
@@ -253,7 +253,7 @@ export const PREBUILTS: Prebuilt[] = [
 export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
     id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, Missile from range 3.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 3, ["blinkdrive", "wings", "sprint", "visor"], rep([["blink", 3], ["flutter", 2], ["sprint", 2], ["missile", 3], ["swipe", 2]])),
+    loadout: buildLoadout("swiftlet", 3, ["blinkdrive", "wings", "sprint", "visor"], rep([["blink", 3], ["flutter", 1], ["sprint", 1], ["missile", 3], ["swipe", 2], ["dash", 2]])),
   },
   {
     id: "wrecker", name: "WRECKING BALL", blurb: "Close fast, then shove rivals out of the ring.", personality: "brawler",
@@ -261,23 +261,23 @@ export const EXAMPLE_BUILDS: Prebuilt[] = [
   },
   {
     id: "gunline", name: "GUN LINE", blurb: "Mark, then cover the escape plates with Mortar.", personality: "sniper",
-    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail"], rep([["mortar", 2], ["railshot", 2], ["salvo", 3], ["missile", 3], ["dash", 3]])),
+    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail", "epu"], rep([["mortar", 1], ["railshot", 2], ["salvo", 1], ["missile", 3], ["dash", 3], ["swipe", 2], ["brace", 1]])),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "arcwelder"], rep([["fortify", 2], ["anchor", 2], ["patch", 1], ["swipe", 3], ["dash", 2], ["missile", 2]])),
+    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "towershield"], rep([["fortify", 2], ["anchor", 1], ["shieldwall", 2], ["swipe", 3], ["dash", 3], ["missile", 2]])),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer"], rep([["harpoon", 3], ["jam", 2], ["mine", 2], ["swipe", 3], ["dash", 3]])),
+    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer"], rep([["harpoon", 3], ["jam", 1], ["mine", 3], ["swipe", 2], ["brace", 1], ["dash", 3]])),
   },
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
-    loadout: buildLoadout("pyre", 3, ["overclock", "furnacecannon", "jaws", "redlinegov"], rep([["overclock", 2], ["furnace", 3], ["bite", 3], ["swipe", 2], ["dash", 3]])),
+    loadout: buildLoadout("pyre", 3, ["scrapcharge", "furnacecannon", "jaws", "redlinegov"], rep([["scrapburst", 2], ["furnace", 2], ["bite", 3], ["swipe", 2], ["dash", 3], ["brace", 1]])),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",
-    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache"], rep([["reboot", 3], ["stash", 2], ["missile", 3], ["dash", 3], ["swipe", 3]])),
+    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache"], rep([["reboot", 1], ["stash", 2], ["missile", 3], ["dash", 3], ["swipe", 3], ["brace", 2]])),
   },
 ];
 

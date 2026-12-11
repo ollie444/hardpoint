@@ -1924,7 +1924,21 @@ export class CareerUI {
       y += 9;
     }
     if (r.bill) {
-      for (const l of wrap("A DAMAGED FRAME FIGHTS WITH LESS STRUCTURE, AND ITS PARTS CAN MALFUNCTION. REPAIR IT IN THE HANGAR.", w - 24, "mini")) (drawText(ctx, l, P.x + 12, y, C.faint, { font: "mini" }), (y += 7));
+      for (const l of wrap("A DAMAGED FRAME FIGHTS WITH LESS STRUCTURE, AND ITS PARTS CAN MALFUNCTION. REPAIR IT NOW OR IN THE WORKSHOP.", w - 24, "mini")) (drawText(ctx, l, P.x + 12, y, C.faint, { font: "mini" }), (y += 7));
+      const f = frameOf(c);
+      if (f?.owed) {
+        y += 3;
+        const short = c.credits < f.owed;
+        const br = { x: P.x + 12, y, w: w - 24, h: 14 };
+        if (this.ui.button(br, short ? `REPAIRS ${f.owed} CR: YOU HAVE ${c.credits}` : `REPAIR NOW: ${f.owed} CR`, { font: "mini", color: C.hazard, disabled: short })) {
+          repair(c, f.uid);
+          this.persist();
+        }
+        y += 17;
+      } else if (frameOf(c)) {
+        drawText(ctx, "REPAIRED", P.x + w / 2, y + 6, "#5bff8a", { font: "mini", align: "center" });
+        y += 14;
+      }
     }
     y += 4;
     if (!this.salvaged) {
