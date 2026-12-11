@@ -1,0 +1,172 @@
+// Synthesised SFX: every sound is built from oscillators and filtered noise at play time, so there are no audio
+// files to ship. Browsers only start audio after a user gesture, so unlock() runs on the first tap.
+
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let noiseBuf: AudioBuffer | null = null;
+let muted = localStorage.getItem("hp.muted") === "1";
+
+export function unlockAudio(): void {
+  if (!ctx) {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 0.5;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 6;
+    master.connect(comp).connect(ctx.destination);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ctx.state === "suspended") void ctx.resume();
+}
+
+export function isMuted(): boolean {
+  return muted;
+}
+
+export function setMuted(m: boolean): void {
+  muted = m;
+  localStorage.setItem("hp.muted", m ? "1" : "0");
+  if (master) master.gain.value = m ? 0 : 0.5;
+}
+
+type Env = { a?: number; d: number; v?: number };
+
+function gainEnv(at: number, e: Env): GainNode {
+  const g = ctx!.createGain();
+  const v = e.v ?? 0.5, a = e.a ?? 0.004;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(v, at + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + a + e.d);
+  return g;
+}
+
+function tone(type: OscillatorType, f0: number, f1: number, e: Env, delay = 0): void {
+  if (!ctx || !master) return;
+  const at = ctx.currentTime + delay;
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, at);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + (e.a ?? 0.004) + e.d);
+  const g = gainEnv(at, e);
+  o.connect(g).connect(master);
+  o.start(at);
+  o.stop(at + (e.a ?? 0.004) + e.d + 0.05);
+}
+
+function noise(filter: BiquadFilterType, f0: number, f1: number, e: Env, q = 1, delay = 0): void {
+  if (!ctx || !master || !noiseBuf) return;
+  const at = ctx.currentTime + delay;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  src.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = ctx.createBiquadFilter();
+  f.type = filter;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(f0, at);
+  f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), at + (e.a ?? 0.004) + e.d);
+  const g = gainEnv(at, e);
+  src.connect(f).connect(g).connect(master);
+  src.start(at, Math.random() * 0.5);
+  src.stop(at + (e.a ?? 0.004) + e.d + 0.05);
+}
+
+const jit = (x: number, k = 0.06) => x * (1 + (Math.random() * 2 - 1) * k);
+
+export const sfx = {
+  click() {
+    tone("square", jit(880), 660, { d: 0.04, v: 0.12 });
+  },
+  select() {
+    tone("square", jit(520), 780, { d: 0.06, v: 0.14 });
+  },
+  lock() {
+    tone("square", 440, 440, { d: 0.05, v: 0.16 });
+    tone("square", 660, 660, { d: 0.05, v: 0.16 }, 0.06);
+    tone("square", 990, 990, { d: 0.12, v: 0.16 }, 0.12);
+  },
+  tick() {
+    tone("square", 1200, 1200, { d: 0.02, v: 0.08 });
+  },
+  reveal() {
+    noise("bandpass", 300, 4000, { a: 0.15, d: 0.25, v: 0.25 }, 2);
+    tone("sawtooth", 110, 220, { a: 0.1, d: 0.35, v: 0.12 });
+    tone("square", 880, 880, { d: 0.08, v: 0.1 }, 0.38);
+  },
+  dash() {
+    noise("bandpass", 600, 2600, { a: 0.02, d: 0.22, v: 0.35 }, 1.5);
+    tone("sawtooth", jit(90), 180, { a: 0.02, d: 0.2, v: 0.12 });
+  },
+  windup() {
+    noise("highpass", 2000, 6000, { a: 0.06, d: 0.08, v: 0.12 });
+  },
+  swipe() {
+    noise("bandpass", 4500, 700, { a: 0.005, d: 0.2, v: 0.5 }, 3);
+    tone("triangle", jit(300), 90, { d: 0.18, v: 0.15 });
+  },
+  launch() {
+    noise("bandpass", 900, 2500, { a: 0.01, d: 0.4, v: 0.3 }, 1.2);
+    tone("square", jit(220), 660, { d: 0.25, v: 0.07 });
+  },
+  explosion(big = false) {
+    noise("lowpass", 2400, 80, { a: 0.003, d: big ? 1.4 : 0.7, v: big ? 0.9 : 0.6 });
+    tone("sine", big ? 90 : 120, 32, { a: 0.003, d: big ? 0.9 : 0.5, v: big ? 0.9 : 0.6 });
+    noise("highpass", 3000, 1200, { d: 0.12, v: 0.25 });
+  },
+  hit(heavy = false) {
+    tone("square", jit(heavy ? 160 : 240), 50, { d: heavy ? 0.22 : 0.12, v: 0.35 });
+    noise("bandpass", 1800, 300, { d: 0.12, v: 0.45 }, 1.5);
+    tone("sine", 70, 40, { d: 0.25, v: 0.5 });
+  },
+  bump() {
+    tone("sine", jit(110), 45, { d: 0.18, v: 0.6 });
+    noise("lowpass", 900, 120, { d: 0.12, v: 0.4 });
+    tone("square", jit(180), 120, { d: 0.05, v: 0.12 });
+  },
+  clank() {
+    tone("square", jit(1300), 1200, { d: 0.05, v: 0.12 });
+    tone("triangle", jit(620), 600, { d: 0.25, v: 0.18 });
+    noise("highpass", 5000, 3000, { d: 0.05, v: 0.15 });
+  },
+  shove() {
+    noise("lowpass", 1200, 200, { a: 0.01, d: 0.2, v: 0.35 });
+  },
+  fall() {
+    tone("sawtooth", 500, 40, { a: 0.02, d: 1.0, v: 0.18 });
+    noise("lowpass", 1500, 100, { a: 0.05, d: 0.9, v: 0.3 });
+  },
+  rumble() {
+    noise("lowpass", 300, 60, { a: 0.08, d: 1.3, v: 0.7 });
+    tone("sine", 55, 30, { a: 0.05, d: 1.2, v: 0.5 });
+  },
+  alarm() {
+    for (let i = 0; i < 3; i++) {
+      tone("square", 740, 740, { d: 0.09, v: 0.1 }, i * 0.18);
+      tone("square", 620, 620, { d: 0.07, v: 0.1 }, i * 0.18 + 0.09);
+    }
+  },
+  slam() {
+    tone("sawtooth", 70, 50, { a: 0.003, d: 0.5, v: 0.5 });
+    noise("bandpass", 300, 120, { d: 0.35, v: 0.5 }, 0.8);
+    tone("square", 140, 130, { d: 0.25, v: 0.12 });
+  },
+  impact() {
+    // the impact frame: a crack of white noise and a sub drop
+    noise("highpass", 8000, 2000, { a: 0.001, d: 0.15, v: 0.6 });
+    tone("sine", 160, 30, { a: 0.001, d: 0.6, v: 0.9 });
+  },
+  crowd(level: number) {
+    noise("bandpass", 900, 700, { a: 0.25, d: 1.4 + level, v: 0.06 + 0.12 * level }, 0.6);
+    noise("bandpass", 2400, 1800, { a: 0.3, d: 1.2 + level, v: 0.04 + 0.08 * level }, 0.8);
+  },
+  win() {
+    const notes = [392, 523, 659, 784];
+    notes.forEach((f, i) => tone("square", f, f, { d: 0.16, v: 0.13 }, i * 0.11));
+    tone("square", 1046, 1046, { d: 0.6, v: 0.13 }, 0.5);
+    tone("triangle", 262, 262, { d: 0.9, v: 0.2 }, 0.5);
+  },
+};

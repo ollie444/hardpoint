@@ -1,0 +1,165 @@
+// HARDPOINT game server: serves the built client, exchanges Discord OAuth codes, and hosts match rooms over
+// WebSockets. Inside Discord every request arrives through Discord's proxy, sometimes still carrying the
+// "/.proxy" prefix, so every route accepts both forms.
+
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, normalize, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { WebSocketServer, type WebSocket } from "ws";
+import { Room } from "../net/room";
+import type { ClientMsg } from "../net/protocol";
+
+const PORT = Number(process.env.PORT ?? 8787);
+const STATIC_DIR = resolve(process.env.STATIC_DIR ?? "dist");
+const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID ?? "";
+const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET ?? "";
+const ROOM_IDLE_MS = 10 * 60_000;
+const MAX_ROOMS = 500;
+
+const rooms = new Map<string, Room>();
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
+
+const stripProxy = (path: string) => path.replace(/^\/\.proxy(?=\/|$)/, "") || "/";
+
+function json(res: ServerResponse, code: number, body: unknown): void {
+  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function readBody(req: IncomingMessage, limit = 8192): Promise<string> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit) throw new Error("body too large");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function exchangeToken(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!DISCORD_CLIENT_ID || !DISCORD_CLIENT_SECRET) return json(res, 503, { error: "Discord is not configured on this server" });
+  let code = "";
+  try {
+    code = String(JSON.parse(await readBody(req)).code ?? "");
+  } catch {
+    return json(res, 400, { error: "bad request" });
+  }
+  if (!code) return json(res, 400, { error: "missing code" });
+  const r = await fetch("https://discord.com/api/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: DISCORD_CLIENT_ID,
+      client_secret: DISCORD_CLIENT_SECRET,
+      grant_type: "authorization_code",
+      code,
+    }),
+  });
+  if (!r.ok) return json(res, 502, { error: "token exchange failed" });
+  const data = (await r.json()) as { access_token?: string };
+  json(res, 200, { access_token: data.access_token });
+}
+
+async function serveStatic(path: string, res: ServerResponse): Promise<void> {
+  const safe = normalize(decodeURIComponent(path)).replace(/^(\.\.[/\\])+/, "");
+  let file = join(STATIC_DIR, safe);
+  if (!file.startsWith(STATIC_DIR)) return json(res, 403, { error: "forbidden" });
+  try {
+    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+  } catch {
+    file = join(STATIC_DIR, "index.html"); // single-page app fallback
+  }
+  try {
+    const body = await readFile(file);
+    const hashed = /assets\//.test(file);
+    res.writeHead(200, {
+      "content-type": MIME[extname(file)] ?? "application/octet-stream",
+      "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+    });
+    res.end(body);
+  } catch {
+    json(res, 404, { error: "not found" });
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  const path = stripProxy(url.pathname);
+  try {
+    if (path === "/healthz") return json(res, 200, { ok: true, rooms: rooms.size });
+    if (path === "/api/config") return json(res, 200, { discordClientId: DISCORD_CLIENT_ID || null });
+    if (path === "/api/token" && req.method === "POST") return await exchangeToken(req, res);
+    if (req.method === "GET" || req.method === "HEAD") return await serveStatic(path, res);
+    json(res, 405, { error: "method not allowed" });
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) json(res, 500, { error: "server error" });
+  }
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  if (stripProxy(url.pathname) !== "/ws") return socket.destroy();
+  const roomId = (url.searchParams.get("room") ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  if (!roomId) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => joinRoom(ws, roomId));
+});
+
+function joinRoom(ws: WebSocket, roomId: string): void {
+  let room = rooms.get(roomId);
+  if (!room) {
+    if (rooms.size >= MAX_ROOMS) return ws.close(1013, "server full");
+    room = new Room(roomId);
+    rooms.set(roomId, room);
+  }
+  const r = room;
+  const connId = randomUUID();
+  r.connect({ id: connId, send: (msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg)) });
+  let alive = true;
+  ws.on("pong", () => (alive = true));
+  const beat = setInterval(() => {
+    if (!alive) return ws.terminate();
+    alive = false;
+    ws.ping();
+  }, 20_000);
+  ws.on("message", (data) => {
+    let msg: ClientMsg;
+    try {
+      msg = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    r.receive(connId, msg);
+  });
+  ws.on("close", () => {
+    clearInterval(beat);
+    r.disconnect(connId);
+  });
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, room] of rooms)
+    if (room.empty && now - room.lastActive > ROOM_IDLE_MS) {
+      room.dispose();
+      rooms.delete(id);
+    }
+}, 60_000).unref();
+
+server.listen(PORT, () => {
+  console.log(`HARDPOINT server on :${PORT} (static: ${STATIC_DIR}, discord: ${DISCORD_CLIENT_ID ? "on" : "off"})`);
+});

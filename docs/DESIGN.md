@@ -1,0 +1,52 @@
+# HARDPOINT design notes (v1)
+
+The full design discussion lives in the shared design doc. This file records what v1 actually ships.
+
+## Setting
+
+An original setting. Licensed mech pilots fight in a broadcast arena, the Crucible Circuit, for renown. The
+presentation is a live sports broadcast: LIVE bug, crowd hype meter, announcer slams. No names, factions or terms
+from any existing tabletop game are used.
+
+## Rules
+
+- 2–6 pilots, free for all. AI fills seats. 1v1 is a lobby with two pilots.
+- Hex arena, flat-top axial coordinates. Radius 5 for up to 4 pilots, 6 for 5–6. Spawns on ring radius−1.
+- Each mech has 4 Structure. All mechs are identical in v1.
+- Each round every pilot fills two slots in secret. The plan timer is 30 s by default (host can pick 15–60 s).
+- Resolution, per slot: braces go up; dashes move tick by tick; ring-outs are checked; all strikes land at once,
+  damage first, then shoves; eliminations are checked.
+- **Collisions:** two mechs entering the same plate, or swapping plates head-on, both stop and take 1 bump damage.
+  A mech moving into a mech that stays put stops and both take 1.
+- **Shoves:** go straight away from the attacker. Shoves from different directions on one mech cancel out and
+  deal a bump instead (a pin). A shove into empty space is an instant ring-out. Dashes stop at the edge.
+- **Cull:** at the end of round 1 the outer ring is flagged; it drops at the end of round 2. Then one ring per
+  round. Anyone on a dropping plate is rung out.
+- **Win:** last pilot standing. If everyone left goes down together, the one with most Structure at the start of
+  that phase wins, otherwise it is a draw.
+
+## Moves and balance changes
+
+| Move | v1 rule | Why |
+| --- | --- | --- |
+| DASH | 1–2 plates in a straight line | as designed |
+| SWIPE | 3 plates in front, 1 damage, shove 1 | the shove makes ring-outs a real plan |
+| MISSILE | 1 plate at range 1–2, 2 damage, **once per round** | unlimited missiles dominated simulations |
+| BRACE | **new**: −1 damage from each hit and immune to shoves for that slot | a counter to edge shoving and missile spam |
+
+An empty slot is IDLE. Simulation with veteran AIs (20 matches, 4 pilots): about 5.4 rounds per match, and
+eliminations split roughly 60/40 between Structure loss and ring-outs. The AI personalities are close to even.
+
+## Adding a move
+
+1. Add a definition to `MOVES` in `src/engine/moves.ts`: name, text, hotkey, phase, targeting and footprint.
+2. Add the action to the `Action` union in `src/engine/types.ts` and its effects in `src/engine/resolve.ts`.
+3. Add a telegraph in `src/client/telegraph.ts` and a beat in `src/client/player.ts`.
+4. Add golden tests in `src/engine/resolve.test.ts`, then run `npm run sim` to check balance.
+
+## Art
+
+All art is drawn in code at low resolution and scaled by whole numbers: plates, mechs in 8 poses and icons.
+Shading uses hue-shifted ramps, selective outlines and rim light (techniques from codixel). Explosions and hit
+sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
+the last kill, zoom punches and announcer slams.

@@ -1,0 +1,95 @@
+// Two ways to reach a room with the same interface: a WebSocket to the server, or a Room running right here in
+// the browser for solo play against the AI.
+
+import type { ClientMsg, ServerMsg } from "../net/protocol";
+import { Room } from "../net/room";
+
+export type Status = "connecting" | "open" | "closed";
+
+export interface Connection {
+  send(msg: ClientMsg): void;
+  close(): void;
+  onMessage: (msg: ServerMsg) => void;
+  onStatus: (s: Status) => void;
+  readonly local: boolean;
+}
+
+export class LocalConnection implements Connection {
+  onMessage: (msg: ServerMsg) => void = () => {};
+  onStatus: (s: Status) => void = () => {};
+  readonly local = true;
+  readonly room: Room;
+
+  constructor(private hello: Extract<ClientMsg, { type: "hello" }>, bots = 3) {
+    this.room = new Room("solo");
+    this.room.connect({ id: "local", send: (m) => queueMicrotask(() => this.onMessage(m)) });
+    queueMicrotask(() => {
+      this.onStatus("open");
+      this.room.receive("local", hello);
+      for (let i = 0; i < bots; i++) this.room.receive("local", { type: "addBot" });
+    });
+  }
+
+  send(msg: ClientMsg): void {
+    this.room.receive("local", msg);
+  }
+
+  close(): void {
+    this.room.dispose();
+  }
+}
+
+export class WsConnection implements Connection {
+  onMessage: (msg: ServerMsg) => void = () => {};
+  onStatus: (s: Status) => void = () => {};
+  readonly local = false;
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private retry = 0;
+  private queue: ClientMsg[] = [];
+
+  constructor(private url: string, private hello: Extract<ClientMsg, { type: "hello" }>) {
+    this.open();
+  }
+
+  private open(): void {
+    this.onStatus("connecting");
+    const ws = new WebSocket(this.url);
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0;
+      ws.send(JSON.stringify(this.hello));
+      for (const m of this.queue.splice(0)) ws.send(JSON.stringify(m));
+      this.onStatus("open");
+    };
+    ws.onmessage = (e) => {
+      try {
+        this.onMessage(JSON.parse(String(e.data)));
+      } catch {
+        /* ignore malformed */
+      }
+    };
+    ws.onclose = () => {
+      this.onStatus("closed");
+      if (this.closed) return;
+      const wait = Math.min(8000, 500 * 2 ** this.retry++);
+      setTimeout(() => !this.closed && this.open(), wait);
+    };
+  }
+
+  send(msg: ClientMsg): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    else if (msg.type !== "ping") this.queue.push(msg);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.ws?.close();
+  }
+}
+
+/** The WebSocket URL for a room, through Discord's proxy prefix when running inside Discord. */
+export function wsUrl(room: string, inDiscord: boolean): string {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}${inDiscord ? "/.proxy" : ""}/ws?room=${encodeURIComponent(room)}`;
+}

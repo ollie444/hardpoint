@@ -1,0 +1,99 @@
+import type { Hex } from "./hex";
+
+export type MoveId = "dash" | "swipe" | "missile" | "brace" | "idle";
+
+export type Action =
+  | { kind: "dash"; dir: number; dist: number }
+  | { kind: "swipe"; dir: number }
+  | { kind: "missile"; target: Hex }
+  | { kind: "brace" }
+  | { kind: "idle" };
+
+/** One action per slot. Slot 2 is planned from where slot 1 leaves the mech. */
+export type Plan = [Action, Action];
+
+export interface Mech {
+  id: string;
+  pos: Hex;
+  hp: number;
+  alive: boolean;
+  /** Direction index the mech last faced; purely cosmetic. */
+  facing: number;
+}
+
+export interface MatchState {
+  /** Starting radius of the arena. */
+  radius: number;
+  /** Outermost ring that still has plates. Plates exist where ring <= maxRing. */
+  maxRing: number;
+  /** Ring that drops at the end of this round, or null. */
+  flaggedRing: number | null;
+  /** 1-based; the round about to be planned. */
+  round: number;
+  mechs: Mech[];
+  over: boolean;
+  winner: string | null;
+  draw: boolean;
+}
+
+export interface MoveStep {
+  id: string;
+  from: Hex;
+  to: Hex;
+}
+
+export interface Blocked {
+  id: string;
+  from: Hex;
+  toward: Hex;
+}
+
+export interface Bump {
+  /** Every mech involved takes bump damage. */
+  ids: string[];
+  at: Hex;
+}
+
+export interface DamageNote {
+  id: string;
+  amount: number;
+  hp: number;
+  braced: boolean;
+}
+
+export interface Strike {
+  id: string;
+  move: "swipe" | "missile";
+  dir: number;
+  target: Hex;
+  tiles: Hex[];
+}
+
+export interface Hit {
+  target: string;
+  src: string;
+  move: "swipe" | "missile";
+  amount: number;
+  braced: boolean;
+  hp: number;
+}
+
+export type GameEvent =
+  | { t: "slot"; slot: number }
+  | { t: "brace"; ids: string[] }
+  | { t: "move"; tick: number; moves: MoveStep[]; blocked: Blocked[] }
+  | { t: "bump"; bumps: Bump[]; damage: DamageNote[] }
+  | { t: "strikes"; strikes: Strike[] }
+  | { t: "hits"; hits: Hit[] }
+  | { t: "push"; moves: MoveStep[]; fell: MoveStep[]; blocked: Blocked[]; pinned: string[] }
+  | { t: "elim"; elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] }
+  | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
+  | { t: "flag"; ring: number; tiles: Hex[] }
+  | { t: "end"; winner: string | null; draw: boolean };
+
+export interface Resolution {
+  before: MatchState;
+  after: MatchState;
+  plans: Record<string, Plan>;
+  events: GameEvent[];
+}

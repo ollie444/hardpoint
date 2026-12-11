@@ -1,0 +1,343 @@
+// One match room. It has no idea what carries its messages: the Node server wires it to WebSockets, and solo
+// play runs the very same class inside the browser.
+
+import { newMatch, resolveRound, sanitizePlan, MAX_PILOTS, hashString, type MatchState, type Plan, type Resolution } from "../engine";
+import { choosePlan, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality } from "../ai/ai";
+import type { ClientMsg, RoomPhase, RoomView, Seat, ServerMsg, Settings } from "./protocol";
+import { PILOT_COLORS } from "./protocol";
+
+export interface Conn {
+  id: string;
+  send(msg: ServerMsg): void;
+}
+
+const RESOLVE_WAIT_MS = 45_000; // longest we wait for clients to finish the replay
+const AI_STAGGER_MS = 30;
+
+export function cleanName(raw: unknown, fallback = "PILOT"): string {
+  const s = String(raw ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9 \-!?.]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 12);
+  return s || fallback;
+}
+
+export class Room {
+  readonly id: string;
+  private phase: RoomPhase = "lobby";
+  private seats: Seat[] = [];
+  private conns = new Map<string, { conn: Conn; playerId: string | null }>();
+  private spectators = new Map<string, string>(); // connId -> name
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran" };
+  private match: MatchState | null = null;
+  private plans = new Map<string, Plan>();
+  private deadline = 0;
+  private resolution: (Resolution & { seq: number }) | null = null;
+  private seq = 0;
+  private matchNo = 0;
+  private animDone = new Set<string>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private aiTimers: ReturnType<typeof setTimeout>[] = [];
+  private personas = new Map<string, Personality>();
+  private botCount = 0;
+  lastActive = Date.now();
+
+  constructor(id: string, private now: () => number = Date.now) {
+    this.id = id;
+  }
+
+  get empty(): boolean {
+    return this.conns.size === 0;
+  }
+
+  // ---------------------------------------------------------------- connections
+
+  connect(conn: Conn): void {
+    this.conns.set(conn.id, { conn, playerId: null });
+    this.lastActive = this.now();
+  }
+
+  disconnect(connId: string): void {
+    const c = this.conns.get(connId);
+    this.conns.delete(connId);
+    this.spectators.delete(connId);
+    this.lastActive = this.now();
+    if (!c?.playerId) return this.broadcast();
+    const seat = this.seat(c.playerId);
+    const stillHere = [...this.conns.values()].some((o) => o.playerId === c.playerId);
+    if (seat && !stillHere) {
+      if (this.phase === "lobby") this.seats = this.seats.filter((s) => s !== seat);
+      else seat.connected = false;
+    }
+    this.maybeAdvance();
+    this.broadcast();
+  }
+
+  receive(connId: string, msg: ClientMsg): void {
+    const c = this.conns.get(connId);
+    if (!c || !msg || typeof msg !== "object") return;
+    this.lastActive = this.now();
+    if (msg.type === "ping") return c.conn.send({ type: "pong", t: msg.t });
+    if (msg.type === "hello") return this.hello(c, msg);
+    const me = c.playerId ? this.seat(c.playerId) : undefined;
+    const isHost = !!me && me.id === this.hostId();
+    switch (msg.type) {
+      case "settings":
+        if (isHost && this.phase === "lobby") {
+          const s = msg.settings ?? {};
+          if (typeof s.planSeconds === "number") this.settings.planSeconds = Math.max(15, Math.min(60, Math.round(s.planSeconds)));
+          if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
+        }
+        break;
+      case "addBot":
+        if (isHost && this.phase === "lobby") this.addBot();
+        break;
+      case "removeBot":
+        if (isHost && this.phase === "lobby") this.seats = this.seats.filter((s) => !(s.kind === "ai" && s.id === msg.id));
+        break;
+      case "color":
+        if (me && this.phase === "lobby" && Number.isInteger(msg.color) && msg.color >= 0 && msg.color < PILOT_COLORS.length)
+          if (!this.seats.some((s) => s.color === msg.color)) me.color = msg.color;
+        break;
+      case "start":
+        if (isHost && (this.phase === "lobby" || this.phase === "over")) this.start();
+        break;
+      case "plan":
+        if (me && this.phase === "planning" && this.match) {
+          const mech = this.match.mechs.find((m) => m.id === me.id);
+          if (mech?.alive) {
+            this.plans.set(me.id, sanitizePlan(this.match, mech, msg.plan));
+            this.maybeResolve();
+          }
+        }
+        break;
+      case "unlock":
+        if (me && this.phase === "planning") this.plans.delete(me.id);
+        break;
+      case "animDone":
+        if (this.phase === "resolving" && msg.seq === this.seq && c.playerId) {
+          this.animDone.add(c.playerId);
+          this.maybeAdvance();
+        }
+        break;
+      case "rematch":
+        if (isHost && this.phase === "over") this.toLobby();
+        break;
+    }
+    this.broadcast();
+  }
+
+  private hello(c: { conn: Conn; playerId: string | null }, msg: Extract<ClientMsg, { type: "hello" }>): void {
+    const playerId = String(msg.playerId ?? "").slice(0, 64) || c.conn.id;
+    c.playerId = playerId;
+    const name = cleanName(msg.name);
+    const existing = this.seat(playerId);
+    if (existing) {
+      existing.connected = true;
+      existing.autopilot = false;
+      existing.name = name;
+      if (msg.avatar) existing.avatar = String(msg.avatar).slice(0, 300);
+    } else if (this.phase === "lobby" && this.seats.length < MAX_PILOTS) {
+      this.seats.push({
+        id: playerId,
+        name: this.uniqueName(name),
+        color: this.freeColor(),
+        kind: "human",
+        connected: true,
+        autopilot: false,
+        avatar: msg.avatar ? String(msg.avatar).slice(0, 300) : undefined,
+      });
+    } else if (this.phase === "lobby" && this.seats.some((s) => s.kind === "ai")) {
+      // a full lobby with bots: a human bumps the last bot
+      const bot = [...this.seats].reverse().find((s) => s.kind === "ai")!;
+      this.seats = this.seats.filter((s) => s !== bot);
+      this.seats.push({ id: playerId, name: this.uniqueName(name), color: bot.color, kind: "human", connected: true, autopilot: false });
+    } else {
+      this.spectators.set(c.conn.id, name);
+    }
+    this.broadcast();
+  }
+
+  // ---------------------------------------------------------------- lobby
+
+  addBot(): void {
+    if (this.seats.length >= MAX_PILOTS) return;
+    const seed = hashString(`${this.id}:${this.botCount++}`);
+    const id = `ai-${seed.toString(36)}`;
+    this.personas.set(id, PERSONALITIES[seed % PERSONALITIES.length]);
+    this.seats.push({
+      id,
+      name: aiCallsign(seed, this.seats.map((s) => s.name)),
+      color: this.freeColor(),
+      kind: "ai",
+      connected: true,
+      autopilot: false,
+    });
+  }
+
+  private freeColor(): number {
+    for (let i = 0; i < PILOT_COLORS.length; i++) if (!this.seats.some((s) => s.color === i)) return i;
+    return 0;
+  }
+
+  private uniqueName(name: string): string {
+    let n = name, i = 2;
+    while (this.seats.some((s) => s.name === n)) n = `${name.slice(0, 10)} ${i++}`;
+    return n;
+  }
+
+  private hostId(): string | null {
+    return this.seats.find((s) => s.kind === "human" && s.connected)?.id ?? null;
+  }
+
+  private seat(id: string): Seat | undefined {
+    return this.seats.find((s) => s.id === id);
+  }
+
+  private toLobby(): void {
+    this.clearTimers();
+    this.phase = "lobby";
+    this.match = null;
+    this.resolution = null;
+    this.plans.clear();
+    // dropped pilots lose their seat; spectators take free seats
+    this.seats = this.seats.filter((s) => s.kind === "ai" || s.connected);
+    for (const [connId, name] of this.spectators) {
+      const c = this.conns.get(connId);
+      if (!c?.playerId || this.seats.length >= MAX_PILOTS) continue;
+      this.seats.push({ id: c.playerId, name: this.uniqueName(name), color: this.freeColor(), kind: "human", connected: true, autopilot: false });
+      this.spectators.delete(connId);
+    }
+  }
+
+  start(): void {
+    if (this.seats.length < 2) return;
+    this.clearTimers();
+    this.match = newMatch(this.seats.map((s) => s.id));
+    this.matchNo++;
+    this.resolution = null;
+    this.beginPlanning();
+  }
+
+  // ---------------------------------------------------------------- the round loop
+
+  private beginPlanning(): void {
+    this.phase = "planning";
+    this.plans.clear();
+    this.deadline = this.now() + this.settings.planSeconds * 1000;
+    this.setTimer(this.settings.planSeconds * 1000, () => this.resolve());
+    // bots and autopilots plan one at a time so a server with several rooms never stalls for long
+    const fliers = this.seats.filter((s) => s.kind === "ai" || s.autopilot);
+    fliers.forEach((s, i) => {
+      this.aiTimers.push(
+        setTimeout(() => {
+          if (this.phase !== "planning" || !this.match) return;
+          const mech = this.match.mechs.find((m) => m.id === s.id);
+          if (!mech?.alive || this.plans.has(s.id)) return;
+          this.plans.set(s.id, this.aiPlan(s.id));
+          this.maybeResolve();
+          this.broadcast();
+        }, 400 + i * AI_STAGGER_MS),
+      );
+    });
+  }
+
+  private aiPlan(id: string): Plan {
+    const seat = this.seat(id);
+    const difficulty = seat?.kind === "human" ? "veteran" : this.settings.difficulty;
+    return choosePlan(this.match!, id, {
+      difficulty,
+      personality: this.personas.get(id),
+      seed: hashString(`${this.id}:${this.matchNo}:${this.match!.round}:${id}`),
+    });
+  }
+
+  private alivePilots(): Seat[] {
+    if (!this.match) return [];
+    const alive = new Set(this.match.mechs.filter((m) => m.alive).map((m) => m.id));
+    return this.seats.filter((s) => alive.has(s.id));
+  }
+
+  /** Resolve early once everyone who can plan has locked in. */
+  private maybeResolve(): void {
+    if (this.phase !== "planning") return;
+    const waiting = this.alivePilots().filter((s) => !this.plans.has(s.id) && (s.kind === "ai" || s.autopilot || s.connected));
+    if (!waiting.length) this.resolve();
+  }
+
+  private resolve(): void {
+    if (this.phase !== "planning" || !this.match) return;
+    this.clearTimers();
+    // pilots who never locked in: the autopilot flies a dropped pilot; a present one just holds
+    for (const s of this.alivePilots()) {
+      if (this.plans.has(s.id)) continue;
+      if (s.kind === "ai" || s.autopilot) this.plans.set(s.id, this.aiPlan(s.id));
+      else if (!s.connected) {
+        s.autopilot = true; // they missed a round: the AI takes the stick from now on
+        this.plans.set(s.id, this.aiPlan(s.id));
+      }
+    }
+    const res = resolveRound(this.match, Object.fromEntries(this.plans));
+    this.match = res.after;
+    this.resolution = { ...res, seq: ++this.seq };
+    this.phase = "resolving";
+    this.animDone.clear();
+    this.setTimer(RESOLVE_WAIT_MS, () => this.advance());
+    this.broadcast();
+  }
+
+  private maybeAdvance(): void {
+    if (this.phase !== "resolving") return;
+    const watchers = [...this.conns.values()].map((c) => c.playerId).filter((id): id is string => !!id);
+    if (watchers.every((id) => this.animDone.has(id))) this.advance();
+  }
+
+  private advance(): void {
+    if (this.phase !== "resolving" || !this.match) return;
+    this.clearTimers();
+    if (this.match.over) this.phase = "over";
+    else this.beginPlanning();
+    this.broadcast();
+  }
+
+  private setTimer(ms: number, fn: () => void): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(fn, ms);
+  }
+
+  private clearTimers(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.aiTimers.forEach(clearTimeout);
+    this.aiTimers = [];
+  }
+
+  dispose(): void {
+    this.clearTimers();
+  }
+
+  // ---------------------------------------------------------------- views
+
+  view(): RoomView {
+    return {
+      roomId: this.id,
+      phase: this.phase,
+      hostId: this.hostId(),
+      settings: { ...this.settings },
+      seats: this.seats.map((s) => ({ ...s })),
+      spectators: [...this.spectators.values()],
+      match: this.match,
+      planMsLeft: this.phase === "planning" ? Math.max(0, this.deadline - this.now()) : 0,
+      locked: this.phase === "planning" ? [...this.plans.keys()] : [],
+      resolution: this.resolution,
+      matchNo: this.matchNo,
+    };
+  }
+
+  broadcast(): void {
+    const room = this.view();
+    for (const { conn, playerId } of this.conns.values()) conn.send({ type: "state", you: playerId ?? conn.id, room });
+  }
+}

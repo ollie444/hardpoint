@@ -1,0 +1,33 @@
+<!doctype html><html><body style="margin:0;background:#111"><canvas id="c"></canvas>
+<script type="module">
+import { plateBuf, mechBuf, mechPalette, POSES, HEX_W, COL_STEP, ROW_STEP } from "/src/client/gfx/sprites.ts";
+import { PILOT_COLORS } from "/src/net/protocol.ts";
+const S = 4, W = 300, H = 170;
+const cv = document.getElementById("c"); cv.width = W * S; cv.height = H * S;
+const off = document.createElement("canvas"); off.width = W; off.height = H;
+const ctx = off.getContext("2d");
+ctx.fillStyle = "#0b0a14"; ctx.fillRect(0, 0, W, H);
+// a small patch of deck
+const kinds = ["deck", "deck2", "core", "flagged"];
+const tiles = [];
+for (let q = -2; q <= 2; q++) for (let r = -2; r <= 2; r++) if (Math.abs(q + r) <= 2) tiles.push({ q, r });
+tiles.sort((a, b) => (a.r + a.q / 2) - (b.r + b.q / 2));
+for (const t of tiles) {
+  const k = t.q === 0 && t.r === 0 ? "core" : (t.q === 2 ? "flagged" : ((t.q * 7 + t.r * 3) & 1 ? "deck" : "deck2"));
+  const b = plateBuf(k, (t.q * 31 + t.r * 17) & 3).toCanvas();
+  ctx.drawImage(b, 70 + t.q * COL_STEP - 16, 60 + t.r * ROW_STEP + t.q * 9 - 9);
+}
+const p = mechPalette(PILOT_COLORS[0]);
+ctx.drawImage(mechBuf(p, "idle0").toCanvas(), 70 - 16, 60 - 30);
+const p2 = mechPalette(PILOT_COLORS[1]);
+ctx.drawImage(mechBuf(p2, "idle0").flipX().toCanvas(), 70 + 24 - 16, 60 + 9 - 30);
+POSES.forEach((pose, i) => {
+  PILOT_COLORS.forEach((col, j) => {
+    if (j > 2) return;
+    ctx.drawImage(mechBuf(mechPalette(col), pose).toCanvas(), 140 + i * 20 - 4, 10 + j * 36 + (i % 2) * 0);
+  });
+});
+PILOT_COLORS.forEach((col, j) => ctx.drawImage(mechBuf(mechPalette(col), "idle0").toCanvas(), 140 + j * 26, 125));
+const c = cv.getContext("2d"); c.imageSmoothingEnabled = false; c.drawImage(off, 0, 0, W * S, H * S);
+window.__done = true;
+</script></body></html>

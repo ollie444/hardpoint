@@ -1,0 +1,942 @@
+import "./style.css";
+import {
+  type Action,
+  type Hex,
+  type MatchState,
+  type MoveId,
+  MOVES,
+  MOVE_ORDER,
+  MAX_HP,
+  legalActions,
+  plannedEnd,
+  isLegal,
+  existsIn,
+  strikeTiles,
+  key,
+  eq,
+  newMatch,
+  step,
+  distance,
+} from "../engine";
+import type { RoomView, ServerMsg, Seat } from "../net/protocol";
+import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
+import { View, type Rect, inRect } from "./view";
+import { Scene, mechSprite } from "./scene";
+import { Juice } from "./juice";
+import { UI, C, drawIcon, shade } from "./ui";
+import { drawText, measure, wrap } from "./gfx/font";
+import { ResolutionPlayer } from "./player";
+import { markPlan, drawPlan, badge } from "./telegraph";
+import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
+import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
+import { inDiscord, discordLogin } from "./discord";
+import { MECH_OX, MECH_OY } from "./gfx/sprites";
+import { DIFFICULTIES } from "../ai/ai";
+
+type Screen = "title" | "connecting" | "room" | "error";
+
+const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const randomRoom = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
+
+function storedId(): string {
+  let id = localStorage.getItem("hp.playerId");
+  if (!id) {
+    id = `p:${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+    localStorage.setItem("hp.playerId", id);
+  }
+  return id;
+}
+
+class App {
+  view: View;
+  ui: UI;
+  scene: Scene;
+  juice = new Juice();
+  sceneCanvas = document.createElement("canvas");
+  sctx: CanvasRenderingContext2D;
+  screen: Screen = "title";
+  error = "";
+  conn: Connection | null = null;
+  you = "";
+  room: RoomView | null = null;
+  playedSeq = 0;
+  matchNo = -1;
+  player: ResolutionPlayer | null = null;
+  pendingAnimDone = 0;
+  plan: { slots: (Action | null)[]; sel: number; move: MoveId | null; round: number; sent: string } = { slots: [null, null], sel: 0, move: null, round: -1, sent: "" };
+  planDeadline = 0;
+  lastTick = -1;
+  elims: string[] = [];
+  playerId = storedId();
+  name = localStorage.getItem("hp.name") || `PILOT ${Math.floor(Math.random() * 90 + 10)}`;
+  discord = inDiscord();
+  roomCode = "";
+  showHelp = false;
+  copied = 0;
+  demo: MatchState;
+  hype = 0;
+  last = performance.now();
+  input: HTMLInputElement | null = null;
+
+  constructor() {
+    const canvas = document.getElementById("game") as HTMLCanvasElement;
+    this.view = new View(canvas);
+    this.ui = new UI(this.view);
+    this.sctx = this.sceneCanvas.getContext("2d")!;
+    this.scene = new Scene(this.view.W, this.view.H);
+    this.demo = newMatch(["d0", "d1", "d2", "d3"]);
+    this.view.onResize = () => this.onResize();
+    this.onResize();
+    window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
+    window.addEventListener("keydown", () => unlockAudio());
+    if (this.discord) void this.startDiscord();
+    else {
+      const room = new URLSearchParams(location.search).get("room");
+      if (room) this.joinRoom(room);
+    }
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  onResize(): void {
+    this.sceneCanvas.width = this.view.W;
+    this.sceneCanvas.height = this.view.H;
+    this.sctx.imageSmoothingEnabled = false;
+    this.scene.setArena(this.view.layout.arena, this.view.W, this.view.H);
+    if (!this.player || this.player.done) this.scene.relayout(this.room?.match ?? (this.screen === "room" ? null : this.demo), (id) => this.colorOf(id));
+    this.juice.focusX = this.view.W / 2;
+    this.juice.focusY = this.view.H / 2;
+  }
+
+  // ------------------------------------------------------------------------------------------ network
+
+  async startDiscord(): Promise<void> {
+    this.screen = "connecting";
+    try {
+      const me = await discordLogin();
+      this.playerId = me.playerId;
+      this.name = me.name;
+      this.roomCode = "";
+      this.connect(new WsConnection(wsUrl(me.room, true), { type: "hello", playerId: me.playerId, name: me.name, avatar: me.avatar }));
+    } catch (err) {
+      this.screen = "error";
+      this.error = String((err as Error)?.message ?? err);
+    }
+  }
+
+  connect(c: Connection): void {
+    this.conn?.close();
+    this.conn = c;
+    this.screen = "connecting";
+    c.onStatus = (s) => {
+      if (s === "open" && this.screen === "connecting") this.screen = "room";
+    };
+    c.onMessage = (m) => this.onMessage(m);
+  }
+
+  hello() {
+    return { type: "hello" as const, playerId: this.playerId, name: this.name };
+  }
+
+  solo(): void {
+    this.roomCode = "";
+    this.connect(new LocalConnection(this.hello(), 3));
+  }
+
+  joinRoom(code: string): void {
+    code = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    if (!code) return;
+    this.roomCode = code;
+    history.replaceState(null, "", `?room=${code}`);
+    this.connect(new WsConnection(wsUrl(code, false), this.hello()));
+  }
+
+  leave(): void {
+    this.conn?.close();
+    this.conn = null;
+    this.room = null;
+    this.player = null;
+    this.screen = "title";
+    this.roomCode = "";
+    history.replaceState(null, "", location.pathname);
+    this.scene.sync(this.demo, (id) => this.colorOf(id));
+  }
+
+  onMessage(m: ServerMsg): void {
+    if (m.type !== "state") return;
+    this.screen = "room";
+    this.you = m.you;
+    const prev = this.room;
+    this.room = m.room;
+    const r = m.room;
+    if (r.matchNo !== this.matchNo) {
+      // a new match: fresh board
+      this.matchNo = r.matchNo;
+      this.elims = [];
+      this.player = null;
+      this.scene.tiles.clear();
+      this.scene.particles.clear();
+      this.scene.fx.clear();
+      this.scene.transients = [];
+      if (r.match) this.scene.sync(r.resolution ? r.resolution.before : r.match, (id) => this.colorOf(id));
+      if (r.phase === "planning") this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
+    }
+    if (r.phase === "planning") {
+      this.planDeadline = performance.now() + r.planMsLeft;
+      const round = r.match?.round ?? 0;
+      if (round !== this.plan.round) {
+        this.plan = { slots: [null, null], sel: 0, move: null, round, sent: "" };
+        if ((prev?.phase === "resolving" || prev?.phase === "planning") && this.myMech()?.alive && !this.replaying()) this.juice.slam(`ROUND ${round}`, "#ffffff", 0.9, undefined, 3);
+      }
+    }
+    if (r.resolution && r.resolution.seq !== this.playedSeq) {
+      this.playedSeq = r.resolution.seq;
+      this.player?.skip();
+      this.scene.sync(r.resolution.before, (id) => this.colorOf(id));
+      this.player = new ResolutionPlayer(r.resolution, this.scene, this.juice, r.seats);
+    } else if (!this.player || this.player.done) {
+      if (r.match) this.scene.sync(r.match, (id) => this.colorOf(id));
+    }
+  }
+
+  colorOf(id: string): number {
+    const s = this.room?.seats.find((x) => x.id === id);
+    if (s) return s.color;
+    const d = /^d(\d)$/.exec(id);
+    return d ? Number(d[1]) : 0;
+  }
+
+  seat(id: string): Seat | undefined {
+    return this.room?.seats.find((s) => s.id === id);
+  }
+
+  myMech() {
+    return this.room?.match?.mechs.find((m) => m.id === this.you);
+  }
+
+  replaying(): boolean {
+    return !!this.player && !this.player.done;
+  }
+
+  // ------------------------------------------------------------------------------------------ loop
+
+  frame(now: number): void {
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.view.beginFrame();
+    this.ui.begin();
+    const gdt = this.juice.step(dt);
+    if (this.player && !this.player.done) {
+      this.player.update(gdt);
+      this.hype = Math.max(this.hype, this.player.hype);
+      if (this.player.done) this.onReplayDone();
+    }
+    this.hype = Math.max(0, this.hype - dt * 0.08);
+    this.scene.update(gdt);
+    this.idleAnim();
+
+    const L = this.view.layout, ctx = this.view.ctx;
+    this.scene.drawBackground(this.sctx, L.W, L.H);
+    this.scene.marks.clear();
+    const overlays: ((c: CanvasRenderingContext2D) => void)[] = [];
+    this.boardMarks(overlays);
+    this.scene.draw(this.sctx, (c) => {
+      for (const o of overlays) o(c);
+      this.scene.drawHud(c, MAX_HP);
+    });
+    this.juice.present(ctx, this.sceneCanvas, L.W, L.H);
+    this.drawScreen();
+    this.juice.drawSlams(ctx, L.W, L.H);
+    this.drawCrt(ctx, L.W, L.H);
+    this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
+    this.view.endFrame();
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  onReplayDone(): void {
+    if (!this.player || !this.room) return;
+    this.elims.push(...this.player.eliminated);
+    this.conn?.send({ type: "animDone", seq: this.player.res.seq });
+    if (this.room.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
+  }
+
+  idleAnim(): void {
+    const t = this.scene.time;
+    let i = 0;
+    for (const m of this.scene.mechs.values()) {
+      i++;
+      if (m.poseHold > 0 || (m.pose !== "idle0" && m.pose !== "idle1")) continue;
+      m.pose = Math.floor(t * 2.2 + i * 0.37) % 2 ? "idle1" : "idle0";
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ board
+
+  boardMarks(overlays: ((c: CanvasRenderingContext2D) => void)[]): void {
+    const r = this.room;
+    if (this.screen !== "room" || !r?.match) return;
+    const m = r.match;
+    const ex = existsIn(this.player && !this.player.done ? this.player.res.before : m);
+    if (this.player && !this.player.done && (this.player.reveal || this.player.slot !== null)) {
+      const before = this.player.res.before;
+      for (const mech of before.mechs) {
+        if (!mech.alive) continue;
+        const plan = this.player.res.plans[mech.id];
+        if (!plan) continue;
+        const ci = this.colorOf(mech.id);
+        const vis = this.scene.mechs.get(mech.id);
+        const pv = { from: mech.pos, actions: plan, color: PILOT_COLORS[ci], colorIndex: ci, flip: vis?.flip ?? false, exists: ex, only: this.player.reveal ? undefined : (this.player.slot ?? undefined), dim: !this.player.reveal };
+        if (!this.player.reveal) continue; // during the slots the action itself is the telegraph
+        markPlan(this.scene, pv);
+        overlays.push((c) => drawPlan(c, this.scene, pv));
+      }
+      return;
+    }
+    if (r.phase !== "planning" || this.replaying()) return;
+    const me = this.myMech();
+    if (!me?.alive) return;
+    const ci = this.colorOf(me.id);
+    const color = PILOT_COLORS[ci];
+    const vis = this.scene.mechs.get(me.id);
+    const pv = { from: me.pos, actions: this.plan.slots, color, colorIndex: ci, flip: vis?.flip ?? false, exists: ex };
+    markPlan(this.scene, pv);
+    overlays.push((c) => drawPlan(c, this.scene, pv));
+    if (this.locked()) return;
+
+    // target options for the move being placed
+    const origin = this.slotOrigin(this.plan.sel);
+    const opts = this.optionsFor(this.plan.move, this.plan.sel);
+    const hoverHex = this.view.pointer.inside ? this.scene.screenToHex(this.view.pointer.x, this.view.pointer.y) : null;
+    for (const a of opts) {
+      const t = this.targetOf(origin, a);
+      const k = key(t);
+      const hot = hoverHex && eq(hoverHex, t);
+      this.scene.marks.set(k, { ...this.scene.marks.get(k), fill: color, fillAlpha: hot ? 0.5 : 0.16, ring: hot ? "#ffffff" : color, ringAlpha: hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6) });
+      if (hot && a.kind === "swipe")
+        for (const tt of strikeTiles(origin, a)) this.scene.marks.set(key(tt), { fill: "#ffffff", fillAlpha: 0.3, ring: "#ffffff", ringAlpha: 1 });
+    }
+    // ghost of the origin for slot 2
+    if (this.plan.sel === 1 && this.plan.slots[0]) {
+      const o = this.scene.feet(origin);
+      overlays.push((c) => badge(c, o.x - 3, o.y + 9, 1, color));
+    }
+    // taps on the board
+    const p = this.view.pointer;
+    if (p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
+      const h = this.scene.screenToHex(p.x, p.y);
+      const pick = opts.find((a) => eq(this.targetOf(origin, a), h));
+      if (pick) this.setSlot(pick);
+      else if (eq(h, me.pos) && this.plan.move === null) {
+        /* tapping yourself does nothing yet */
+      }
+    }
+  }
+
+  slotOrigin(slot: number): Hex {
+    const me = this.myMech()!;
+    if (slot === 0 || !this.plan.slots[0]) return me.pos;
+    return plannedEnd(me.pos, this.plan.slots[0], existsIn(this.room!.match!));
+  }
+
+  optionsFor(move: MoveId | null, slot: number): Action[] {
+    if (!move || move === "brace" || move === "idle" || !this.room?.match) return [];
+    const other = this.plan.slots[1 - slot];
+    const missileUsed = other?.kind === "missile";
+    return legalActions(this.slotOrigin(slot), existsIn(this.room.match), missileUsed).filter((a) => a.kind === move);
+  }
+
+  /** The plate you tap to choose an action. */
+  targetOf(origin: Hex, a: Action): Hex {
+    if (a.kind === "dash") return step(origin, a.dir, a.dist);
+    if (a.kind === "swipe") return step(origin, a.dir);
+    if (a.kind === "missile") return a.target;
+    return origin;
+  }
+
+  setSlot(a: Action): void {
+    const s = this.plan.sel;
+    this.plan.slots[s] = a;
+    sfx.select();
+    // slot 2 must still make sense from slot 1's new end
+    if (s === 0 && this.plan.slots[1] && this.room?.match) {
+      const o = this.slotOrigin(1);
+      if (!isLegal(o, this.plan.slots[1]!, existsIn(this.room.match), a.kind === "missile")) this.plan.slots[1] = null;
+    }
+    if (s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
+    this.plan.move = null;
+  }
+
+  locked(): boolean {
+    return !!this.room?.locked.includes(this.you);
+  }
+
+  sendPlan(): void {
+    const plan = [this.plan.slots[0] ?? { kind: "idle" }, this.plan.slots[1] ?? { kind: "idle" }] as [Action, Action];
+    this.conn?.send({ type: "plan", plan });
+    this.plan.sent = JSON.stringify(plan);
+    sfx.lock();
+  }
+
+  // ------------------------------------------------------------------------------------------ screens
+
+  drawScreen(): void {
+    if (this.screen === "title") return this.drawTitle();
+    if (this.screen === "connecting") return this.drawCentered(this.discord ? "SIGNING IN WITH DISCORD..." : "LINKING TO THE ARENA...");
+    if (this.screen === "error") return this.drawError();
+    const r = this.room;
+    if (!r) return this.drawCentered("WAITING FOR THE SERVER...");
+    this.drawTopBar();
+    if (r.phase === "lobby") return this.drawLobby();
+    this.drawPilots();
+    if (r.phase === "over" && !this.replaying()) this.drawResults();
+    else this.drawPanel();
+    if (this.showHelp) this.drawHelp();
+  }
+
+  drawCentered(text: string, sub?: string): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    drawText(ctx, text, W / 2, H / 2 - 4, C.text, { align: "center", outline: C.ink });
+    if (sub) drawText(ctx, sub, W / 2, H / 2 + 10, C.dim, { font: "mini", align: "center" });
+    const dots = Math.floor(this.scene.time * 4) % 4;
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < dots ? C.gold : C.faint;
+      ctx.fillRect(W / 2 - 8 + i * 6, H / 2 + 22, 3, 3);
+    }
+  }
+
+  drawError(): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    ctx.fillStyle = "rgba(7,6,13,0.85)";
+    ctx.fillRect(0, 0, W, H);
+    drawText(ctx, "CONNECTION LOST", W / 2, H / 2 - 30, C.hazard, { align: "center", scale: 2 });
+    wrap(this.error.toUpperCase(), W - 40, "mini").forEach((l, i) => drawText(ctx, l, W / 2, H / 2 - 6 + i * 8, C.dim, { font: "mini", align: "center" }));
+    if (this.ui.button({ x: W / 2 - 50, y: H / 2 + 24, w: 100, h: 18 }, "TRY AGAIN", { color: C.gold })) location.reload();
+  }
+
+  logo(cx: number, y: number, scale: number): void {
+    const ctx = this.view.ctx;
+    const t = this.scene.time;
+    drawText(ctx, "HARDPOINT", cx, y, "#ffffff", { scale, align: "center", outline: C.ink, shadow: "#ff4d3d" });
+    // a glint that sweeps across the logo
+    const w = measure("HARDPOINT", "big", scale);
+    const gx = Math.round(cx - w / 2 + ((t * 120) % (w + 80)) - 40);
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = "#ffffff";
+    for (let i = 0; i < 7 * scale; i++) ctx.fillRect(gx + i / 2, y + i, 2, 1);
+    ctx.globalAlpha = 1;
+    drawText(ctx, "THE CRUCIBLE CIRCUIT", cx, y + 7 * scale + 5, C.gold, { align: "center", outline: C.ink });
+  }
+
+  drawTitle(): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    const scale = W < 400 ? 4 : 6;
+    const y0 = Math.round(H * 0.16);
+    this.logo(W / 2, y0, scale);
+    drawText(ctx, "PLAN IN SECRET. STRIKE AT ONCE. LAST MECH STANDING.", W / 2, y0 + 7 * scale + 18, C.dim, { font: "mini", align: "center" });
+
+    const bw = Math.min(200, W - 40), bx = Math.round(W / 2 - bw / 2);
+    let y = Math.round(H * 0.5);
+    // callsign field
+    drawText(ctx, "CALLSIGN", bx, y - 9, C.dim, { font: "mini" });
+    const nameRect = { x: bx, y, w: bw, h: 16 };
+    this.ui.panel(nameRect, undefined, C.ink);
+    drawText(ctx, this.name, bx + 6, y + 5, "#ffffff");
+    if (Math.floor(this.scene.time * 2) % 2) drawText(ctx, "EDIT", bx + bw - 6, y + 6, C.faint, { font: "mini", align: "right" });
+    if (this.ui.clicked(nameRect)) this.editText(nameRect, this.name, 12, (v) => {
+      this.name = v.toUpperCase().replace(/[^A-Z0-9 \-!?.]/g, "").trim().slice(0, 12) || this.name;
+      localStorage.setItem("hp.name", this.name);
+    });
+    if (this.ui.hover(nameRect)) this.ui.hot = true;
+    y += 26;
+    if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "SOLO VS AI", { color: C.gold, icon: "dash" })) this.solo();
+    y += 26;
+    if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "CREATE ROOM", { color: "#33c4ff", icon: "swipe" })) this.joinRoom(randomRoom());
+    y += 26;
+    const joinRect = { x: bx, y, w: bw, h: 20 };
+    if (this.ui.button(joinRect, "JOIN ROOM", { color: "#5bff8a", icon: "missile" }))
+      this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
+    drawText(ctx, "INSPIRED BY TACTICS GAMES AND MECH TABLETOP RPGS. ALL ART ORIGINAL.", W / 2, H - 10, C.faint, { font: "mini", align: "center" });
+    this.muteButton();
+  }
+
+  /** A real text input over the canvas, so phones get their keyboard. */
+  editText(r: Rect, initial: string, max: number, done: (v: string) => void, placeholder = ""): void {
+    this.input?.remove();
+    const el = document.createElement("input");
+    const cv = this.view.canvas.getBoundingClientRect();
+    const k = cv.width / this.view.W;
+    Object.assign(el.style, {
+      position: "fixed",
+      left: `${cv.left + r.x * k}px`,
+      top: `${cv.top + r.y * k}px`,
+      width: `${r.w * k}px`,
+      height: `${r.h * k}px`,
+      font: `${Math.round(9 * k)}px monospace`,
+    });
+    el.className = "overlay-input";
+    el.maxLength = max;
+    el.value = initial;
+    el.placeholder = placeholder;
+    el.autocapitalize = "characters";
+    el.spellcheck = false;
+    document.body.appendChild(el);
+    this.input = el;
+    setTimeout(() => el.focus(), 0);
+    let finished = false;
+    const finish = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      const v = el.value.trim();
+      el.remove();
+      this.input = null;
+      if (ok) done(v);
+    };
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    });
+    el.addEventListener("blur", () => finish(true));
+  }
+
+  muteButton(): void {
+    const { W } = this.view.layout;
+    const r = { x: W - 14, y: 3, w: 11, h: 11 };
+    drawIcon(this.view.ctx, isMuted() ? "mute" : "sound", r.x + 1, r.y + 1, this.ui.hover(r) ? "#ffffff" : C.dim);
+    if (this.ui.hover(r)) this.ui.hot = true;
+    if (this.ui.clicked(r)) setMuted(!isMuted());
+  }
+
+  drawTopBar(): void {
+    const { W } = this.view.layout, ctx = this.view.ctx, r = this.room!;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, 16);
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(0, 16, W, 1);
+    const blink = Math.floor(this.scene.time * 2) % 2 === 0;
+    ctx.fillStyle = blink ? C.live : "#5a1410";
+    ctx.fillRect(5, 5, 5, 5);
+    drawText(ctx, "LIVE", 13, 4, "#ffffff");
+    const left = this.view.layout.portrait ? "HARDPOINT" : "HARDPOINT // CRUCIBLE CIRCUIT";
+    drawText(ctx, left, 40, 4, C.dim);
+    // hype meter: the crowd
+    const hx = 40 + measure(left) + 10;
+    if (W > 300 && !this.view.layout.portrait) {
+      drawText(ctx, "HYPE", hx, 5, C.faint, { font: "mini" });
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i < Math.round(this.hype * 8) ? (i > 5 ? C.live : C.gold) : "#221e33";
+        ctx.fillRect(hx + 18 + i * 3, 5, 2, 5);
+      }
+    }
+    let center = "";
+    if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : "PRE-SHOW LOBBY";
+    else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
+    if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
+    if (r.phase === "planning" && !this.replaying()) {
+      const left = Math.max(0, this.planDeadline - performance.now());
+      const secs = Math.ceil(left / 1000);
+      const total = r.settings.planSeconds * 1000;
+      const bw = this.view.layout.portrait ? 60 : 90;
+      const bx = W - bw - 52;
+      ctx.fillStyle = "#221e33";
+      ctx.fillRect(bx, 6, bw, 4);
+      ctx.fillStyle = secs <= 5 ? C.live : C.gold;
+      ctx.fillRect(bx, 6, Math.round((bw * left) / total), 4);
+      drawText(ctx, `${secs}`, bx + bw + 4, 4, secs <= 5 ? C.live : "#ffffff");
+      if (secs <= 5 && secs !== this.lastTick && left > 0) {
+        this.lastTick = secs;
+        sfx.tick();
+      }
+      // never miss a round because the clock ran out: send what you have
+      if (left < 600 && !this.locked() && this.myMech()?.alive && !this.plan.sent) this.sendPlan();
+    } else if (this.replaying()) drawText(ctx, "REPLAY", W - 40, 4, C.dim, { align: "right" });
+    const help = { x: W - 28, y: 3, w: 11, h: 11 };
+    if (r.phase !== "lobby") {
+      drawIcon(ctx, "help", help.x + 1, help.y + 1, this.showHelp ? C.gold : C.dim);
+      if (this.ui.hover(help)) this.ui.hot = true;
+      if (this.ui.clicked(help)) this.showHelp = !this.showHelp;
+    }
+    this.muteButton();
+    if (this.player?.banner && this.replaying()) {
+      const b = this.player.banner;
+      const a = b.t < 0.1 ? b.t / 0.1 : b.t > 1.1 ? Math.max(0, 1 - (b.t - 1.1) / 0.3) : 1;
+      const y = this.view.layout.arena.y + 6;
+      const tw = measure(b.text) + 16;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(Math.round(W / 2 - tw / 2), y, tw, 13);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(Math.round(W / 2 - tw / 2), y, 2, 13);
+      ctx.fillRect(Math.round(W / 2 + tw / 2 - 2), y, 2, 13);
+      drawText(ctx, b.text, W / 2, y + 3, b.color, { align: "center" });
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawPilots(): void {
+    const L = this.view.layout, ctx = this.view.ctx, r = this.room!;
+    const seats = r.seats;
+    const portrait = L.portrait;
+    const cols = portrait ? 3 : 1;
+    const cw = portrait ? Math.floor((L.pilots.w - 4) / 3) : L.pilots.w;
+    const ch = portrait ? 21 : 30;
+    seats.forEach((s, i) => {
+      const x = L.pilots.x + (i % cols) * (cw + 2), y = L.pilots.y + Math.floor(i / cols) * (ch + 3);
+      const vis = this.scene.mechs.get(s.id);
+      const mech = r.match?.mechs.find((m) => m.id === s.id);
+      const alive = vis ? vis.alive : !!mech?.alive;
+      const hp = vis ? vis.hp : (mech?.hp ?? 0);
+      const color = PILOT_COLORS[s.color];
+      const me = s.id === this.you;
+      this.ui.panel({ x, y, w: cw, h: ch }, alive ? color : C.faint, me ? "#1f1a3a" : C.panel);
+      ctx.globalAlpha = alive ? 1 : 0.45;
+      if (!portrait) {
+        const spr = mechSprite(s.color, "idle0");
+        ctx.drawImage(spr.n, 0, 6, spr.buf.w, spr.buf.h - 8, x + 2, y + 1, spr.buf.w, spr.buf.h - 8);
+      }
+      const tx = portrait ? x + 5 : x + 34;
+      drawText(ctx, s.name, tx, y + 3, alive ? "#ffffff" : C.dim, { font: portrait ? "mini" : "big" });
+      // structure pips
+      const py = portrait ? y + 11 : y + 13;
+      for (let k = 0; k < MAX_HP; k++) {
+        ctx.fillStyle = k < hp ? (hp <= 1 ? C.live : color) : "#2a2638";
+        ctx.fillRect(tx + k * (portrait ? 5 : 7), py, portrait ? 4 : 6, portrait ? 3 : 4);
+      }
+      ctx.globalAlpha = 1;
+      let tag = "";
+      let tagColor = C.dim;
+      if (!alive && mech) (tag = "OUT"), (tagColor = C.live);
+      else if (r.phase === "planning" && !this.replaying()) {
+        if (r.locked.includes(s.id)) (tag = "LOCKED"), (tagColor = C.gold);
+        else if (!s.connected) (tag = "OFFLINE"), (tagColor = C.live);
+        else tag = s.kind === "ai" || s.autopilot ? "THINKING" : "PLANNING";
+      } else if (s.kind === "ai") tag = "AI";
+      else if (s.autopilot) tag = "AUTOPILOT";
+      if (me && !tag) tag = "YOU";
+      if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
+      if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
+    });
+    if (r.spectators.length && !portrait) {
+      const y = L.pilots.y + seats.length * 33 + 4;
+      drawText(ctx, `WATCHING: ${r.spectators.length}`, L.pilots.x + 2, y, C.faint, { font: "mini" });
+    }
+  }
+
+  drawPanel(): void {
+    const L = this.view.layout, ctx = this.view.ctx, r = this.room!;
+    const P = L.panel;
+    const me = this.myMech();
+    const mySeat = this.seat(this.you);
+    const color = mySeat ? PILOT_COLORS[mySeat.color] : "#ffffff";
+    this.ui.panel(P, undefined, "#100e1e");
+
+    if (this.replaying()) {
+      drawText(ctx, "REPLAY", P.x + P.w / 2, P.y + 6, C.dim, { align: "center" });
+      const pl = this.player!;
+      const label = pl.reveal ? "ORDERS REVEALED" : pl.slot !== null ? `SLOT ${pl.slot + 1} RESOLVING` : "RESOLVING";
+      drawText(ctx, label, P.x + P.w / 2, P.y + 18, "#ffffff", { font: "mini", align: "center" });
+      if (this.ui.button({ x: P.x + 6, y: P.y + P.h - 22, w: P.w - 12, h: 16 }, "SKIP", { quiet: true, font: "mini" })) {
+        pl.skip();
+        this.onReplayDone();
+      }
+      return;
+    }
+    if (!mySeat || !me) {
+      drawText(ctx, "SPECTATING", P.x + P.w / 2, P.y + 8, C.gold, { align: "center" });
+      wrap("YOU CAN JOIN WHEN THIS MATCH ENDS.", P.w - 12, "mini").forEach((l, i) => drawText(ctx, l, P.x + 6, P.y + 22 + i * 8, C.dim, { font: "mini" }));
+      return;
+    }
+    if (!me.alive) {
+      drawText(ctx, "YOU'RE OUT", P.x + P.w / 2, P.y + 8, C.live, { align: "center" });
+      wrap("YOUR PILOT EJECTED SAFELY. WATCH THE REST OF THE SHOW.", P.w - 12, "mini").forEach((l, i) => drawText(ctx, l, P.x + 6, P.y + 22 + i * 8, C.dim, { font: "mini" }));
+      return;
+    }
+    if (r.phase !== "planning") return;
+    const locked = this.locked();
+    const portrait = L.portrait;
+    const pad = 5;
+    let y = P.y + pad;
+    if (!portrait) {
+      drawText(ctx, "ORDERS", P.x + pad + 2, y + 1, "#ffffff");
+      y += 12;
+    }
+    // slot cards
+    const slotW = portrait ? Math.floor((P.w - pad * 3) / 2) : P.w - pad * 2;
+    for (let s = 0; s < 2; s++) {
+      const rect = portrait ? { x: P.x + pad + s * (slotW + pad), y, w: slotW, h: 20 } : { x: P.x + pad, y: y + s * 24, w: slotW, h: 20 };
+      const a = this.plan.slots[s];
+      const sel = this.plan.sel === s && !locked;
+      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : MOVES[a.kind as "swipe"]?.name ?? "IDLE") : "EMPTY";
+      if (this.ui.button(rect, "", { color, selected: false, disabled: locked, quiet: !sel })) {
+        this.plan.sel = s;
+        this.plan.move = null;
+      }
+      ctx.fillStyle = sel ? color : C.faint;
+      ctx.fillRect(rect.x, rect.y, rect.w, 1);
+      badge(ctx, rect.x + 4, rect.y + 6, s, sel ? color : C.dim);
+      if (a) drawIcon(ctx, a.kind, rect.x + 14, rect.y + 5, color);
+      drawText(ctx, label, rect.x + 27, rect.y + 7, a ? "#ffffff" : C.faint, { font: "mini" });
+      if (a && !locked) {
+        const xr = { x: rect.x + rect.w - 12, y: rect.y + 4, w: 10, h: 11 };
+        drawText(ctx, "X", xr.x + 3, xr.y + 3, this.ui.hover(xr) ? C.live : C.faint, { font: "mini" });
+        if (this.ui.hover(xr)) this.ui.hot = true;
+        if (this.ui.clicked(xr)) {
+          this.plan.slots[s] = null;
+          if (s === 0) this.plan.slots[1] = this.plan.slots[1] && isLegal(me.pos, this.plan.slots[1]!, existsIn(r.match!), false) ? this.plan.slots[1] : null;
+          this.plan.sel = s;
+        }
+      }
+    }
+    y += portrait ? 25 : 52;
+    // move buttons
+    const cols = portrait ? 4 : 2;
+    const bw = Math.floor((P.w - pad * (cols + 1)) / cols), bh = portrait ? 24 : 26;
+    const otherMissile = this.plan.slots[1 - this.plan.sel]?.kind === "missile";
+    MOVE_ORDER.forEach((id, i) => {
+      const def = MOVES[id];
+      const rect = { x: P.x + pad + (i % cols) * (bw + pad), y: y + Math.floor(i / cols) * (bh + pad), w: bw, h: bh };
+      const disabled = locked || (id === "missile" && otherMissile);
+      const sub = id === "missile" && otherMissile ? "USED" : undefined;
+      if (this.ui.button(rect, def.name, { color, icon: id, selected: this.plan.move === id, disabled, font: "mini", hotkey: def.hotkey, sub })) this.pickMove(id);
+    });
+    y += Math.ceil(MOVE_ORDER.length / cols) * (bh + pad);
+    // hint / move card
+    if (!portrait) {
+      const hy = y + 2, maxY = P.y + P.h - 50;
+      const mv = this.plan.move ? MOVES[this.plan.move as "dash"] : null;
+      const lines = locked
+        ? wrap("ORDERS LOCKED. WAITING FOR THE OTHER PILOTS.", P.w - 14, "mini")
+        : mv
+          ? [...wrap(mv.flavour.toUpperCase(), P.w - 14, "mini"), "", ...wrap(mv.rules.toUpperCase(), P.w - 14, "mini")]
+          : wrap(this.plan.slots[0] && this.plan.slots[1] ? "BOTH SLOTS SET. LOCK IN WHEN READY." : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}, THEN TAP A GLOWING PLATE.`, P.w - 14, "mini");
+      lines.forEach((l, i) => hy + i * 8 < maxY && drawText(ctx, l, P.x + pad + 2, hy + i * 8, i >= (mv ? wrap(mv.flavour.toUpperCase(), P.w - 14, "mini").length + 1 : 99) ? C.text : C.dim, { font: "mini" }));
+    } else {
+      const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}`;
+      drawText(ctx, hint, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
+    }
+    // lock in
+    const lr = { x: P.x + pad, y: P.y + P.h - 26, w: P.w - pad * 2, h: 20 };
+    if (locked) {
+      if (this.ui.button(lr, "UNLOCK", { color: C.dim })) {
+        this.conn?.send({ type: "unlock" });
+        this.plan.sent = "";
+      }
+    } else if (this.ui.button(lr, "LOCK IN", { color, selected: true, hotkey: "ENTER" })) this.sendPlan();
+
+    // keyboard
+    for (const k of this.view.keys) {
+      if (locked) {
+        if (k === "Escape") this.conn?.send({ type: "unlock" });
+        continue;
+      }
+      const mv = MOVE_ORDER.find((id) => MOVES[id].hotkey === k);
+      if (mv && !(mv === "missile" && otherMissile)) this.pickMove(mv);
+      if (k === "Enter") this.sendPlan();
+      if (k === "Tab") this.plan.sel = 1 - this.plan.sel;
+      if (k === "Backspace") this.plan.slots[this.plan.sel] = null;
+      if (k === "Escape") this.plan.move = null;
+    }
+  }
+
+  pickMove(id: MoveId): void {
+    if (id === "brace") {
+      this.setSlot({ kind: "brace" });
+      return;
+    }
+    this.plan.move = this.plan.move === id ? null : id;
+    sfx.select();
+  }
+
+  drawLobby(): void {
+    const L = this.view.layout, ctx = this.view.ctx, r = this.room!;
+    const { W, H } = L;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 17, W, H);
+    ctx.globalAlpha = 1;
+    const pw = Math.min(300, W - 16), px = Math.round(W / 2 - pw / 2);
+    const scale = L.portrait ? 4 : 4;
+    this.logo(W / 2, 26, scale);
+    let y = 26 + 7 * scale + 20;
+    const isHost = r.hostId === this.you;
+    const solo = r.roomId === "solo";
+    if (!solo && !this.discord) {
+      const link = `${location.origin}/?room=${r.roomId}`;
+      drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
+      if (this.ui.button({ x: px + pw - 92, y: y - 4, w: 92, h: 14 }, this.copied > this.scene.time ? "LINK COPIED" : "COPY INVITE", { font: "mini", color: C.gold })) {
+        void navigator.clipboard?.writeText(link);
+        this.copied = this.scene.time + 2;
+      }
+      y += 16;
+    } else if (this.discord) {
+      drawText(ctx, "EVERYONE IN THIS ACTIVITY JOINS THIS LOBBY", W / 2, y, C.dim, { font: "mini", align: "center" });
+      y += 12;
+    }
+    // seats
+    const rowH = 19;
+    for (let i = 0; i < 6; i++) {
+      const s = r.seats[i];
+      const rect = { x: px, y: y + i * (rowH + 2), w: pw, h: rowH };
+      if (!s) {
+        ctx.fillStyle = "#0f0d1c";
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        drawText(ctx, "OPEN SEAT", rect.x + 26, rect.y + 6, C.faint, { font: "mini" });
+        continue;
+      }
+      const col = PILOT_COLORS[s.color];
+      const me = s.id === this.you;
+      this.ui.panel(rect, col, me ? "#1f1a3a" : C.panel);
+      const spr = mechSprite(s.color, Math.floor(this.scene.time * 2 + i) % 2 ? "idle1" : "idle0");
+      ctx.drawImage(spr.n, 4, 8, 28, 20, rect.x + 2, rect.y - 1, 28, 20);
+      drawText(ctx, s.name, rect.x + 32, rect.y + 6, "#ffffff");
+      const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
+      drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
+      if (me) {
+        // tap your row to cycle colours
+        const sw = { x: rect.x + 32 + measure(s.name) + 6, y: rect.y + 5, w: 30, h: 9 };
+        drawText(ctx, COLOR_NAMES[s.color], sw.x, sw.y + 2, col, { font: "mini" });
+        if (this.ui.hover(sw)) this.ui.hot = true;
+        if (this.ui.clicked(sw)) {
+          for (let k = 1; k < 6; k++) {
+            const c = (s.color + k) % 6;
+            if (!r.seats.some((o) => o.color === c)) {
+              this.conn?.send({ type: "color", color: c });
+              break;
+            }
+          }
+        }
+      }
+      if (isHost && s.kind === "ai") {
+        const xr = { x: rect.x + pw - 16, y: rect.y + 4, w: 12, h: 11 };
+        drawText(ctx, "X", xr.x + 4, xr.y + 3, this.ui.hover(xr) ? C.live : C.dim, { font: "mini" });
+        if (this.ui.hover(xr)) this.ui.hot = true;
+        if (this.ui.clicked(xr)) this.conn?.send({ type: "removeBot", id: s.id });
+      }
+    }
+    y += 6 * (rowH + 2) + 6;
+    const third = Math.floor((pw - 8) / 3);
+    if (isHost) {
+      if (this.ui.button({ x: px, y, w: third, h: 18 }, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
+      const nextTimer = r.settings.planSeconds >= 60 ? 15 : r.settings.planSeconds + 15;
+      if (this.ui.button({ x: px + third + 4, y, w: third, h: 18 }, `TIMER ${r.settings.planSeconds}S`, { font: "mini" }))
+        this.conn?.send({ type: "settings", settings: { planSeconds: nextTimer } });
+      const di = DIFFICULTIES.indexOf(r.settings.difficulty);
+      if (this.ui.button({ x: px + 2 * (third + 4), y, w: third, h: 18 }, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
+        this.conn?.send({ type: "settings", settings: { difficulty: DIFFICULTIES[(di + 1) % DIFFICULTIES.length] } });
+      y += 24;
+      if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
+        this.conn?.send({ type: "start" });
+    } else {
+      drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
+      y += 24;
+      drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
+    }
+    y += 30;
+    if (!this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
+    if (this.ui.button({ x: px + pw - 80, y, w: 80, h: 14 }, "HOW TO PLAY", { font: "mini", quiet: true })) this.showHelp = !this.showHelp;
+    if (this.showHelp) this.drawHelp();
+  }
+
+  drawHelp(): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    const pw = Math.min(330, W - 12), ph = Math.min(H - 30, 250);
+    const r = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2) + 6, w: pw, h: ph };
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.ui.panel(r, C.gold, "#100e1e");
+    let y = r.y + 7;
+    drawText(ctx, "HOW A ROUND WORKS", r.x + 8, y, C.gold);
+    y += 12;
+    const steps = [
+      "1 EVERYONE PLANS TWO SLOTS IN SECRET.",
+      "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT.",
+      "3 IN EACH SLOT: BRACES GO UP, ALL DASHES MOVE, THEN ALL STRIKES LAND AT ONCE.",
+      "4 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
+      "5 END OF ROUND: THE GLOWING RED RING DROPS. ANYONE ON IT IS RUNG OUT.",
+      "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
+    ];
+    for (const s of steps)
+      for (const l of wrap(s, pw - 18, "mini")) {
+        drawText(ctx, l, r.x + 8, y, C.text, { font: "mini" });
+        y += 7;
+      }
+    y += 4;
+    for (const id of MOVE_ORDER) {
+      const d = MOVES[id];
+      drawIcon(ctx, id, r.x + 8, y, C.gold);
+      drawText(ctx, `${d.name} [${d.hotkey}]`, r.x + 22, y + 1, "#ffffff", { font: "mini" });
+      y += 9;
+      for (const l of wrap(d.rules.toUpperCase(), pw - 30, "mini")) {
+        drawText(ctx, l, r.x + 22, y, C.dim, { font: "mini" });
+        y += 7;
+      }
+      y += 2;
+    }
+    if (this.ui.button({ x: r.x + r.w - 56, y: r.y + r.h - 20, w: 50, h: 14 }, "CLOSE", { font: "mini" }) || this.view.keys.includes("Escape")) this.showHelp = false;
+  }
+
+  drawResults(): void {
+    const L = this.view.layout, ctx = this.view.ctx, r = this.room!;
+    const P = L.panel;
+    const m = r.match!;
+    this.ui.panel(P, undefined, "#100e1e");
+    const winner = m.winner ? this.seat(m.winner) : undefined;
+    let y = P.y + 6;
+    drawText(ctx, m.draw ? "DOUBLE KO" : "WINNER", P.x + P.w / 2, y, C.gold, { align: "center" });
+    y += 12;
+    if (winner) {
+      const spr = mechSprite(winner.color, Math.floor(this.scene.time * 2) % 2 ? "idle1" : "idle0");
+      const s = L.portrait ? 1 : 2;
+      ctx.drawImage(spr.n, Math.round(P.x + P.w / 2 - (spr.buf.w * s) / 2), y, spr.buf.w * s, spr.buf.h * s);
+      y += spr.buf.h * s + 2;
+      drawText(ctx, winner.name, P.x + P.w / 2, y, PILOT_COLORS[winner.color], { align: "center" });
+      y += 10;
+      drawText(ctx, "+100 RENOWN", P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
+      y += 12;
+    }
+    // standings: winner, then the last to fall first
+    const order = [...(m.winner ? [m.winner] : []), ...[...this.elims].reverse().filter((id) => id !== m.winner)];
+    for (const s of r.seats) if (!order.includes(s.id)) order.push(s.id);
+    if (!L.portrait)
+      order.forEach((id, i) => {
+        const s = this.seat(id);
+        if (!s) return;
+        drawText(ctx, `${i + 1}`, P.x + 8, y, i === 0 ? C.gold : C.dim, { font: "mini" });
+        drawText(ctx, s.name, P.x + 18, y, PILOT_COLORS[s.color], { font: "mini" });
+        y += 8;
+      });
+    const isHost = r.hostId === this.you;
+    const by = P.y + P.h - 24;
+    if (isHost) {
+      if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REMATCH", { color: C.gold, selected: true })) this.conn?.send({ type: "start" });
+      if (this.ui.button({ x: P.x + 5, y: by, w: P.w - 10, h: 16 }, "LOBBY", { font: "mini", quiet: true })) this.conn?.send({ type: "rematch" });
+    } else drawText(ctx, "WAITING FOR HOST", P.x + P.w / 2, by - 12, C.dim, { font: "mini", align: "center" });
+    if (!this.discord && !isHost && this.ui.button({ x: P.x + 5, y: by, w: P.w - 10, h: 16 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
+  }
+
+  /** Light scanlines and a vignette: the match is a broadcast. */
+  drawCrt(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    ctx.fillStyle = "rgba(0,0,0,0.10)";
+    for (let y = 1; y < H; y += 2) ctx.fillRect(0, y, W, 1);
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(0, 0, W, i);
+      ctx.fillRect(0, H - i, W, i);
+      ctx.fillRect(0, 0, i, H);
+      ctx.fillRect(W - i, 0, i, H);
+    }
+  }
+}
+
+void distance;
+void shade;
+const app = new App();
+if (import.meta.env.DEV) (window as unknown as { __hp: App }).__hp = app;

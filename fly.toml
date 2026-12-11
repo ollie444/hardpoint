@@ -1,0 +1,29 @@
+# Fly.io config. Run `fly launch --copy-config` to pick an app name, then `fly deploy`.
+app = "hardpoint"
+primary_region = "lhr"
+
+[build]
+
+# Rooms live in memory, so run a single machine: `fly scale count 1`.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1000
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "3s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
