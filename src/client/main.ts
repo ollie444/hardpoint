@@ -32,6 +32,10 @@ import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
 import { inDiscord, discordLogin } from "./discord";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
+import { load, save } from "./store";
+
+/** Static builds (no game server) offer solo play only. */
+const SOLO_ONLY = import.meta.env.VITE_SOLO_ONLY === "1";
 
 type Screen = "title" | "connecting" | "room" | "error";
 
@@ -39,10 +43,10 @@ const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const randomRoom = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
 
 function storedId(): string {
-  let id = localStorage.getItem("hp.playerId");
+  let id = load("hp.playerId");
   if (!id) {
     id = `p:${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
-    localStorage.setItem("hp.playerId", id);
+    save("hp.playerId", id);
   }
   return id;
 }
@@ -68,7 +72,7 @@ class App {
   lastTick = -1;
   elims: string[] = [];
   playerId = storedId();
-  name = localStorage.getItem("hp.name") || `PILOT ${Math.floor(Math.random() * 90 + 10)}`;
+  name = load("hp.name") || `PILOT ${Math.floor(Math.random() * 90 + 10)}`;
   discord = inDiscord();
   roomCode = "";
   showHelp = false;
@@ -89,7 +93,8 @@ class App {
     this.onResize();
     window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
     window.addEventListener("keydown", () => unlockAudio());
-    if (this.discord) void this.startDiscord();
+    if (SOLO_ONLY) this.discord = false;
+    else if (this.discord) void this.startDiscord();
     else {
       const room = new URLSearchParams(location.search).get("room");
       if (room) this.joinRoom(room);
@@ -157,7 +162,7 @@ class App {
     this.player = null;
     this.screen = "title";
     this.roomCode = "";
-    history.replaceState(null, "", location.pathname);
+    if (!SOLO_ONLY) history.replaceState(null, "", location.pathname);
     this.scene.sync(this.demo, (id) => this.colorOf(id));
   }
 
@@ -451,17 +456,21 @@ class App {
     if (Math.floor(this.scene.time * 2) % 2) drawText(ctx, "EDIT", bx + bw - 6, y + 6, C.faint, { font: "mini", align: "right" });
     if (this.ui.clicked(nameRect)) this.editText(nameRect, this.name, 12, (v) => {
       this.name = v.toUpperCase().replace(/[^A-Z0-9 \-!?.]/g, "").trim().slice(0, 12) || this.name;
-      localStorage.setItem("hp.name", this.name);
+      save("hp.name", this.name);
     });
     if (this.ui.hover(nameRect)) this.ui.hot = true;
     y += 26;
     if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "SOLO VS AI", { color: C.gold, icon: "dash" })) this.solo();
     y += 26;
-    if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "CREATE ROOM", { color: "#33c4ff", icon: "swipe" })) this.joinRoom(randomRoom());
-    y += 26;
-    const joinRect = { x: bx, y, w: bw, h: 20 };
-    if (this.ui.button(joinRect, "JOIN ROOM", { color: "#5bff8a", icon: "missile" }))
-      this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
+    if (SOLO_ONLY) {
+      drawText(ctx, "ONLINE ROOMS AND DISCORD NEED THE GAME SERVER.", W / 2, y + 4, C.faint, { font: "mini", align: "center" });
+    } else {
+      if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "CREATE ROOM", { color: "#33c4ff", icon: "swipe" })) this.joinRoom(randomRoom());
+      y += 26;
+      const joinRect = { x: bx, y, w: bw, h: 20 };
+      if (this.ui.button(joinRect, "JOIN ROOM", { color: "#5bff8a", icon: "missile" }))
+        this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
+    }
     drawText(ctx, "INSPIRED BY TACTICS GAMES AND MECH TABLETOP RPGS. ALL ART ORIGINAL.", W / 2, H - 10, C.faint, { font: "mini", align: "center" });
     this.muteButton();
   }

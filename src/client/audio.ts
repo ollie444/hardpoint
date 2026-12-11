@@ -1,10 +1,11 @@
 // Synthesised SFX: every sound is built from oscillators and filtered noise at play time, so there are no audio
 // files to ship. Browsers only start audio after a user gesture, so unlock() runs on the first tap.
+import { load, save } from "./store";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
-let muted = localStorage.getItem("hp.muted") === "1";
+let muted = load("hp.muted") === "1";
 
 export function unlockAudio(): void {
   if (!ctx) {
@@ -30,7 +31,7 @@ export function isMuted(): boolean {
 
 export function setMuted(m: boolean): void {
   muted = m;
-  localStorage.setItem("hp.muted", m ? "1" : "0");
+  save("hp.muted", m ? "1" : "0");
   if (master) master.gain.value = m ? 0 : 0.5;
 }
 
