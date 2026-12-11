@@ -359,6 +359,14 @@ export class CareerUI {
     this.resumeAsk = !!this.career?.pending;
   }
 
+  /** Show a fight's results (the dev commands settle fights without playing them). */
+  showResults(r: Rewards): void {
+    this.rewards = r;
+    this.salvaged = r.salvage.length === 0;
+    this.page = "results";
+    this.resumeAsk = false;
+  }
+
   private settle(): void {
     const c = this.career!;
     const p = c.pending!;

@@ -468,6 +468,26 @@ export class Room {
     this.aiTimers = [];
   }
 
+  // ---------------------------------------------------------------- dev commands (local rooms only)
+
+  /** The first human seat: the player in a solo or career fight. */
+  devYou(): string {
+    return this.seats.find((s) => s.kind === "human")?.id ?? "";
+  }
+
+  /** Change the match in place; with `resolveNow`, play the round at once (mechs at 0 Structure just hold). */
+  devPoke(fn: (m: MatchState) => void, resolveNow = true): string {
+    if (!this.match || this.phase !== "planning") return "wait for the planning phase";
+    fn(this.match);
+    if (resolveNow) {
+      for (const m of this.match.mechs) if (m.alive && m.hp <= 0) this.plans.set(m.id, {} as Plan);
+      this.resolve();
+      return "resolved the round";
+    }
+    this.broadcast();
+    return "done";
+  }
+
   dispose(): void {
     this.clearTimers();
   }

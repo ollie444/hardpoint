@@ -17,7 +17,8 @@
     "start": "node dist-server/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sim": "tsx tools/sim.ts"
+    "sim": "tsx tools/sim.ts",
+    "balance": "tsx tools/balance.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",

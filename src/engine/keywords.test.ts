@@ -104,7 +104,7 @@ describe("multi-AP cards", () => {
     const slots = ofType(r.events, "slot");
     const strikeSlot = r.events.findIndex((e) => e.t === "strikes");
     expect(r.events.indexOf(slots[1])).toBeLessThan(strikeSlot);
-    expect(mech(r.after, "b").hp).toBe(3);
+    expect(mech(r.after, "b").hp).toBe(2);
     expect(mech(r.after, "a").st.charge).toBeNull();
     expect(lockedSlots(r.after, mech(r.after, "a"))).toBe(0);
   });
@@ -167,7 +167,7 @@ describe("multi-AP cards", () => {
     expect(mech(r1.after, "a").st.charge).not.toBeNull();
     const r2 = run(r1.after, { j: plan(A("jam", { target: H(0, 0) })) });
     // slot 1 is when it fires: the jam lands in the same slot, after the strike, so it is too late
-    expect(mech(r2.after, "b").hp).toBe(3);
+    expect(mech(r2.after, "b").hp).toBe(2);
     // a charge with more time left is cancelled
     const r3 = run(s, { a: plan(idle, A("dash", { dir: 0, dist: 1 })) });
     void r3;
@@ -400,7 +400,7 @@ describe("terrain", () => {
   });
 
   it("holes ring out what is shoved in, and line cards pass over them", () => {
-    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3) } }, { voids: [H(0, 2)] });
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3), hp: 5 } }, { voids: [H(0, 2)] });
     const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
     expect(mech(r.after, "b").hp).toBe(1);
     const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { voids: [H(0, 2)] });

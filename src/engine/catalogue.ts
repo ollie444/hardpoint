@@ -261,23 +261,23 @@ export const EXAMPLE_BUILDS: Prebuilt[] = [
   },
   {
     id: "gunline", name: "GUN LINE", blurb: "Mark, then cover the escape plates with Mortar.", personality: "sniper",
-    loadout: buildLoadout("spotter", 2, ["artillery", "twinrack", "drone", "rail"], rep([["mortar", 3], ["spot", 3], ["railshot", 2], ["salvo", 2], ["dash", 2]])),
+    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail"], rep([["mortar", 2], ["railshot", 2], ["salvo", 3], ["missile", 3], ["dash", 3]])),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", 2, ["ablative", "anchorspikes", "arcwelder"], rep([["fortify", 3], ["anchor", 2], ["patch", 2], ["swipe", 3]])),
+    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "arcwelder"], rep([["fortify", 2], ["anchor", 2], ["patch", 1], ["swipe", 3], ["dash", 2], ["missile", 2]])),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer", "reinforced"], rep([["harpoon", 3], ["jam", 2], ["mine", 3], ["swipe", 3]])),
+    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer"], rep([["harpoon", 3], ["jam", 2], ["mine", 2], ["swipe", 3], ["dash", 3]])),
   },
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
-    loadout: buildLoadout("pyre", 2, ["overclock", "furnacecannon", "jaws", "redlinegov"], rep([["overclock", 2], ["furnace", 3], ["bite", 3], ["swipe", 3]])),
+    loadout: buildLoadout("pyre", 3, ["overclock", "furnacecannon", "jaws", "redlinegov"], rep([["overclock", 2], ["furnace", 3], ["bite", 3], ["swipe", 2], ["dash", 3]])),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",
-    loadout: buildLoadout("oracle", 2, [["epu", 2], "predictive", "cache"], rep([["reboot", 3], ["stash", 2], ["missile", 3], ["dash", 3], ["swipe", 3]])),
+    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache"], rep([["reboot", 3], ["stash", 2], ["missile", 3], ["dash", 3], ["swipe", 3]])),
   },
 ];
 

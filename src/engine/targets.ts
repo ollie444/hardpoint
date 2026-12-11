@@ -344,8 +344,9 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "furnace":
       return a.target ? [{ at: a.target, dmg: card === "missile" ? 2 : 3 }] : [];
     case "salvo":
-    case "mortar":
       return (a.targets ?? []).map((t) => ({ at: t, dmg: 1 }));
+    case "mortar":
+      return (a.targets ?? []).map((t) => ({ at: t, dmg: 2 }));
     case "haymaker":
       return [{ at: adj(dir), dmg: 3, shove: { dir, n: mk2 ? 3 : 2 } }];
     case "cleave":
@@ -357,7 +358,7 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "scrapburst":
       return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 2, shove: { dir: d, n: 1 } }));
     case "railshot":
-      return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: 3 }));
+      return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: 4 }));
     case "cluster":
       return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at) => ({ at, dmg: 1 })) : [];
     case "siege": {

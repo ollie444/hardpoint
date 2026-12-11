@@ -59,6 +59,7 @@ import { load, save } from "./store";
 import { HandUI } from "./hand";
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
+import { runDev, type DevHost } from "./dev";
 
 /** Static builds (no game server) offer solo play only. */
 const SOLO_ONLY = import.meta.env.VITE_SOLO_ONLY === "1";
@@ -167,6 +168,14 @@ class App {
     window.addEventListener("keydown", () => this.onInput("key"), { capture: true });
     window.addEventListener("pointermove", (e) => e.pointerType === "mouse" && this.onInput("move"), { passive: true });
     window.addEventListener("wheel", () => this.onInput("move"), { passive: true });
+    // dev commands: ` opens the console; window.hpdev("help") from the browser console does the same
+    window.addEventListener("keydown", (e) => {
+      if ((e.key === "`" || e.key === "~") && !this.input) {
+        e.preventDefault();
+        this.openDev();
+      }
+    });
+    (window as unknown as { hpdev: (line: string) => string[] }).hpdev = (line) => this.dev(line);
     if (SOLO_ONLY) this.discord = false;
     else if (this.discord) void this.startDiscord();
     else {
@@ -388,6 +397,7 @@ class App {
     if (cine) this.cine.drawOverlay(ctx, L.W, L.H);
     else this.drawScreen();
     this.juice.drawSlams(ctx, L.W, L.H);
+    this.drawDevLog(ctx, L.W);
     this.drawCrt(ctx, L.W, L.H);
     this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
     this.view.endFrame();
@@ -943,6 +953,55 @@ class App {
     }
     drawText(ctx, "INSPIRED BY TACTICS GAMES AND MECH TABLETOP RPGS. ALL ART ORIGINAL.", W / 2, H - 10, C.faint, { font: "mini", align: "center" });
     this.muteButton();
+  }
+
+  // ---------------------------------------------------------------- dev commands
+
+  private devLog: { text: string; at: number }[] = [];
+  private devHistory: string[] = [];
+
+  /** Run a dev command and keep its output on screen for a while. */
+  dev(line: string): string[] {
+    const host: DevHost = {
+      career: this.career,
+      room: () => (this.conn?.local && this.screen === "room" ? (this.conn as LocalConnection).room : null),
+    };
+    const out = runDev(host, line);
+    const at = performance.now();
+    this.devLog.push({ text: `> ${line.toUpperCase()}`, at }, ...out.map((text) => ({ text, at })));
+    this.devLog = this.devLog.slice(-14);
+    if (line.trim()) this.devHistory = [line, ...this.devHistory.filter((x) => x !== line)].slice(0, 20);
+    return out;
+  }
+
+  private openDev(): void {
+    const { W } = this.view.layout;
+    this.editText({ x: 4, y: 2, w: Math.min(300, W - 8), h: 12 }, "", 60, (v) => v && this.dev(v), "DEV: TYPE HELP (UP FOR LAST)");
+    const el = this.input;
+    if (!el) return;
+    let k = -1;
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "`" || e.key === "~") e.preventDefault();
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      k = Math.max(-1, Math.min(this.devHistory.length - 1, k + (e.key === "ArrowUp" ? 1 : -1)));
+      el.value = k < 0 ? "" : this.devHistory[k];
+      e.preventDefault();
+    });
+  }
+
+  private drawDevLog(ctx: CanvasRenderingContext2D, W: number): void {
+    const now = performance.now();
+    this.devLog = this.devLog.filter((l) => now - l.at < 9000);
+    if (!this.devLog.length) return;
+    const y0 = 16;
+    const w = Math.min(W - 8, 460);
+    ctx.fillStyle = "rgba(10,10,20,0.85)";
+    ctx.fillRect(4, y0, w, this.devLog.length * 7 + 4);
+    this.devLog.forEach((l, i) => {
+      ctx.globalAlpha = Math.min(1, (9000 - (now - l.at)) / 1000);
+      drawText(ctx, l.text.slice(0, Math.floor((w - 6) / 4)), 7, y0 + 3 + i * 7, l.text.startsWith(">") ? "#9d8cff" : "#ffffff", { font: "mini" });
+      ctx.globalAlpha = 1;
+    });
   }
 
   /** A real text input over the canvas, so phones get their keyboard. */

@@ -188,7 +188,7 @@ export const CARDS: Record<CardId, CardDef> = {
   mortar: C({
     id: "mortar", name: "MORTAR BATTERY", maker: "lumen", ap: [2, 2], phase: "strike", tags: ["ranged", "area"], fx: "shell",
     aim: [{ type: "tiles", n: 3, min: 2, max: 4 }, { type: "tiles", n: 5, min: 2, max: 4 }],
-    rules: ["3 plates at range 2-4: 1 damage each.", "5 plates at range 2-4: 1 damage each."],
+    rules: ["3 plates at range 2-4: 2 damage each.", "5 plates at range 2-4: 2 damage each."],
     face: ["3 PLATES", "RANGE 2-4"], flavour: "Shells up. Everybody look up.",
   }),
   spot: C({
@@ -203,7 +203,7 @@ export const CARDS: Record<CardId, CardDef> = {
   railshot: C({
     id: "railshot", name: "RAILSHOT", maker: "lumen", ap: [2, 2], phase: "strike", tags: ["ranged", "line"], fx: "beam",
     aim: same(dir),
-    rules: ["A straight line of 6 plates: the first mech in it takes 3. Stops at walls and pillars.", "A straight line of 6 plates: every mech in it takes 3."],
+    rules: ["A straight line of 6 plates: the first mech in it takes 4. Stops at walls and pillars.", "A straight line of 6 plates: every mech in it takes 4."],
     face: ["LINE OF 6", "3 DMG"], flavour: "Longshot rail. The air cracks.",
   }),
   cluster: C({
