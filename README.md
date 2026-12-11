@@ -103,6 +103,25 @@ match. `←`/`→` step through the pilots; `Esc` or a click outside closes it.
 
 ## Deploy
 
+### Free browser hosting
+
+Two free pieces, each set up once; after that every push to `main` updates them.
+
+1. **GitHub Pages (always on, loads instantly):** in the repo open **Settings → Pages** and set **Source** to
+   **GitHub Actions**. The Pages workflow then publishes the game to `https://<owner>.github.io/hardpoint/` on every
+   push (re-run it from the Actions tab the first time). On its own it is solo play and career mode, with saves
+   in the player's browser.
+2. **Online rooms on Render's free plan (optional):**
+   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ollie444/hardpoint)
+   Sign in with GitHub and confirm; `render.yaml` sets up the rest. Render gives the server an address such as
+   `https://hardpoint.onrender.com`, which is a whole copy of the game too. To add online rooms to the Pages copy,
+   put that address in a repo variable named `GAME_SERVER_URL` (**Settings → Secrets and variables → Actions →
+   Variables**) and re-run the Pages workflow. A free Render server sleeps after about 15 idle minutes: the first
+   room after that waits up to a minute while it wakes, and rooms from before it slept are gone. Saves are not
+   affected; they live in the browser.
+
+### Paid hosting and Discord
+
 The server is one Node process: it serves the built client, the Discord token exchange, the WebSocket rooms and
 the career saves of Discord players. Those saves are files under `DATA_DIR` (default `./data`), one per save slot,
 so give it persistent storage.

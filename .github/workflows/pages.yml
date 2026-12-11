@@ -1,0 +1,94 @@
+# Publishes the browser version to GitHub Pages (free, always on) on every push to main, or by hand.
+# It needs Pages switched on once: Settings → Pages → Source: GitHub Actions. Until then it skips and says so.
+# Without a server it is the solo build (solo, career, saves in the browser). Set the repo variable
+# GAME_SERVER_URL to a game server (e.g. https://hardpoint.onrender.com) to add online rooms to it.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/configure-pages@v5
+        id: pages
+        continue-on-error: true
+        with:
+          enablement: true
+
+      - name: Check Pages is on
+        id: check
+        env:
+          OUTCOME: ${{ steps.pages.outcome }}
+        run: |
+          if [ "$OUTCOME" = "success" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Pages skipped"
+              echo "Switch GitHub Pages on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**,"
+              echo "then run this workflow again (Actions → Pages → Run workflow)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Pages skipped: switch it on in Settings → Pages (Source: GitHub Actions), then re-run."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build
+        if: steps.check.outputs.ready == 'true'
+        env:
+          GAME_SERVER_URL: ${{ vars.GAME_SERVER_URL }}
+        run: |
+          npm ci
+          if [ -n "$GAME_SERVER_URL" ]; then
+            VITE_SERVER_URL="$GAME_SERVER_URL" npx vite build --base ./ --outDir dist-static
+          else
+            npm run build:static
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.check.outputs.ready == 'true'
+        with:
+          path: dist-static
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Summary
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+          GAME_SERVER_URL: ${{ vars.GAME_SERVER_URL }}
+        run: |
+          {
+            echo "## Live at $URL"
+            if [ -n "$GAME_SERVER_URL" ]; then echo "Online rooms use $GAME_SERVER_URL."; else echo "Solo and career. Set the GAME_SERVER_URL variable to add online rooms."; fi
+          } >> "$GITHUB_STEP_SUMMARY"

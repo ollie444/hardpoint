@@ -101,8 +101,23 @@ export class WsConnection implements Connection {
   }
 }
 
+/**
+ * The game server, when the page is hosted apart from it (the GitHub Pages copy sets VITE_SERVER_URL at build time).
+ * Empty: the server is this page's own host.
+ */
+export const SERVER_URL = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? "").replace(/\/+$/, "");
+
+/** Wake a free host that sleeps when idle, so it is up by the time a room is opened. */
+export function wakeServer(): void {
+  if (SERVER_URL) void fetch(`${SERVER_URL}/healthz`, { mode: "no-cors" }).catch(() => {});
+}
+
 /** The WebSocket URL for a room, through Discord's proxy prefix when running inside Discord. */
 export function wsUrl(room: string, inDiscord: boolean): string {
+  if (SERVER_URL && !inDiscord) {
+    const u = new URL(SERVER_URL);
+    return `${u.protocol === "http:" ? "ws:" : "wss:"}//${u.host}/ws?room=${encodeURIComponent(room)}`;
+  }
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}${inDiscord ? "/.proxy" : ""}/ws?room=${encodeURIComponent(room)}`;
 }

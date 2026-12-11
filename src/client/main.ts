@@ -49,7 +49,7 @@ import { ResolutionPlayer } from "./player";
 import { markPlan, drawPlan, badge, ghostPlate } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
-import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
+import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERVER_URL } from "./net";
 import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
 import { RemoteCareerStore } from "./careerstore";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
@@ -176,6 +176,7 @@ class App {
       }
     });
     (window as unknown as { hpdev: (line: string) => string[] }).hpdev = (line) => this.dev(line);
+    wakeServer();
     if (SOLO_ONLY) this.discord = false;
     else if (this.discord) void this.startDiscord();
     else {
@@ -815,7 +816,7 @@ class App {
   drawScreen(): void {
     if (this.screen === "title") return this.drawTitle();
     if (this.screen === "career") return this.career.draw();
-    if (this.screen === "connecting") return this.drawCentered(this.discord ? "SIGNING IN WITH DISCORD..." : "LINKING TO THE ARENA...");
+    if (this.screen === "connecting") return this.drawCentered(this.discord ? "SIGNING IN WITH DISCORD..." : "LINKING TO THE ARENA...", !this.discord && SERVER_URL ? "THE FREE SERVER CAN TAKE A MINUTE TO WAKE UP" : undefined);
     if (this.screen === "error") return this.drawError();
     const r = this.room;
     if (!r) return this.drawCentered("WAITING FOR THE SERVER...");
