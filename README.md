@@ -110,7 +110,7 @@ so give it persistent storage.
 - **Fly.io:** `fly launch --copy-config` then `fly deploy` (see `fly.toml`, which mounts a volume at `/data`).
 - **Any Docker host:** `docker build -t hardpoint .` and run it with `PORT` set and a volume mounted at `/data`.
 
-For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md).
+For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md): add three values in the repo settings and the Deploy workflow hosts it on Fly.io, then redeploys on every push to main.
 
 ## Project layout
 

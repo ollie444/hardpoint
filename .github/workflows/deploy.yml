@@ -1,0 +1,127 @@
+# Deploys the game server to Fly.io: after every green CI run on main, or by hand (Actions → Deploy → Run workflow).
+# The first run creates the Fly app and its save volume. Each run sets the Discord keys and checks the server
+# answers. One-time setup, in the repo's Settings → Secrets and variables → Actions:
+#   secret   FLY_API_TOKEN          a Fly.io token (dashboard → Tokens)
+#   secret   DISCORD_CLIENT_SECRET  the Discord application's Client Secret
+#   variable DISCORD_CLIENT_ID      the Discord application's Client ID (a variable, so the summary can show it)
+# Optional variables: FLY_APP_NAME (default hardpoint-<owner>), FLY_ORG (default personal), FLY_REGION (default lhr).
+# Without FLY_API_TOKEN the workflow does nothing and says what to add.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
+      DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+      FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
+      FLY_REGION: ${{ vars.FLY_REGION || 'lhr' }}
+      APP_NAME: ${{ vars.FLY_APP_NAME }}
+    steps:
+      - name: Check the setup
+        id: setup
+        run: |
+          app="${APP_NAME:-hardpoint-${GITHUB_REPOSITORY_OWNER}}"
+          app="$(echo "$app" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-')"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          missing=""
+          [ -n "$FLY_API_TOKEN" ] || missing="$missing secret FLY_API_TOKEN,"
+          [ -n "$DISCORD_CLIENT_ID" ] || missing="$missing variable DISCORD_CLIENT_ID,"
+          [ -n "$DISCORD_CLIENT_SECRET" ] || missing="$missing secret DISCORD_CLIENT_SECRET,"
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Deploy skipped"
+              echo "Add these in **Settings → Secrets and variables → Actions**, then run this workflow again:${missing%,}."
+              echo "See docs/DISCORD_SETUP.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Deploy skipped: add${missing%,} (see docs/DISCORD_SETUP.md)"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            [ -z "$missing" ] || echo "::warning::Missing${missing%,}: the game deploys, but Discord sign-in stays off until it is added."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.setup.outputs.ready == 'true'
+
+      - name: Create the Fly app and its save volume (first run only)
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        run: |
+          sed -i "s/^primary_region = .*/primary_region = \"$FLY_REGION\"/" fly.toml
+          if ! flyctl status --app "$APP" > /dev/null 2>&1; then
+            echo "Creating Fly app $APP in org $FLY_ORG"
+            flyctl apps create "$APP" --org "$FLY_ORG"
+          fi
+          if ! flyctl volumes list --app "$APP" --json | jq -e '.[] | select(.name == "hardpoint_data")' > /dev/null; then
+            echo "Creating the save volume in $FLY_REGION"
+            flyctl volumes create hardpoint_data --app "$APP" --region "$FLY_REGION" --size 1 --yes
+          fi
+
+      - name: Set the Discord keys
+        if: steps.setup.outputs.ready == 'true' && env.DISCORD_CLIENT_ID != '' && env.DISCORD_CLIENT_SECRET != ''
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        run: flyctl secrets set --stage --app "$APP" DISCORD_CLIENT_ID="$DISCORD_CLIENT_ID" DISCORD_CLIENT_SECRET="$DISCORD_CLIENT_SECRET"
+
+      - name: Deploy
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        # one machine: rooms live in memory and saves on one volume
+        run: flyctl deploy --remote-only --app "$APP" --ha=false
+
+      - name: Check the server answers
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "https://$APP.fly.dev/healthz"; then echo; exit 0; fi
+            sleep 6
+          done
+          echo "::error::https://$APP.fly.dev/healthz did not answer"
+          exit 1
+
+      - name: What to do in Discord
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        run: |
+          host="$APP.fly.dev"
+          id="${DISCORD_CLIENT_ID:-YOUR_CLIENT_ID}"
+          {
+            echo "## Deployed to https://$host"
+            echo
+            echo "Server check: https://$host/healthz answered."
+            echo
+            echo "### Discord checklist (once)"
+            echo "Open https://discord.com/developers/applications/$id and:"
+            echo
+            echo "1. **OAuth2 → Redirects:** add \`https://127.0.0.1\` and save."
+            echo "2. **Activities → Settings:** enable Activities; tick Web, iOS and Android."
+            echo "3. **Activities → URL Mappings:** prefix \`/\`, target \`$host\`. Save."
+            echo "4. Add the app to your server: https://discord.com/oauth2/authorize?client_id=$id&scope=applications.commands"
+            echo "5. Join a voice channel, open Activities (the rocket icon) and pick the game."
+            echo
+            echo "After this, every push to main redeploys on its own."
+          } >> "$GITHUB_STEP_SUMMARY"
