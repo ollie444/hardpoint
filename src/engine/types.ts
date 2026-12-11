@@ -24,10 +24,12 @@ export interface Mech {
 export interface MatchState {
   /** Starting radius of the arena. */
   radius: number;
-  /** Outermost ring that still has plates. Plates exist where ring <= maxRing. */
+  /** Outermost ring that still has plates. Plates exist where ring <= maxRing and the plate is not a hole. */
   maxRing: number;
-  /** Ring that drops at the end of this round, or null. */
-  flaggedRing: number | null;
+  /** Plates already dropped inside maxRing (the last ring falls in two halves). */
+  holes: Hex[];
+  /** Plates that drop at the end of this round (empty when none). */
+  flagged: Hex[];
   /** 1-based; the round about to be planned. */
   round: number;
   mechs: Mech[];
@@ -89,7 +91,7 @@ export type GameEvent =
   | { t: "elim"; elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] }
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }
-  | { t: "end"; winner: string | null; draw: boolean };
+  | { t: "end"; winner: string | null; draw: boolean; decision?: boolean };
 
 export interface Resolution {
   before: MatchState;

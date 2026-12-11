@@ -32,6 +32,7 @@ import { type Connection, LocalConnection, WsConnection, wsUrl } from "./net";
 import { inDiscord, discordLogin } from "./discord";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
+import { Cinematic } from "./cinematic";
 import { load, save } from "./store";
 
 /** Static builds (no game server) offer solo play only. */
@@ -81,6 +82,9 @@ class App {
   hype = 0;
   last = performance.now();
   input: HTMLInputElement | null = null;
+  cine = new Cinematic();
+  swallowPointer = false;
+  swallowKeys = false;
 
   constructor() {
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -93,6 +97,11 @@ class App {
     this.onResize();
     window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
     window.addEventListener("keydown", () => unlockAudio());
+    // anything the player does counts as being back: taps, keys, a moving mouse, the wheel
+    window.addEventListener("pointerdown", () => this.onInput("pointer"), { capture: true, passive: true });
+    window.addEventListener("keydown", () => this.onInput("key"), { capture: true });
+    window.addEventListener("pointermove", (e) => e.pointerType === "mouse" && this.onInput("move"), { passive: true });
+    window.addEventListener("wheel", () => this.onInput("move"), { passive: true });
     if (SOLO_ONLY) this.discord = false;
     else if (this.discord) void this.startDiscord();
     else {
@@ -228,8 +237,20 @@ class App {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.view.beginFrame();
+    // the input that ended a cinematic doesn't also press whatever was underneath
+    if (this.swallowPointer) {
+      const p = this.view.pointer;
+      if (!p.down && !p.pressed) this.swallowPointer = false;
+      p.pressed = p.released = false;
+    }
+    if (this.swallowKeys) {
+      this.view.keys.length = 0;
+      this.swallowKeys = false;
+    }
     this.ui.begin();
     const gdt = this.juice.step(dt);
+    this.updateCinematic(dt);
+    const cine = this.cine.blend > 0;
     if (this.player && !this.player.done) {
       this.player.update(gdt);
       this.hype = Math.max(this.hype, this.player.hype);
@@ -243,18 +264,55 @@ class App {
     this.scene.drawBackground(this.sctx, L.W, L.H);
     this.scene.marks.clear();
     const overlays: ((c: CanvasRenderingContext2D) => void)[] = [];
-    this.boardMarks(overlays);
+    if (!cine) this.boardMarks(overlays);
     this.scene.draw(this.sctx, (c) => {
       for (const o of overlays) o(c);
-      this.scene.drawHud(c, MAX_HP);
+      if (!cine) this.scene.drawHud(c, MAX_HP);
     });
-    this.juice.present(ctx, this.sceneCanvas, L.W, L.H);
-    this.drawScreen();
+    this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine ? (...a) => this.cine.blit(...a) : undefined);
+    this.planClock();
+    if (cine) this.cine.drawOverlay(ctx, L.W, L.H);
+    else this.drawScreen();
     this.juice.drawSlams(ctx, L.W, L.H);
     this.drawCrt(ctx, L.W, L.H);
     this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
     this.view.endFrame();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  /** The last seconds of the plan timer: ticks, and sending whatever is planned before time runs out. */
+  planClock(): void {
+    const r = this.room;
+    if (this.screen !== "room" || r?.phase !== "planning" || this.replaying()) return;
+    const left = Math.max(0, this.planDeadline - performance.now());
+    const secs = Math.ceil(left / 1000);
+    if (secs <= 5 && secs !== this.lastTick && left > 0) {
+      this.lastTick = secs;
+      sfx.tick();
+    }
+    // never miss a round because the clock ran out: send what you have
+    if (left < 600 && !this.locked() && this.myMech()?.alive && !this.plan.sent) this.sendPlan();
+  }
+
+  /** Any real input: ends the cinematic (and is swallowed if that's all it did). */
+  onInput(kind: "pointer" | "key" | "move"): void {
+    if (!this.cine.poke()) return;
+    if (kind === "pointer") this.swallowPointer = true;
+    if (kind === "key") this.swallowKeys = true;
+  }
+
+  updateCinematic(dt: number): void {
+    const centre = this.scene.feet({ q: 0, r: 0 });
+    // frame what's left of the arena, not what it started as
+    let radius = 40;
+    for (const t of this.scene.tiles.values()) {
+      if (t.state === "gone") continue;
+      const p = this.scene.feet(t.h);
+      radius = Math.max(radius, Math.hypot(p.x - centre.x, p.y - centre.y) + 16);
+    }
+    const allowed = !this.input && (this.screen === "title" || this.screen === "room");
+    const subjects = () => [...this.scene.mechs.values()].filter((m) => m.alive);
+    this.cine.update(dt, allowed, this.view.W, this.view.H, centre, radius, subjects);
   }
 
   onReplayDone(): void {
@@ -558,12 +616,6 @@ class App {
       ctx.fillStyle = secs <= 5 ? C.live : C.gold;
       ctx.fillRect(bx, 6, Math.round((bw * left) / total), 4);
       drawText(ctx, `${secs}`, bx + bw + 4, 4, secs <= 5 ? C.live : "#ffffff");
-      if (secs <= 5 && secs !== this.lastTick && left > 0) {
-        this.lastTick = secs;
-        sfx.tick();
-      }
-      // never miss a round because the clock ran out: send what you have
-      if (left < 600 && !this.locked() && this.myMech()?.alive && !this.plan.sent) this.sendPlan();
     } else if (this.replaying()) drawText(ctx, "REPLAY", W - 40, 4, C.dim, { align: "right" });
     const help = { x: W - 28, y: 3, w: 11, h: 11 };
     if (r.phase !== "lobby") {

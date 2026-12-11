@@ -21,7 +21,8 @@ export function newMatch(ids: string[]): MatchState {
   return {
     radius,
     maxRing: radius,
-    flaggedRing: null,
+    holes: [],
+    flagged: [],
     round: 1,
     over: false,
     winner: null,

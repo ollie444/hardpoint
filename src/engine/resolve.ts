@@ -21,8 +21,42 @@ import type {
 
 /** The first round whose end flags the outer ring. With 1, ring R drops at the end of round 2. */
 export const FIRST_FLAG_ROUND = 1;
+/** The arena never shrinks past this ring: the centre plus ring 1 is 7 plates. */
+export const MIN_RING = 1;
+/** The ring just outside the minimum drops in two alternating halves over two rounds. */
+export const STAGGER_RING = MIN_RING + 1;
+/** If nobody has won by the end of this round, the match goes to a decision on Structure. */
+export const MAX_ROUNDS = 15;
 
-export const existsIn = (s: MatchState): Exists => (h: Hex) => ringOf(h) <= s.maxRing;
+export function existsIn(s: MatchState): Exists {
+  if (!s.holes.length) return (h: Hex) => ringOf(h) <= s.maxRing;
+  const holes = new Set(s.holes.map(key));
+  return (h: Hex) => ringOf(h) <= s.maxRing && !holes.has(key(h));
+}
+
+/** The plates the cull flags next, or null once the arena is at its minimum. */
+export function nextCull(s: MatchState): { ring: number; tiles: Hex[] } | null {
+  const n = s.maxRing;
+  if (n <= MIN_RING) return null;
+  if (n > STAGGER_RING) return { ring: n, tiles: ring(n) };
+  // the last ring that can fall: every other plate first, then the rest
+  const holes = new Set(s.holes.map(key));
+  const all = ring(n);
+  const left = all.filter((h) => !holes.has(key(h)));
+  const tiles = left.length === all.length ? all.filter((_, i) => i % 2 === 0) : left;
+  return tiles.length ? { ring: n, tiles } : null;
+}
+
+/** Remove plates from the arena, folding a fully dropped outer ring back into maxRing. */
+function dropTiles(s: MatchState, tiles: Hex[]): void {
+  s.holes = [...s.holes, ...tiles.map((h) => ({ ...h }))];
+  const ex = existsIn(s);
+  while (s.maxRing > 0 && ring(s.maxRing).every((h) => !ex(h))) {
+    const gone = s.maxRing;
+    s.maxRing--;
+    s.holes = s.holes.filter((h) => ringOf(h) !== gone);
+  }
+}
 
 export function cloneState(s: MatchState): MatchState {
   return { ...s, mechs: s.mechs.map((m) => ({ ...m, pos: { ...m.pos } })) };
@@ -320,22 +354,35 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   // ---- end of round: Cull Protocol
   if (!s.over) {
     const hpBefore = hpMap(s);
-    let dropped: number | null = null;
-    if (s.flaggedRing !== null) {
-      dropped = s.flaggedRing;
-      const fellMechs = s.mechs.filter((m) => m.alive && ringOf(m.pos) === dropped);
-      s.maxRing = dropped - 1;
-      s.flaggedRing = null;
-      events.push({ t: "cull", ring: dropped, tiles: ring(dropped), fell: fellMechs.map((m) => m.id) });
+    let dropped = false;
+    if (s.flagged.length) {
+      dropped = true;
+      const tiles = s.flagged;
+      const keys = new Set(tiles.map(key));
+      const fellMechs = s.mechs.filter((m) => m.alive && keys.has(key(m.pos)));
+      const r = ringOf(tiles[0]);
+      s.flagged = [];
+      dropTiles(s, tiles);
+      events.push({ t: "cull", ring: r, tiles, fell: fellMechs.map((m) => m.id) });
       eliminate(s, events, hpBefore, fellMechs.map((m) => ({ id: m.id, from: m.pos, to: m.pos })));
     }
-    if (!s.over) {
-      const next = dropped !== null ? s.maxRing : s.round >= FIRST_FLAG_ROUND ? s.maxRing : null;
-      if (next !== null && next >= 1) {
-        s.flaggedRing = next;
-        events.push({ t: "flag", ring: next, tiles: ring(next) });
+    if (!s.over && (dropped || s.round >= FIRST_FLAG_ROUND)) {
+      const next = nextCull(s);
+      if (next) {
+        s.flagged = next.tiles;
+        events.push({ t: "flag", ring: next.ring, tiles: next.tiles });
       }
     }
+  }
+  // ---- the final bell: a match can't stall forever on the minimum arena
+  if (!s.over && s.round >= MAX_ROUNDS) {
+    const alive = s.mechs.filter((m) => m.alive);
+    const best = Math.max(...alive.map((m) => m.hp));
+    const top = alive.filter((m) => m.hp === best);
+    s.over = true;
+    if (top.length === 1) s.winner = top[0].id;
+    else s.draw = true;
+    events.push({ t: "end", winner: s.winner, draw: s.draw, decision: true });
   }
   s.round++;
   return { before, after: s, plans: sane, events };

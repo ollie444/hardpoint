@@ -13,7 +13,9 @@ import {
   legalActions,
   existsIn,
   MAX_HP,
+  MAX_ROUNDS,
   key,
+  distance,
 } from "./index";
 
 const H = (q: number, r: number): Hex => ({ q, r });
@@ -30,7 +32,8 @@ function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchSt
   return {
     radius: 5,
     maxRing: 5,
-    flaggedRing: null,
+    holes: [],
+    flagged: [],
     round: 3,
     over: false,
     winner: null,
@@ -220,26 +223,73 @@ describe("cull protocol", () => {
   it("flags the outer ring after round 1 and drops it after round 2", () => {
     let s = newMatch(["a", "b"]);
     let r = resolveRound(s, {});
-    expect(r.after.flaggedRing).toBe(5);
-    expect(ofType(r.events, "flag")[0].tiles.length).toBe(30);
+    expect(r.after.flagged.length).toBe(30);
+    expect(ofType(r.events, "flag")[0].ring).toBe(5);
     r = resolveRound(r.after, {});
     expect(r.after.maxRing).toBe(4);
-    expect(r.after.flaggedRing).toBe(4);
+    expect(r.after.flagged.length).toBe(24);
+    expect(r.after.flagged.every((h) => ringOf(h) === 4)).toBe(true);
     s = r.after;
     expect(s.round).toBe(3);
   });
 
   it("rings out a mech standing on a dropping plate", () => {
-    const r = resolveRound(state({ a: H(0, -5), b: H(0, 0) }, { flaggedRing: 5 }), {});
+    const r = resolveRound(state({ a: H(0, -5), b: H(0, 0) }, { flagged: ring(5) }), {});
     expect(mech(r.after, "a").alive).toBe(false);
     expect(r.after.winner).toBe("b");
   });
 
-  it("the match always ends by the time only the centre is left", () => {
-    let s = state({ a: H(0, 0), b: H(0, 1) }, { round: 1 });
-    for (let i = 0; i < 10 && !s.over; i++) s = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) }).after;
+  it("drops ring 2 in two alternating halves, then stops at 7 plates", () => {
+    // a and b sit safely in ring 1 bracing; follow the arena down from ring 3
+    let s = state({ a: H(0, -1), b: H(0, 1) }, { maxRing: 3, flagged: ring(3) });
+    const plates = () => hexesWithin(5).filter(existsIn(s)).length;
+    s = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) }).after;
+    expect(s.maxRing).toBe(2);
+    expect(plates()).toBe(19);
+    // first half of ring 2: every other plate, so no two flagged plates touch
+    expect(s.flagged.length).toBe(6);
+    expect(s.flagged.every((h) => ringOf(h) === 2)).toBe(true);
+    for (const x of s.flagged) for (const y of s.flagged) if (x !== y) expect(distance(x, y)).toBeGreaterThan(1);
+    const firstHalf = s.flagged.map(key);
+    s = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) }).after;
+    expect(plates()).toBe(13);
+    expect(s.maxRing).toBe(2);
+    expect(s.flagged.length).toBe(6);
+    expect(s.flagged.some((h) => firstHalf.includes(key(h)))).toBe(false);
+    s = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) }).after;
+    expect(plates()).toBe(7);
+    expect(s.maxRing).toBe(1);
+    expect(s.holes).toEqual([]);
+    expect(s.flagged).toEqual([]);
+    // nothing more ever falls
+    for (let i = 0; i < 3 && !s.over; i++) s = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) }).after;
+    expect(plates()).toBe(7);
+  });
+
+  it("a half-dropped plate is a hole: dashes stop before it and shoves into it ring out", () => {
+    // the first half of ring 2 is its six corners, the plates straight out from the centre
+    const holes = ring(2).filter((_, i) => i % 2 === 0);
+    expect(holes.some((h) => key(h) === "0,2")).toBe(true);
+    const s0 = state({ a: H(0, 0), b: H(0, 1) }, { maxRing: 2, holes });
+    expect(existsIn(s0)(H(0, 2))).toBe(false);
+    const r = resolveRound(s0, { a: plan(swipe(3)) });
+    expect(mech(r.after, "b").alive).toBe(false);
+    expect(r.after.winner).toBe("a");
+    // you can't plan a dash into a hole
+    const ex = existsIn(s0);
+    expect(legalActions(H(0, 1), ex, false).some((a) => a.kind === "dash" && a.dir === 3)).toBe(false);
+    expect(legalActions(H(0, 0), ex, false).some((a) => a.kind === "dash" && a.dir === 3 && a.dist === 2)).toBe(false);
+  });
+
+  it("goes to a decision on Structure at the final bell", () => {
+    let s = state({ a: [H(0, -1), 4], b: [H(0, 1), 3] }, { maxRing: 1, round: MAX_ROUNDS });
+    const r = resolveRound(s, { a: plan(brace, brace), b: plan(brace, brace) });
+    s = r.after;
     expect(s.over).toBe(true);
     expect(s.winner).toBe("a");
+    expect(ofType(r.events, "end")[0].decision).toBe(true);
+    const tie = resolveRound(state({ a: H(0, -1), b: H(0, 1) }, { maxRing: 1, round: MAX_ROUNDS }), {}).after;
+    expect(tie.draw).toBe(true);
   });
 });
 

@@ -46,6 +46,10 @@ play out slot by slot. In each slot, braces go up, then all dashes move together
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge is an instant **ring-out**.
 - The outer ring glows red at the end of round 1 and drops at the end of round 2, then one more ring each round.
+  The last ring to go drops in two halves over two rounds, and the arena never shrinks below 7 plates.
+- If nobody is left standing alone by the end of round 15, the most Structure wins.
+- Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
+  you back.
 
 Keyboard: `1`–`4` pick a move, `Tab` switches slot, `Backspace` clears it, `Enter` locks in, `Esc` cancels.
 

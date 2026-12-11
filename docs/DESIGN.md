@@ -19,11 +19,15 @@ from any existing tabletop game are used.
 - **Collisions:** two mechs entering the same plate, or swapping plates head-on, both stop and take 1 bump damage.
   A mech moving into a mech that stays put stops and both take 1.
 - **Shoves:** go straight away from the attacker. Shoves from different directions on one mech cancel out and
-  deal a bump instead (a pin). A shove into empty space is an instant ring-out. Dashes stop at the edge.
+  deal a bump instead (a pin). A shove into empty space is an instant ring-out. You can't plan a dash that lands off the arena.
 - **Cull:** at the end of round 1 the outer ring is flagged; it drops at the end of round 2. Then one ring per
-  round. Anyone on a dropping plate is rung out.
+  round, flagged a round ahead. Ring 2 is the exception: it drops in two alternating halves (its six corners,
+  then the six plates between them) over two rounds. The arena never shrinks below 7 plates (the centre and
+  ring 1). Anyone on a dropping plate is rung out.
 - **Win:** last pilot standing. If everyone left goes down together, the one with most Structure at the start of
   that phase wins, otherwise it is a draw.
+- **Final bell:** with the arena stopping at 7 plates, a match could stall (two pilots bracing forever). If
+  nobody has won by the end of round 15, the pilot with the most Structure wins; a tie is a draw.
 
 ## Moves and balance changes
 
@@ -50,3 +54,11 @@ All art is drawn in code at low resolution and scaled by whole numbers: plates, 
 Shading uses hue-shifted ramps, selective outlines and rim light (techniques from codixel). Explosions and hit
 sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
 the last kill, zoom punches and announcer slams.
+
+**Cinematic mode.** After 20 seconds with no tap, key, mouse movement or scroll, the HUD fades out, letterbox
+bars slide in and the feed cycles roaming cameras: low sweep, orbit, skycam, crane, pilot cam and face off.
+The finished frame is re-projected as a tilted plane, each screen row scaled by its depth (Mode-7 style), with a
+skew that grows with depth for orbit moves, a slight roll for dutch angles and haze toward the far edge. Shots
+zoom to fit whatever is left of the arena. Rounds keep playing underneath, and the plan timer still sends your
+orders. The first input only returns control: it never presses a button or picks a plate
+(`src/client/cinematic.ts`).

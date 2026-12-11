@@ -1,7 +1,7 @@
 // The arena as it looks right now: plates, mechs and transient visuals, with their own display state so the
 // replay can tween, shake and drop things without touching the game state.
 
-import { type Hex, type MatchState, hexesWithin, key, ringOf } from "../engine";
+import { type Hex, type MatchState, existsIn, hexesWithin, key, ringOf } from "../engine";
 import { PILOT_COLORS } from "../net/protocol";
 import {
   plateBuf,
@@ -186,8 +186,10 @@ export class Scene {
       for (const h of hexesWithin(m.radius))
         this.tiles.set(key(h), { h, ring: ringOf(h), seed: (Math.abs(h.q * 7 + h.r * 13) % 4) | 0, state: "ok", fall: -1, flash: 0 });
     }
+    const ex = existsIn(m);
+    const flagged = new Set(m.flagged.map(key));
     for (const t of this.tiles.values()) {
-      t.state = t.ring > m.maxRing ? "gone" : t.ring === m.flaggedRing ? "flagged" : "ok";
+      t.state = !ex(t.h) ? "gone" : flagged.has(key(t.h)) ? "flagged" : "ok";
       t.fall = -1;
     }
     const seen = new Set<string>();

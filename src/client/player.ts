@@ -1,7 +1,7 @@
 // Plays a resolved round as a short action sequence. The server's event log is turned into timed beats; each
 // beat animates the scene and fires the game-feel hooks (hit-stop, shake, impact frames, slams, sound).
 
-import { type GameEvent, type Hex, type Resolution, step, dirIndex } from "../engine";
+import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring } from "../engine";
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
@@ -178,7 +178,8 @@ export class ResolutionPlayer {
             dur: 0.9,
             start: () => {
               sfx.alarm();
-              this.setBanner(`CULL WARNING: RING ${e.ring}`, toCss(HAZARD[4]));
+              const half = e.tiles.length < ring(e.ring).length;
+              this.setBanner(half ? `CULL WARNING: HALF OF RING ${e.ring}` : `CULL WARNING: RING ${e.ring}`, toCss(HAZARD[4]));
               for (const h of e.tiles) {
                 const t = this.scene.tiles.get(`${h.q},${h.r}`);
                 if (t && t.state !== "gone") {
@@ -196,10 +197,10 @@ export class ResolutionPlayer {
               this.slot = null;
               sfx.win();
               this.juice.punch(this.juice.focusX, this.juice.focusY, 1);
-              if (e.draw) this.juice.slam("DOUBLE KO", "#ffffff", 2.4, "NOBODY WALKS AWAY");
+              if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 2.4, e.decision ? "THE FINAL BELL SPLITS THE JUDGES" : "NOBODY WALKS AWAY");
               else if (e.winner) {
                 const m = this.mech(e.winner);
-                this.juice.slam(this.name(e.winner), this.color(e.winner), 2.4, "LAST PILOT STANDING");
+                this.juice.slam(this.name(e.winner), this.color(e.winner), 2.4, e.decision ? "WINS ON STRUCTURE AT THE FINAL BELL" : "LAST PILOT STANDING");
                 if (m) for (let k = 0; k < 4; k++) this.scene.particles.sparks(m.x, m.y - 14, 10, this.color(e.winner), 140, -Math.PI / 2, 2.2);
               }
               this.hype = 1;
@@ -583,7 +584,8 @@ export class ResolutionPlayer {
       dur: 1.8,
       start: () => {
         sfx.rumble();
-        this.setBanner(`CULL PROTOCOL: RING ${e.ring} RELEASED`, toCss(HAZARD[4]));
+        const half = e.tiles.length < ring(e.ring).length;
+        this.setBanner(half ? `CULL PROTOCOL: HALF OF RING ${e.ring} RELEASED` : `CULL PROTOCOL: RING ${e.ring} RELEASED`, toCss(HAZARD[4]));
         for (const id of e.fell) {
           const m = this.mech(id);
           if (m) m.sortY = m.y;

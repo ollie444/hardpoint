@@ -14,6 +14,8 @@ import {
   ringOf,
   distance,
   mulberry32,
+  key,
+  step,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -78,8 +80,17 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   }
   const ring = ringOf(self.pos);
   score -= w.center * ring;
-  if (after.flaggedRing !== null && ring >= after.flaggedRing) score -= w.danger;
-  if (ring === after.maxRing) score -= 10; // edge plates: one shove from a ring-out
+  if (after.flagged.some((h) => h.q === self.pos.q && h.r === self.pos.r)) score -= w.danger;
+  // edge plates: one shove from a ring-out
+  if (ring === after.maxRing) score -= 10;
+  else if (after.holes.length) {
+    const ex = existsIn(after);
+    for (let d = 0; d < 6; d++)
+      if (!ex(step(self.pos, d))) {
+        score -= 10;
+        break;
+      }
+  }
   return score;
 }
 

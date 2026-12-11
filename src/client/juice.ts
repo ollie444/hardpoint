@@ -102,11 +102,19 @@ export class Juice {
   }
 
   /** Composites the scene canvas onto the screen with shake and zoom, then the impact frame and flash. */
-  present(ctx: CanvasRenderingContext2D, scene: HTMLCanvasElement, w: number, h: number): void {
+  /** `blit`, if given, draws the scene in place of the plain copy (the cinematic camera uses it). */
+  present(
+    ctx: CanvasRenderingContext2D,
+    scene: HTMLCanvasElement,
+    w: number,
+    h: number,
+    blit?: (ctx: CanvasRenderingContext2D, scene: HTMLCanvasElement, w: number, h: number, ox: number, oy: number, zoom: number) => void,
+  ): void {
     const o = this.offset();
     ctx.fillStyle = "#05040a";
     ctx.fillRect(0, 0, w, h);
-    if (this.zoom !== 1) {
+    if (blit) blit(ctx, scene, w, h, o.x, o.y, this.zoom);
+    else if (this.zoom !== 1) {
       const z = this.zoom;
       const sx = this.focusX - this.focusX / z, sy = this.focusY - this.focusY / z;
       ctx.drawImage(scene, sx - o.x / z, sy - o.y / z, w / z, h / z, 0, 0, w, h);
