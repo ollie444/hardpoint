@@ -37,6 +37,7 @@ import {
   sponsorOffers,
   acceptSponsor,
   fightProblem,
+  ensureScrapBout,
   startFight,
   finishFight,
   takeSalvage,
@@ -136,6 +137,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
   let stall = 0;
   for (let n = 1; n <= cap; n++) {
     manage(c, persona, maker, rand, log);
+    ensureScrapBout(c); // the UI does this whenever the save is written
     const fight = chooseFight(c, persona, maker, rand);
     if (!fight) {
       log.stuck = `no fight it could take (credits ${c.credits}, deck: ${deckIssue(c) ?? "ok"})`;

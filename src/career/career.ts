@@ -135,6 +135,8 @@ export interface Fight {
   entry: number;
   rivals: RivalSpec[];
   contract?: Contract;
+  /** A free fight for half pay, offered while you can't afford the league's entry fee. */
+  scrap?: boolean;
 }
 
 export interface NamedRival {
@@ -749,7 +751,8 @@ function makeFight(c: Career, kind: FightKind, rand: () => number): Fight {
       color: colors[0],
       loadout: makeBuild(rand, league, pick(MAKER_ORDER.filter((m) => m !== "circuit"), rand), 1),
       personality: "cautious",
-      difficulty: "ace",
+      // the first two champions are beatable while you're still learning; the last two are not kind
+      difficulty: league === "undercard" || league === "regional" ? "veteran" : "ace",
       mechName: "THE TITLE HOLDER",
     };
     champ.personality = PERSONA_OF[FRAMES[champ.loadout.frame].maker];
@@ -803,6 +806,34 @@ export function refreshBoard(c: Career): void {
     const kind: FightKind = canContract && contracts < 2 && roll < 0.25 ? "contract" : roll < 0.55 ? "brawl" : "duel";
     c.board.push(makeFight(c, kind, rand));
   }
+  ensureScrapBout(c, rand);
+}
+
+/**
+ * Never strand a broke pilot: while you can't afford any fight on the board, one ordinary fight becomes a free
+ * scrap bout for half pay. It goes again once you can pay the fee.
+ */
+export function ensureScrapBout(c: Career, given?: () => number): void {
+  const broke = c.credits < LEAGUES[c.league].entry;
+  if (!broke) {
+    c.board = c.board.filter((f) => !f.scrap || f.league !== c.league);
+    return;
+  }
+  if (c.board.some((f) => f.entry <= c.credits)) return;
+  let at = -1;
+  for (let i = c.board.length - 1; i >= 0; i--) {
+    const k = c.board[i].kind;
+    if (k === "duel" || k === "brawl") {
+      at = i;
+      break;
+    }
+  }
+  const rand = given ?? rng(c);
+  const f = makeFight(c, rand() < 0.5 ? "duel" : "brawl", rand);
+  f.entry = 0;
+  f.scrap = true;
+  if (at >= 0) c.board[at] = f;
+  else c.board.push(f);
 }
 
 /** Can you take this fight? */
@@ -895,7 +926,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
   const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
   const rand = rng(c);
-  r.credits = L.pay[Math.min(2, place - 1)];
+  r.credits = Math.round(L.pay[Math.min(2, place - 1)] * (f.scrap ? 0.5 : 1));
   c.credits += r.credits;
   r.hype = hypeOf(tally, won);
   if (lost) {
@@ -905,9 +936,12 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     c.fame = Math.max(LEAGUES[c.league].floor, c.fame - loss);
     r.fame = c.fame - before;
     const fr = frameOf(c)!;
-    fr.bills++;
-    fr.owed += L.bill;
-    r.bill = L.bill;
+    if (f.league === "undercard") r.lines.push("THE UNDERCARD PIT CREW PATCHED YOU UP FOR FREE.");
+    else {
+      fr.bills++;
+      fr.owed += L.bill;
+      r.bill = L.bill;
+    }
   } else {
     if (won) c.streak = 0;
     const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;

@@ -76,14 +76,17 @@ other with AI pilots in parallel shards, and reports win rates, average rounds, 
 use it, and 24+ games, before trusting a gap. At about 80 games a build, rerunning on new seeds moves a build's
 rate by up to 10 points. `TWEAK='{...}'` tries frame, module and deck changes without editing the catalogue.
 
-The pass in December (veteran AI, final run on fresh seeds, 180-210 games per build):
+The pass in December (veteran AI; final run on a fresh seed, 30 games per pairing, 210-240 games per build):
 
 | Pool | Mode | Par | Before | After |
 | --- | --- | --- | --- | --- |
-| Prebuilts | duel | 50% | 39-58% | 37-54% |
-| Prebuilts | 4-pilot brawl | 25% | 10-56% | 15-33% |
-| Example builds | duel | 50% | 4-79% | 38-57% |
-| Example builds | 4-pilot brawl | 25% | not run | 17-38% |
+| Prebuilts | duel | 50% | 39-58% | 38-61% |
+| Prebuilts | 4-pilot brawl | 25% | 10-56% | 18-37% |
+| Example builds | duel | 50% | 4-79% | 39-57% |
+| Example builds | 4-pilot brawl | 25% | not run | 17-30% |
+
+At 210 games a build, one seed's rate wanders by about 7 points either way, so the ends of these ranges move
+between seeds: Snare read 49-55% of duels on three other seeds, 61% on this one.
 
 What was broken, and the fixes:
 
@@ -92,25 +95,39 @@ What was broken, and the fixes:
 - **Example builds at different Mks.** They now all use a Mk III frame, so they compare at equal cost.
 - **2 AP melee never landed.** A charged card fires a slot late at a plate picked before anyone moved: Haymaker
   landed on 3% of plays. Haymaker is now 1 AP (2 damage, shove 1; Mk II 3 damage, shove 2) and lands about a
-  quarter of the time. Railshot is 1 AP too (every mech in a 6-plate line takes 2; Mk II 3).
+  quarter of the time. Railshot is 1 AP too (every mech in a 6-plate line takes 1; Mk II 2).
+- **Mortar was a trap.** As a 2 AP card it landed 0.14 damage a play, and Gun Line spent a tenth of its plays on
+  it. It is 1 AP now: 3 plates at range 2-4, 1 damage each (Mk II 2), about 0.3 a play, like Salvo. Freed of the
+  trap, Gun Line jumped to 62% of duels, so Railshot went back to 1 damage at Mk I.
+- **Puppeteer had nothing to hit with.** Harpoon only pulled at Mk I; it now deals 1 as it pulls (Mk II 2).
+  Puppeteer went from 35% to 43-46% of duels.
+- **Thin prebuilt decks.** Clockwork carried four damage cards (it won 15% of brawls); Bonfire burned itself down
+  with three Furnace Shots (14%); Standard leaned on two Salvos (36% of duels). Their decks now carry one more
+  Missile, Swipe or Brace instead.
+- **Fortify won brawls.** Its Plating lasts the round, and in a brawl several rivals spend it. Plating is 1 at
+  Mk I (2 at Mk II); Fortress fell from 38% to 30% of brawls, duels unchanged. Gatehouse's edge was its two
+  Anchors (a round immune to ring-outs): it carries one Anchor and a Missile, and went from 42% to 56% of duels
+  and 41% to 37% of brawls.
 - **Stubborn farmed bump damage.** Bumps never hurt a Rampart, so the AI dashed into rivals for free damage
   (Gatehouse won 56% of brawls). Stubborn now shrugs off the first bump each round; Rampart is Structure 4.
 - **Dead cards.** Overclock only discounts 2+ AP cards, and Bonfire and Redliner had none: they now fit Scrap
   Burst Charges instead. Long Watch's Spotter Drone unlocked Spot, which wasn't in its deck: it fits a Targeting
   Visor. Card Engine carried 3 Reboots that the AI almost never played.
 - **Frames:** Bullhorn Structure 4, energy 4 (Battering Ram adds Reinforced Plating); Pyre Structure 5; Bulldoze
-  moves 1 plate at Mk I (2 at Mk II); Mortar deals 2 per plate.
+  moves 1 plate at Mk I (2 at Mk II).
 
-Still open: Mortar lands rarely (0.14 damage per play); its worth is in the plates it denies, which the tool
-doesn't measure. Fortress leads example brawls (38%) and Bonfire trails prebuilt brawls (15%), both near the edge
-of the noise.
+Still open: Gatehouse still leads brawls (33-41% on every seed): it holds the centre while others trade. Stash, Recalibrate and Overclock are rarely played by the AI, so the
+tool can't tell whether they are weak or only hard for it to use.
 
 ## Career
 
 Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. Four leagues, each with a fame mark that
 opens its title bout. The fight board offers duels, brawls, maker contracts, grudge matches with named rivals
 (whose builds counter the maker you use most) and title bouts. Rewards are credits, fame and maker reputation;
-losses bring repair bills and, unpaid, a damaged mech. A fight runs in the same `Room` class as solo play
+losses past the Undercard bring repair bills and, unpaid, a damaged mech (the Undercard's pit crew patches you
+up free, so new pilots learn the loop before it can spiral). While you can't afford any fee on the board, one
+fight becomes a free scrap bout for half pay, so no save can strand itself. The Undercard and Regional champions
+fight at veteran skill, the Prime and Crucible champions at ace. A fight runs in the same `Room` class as solo play
 (`RoomSetup` seats every pilot) and saves at the start of every round, so it resumes after a reload. Saves are
 versioned JSON with a migration step, three slots, and an export code (`HPC1:` + base64).
 

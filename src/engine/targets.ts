@@ -346,7 +346,7 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "salvo":
       return (a.targets ?? []).map((t) => ({ at: t, dmg: 1 }));
     case "mortar":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: 2 }));
+      return (a.targets ?? []).map((t) => ({ at: t, dmg: mk2 ? 2 : 1 }));
     case "haymaker":
       return [{ at: adj(dir), dmg: mk2 ? 3 : 2, shove: { dir, n: mk2 ? 2 : 1 } }];
     case "cleave":
@@ -358,7 +358,7 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "scrapburst":
       return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 2, shove: { dir: d, n: 1 } }));
     case "railshot":
-      return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
+      return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: mk2 ? 2 : 1 }));
     case "cluster":
       return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at) => ({ at, dmg: 1 })) : [];
     case "siege": {
@@ -380,7 +380,7 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "mine":
       return (a.targets ?? (a.target ? [a.target] : [])).map((at) => ({ at, dmg: 0 }));
     case "harpoon":
-      return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 1 : 0, shove: { dir: opposite(dir), n: 2 } }));
+      return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 2 : 1, shove: { dir: opposite(dir), n: 2 } }));
     case "repulse":
       return around().map((at, d) => ({ at, dmg: 0, shove: { dir: d, n: mk2 ? 2 : 1 } }));
     case "singularity": {

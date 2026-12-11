@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type Action,
   type Hex,
@@ -94,6 +94,10 @@ const run = (s: MatchState, plans: Record<string, Plan>) => resolveRound(s, plan
 // directions: 0 N (0,-1)  1 NE (1,-1)  2 SE (1,0)  3 S (0,1)  4 SW (-1,1)  5 NW (-1,0)
 
 describe("multi-AP cards", () => {
+  // Mortar is a 1 AP card now; these tests borrow it as a 2 AP ranged card, to check the timing rules
+  const ap = CARDS.mortar.ap;
+  beforeAll(() => void (CARDS.mortar.ap = [2, 2]));
+  afterAll(() => void (CARDS.mortar.ap = ap));
   const mortar = (targets: Hex[]) => A("mortar", { targets });
   const lw = { frame: "spotter", modules: ["artillery", "drone", "rail"] };
 
@@ -104,7 +108,7 @@ describe("multi-AP cards", () => {
     const slots = ofType(r.events, "slot");
     const strikeSlot = r.events.findIndex((e) => e.t === "strikes");
     expect(r.events.indexOf(slots[1])).toBeLessThan(strikeSlot);
-    expect(mech(r.after, "b").hp).toBe(2);
+    expect(mech(r.after, "b").hp).toBe(3);
     expect(mech(r.after, "a").st.charge).toBeNull();
     expect(lockedSlots(r.after, mech(r.after, "a"))).toBe(0);
   });
@@ -167,7 +171,7 @@ describe("multi-AP cards", () => {
     expect(mech(r1.after, "a").st.charge).not.toBeNull();
     const r2 = run(r1.after, { j: plan(A("jam", { target: H(0, 0) })) });
     // slot 1 is when it fires: the jam lands in the same slot, after the strike, so it is too late
-    expect(mech(r2.after, "b").hp).toBe(2);
+    expect(mech(r2.after, "b").hp).toBe(3);
     // a charge with more time left is cancelled
     const r3 = run(s, { a: plan(idle, A("dash", { dir: 0, dist: 1 })) });
     void r3;
@@ -222,10 +226,11 @@ describe("keywords", () => {
   it("Plating absorbs damage until the end of the round", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["ablative"] }, b: { at: H(0, 2) } });
     const r = run(s, { a: plan(A("fortify")), b: plan(A("missile", { target: H(0, 0) }), A("missile", { target: H(0, 0) })) });
-    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    // Plating 1 soaks 1 of the first missile's 2; the second lands whole
+    expect(mech(r.after, "a").hp).toBe(4 - 3);
     expect(mech(r.after, "a").st.plating).toEqual([]);
     const hits = ofType(r.events, "hits").flatMap((e) => e.hits);
-    expect(hits[0]).toMatchObject({ amount: 0, note: "plating" });
+    expect(hits[0]).toMatchObject({ amount: 1, braced: true });
   });
 
   it("Restore never goes more than 1 above the lowest Structure since the last hit", () => {
@@ -402,7 +407,7 @@ describe("terrain", () => {
   it("holes ring out what is shoved in, and line cards pass over them", () => {
     const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3), hp: 5 } }, { voids: [H(0, 2)] });
     const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
-    expect(mech(r.after, "b").hp).toBe(3);
+    expect(mech(r.after, "b").hp).toBe(4);
     const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { voids: [H(0, 2)] });
     const r2 = run(s2, { a: plan(A("swipe", { dir: 3 })) });
     expect(mech(r2.after, "b").alive).toBe(false);

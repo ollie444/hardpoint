@@ -62,6 +62,7 @@ import {
   ROLE_ORDER,
   ROLE_NAMES,
   type Role,
+  ensureScrapBout,
 } from "../career/career";
 import {
   type CardId,
@@ -139,6 +140,7 @@ interface Drag {
 const WORKSHOP = "#9d8cff";
 
 const SLOT_LABEL: Record<string, string> = { head: "HEAD", chassis: "CHASSIS", back: "BACK", armL: "ARM L", armR: "ARM R", legs: "LEGS", generic: "GENERIC" };
+const kindLabel = (f: { kind: string; scrap?: boolean }): string => (f.scrap ? "SCRAP BOUT" : KIND_LABEL[f.kind]);
 const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
@@ -250,7 +252,10 @@ export class CareerUI {
   }
 
   persist(): void {
-    if (this.career) this.store.set(this.career.slot, serialize(this.career));
+    if (!this.career) return;
+    // spending can leave you short of every fee: then a scrap bout appears
+    if (!this.career.pending) ensureScrapBout(this.career);
+    this.store.set(this.career.slot, serialize(this.career));
   }
 
   open(): void {
@@ -737,7 +742,7 @@ export class CareerUI {
     this.ui.panel(P, C.hazard, "#100e1e");
     const f = c.pending!.fight;
     drawText(ctx, "FIGHT IN PROGRESS", P.x + w / 2, P.y + 8, C.hazard, { align: "center" });
-    drawText(ctx, `${KIND_LABEL[f.kind]} AT ${VENUES[f.venue]?.name ?? f.venue}`, P.x + w / 2, P.y + 20, "#ffffff", { font: "mini", align: "center" });
+    drawText(ctx, `${kindLabel(f)} AT ${VENUES[f.venue]?.name ?? f.venue}`, P.x + w / 2, P.y + 20, "#ffffff", { font: "mini", align: "center" });
     const round = c.pending!.match?.round;
     drawText(ctx, round ? `SAVED AT THE START OF ROUND ${round}` : "NOT STARTED YET", P.x + w / 2, P.y + 29, C.dim, { font: "mini", align: "center" });
     drawText(ctx, "WALKING AWAY COUNTS AS A LOSS.", P.x + w / 2, P.y + 38, C.faint, { font: "mini", align: "center" });
@@ -874,10 +879,10 @@ export class CareerUI {
         this.go("fights");
         this.scout = f.id;
       }
-      drawText(ctx, `${KIND_LABEL[f.kind]}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
+      drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
       const k = fightThreat(f) / Math.max(1, f.rivals.length) / Math.max(1, mine);
       drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", r.x + r.w - 5, r.y + 4, k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a", { font: "mini", align: "right" });
-      const pay = `WIN ${L.pay[0] + (f.contract?.credits ?? 0)} CR`;
+      const pay = `WIN ${Math.round(L.pay[0] * (f.scrap ? 0.5 : 1)) + (f.contract?.credits ?? 0)} CR`;
       drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
       drawText(ctx, clip(`VS ${f.rivals.map((x) => x.name).join(", ")}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
       y += 24;
@@ -1748,7 +1753,7 @@ export class CareerUI {
       const r = { x: A.x, y, w: A.w, h: rh - 3 };
       if (this.row(r, false, KIND_COLOR[f.kind])) this.scout = f.id;
       const pilots = f.rivals.length + 1;
-      drawText(ctx, `${KIND_LABEL[f.kind]}${f.kind === "brawl" ? ` (${pilots})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind]);
+      drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${pilots})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind]);
       drawText(ctx, (VENUES[f.venue]?.name ?? f.venue).toUpperCase(), r.x + 6, r.y + 14, C.dim, { font: "mini" });
       const names = f.rivals.map((x) => x.name).join(", ");
       drawText(ctx, `VS ${names}`, portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 5, "#ffffff", { font: "mini" });
@@ -1756,7 +1761,7 @@ export class CareerUI {
       // threat: theirs against yours
       const th = fightThreat(f) / Math.max(1, f.rivals.length);
       const tx = r.x + r.w - 76;
-      drawText(ctx, f.entry ? `${f.entry} CR` : "FREE", r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
+      drawText(ctx, f.entry ? `${f.entry} CR` : f.scrap ? "FREE, HALF PAY" : "FREE", r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
       const k = th / Math.max(1, mine);
       const tcol = k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a";
       drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", tx, r.y + 14, tcol, { font: "mini" });
@@ -1770,7 +1775,7 @@ export class CareerUI {
     const c = this.career!, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
     const venue = VENUES[f.venue];
-    drawText(ctx, `${KIND_LABEL[f.kind]} AT ${(venue?.name ?? f.venue).toUpperCase()}`, A.x, A.y, KIND_COLOR[f.kind]);
+    drawText(ctx, `${kindLabel(f)} AT ${(venue?.name ?? f.venue).toUpperCase()}`, A.x, A.y, KIND_COLOR[f.kind]);
     let y = A.y + 10;
     // the venue from above: plates, walls, pillars and holes
     if (venue && !portrait) {

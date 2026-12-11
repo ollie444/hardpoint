@@ -186,9 +186,9 @@ export const CARDS: Record<CardId, CardDef> = {
 
   // ------------------------------------------------------------------------------------------- Lumen
   mortar: C({
-    id: "mortar", name: "MORTAR BATTERY", maker: "lumen", ap: [2, 2], phase: "strike", tags: ["ranged", "area"], fx: "shell",
-    aim: [{ type: "tiles", n: 3, min: 2, max: 4 }, { type: "tiles", n: 5, min: 2, max: 4 }],
-    rules: ["3 plates at range 2-4: 2 damage each.", "5 plates at range 2-4: 2 damage each."],
+    id: "mortar", name: "MORTAR BATTERY", maker: "lumen", ap: [1, 1], phase: "strike", tags: ["ranged", "area"], fx: "shell",
+    aim: [{ type: "tiles", n: 3, min: 2, max: 4 }, { type: "tiles", n: 3, min: 2, max: 4 }],
+    rules: ["3 plates at range 2-4: 1 damage each.", "3 plates at range 2-4: 2 damage each."],
     face: ["3 PLATES", "RANGE 2-4"], flavour: "Shells up. Everybody look up.",
   }),
   spot: C({
@@ -223,8 +223,8 @@ export const CARDS: Record<CardId, CardDef> = {
   fortify: C({
     id: "fortify", name: "FORTIFY", maker: "bastion", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same(none),
-    rules: ["Gain Plating 2: it absorbs the next 2 damage this round.", "Gain Plating 3."],
-    face: ["PLATING 2", "THIS ROUND"], flavour: "Ablative plates slam into place.",
+    rules: ["Gain Plating 1: it absorbs the next 1 damage this round.", "Gain Plating 2."],
+    face: ["PLATING 1", "THIS ROUND"], flavour: "Ablative plates slam into place.",
   }),
   anchor: C({
     id: "anchor", name: "ANCHOR", maker: "bastion", ap: [1, 1], phase: "guard", tags: [], fx: "none",
@@ -264,7 +264,7 @@ export const CARDS: Record<CardId, CardDef> = {
   harpoon: C({
     id: "harpoon", name: "HARPOON", maker: "kestrel", ap: [1, 1], phase: "effects", tags: ["line"], fx: "beam",
     aim: same(dir),
-    rules: ["The first mech in a straight line within 3 is pulled 2 toward you. Stops at walls and pillars.", "As Mk I, and it takes 1."],
+    rules: ["The first mech in a straight line within 3 takes 1 and is pulled 2 toward you. Stops at walls and pillars.", "As Mk I, but it takes 2."],
     face: ["PULL 2", "LINE OF 3"], flavour: "Tether harpoon. Come here.",
   }),
   jam: C({

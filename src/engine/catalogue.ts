@@ -217,7 +217,7 @@ export function buildLoadout(frame: string, mk: number, modules: (string | [stri
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], rep([["missile", 2], ["salvo", 2], ["dash", 3], ["swipe", 2], ["brace", 2], ["patch", 1]])),
+    loadout: buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], rep([["missile", 3], ["salvo", 1], ["dash", 3], ["swipe", 2], ["brace", 2], ["patch", 1]])),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
@@ -233,7 +233,7 @@ export const PREBUILTS: Prebuilt[] = [
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"], rep([["fortify", 2], ["anchor", 2], ["swipe", 3], ["dash", 3], ["brace", 1]])),
+    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"], rep([["fortify", 2], ["anchor", 1], ["swipe", 3], ["dash", 3], ["brace", 1], ["missile", 1]])),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
@@ -241,11 +241,11 @@ export const PREBUILTS: Prebuilt[] = [
   },
   {
     id: "bonfire", name: "BONFIRE", blurb: "Burns its own Structure for huge hits.", personality: "brawler",
-    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon", "jaws"], rep([["scrapburst", 2], ["furnace", 3], ["bite", 3], ["swipe", 2], ["dash", 3]])),
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon", "jaws"], rep([["scrapburst", 2], ["furnace", 2], ["bite", 3], ["swipe", 2], ["dash", 3], ["brace", 1]])),
   },
   {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
-    loadout: buildLoadout("oracle", 1, ["epu", "cache", "predictive"], rep([["missile", 2], ["dash", 3], ["swipe", 2], ["brace", 3], ["stash", 2]])),
+    loadout: buildLoadout("oracle", 1, ["epu", "cache", "predictive"], rep([["missile", 3], ["dash", 3], ["swipe", 3], ["brace", 1], ["stash", 2]])),
   },
 ];
 

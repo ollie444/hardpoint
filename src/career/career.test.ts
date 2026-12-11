@@ -26,6 +26,7 @@ import {
   finishFight,
   takeSalvage,
   forfeit,
+  ensureScrapBout,
   fightProblem,
   serialize,
   load,
@@ -254,7 +255,7 @@ describe("fights and rewards", () => {
     expect(c.board.some((f) => f.id === duel.id)).toBe(false);
     takeSalvage(c, r.salvage[0]);
   });
-  it("a loss costs fame, never below the floor, and leaves a repair bill", () => {
+  it("a loss in the Undercard costs fame but the pit crew patches you up free", () => {
     const c = newCareer(1, "T", 0, 5);
     c.fame = 12;
     const duel = c.board.find((f) => f.rivals.length === 1)!;
@@ -262,22 +263,60 @@ describe("fights and rewards", () => {
     const r = finishFight(c, 2, tally())!;
     expect(r.lost).toBe(true);
     expect(c.fame).toBe(7);
+    expect(r.bill).toBe(0);
+    expect(frameOf(c)!.bills).toBe(0);
+  });
+  it("a loss past the Undercard costs fame, never below the floor, and leaves a repair bill", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.league = "regional";
+    c.fame = 160;
+    c.credits = 500;
+    refreshBoard(c);
+    const duel = c.board.find((f) => f.rivals.length === 1)!;
+    startFight(c, duel.id);
+    const r = finishFight(c, 2, tally())!;
+    expect(r.lost).toBe(true);
+    expect(c.fame).toBe(150);
     const f = frameOf(c)!;
     expect(f.bills).toBe(1);
-    expect(f.owed).toBe(30);
+    expect(f.owed).toBe(80);
     // damaged frames fight with 1 less Structure and faulty parts
     const l = loadoutOf(c);
     expect(kitStructure(kitOf(l), l.damaged)).toBe(3);
     expect(kitOf(l).faulty).toBeGreaterThan(0);
-    // losing streaks hurt more
-    const d2 = c.board.find((x) => x.rivals.length === 1)!;
-    startFight(c, d2.id);
-    finishFight(c, 2, tally());
-    expect(c.fame).toBe(0);
     c.credits = 1000;
     expect(repair(c, f.uid)).toBeNull();
     expect(f.bills).toBe(0);
-    expect(c.credits).toBe(940);
+    expect(c.credits).toBe(920);
+  });
+  it("a broke pilot always has a free scrap bout, for half pay", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.league = "prime";
+    c.fame = 500;
+    c.credits = 1000;
+    refreshBoard(c);
+    expect(c.board.some((f) => f.scrap)).toBe(false);
+    c.credits = 40;
+    ensureScrapBout(c);
+    const s = c.board.find((f) => f.scrap)!;
+    expect(s.entry).toBe(0);
+    expect(c.board.length).toBe(BOARD_SIZE);
+    expect(fightProblem(c, s.id)).toBeNull();
+    startFight(c, s.id);
+    const r = finishFight(c, 1, tally())!;
+    expect(r.credits).toBe(225);
+    // flush again: the safety net goes
+    expect(c.board.some((f) => f.scrap)).toBe(false);
+  });
+  it("the first two champions fight at veteran skill, the last two at ace", () => {
+    const c = newCareer(1, "T", 0, 5);
+    for (const [league, skill] of [["undercard", "veteran"], ["regional", "veteran"], ["prime", "ace"], ["crucible", "ace"]] as const) {
+      c.league = league;
+      c.fame = LEAGUES[league].mark;
+      c.board = [];
+      refreshBoard(c);
+      expect(c.board.find((f) => f.kind === "title")!.rivals[0].difficulty).toBe(skill);
+    }
   });
   it("a title win promotes, and the champion's league is the last", () => {
     const c = newCareer(1, "T", 0, 5);

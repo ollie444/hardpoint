@@ -723,8 +723,8 @@ function guardPhase(c: Ctx, acts: Map<string, Action>): void {
         add(m, "brace", card);
         break;
       case "fortify":
-        addPlating(m, lv >= 2 ? 3 : 2, c.s.round);
-        add(m, "plating", card, { amount: lv >= 2 ? 3 : 2 });
+        addPlating(m, lv >= 2 ? 2 : 1, c.s.round);
+        add(m, "plating", card, { amount: lv >= 2 ? 2 : 1 });
         break;
       case "anchor":
         m.st.anchorUntil = c.s.round;
@@ -1187,7 +1187,7 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
         const hitM = line.map((h) => c.b.mech(h)).find((x) => x && x.id !== id);
         if (hitM) {
           q.displace.push({ id: hitM.id, kind: "pull", dir: opposite(a.dir ?? 0), n: 2 + leverage(m), src: id });
-          if (lv >= 2) afterHits.push({ m: hitM, src: id, card, n: 1 });
+          afterHits.push({ m: hitM, src: id, card, n: lv >= 2 ? 2 : 1 });
         }
         break;
       }
