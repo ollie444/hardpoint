@@ -22,7 +22,7 @@ import {
   type Plan,
 } from "../engine";
 import type { Scene } from "./scene";
-import { mechSprite } from "./scene";
+import { mechSprite, lookOf } from "./scene";
 import { MECH_OX, MECH_OY, HEX_W } from "./gfx/sprites";
 import { drawText } from "./gfx/font";
 import { mainPlate } from "./aim";
@@ -121,7 +121,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
       const end = path.length ? path[path.length - 1] : o;
       const e = scene.feet(end);
       // ghost of the mech where it will land
-      const ghost = mechSprite(p.colorIndex, "dash", p.mech.kit?.frame);
+      const ghost = mechSprite(p.colorIndex, "dash", lookOf(p.mech.kit));
       ctx.globalAlpha = 0.35 * alpha;
       const img = p.flip ? ghost.f : ghost.n;
       ctx.drawImage(img, Math.round(e.x - (p.flip ? ghost.buf.w - MECH_OX : MECH_OX)), Math.round(e.y - MECH_OY));

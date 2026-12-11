@@ -5,7 +5,7 @@ import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring, key, C
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
-import { flipFor, mechSprite } from "./scene";
+import { flipFor, mechSprite, visLook } from "./scene";
 import type { Juice } from "./juice";
 import { sfx } from "./audio";
 import { drawText } from "./gfx/font";
@@ -349,7 +349,7 @@ export class ResolutionPlayer {
           const back = m.flip ? 1 : -1;
           this.scene.particles.flame(m.x + back * 9, m.y - 12 - m.z, back * 60, 10, m.color);
           if (spawnGhost) {
-            const set = mechSprite(m.colorIndex, "dash", m.frame);
+            const set = mechSprite(m.colorIndex, "dash", visLook(m));
             this.scene.particles.ghost(m.flip ? set.wf : set.wn, m.x, m.y - m.z, m.flip ? set.buf.w - MECH_OX : MECH_OX, MECH_OY, 0.18);
           }
         };

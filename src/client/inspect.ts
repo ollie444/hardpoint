@@ -9,7 +9,7 @@ import type { View, Rect } from "./view";
 import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
-import { mechSprite } from "./scene";
+import { mechSprite, lookOf, scorchFor } from "./scene";
 import { TYPE_COLORS, typeOf, cardMini, MW, MH, iconOf, drawLogo } from "./cardart";
 
 export interface InspectHost {
@@ -41,7 +41,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   let y = P.y + 6;
 
   // header: portrait, name, structure
-  const spr = mechSprite(seat.color, Math.floor(h.time * 2) % 2 ? "idle1" : "idle0", mech.kit?.frame);
+  const spr = mechSprite(seat.color, Math.floor(h.time * 2) % 2 ? "idle1" : "idle0", lookOf(mech.kit, scorchFor(mech.hp, mech.maxHp)));
   ctx.globalAlpha = mech.alive ? 1 : 0.45;
   ctx.drawImage(spr.n, 0, 4, spr.buf.w, spr.buf.h - 6, x0 - 2, y - 2, spr.buf.w, spr.buf.h - 6);
   ctx.globalAlpha = 1;

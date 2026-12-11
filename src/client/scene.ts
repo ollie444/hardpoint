@@ -1,7 +1,7 @@
 // The arena as it looks right now: plates, mechs and transient visuals, with their own display state so the
 // replay can tween, shake and drop things without touching the game state.
 
-import { type Hex, type MatchState, type Mech, type CardId, existsIn, hexesWithin, key, ringOf, PILLAR_HP } from "../engine";
+import { type Hex, type MatchState, type Mech, type CardId, type Kit, existsIn, hexesWithin, key, ringOf, PILLAR_HP } from "../engine";
 import { PILOT_COLORS } from "../net/protocol";
 import {
   plateBuf,
@@ -24,6 +24,7 @@ import {
   mineBuf,
 } from "./gfx/sprites";
 import { Buf, toCss } from "./gfx/pix";
+import { type Look, STOCK_LOOK, fitsOf, lookKey } from "./gfx/mechart";
 import { Particles } from "./particles";
 import { FxLayer } from "./fxlayer";
 import type { Rect } from "./view";
@@ -61,8 +62,8 @@ export interface MechVis {
   sortY: number;
   jitter: number;
   maxHp: number;
-  /** The frame it's built on, for its sprite. */
-  frame?: string;
+  /** Frame and fitted parts, for its sprite (scorch is worked out from hp as it draws). */
+  look: Look;
   status: MechStatus;
 }
 
@@ -121,7 +122,17 @@ export interface TileMark {
   ringAlpha?: number;
 }
 
-type SpriteSet = { n: HTMLCanvasElement; f: HTMLCanvasElement; wn: HTMLCanvasElement; wf: HTMLCanvasElement; dn: HTMLCanvasElement; df: HTMLCanvasElement; buf: Buf };
+type SpriteSet = {
+  n: HTMLCanvasElement;
+  f: HTMLCanvasElement;
+  wn: HTMLCanvasElement;
+  wf: HTMLCanvasElement;
+  dn: HTMLCanvasElement;
+  df: HTMLCanvasElement;
+  buf: Buf;
+  /** The opaque part of the sprite, for portraits. */
+  box: { x: number; y: number; w: number; h: number };
+};
 
 const plateCache = new Map<string, HTMLCanvasElement>();
 function plate(kind: "deck" | "deck2" | "core" | "flagged", seed: number): HTMLCanvasElement {
@@ -165,13 +176,44 @@ function mineSprite(color: string): HTMLCanvasElement {
 }
 
 const mechCache = new Map<string, SpriteSet>();
-export function mechSprite(colorIndex: number, pose: Pose, frame?: string): SpriteSet {
-  const k = `${colorIndex}|${pose}|${frame ?? ""}`;
+/** A mech's look from its kit: frame, fitted parts, and scorch from damage. */
+export function lookOf(kit: Kit | undefined, scorch = 0): Look {
+  if (!kit) return { ...STOCK_LOOK, scorch };
+  return { frame: kit.frame, fits: fitsOf(kit.frame, kit.modules), scorch: Math.max(scorch, kit.faulty > 0 ? 1 : 0) };
+}
+
+/** A head-and-shoulders crop of a sprite in a w×h box: centred across, from the top of the sprite down. */
+export function drawPortrait(ctx: CanvasRenderingContext2D, set: SpriteSet, x: number, y: number, w: number, h: number, flip = false): void {
+  const b = set.box;
+  const cw = Math.min(w, b.w), ch = Math.min(h, b.h);
+  const sx = flip ? set.buf.w - (b.x + Math.round((b.w - cw) / 2)) - cw : b.x + Math.round((b.w - cw) / 2);
+  ctx.drawImage(flip ? set.f : set.n, sx, b.y, cw, ch, x + Math.round((w - cw) / 2), y + (h - ch), cw, ch);
+}
+
+/** The look a mech on the board draws with, scorched as it takes damage. */
+export const visLook = (m: MechVis): Look => (m.alive ? { ...m.look, scorch: Math.max(m.look.scorch, scorchFor(m.hp, m.maxHp)) } : m.look);
+
+/** Battered: soot below half Structure, embers at 1. */
+export const scorchFor = (hp: number, maxHp: number): number => (hp <= 1 ? 2 : hp * 2 <= maxHp ? 1 : 0);
+
+export function mechSprite(colorIndex: number, pose: Pose, look?: Look | string): SpriteSet {
+  const L: Look = typeof look === "string" ? { frame: look, fits: [], scorch: 0 } : (look ?? STOCK_LOOK);
+  const k = `${colorIndex}|${pose}|${lookKey(L)}`;
   let s = mechCache.get(k);
   if (!s) {
-    const b = mechBuf(mechPalette(PILOT_COLORS[colorIndex]), pose, frame);
+    const b = mechBuf(mechPalette(PILOT_COLORS[colorIndex]), pose, L);
     const fl = b.flipX();
+    let x0 = b.w, y0 = b.h, x1 = 0, y1 = 0;
+    for (let y = 0; y < b.h; y++)
+      for (let x = 0; x < b.w; x++)
+        if (b.get(x, y) >>> 24) {
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
     s = {
+      box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 },
       buf: b,
       n: b.toCanvas(),
       f: fl.toCanvas(),
@@ -288,7 +330,7 @@ export class Scene {
         sortY: p.y,
         jitter: 0,
         maxHp: mm.maxHp,
-        frame: mm.kit?.frame,
+        look: lookOf(mm.kit),
         status: statusOf(mm, m.round),
       });
     }
@@ -505,7 +547,7 @@ export class Scene {
   }
 
   drawMech(ctx: CanvasRenderingContext2D, m: MechVis): void {
-    const set = mechSprite(m.colorIndex, m.pose, m.frame);
+    const set = mechSprite(m.colorIndex, m.pose, visLook(m));
     const img = m.wreck ? (m.flip ? set.df : set.dn) : m.flip ? set.f : set.n;
     const ox = m.flip ? set.buf.w - MECH_OX : MECH_OX;
     let x = Math.round(m.x - ox), y = Math.round(m.y - MECH_OY - m.z);

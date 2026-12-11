@@ -90,6 +90,8 @@ import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite } from "./scene";
+import { anchorsFor, type Look } from "./gfx/mechart";
+import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf } from "./cardart";
 import { load as loadRaw, save as saveRaw } from "./store";
 import { sfx } from "./audio";
@@ -145,6 +147,9 @@ export class CareerUI {
   private resumeAsk = false;
   private detail: string[] = [];
   private bad: Record<number, boolean> = {};
+  /** Hangar: the hardpoint row under the pointer (last frame's, so the mech view can mark it). */
+  private hoverHp: number | null = null;
+  private hoverNext: number | null = null;
 
   constructor(private h: CareerHost) {}
 
@@ -574,10 +579,12 @@ export class CareerUI {
 
   private drawHangar(A: Rect): void {
     const c = this.career!;
+    this.hoverHp = this.hoverNext;
+    this.hoverNext = null;
     const portrait = this.h.view.layout.portrait;
     const f = frameOf(c)!;
     const def = FRAMES[f.frame];
-    const colA: Rect = portrait ? { x: A.x, y: A.y, w: A.w, h: 92 } : { x: A.x, y: A.y, w: 140, h: A.h };
+    const colA: Rect = portrait ? { x: A.x, y: A.y, w: A.w, h: 104 } : { x: A.x, y: A.y, w: A.w >= 560 ? 178 : 140, h: A.h };
     const slotsH = 18 + def.hardpoints.length * 14 + 14;
     const restX = portrait ? A.x : colA.x + colA.w + 6;
     const restW = portrait ? A.w : A.x + A.w - restX;
@@ -594,12 +601,32 @@ export class CareerUI {
     const def = FRAMES[f.frame];
     const portrait = this.h.view.layout.portrait;
     this.ui.panel(P, makerColor(def.maker));
-    const spr = mechSprite(c.color, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", f.frame);
-    const s = portrait ? 2 : 3;
-    const sx = portrait ? P.x + 6 : Math.round(P.x + P.w / 2 - (spr.buf.w * s) / 2);
-    ctx.drawImage(spr.n, sx, P.y + 2, spr.buf.w * s, spr.buf.h * s);
-    let x = portrait ? sx + spr.buf.w * s + 8 : P.x + 8;
-    let y = portrait ? P.y + 6 : P.y + spr.buf.h * s + 4;
+    // the hangar bay, and the mech in it as built
+    const pose = Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0";
+    const spr = mechSprite(c.color, pose, this.lookOf(f));
+    const bay: Rect = portrait ? { x: P.x + 4, y: P.y + 4, w: 92, h: P.h - 8 } : { x: P.x + 4, y: P.y + 4, w: P.w - 8, h: Math.min(156, P.h - 120) };
+    this.drawBay(bay);
+    const box = spr.box;
+    const s = Math.max(1, Math.min(4, Math.floor((bay.w - 6) / box.w), Math.floor((bay.h - 10) / box.h)));
+    const dx = Math.round(bay.x + bay.w / 2 - (box.w * s) / 2) - box.x * s;
+    const dy = bay.y + bay.h - 5 - (box.y + box.h) * s;
+    ctx.drawImage(spr.n, dx, dy, spr.buf.w * s, spr.buf.h * s);
+    // the hardpoint under the pointer (or being fitted), marked on the mech
+    const mark = this.fitting ?? this.hoverHp;
+    if (mark !== null && mark < def.hardpoints.length) {
+      const k = anchorKey(def.hardpoints, mark);
+      const a = anchorsFor(f.frame, PARAMS[pose])[k];
+      if (a && Math.floor(this.h.time() * 4) % 2 === 0) {
+        const mx = dx + a[0] * s, my = dy + a[1] * s;
+        ctx.strokeStyle = C.gold;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(mx - 4.5, my - 4.5, 10, 10);
+        ctx.fillStyle = C.gold;
+        ctx.fillRect(mx, my, 2, 2);
+      }
+    }
+    let x = portrait ? bay.x + bay.w + 6 : P.x + 8;
+    let y = portrait ? P.y + 6 : bay.y + bay.h + 4;
     drawText(ctx, f.name, x, y, "#ffffff");
     y += 10;
     drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
@@ -648,6 +675,47 @@ export class CareerUI {
     }
   }
 
+  /** A frame as it will fight: its parts, and soot while repair bills are unpaid. */
+  private lookOf(f: ReturnType<typeof frameOf> & object): Look {
+    const c = this.career!;
+    const hps = FRAMES[f.frame].hardpoints;
+    const fits = f.slots.flatMap((u, i) => {
+      const m = moduleOf(c, u);
+      return m ? [{ hp: hps[i], id: m.id, mk: m.mk }] : [];
+    });
+    return { frame: f.frame, fits, scorch: Math.min(2, f.bills) };
+  }
+
+  /** A hangar bay: back wall with gantry posts, a light from above, a striped floor edge. */
+  private drawBay(r: Rect): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = "#0b0a14";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = "#16132a";
+    for (let x = r.x + 6; x < r.x + r.w; x += 14) ctx.fillRect(x, r.y, 2, r.h - 8);
+    ctx.fillStyle = "#1d1936";
+    for (let y = r.y + 10; y < r.y + r.h - 8; y += 18) ctx.fillRect(r.x, y, r.w, 1);
+    // a cone of light from the lamp
+    ctx.globalAlpha = 0.07;
+    ctx.fillStyle = "#fff2c0";
+    for (let j = 0; j < r.h - 8; j++) {
+      const w = 10 + j * 0.8;
+      ctx.fillRect(Math.round(r.x + r.w / 2 - w / 2), r.y + j, Math.round(w), 1);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#ffd23d";
+    ctx.fillRect(Math.round(r.x + r.w / 2 - 5), r.y, 10, 2);
+    // floor
+    ctx.fillStyle = "#2a2548";
+    ctx.fillRect(r.x, r.y + r.h - 8, r.w, 8);
+    ctx.fillStyle = "#3a3462";
+    ctx.fillRect(r.x, r.y + r.h - 8, r.w, 1);
+    for (let x = 0; x < r.w; x++) {
+      ctx.fillStyle = Math.floor((x + 2) / 3) % 2 ? "#ffd23d" : "#14121f";
+      ctx.fillRect(r.x + x, r.y + r.h - 2, 1, 2);
+    }
+  }
+
   private drawHardpoints(P: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
     const def = FRAMES[f.frame];
@@ -660,6 +728,7 @@ export class CareerUI {
       const m = moduleOf(c, f.slots[i]);
       const md = m && MODULES[m.id];
       if (this.row(r, this.fitting === i, md ? makerColor(md.maker) : undefined)) this.fitting = this.fitting === i ? null : i;
+      if (this.ui.hover(r)) this.hoverNext = i;
       drawText(ctx, SLOT_LABEL[hpType], r.x + 5, r.y + 4, C.faint, { font: "mini" });
       if (md && m) {
         drawLogo(ctx, md.maker, r.x + 42, r.y + 2);
@@ -1146,6 +1215,13 @@ export class CareerUI {
     }
     if (this.detail.length) this.drawDetail({ x: P.x + 8, y: P.y + h + 4 > H - 40 ? P.y + h - 70 : P.y + h + 4, w: w - 16, h: 40 });
   }
+}
+
+/** The art anchor for the i-th hardpoint: a second Back or Generic slot has its own. */
+function anchorKey(hps: readonly string[], i: number): string {
+  const h = hps[i];
+  const before = hps.slice(0, i).filter((x) => x === h).length;
+  return before && (h === "back" || h === "generic") ? `${h}2` : h;
 }
 
 /** What a module does, for the detail box. */

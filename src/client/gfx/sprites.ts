@@ -2,6 +2,7 @@
 // lit from the top left, finished with codixel's rim light and selective outline.
 
 import { Buf, bayer, fromHex, hueRamp, mix, rgba, rimLight, selout, toHsl, type RGBA } from "./pix";
+import { drawMechArt, STOCK_LOOK, ART_W, ART_H, type Look, type PoseParams } from "./mechart";
 
 // ------------------------------------------------------------------------------------------------ plates
 
@@ -138,11 +139,11 @@ export function topRingBuf(inset = 1): Buf {
 export type Pose = "idle0" | "idle1" | "dash" | "windup" | "strike" | "fire" | "brace" | "hit";
 export const POSES: Pose[] = ["idle0", "idle1", "dash", "windup", "strike", "fire", "brace", "hit"];
 
-export const MECH_W = 40;
-export const MECH_H = 34;
+export const MECH_W = ART_W + 2;
+export const MECH_H = ART_H + 2;
 /** Feet position inside the finished (outlined) sprite. */
-export const MECH_OX = 16;
-export const MECH_OY = 30;
+export const MECH_OX = 20;
+export const MECH_OY = 36;
 
 export interface MechPalette {
   armor: RGBA[]; // 5 steps
@@ -159,16 +160,7 @@ export function mechPalette(hex: string): MechPalette {
   };
 }
 
-interface PoseParams {
-  crouch: number;
-  lean: number;
-  arm: "rest" | "raise" | "forward";
-  pod: boolean;
-  shield: boolean;
-  backLeg: number;
-}
-
-const PARAMS: Record<Pose, PoseParams> = {
+export const PARAMS: Record<Pose, PoseParams> = {
   idle0: { crouch: 0, lean: 0, arm: "rest", pod: false, shield: false, backLeg: 0 },
   idle1: { crouch: 1, lean: 0, arm: "rest", pod: false, shield: false, backLeg: 0 },
   dash: { crouch: 1, lean: 2, arm: "rest", pod: false, shield: false, backLeg: -3 },
@@ -179,109 +171,8 @@ const PARAMS: Record<Pose, PoseParams> = {
   hit: { crouch: 1, lean: -2, arm: "rest", pod: false, shield: false, backLeg: 1 },
 };
 
-/** Shades a region from the top-left light with dither on band edges, picking from ramp[lo..hi]. */
-function shade(ramp: RGBA[], lo: number, hi: number, cx: number, cy: number, kx = 12, ky = 9) {
-  return (x: number, y: number): RGBA => {
-    const v = 0.55 - (x - cx) / kx / 2 - (y - cy) / ky / 2;
-    const f = lo + Math.max(0, Math.min(1, v)) * (hi - lo);
-    const i = Math.floor(f) + (bayer(x, y) < (f - Math.floor(f) - 0.5) * 3 + 0.5 ? 1 : 0);
-    return ramp[Math.max(lo, Math.min(hi, i))];
-  };
-}
-
-function drawMech(p: MechPalette, pose: Pose): Buf {
-  const P = PARAMS[pose];
-  const b = new Buf(MECH_W - 2, MECH_H - 2); // outline adds 1 on each side
-  const S = p.steel, A = p.armor;
-  const c = P.crouch, l = P.lean;
-  const T = 8 + c; // torso top
-  const base = 28; // feet bottom row
-
-  // --- back leg and foot (far side, darker)
-  const bl = 9 + P.backLeg;
-  b.poly([[bl, 19 + c], [bl + 4, 19 + c], [bl + 3, base - 2], [bl - 1, base - 2]], shade(S, 1, 2, bl + 1, 22, 6, 8));
-  b.rect(bl - 2, base - 2, 7, 3, S[1]);
-  b.rect(bl - 2, base - 2, 6, 1, S[2]);
-  b.rect(bl, 22 + Math.floor(c / 2), 4, 2, S[2]); // knee
-
-  // --- shoulder missile pod, behind the torso
-  const px = 4 + l, py = T - 3;
-  b.poly([[px, py + 1], [px + 1, py], [px + 8, py], [px + 8, py + 7], [px, py + 7]], shade(S, 2, 4, px + 2, py + 2, 8, 6));
-  b.rect(px + 1, py + 5, 7, 1, A[2]);
-  b.rect(px + 1, py, 7, 1, A[3]); // team stripe along the top
-  b.rect(px + 6, py + 7, 3, 2, S[1]); // mounting strut into the torso
-  const hole = P.pod ? p.glow : S[0];
-  b.rect(px + 2, py + 2, 2, 2, hole);
-  b.rect(px + 5, py + 2, 2, 2, hole);
-  if (P.pod) {
-    b.set(px + 2, py + 2, 0xffffffff);
-    b.set(px + 5, py + 2, 0xffffffff);
-  }
-
-  // --- hips
-  b.rect(10 + Math.min(0, l), 17 + c, 10, 4, S[2]);
-  b.rect(10 + Math.min(0, l), 17 + c, 10, 1, S[3]);
-  b.rect(12 + Math.min(0, l), 20 + c, 6, 1, S[1]);
-
-  // --- front leg and foot
-  b.poly([[16, 19 + c], [20, 19 + c], [21, base - 2], [16, base - 2]], shade(S, 2, 3, 17, 21, 6, 8));
-  b.rect(15, base - 2, 8, 3, S[2]);
-  b.rect(15, base - 2, 7, 1, S[3]);
-  b.rect(22, base - 1, 1, 2, S[1]);
-  b.rect(16, 22 + Math.floor(c / 2), 5, 2, A[2]); // knee guard in team colour
-  b.rect(16, 22 + Math.floor(c / 2), 5, 1, A[3]);
-
-  // --- torso: an armoured wedge in team colour
-  const tx = 7 + l;
-  b.poly(
-    [[tx + 1, T + 2], [tx + 3, T], [tx + 12, T], [tx + 15, T + 3], [tx + 15, T + 9], [tx + 12, T + 11], [tx + 2, T + 11], [tx, T + 8]],
-    shade(A, 1, 3, tx + 6, T + 4, 14, 10),
-  );
-  // chest seam and vents
-  for (let y = T + 6; y <= T + 9; y += 2) b.rect(tx + 3, y, 4, 1, A[0]);
-  b.rect(tx + 8, T + 1, 1, 9, A[1]);
-  // cockpit visor facing forward
-  b.rect(tx + 10, T + 3, 5, 3, S[0]);
-  b.rect(tx + 10, T + 3, 4, 2, p.glow);
-  b.set(tx + 11, T + 3, 0xffffffff);
-  b.set(tx + 12, T + 3, mix(p.glow, 0xffffffff, 0.6));
-
-  // --- shield (brace)
-  if (P.shield) {
-    const sx = tx + 15, sy = T + 1;
-    b.poly([[sx, sy], [sx + 4, sy + 1], [sx + 4, sy + 13], [sx, sy + 14]], shade(S, 2, 4, sx + 1, sy + 3, 5, 10));
-    b.rect(sx + 1, sy + 4, 2, 6, A[3]);
-  }
-
-  // --- front arm and blade
-  const sx = tx + 12, sy = T + 1;
-  b.poly([[sx, sy], [sx + 5, sy], [sx + 6, sy + 3], [sx, sy + 4]], shade(A, 2, 4, sx + 1, sy + 1, 6, 4)); // pauldron
-  // the blade: a bright cutting edge over a darker spine, two pixels thick
-  const blade = (x0: number, y0: number, x1: number, y1: number) => {
-    b.line(x0, y0, x1, y1, S[5]);
-    b.line(x0 + 1, y0, x1 + 1, y1, S[4]);
-    b.line(x0, y0 + 1, x1, y1 + 1, S[2]);
-    b.set(x1, y1, 0xffffffff);
-  };
-  if (P.arm === "rest") {
-    b.rect(sx + 2, sy + 4, 3, 5, S[2]);
-    b.rect(sx + 2, sy + 9, 4, 2, S[3]);
-    blade(sx + 5, sy + 10, sx + 9, sy + 16);
-  } else if (P.arm === "raise") {
-    b.rect(sx + 1, sy - 3, 3, 4, S[2]);
-    blade(sx + 1, sy - 4, sx - 4, sy - 11);
-    b.rect(sx, sy - 4, 4, 2, S[3]);
-  } else {
-    b.rect(sx + 3, sy + 3, 4, 3, S[2]);
-    blade(sx + 7, sy + 3, Math.min(b.w - 1, sx + 16), sy + 2);
-    b.rect(sx + 6, sy + 2, 2, 4, S[3]);
-  }
-  return b;
-}
-
-export function mechBuf(p: MechPalette, pose: Pose, frame?: string): Buf {
-  void frame;
-  const raw = drawMech(p, pose);
+export function mechBuf(p: MechPalette, pose: Pose, look: Look = STOCK_LOOK): Buf {
+  const raw = drawMechArt(p, PARAMS[pose], look);
   const lit = rimLight(raw, [p.armor, p.steel]);
   return selout(lit, p.steel[2], INK);
 }

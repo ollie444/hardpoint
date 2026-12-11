@@ -31,11 +31,12 @@ import {
   prebuilt,
   VENUES,
   VENUE_ORDER,
+  kitOf,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
 import { View, type Rect, inRect } from "./view";
-import { Scene, mechSprite } from "./scene";
+import { Scene, mechSprite, drawPortrait, visLook, lookOf } from "./scene";
 import { Juice } from "./juice";
 import { UI, C, drawIcon, shade } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
@@ -1012,10 +1013,7 @@ class App {
       const me = s.id === this.you;
       this.ui.panel({ x, y, w: cw, h: ch }, alive ? color : C.faint, me ? "#1f1a3a" : C.panel);
       ctx.globalAlpha = alive ? 1 : 0.45;
-      if (!portrait) {
-        const spr = mechSprite(s.color, "idle0");
-        ctx.drawImage(spr.n, 0, 6, spr.buf.w, spr.buf.h - 8, x + 2, y + 1, spr.buf.w, spr.buf.h - 8);
-      }
+      if (!portrait) drawPortrait(ctx, mechSprite(s.color, "idle0", vis ? visLook(vis) : lookOf(mech?.kit)), x + 2, y + 1, 30, ch - 2);
       const tx = portrait ? x + 5 : x + 34;
       drawText(ctx, s.name, tx, y + 3, alive ? "#ffffff" : C.dim, { font: portrait ? "mini" : "big" });
       // structure pips
@@ -1225,8 +1223,9 @@ class App {
       const col = PILOT_COLORS[s.color];
       const me = s.id === this.you;
       this.ui.panel(rect, col, me ? "#1f1a3a" : C.panel);
-      const spr = mechSprite(s.color, Math.floor(this.scene.time * 2 + i) % 2 ? "idle1" : "idle0");
-      ctx.drawImage(spr.n, 4, 8, 28, 20, rect.x + 2, rect.y - 1, 28, 20);
+      const build = r.settings.mode === "cards" ? (s.build === "garage" ? s.loadout : prebuilt(s.build)?.loadout) : undefined;
+      const spr = mechSprite(s.color, Math.floor(this.scene.time * 2 + i) % 2 ? "idle1" : "idle0", lookOf(build && kitOf(build)));
+      drawPortrait(ctx, spr, rect.x + 2, rect.y - 1, 28, 20);
       drawText(ctx, s.name, rect.x + 32, rect.y + 6, "#ffffff");
       // what they fly: tap to change your own (the host changes the bots')
       if (r.settings.mode === "cards") {
