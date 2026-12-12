@@ -130,3 +130,17 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
 - The AI lab (`npm run ailab`): variants in tools/ailab/variants.ts, worker threads on every core, paired seeds
   with sides swapped, mirror builds, early stop on a 95% Wilson interval. About 4.5 ace duels a second on 4 cores
   (the old balance runs were single-threaded).
+
+### AI lab tuning (done; details in docs/ai-lab/REVIEW.md)
+- Weights for every difficulty: rival damage 26 (was 16), kill 130 (90), proximity 6 (2); snipers no longer back
+  away. Pooled over five seed sets: 52.6% of 1,386 mirror duels against the old ace. Small but real.
+- The cull terms from the AI pass are the clearest gain: cull deaths down about 40% against the same opponent.
+- Ace: 22 rival samples, picks between its top 2 plans at a low temperature (as strong as always taking the best,
+  a little harder to read). Halving the samples cost about 4 points on one seed set, so it stays at 22.
+- Veteran: 6 samples, top 6 at temperature 1. The shared weights had left it level with the ace (50.5% over 300
+  duels); now the ace beats it about 60-40 and it beats the rookie about 60-40.
+- Tried and left at 0 or out: a "reach" term, guessing the AI's own draw order per sample (`mixDraws`), harder
+  stranding, a "brink" term for shove lines next to dropping plates, risk-averse scoring, rivals thinking a level
+  deeper. None beat the shipped ace.
+- `tools/ailab/culls.ts` traces every cull death: most come with no move card in hand on the outer ring, and the
+  decks with only the 3 stock Steps are culled about twice as often (an open question in the review).
