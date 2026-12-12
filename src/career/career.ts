@@ -43,7 +43,7 @@ import {
 } from "../engine";
 import type { Difficulty, Personality } from "../ai/ai";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_SLOTS = 3;
 export const saveKey = (slot: number): string => `hp.career.${slot}`;
 
@@ -678,8 +678,13 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const energy = frameEnergy(f, mk);
   const slots: ({ module: string; mk: number } | null)[] = f.hardpoints.map(() => null);
   let used = 0;
+  // the Undercard is where pilots learn: its rivals fly the stock deck and at most one cheap part (none, a third of the time)
+  const maxParts = tier === 0 ? (rand() < 0.35 + 0.65 * Math.min(1, boost) ? 1 : 0) : 99;
+  const pool = tier === 0 ? [...own, ...stock].filter((m) => m.energy <= 1 && m.standing === "walkin") : [...own, ...stock];
+  let parts = 0;
   const wantMk2 = tier >= 2 ? 0.5 : tier === 1 ? 0.2 : 0;
-  for (const def of [...own, ...stock]) {
+  for (const def of pool) {
+    if (parts >= maxParts) break;
     const i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(def, h));
     if (i < 0) continue;
     const mmk = rand() < wantMk2 && used + moduleEnergy(def, 2) <= energy ? 2 : 1;
@@ -687,18 +692,25 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     if (used + e > energy) continue;
     slots[i] = { module: def.id, mk: mmk };
     used += e;
+    parts++;
   }
   const base: Loadout = { frame: frameId, mk, slots, deck: [] };
   const allowed = allowedCards(kitOf(base));
-  // their cards first, then the basics to round it out
+  // their cards first (more copies in the higher leagues), then stock cards, always with Steps to outrun the cull
   const deck: CardId[] = [];
+  const copies = tier >= 2 ? 3 : 2;
   for (const card of allowed) {
     if (BASIC_CARDS.includes(card)) continue;
-    const n = isInstant(card) ? 2 : 3;
+    const n = isInstant(card) ? Math.min(2, copies - 1) : copies;
     for (let k = 0; k < n; k++) deck.push(card);
   }
-  const basics: [CardId, number][] = [["dash", 2], ["swipe", 2], ["missile", 2], ["brace", 1]];
-  for (const [card, n] of basics) for (let k = 0; k < n && deck.length < 14; k++) deck.push(card);
+  const fill: CardId[] = ["step", "step", "jab", "potshot", "step", "guard", "jab", "potshot"];
+  let steps = 0;
+  for (const card of fill) {
+    if (deck.length >= MAX_DECK || (deck.length >= 12 && !(card === "step" && steps < 2))) continue;
+    deck.push(card);
+    if (card === "step") steps++;
+  }
   const l: Loadout = { ...base, deck: fixDeck(deck, allowed) };
   return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
 }
@@ -1074,21 +1086,53 @@ export function migrate(raw: unknown): Career {
   if (!x || typeof x !== "object" || typeof x.version !== "number" || !Array.isArray(x.frames)) throw new Error("not a career save");
   if (x.version > SAVE_VERSION) throw new Error("this save is from a newer version of the game");
   const c = x as Career;
-  // v1 is current. Later versions add their steps here, oldest first.
   // Parts the catalogue no longer has are dropped, so balance changes never break a save.
   c.modules = c.modules.filter((m) => MODULES[m.id]);
   for (const f of c.frames) {
     if (!FRAMES[f.frame]) f.frame = "journeyman";
     const hp = FRAMES[f.frame].hardpoints;
     f.slots = hp.map((_, i) => (f.slots[i] !== undefined && moduleOf(c, f.slots[i]) ? f.slots[i] : null));
-    f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
+    // a frame whose energy went down sheds parts, last slot first, until they fit
+    for (let i = f.slots.length - 1; i >= 0 && energyUsed(c, f) > energyOf(f); i--) f.slots[i] = null;
   }
+  // v1 -> v2: Dash, Swipe, Missile and Brace became Circuit parts, and Step, Jab, Potshot and Guard the stock deck
+  if (x.version < 2) migrateBasics(c);
+  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
   // a cart left open when the game closed: hand the parts back
   if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);
   if (!frameOf(c)) c.active = c.frames[0].uid;
   for (const m of MAKER_ORDER) c.rep[m] ??= 0;
   c.version = SAVE_VERSION;
   return c;
+}
+
+/** The old basic cards: the part that now carries each, and the stock card that takes its place. */
+const OLD_BASICS: Record<CardId, [string, CardId]> = { dash: ["jumpjets", "step"], swipe: ["armblade", "jab"], missile: ["missilepod", "potshot"], brace: ["bracingstruts", "guard"] };
+
+/** A v1 save: give the pilot the parts that carry the old basics they used, fit them where they go, and swap the rest for stock cards. */
+function migrateBasics(c: Career): void {
+  const used = new Map<CardId, number>();
+  for (const f of c.frames) for (const card of f.deck) if (OLD_BASICS[card]) used.set(card, (used.get(card) ?? 0) + 1);
+  const given: string[] = [];
+  const active = frameOf(c) ?? c.frames[0];
+  for (const [card] of [...used].sort((a, b) => b[1] - a[1])) {
+    const id = OLD_BASICS[card][0];
+    let m = c.modules.find((o) => o.id === id);
+    if (!m) {
+      m = { uid: c.nextUid++, id, mk: 1 };
+      c.modules.push(m);
+      given.push(MODULES[id].name.toUpperCase());
+    }
+    if (fittedIn(c, m.uid)) continue;
+    const f = active;
+    const i = FRAMES[f.frame].hardpoints.findIndex((h, j) => f.slots[j] === null && fits(MODULES[id], h));
+    if (i >= 0 && energyUsed(c, f) + moduleEnergy(MODULES[id], 1) <= energyOf(f)) f.slots[i] = m.uid;
+  }
+  for (const f of c.frames) {
+    const allowed = allowedFor(c, f.uid);
+    f.deck = f.deck.map((card) => (allowed.has(card) || !OLD_BASICS[card] ? card : OLD_BASICS[card][1]));
+  }
+  if (given.length) note(c, `NEW STOCK DECK. CIRCUIT SENT YOUR OLD BASICS AS PARTS: ${given.join(", ")}.`);
 }
 
 export function serialize(c: Career): string {

@@ -44,30 +44,35 @@ Discord Activity). Matches come in two modes; the host picks one in the lobby.
   round with an **empty hand** is a **clean reload**: back up to the limit for free (in a career fight, each one
   adds 10% fame, up to 30%). Your hand is secret but its size is public; your deck list, discard pile and every
   card you have played are public.
-- **Classic**: no decks and no kit. Every basic move is available every round from a panel of buttons, but the
-  missile fires only once per round.
+- **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of
+  buttons, but the missile fires only once per round.
 
 When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. Each
-slot runs in four phases: **Guard** (Brace, Plating, shields), **Move** (all dashes at once), **Strike** (all damage
+slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
 at once) and **Effects** (shoves, pulls, mines).
 
 **Mechs.** A mech is a frame plus modules. There are 8 frames (Structure 3 to 5, an energy budget, 5
-hardpoints and a trait) and 49 modules from 8 makers. Each module fits one kind of hardpoint, costs energy and
+hardpoints and a trait) and 53 modules from 8 makers. Each module fits one kind of hardpoint, costs energy and
 adds cards to what your deck may hold, or gives a passive. Frames and modules have Mk levels.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
-frame in stock trim (no modules, the basic deck). In an **Open Garage** lobby each pilot can bring a mech from
+frame in stock trim (no modules, the stock deck). Prebuilts fly the stock deck plus two copies of each card their
+parts unlock. In an **Open Garage** lobby each pilot can bring a mech from
 their career instead; the host sets a frame Mk cap and an energy cap, and the server checks every mech against
 the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
 
-The basic deck is 2 each of:
+The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Guard ×1:
 
 | Card | Effect |
 | --- | --- |
-| DASH | Move 1–2 plates in a straight line. Moves resolve before strikes, so it dodges. |
-| SWIPE | Hits the 3 plates in front: 1 damage and a shove 1 plate away. |
-| MISSILE | Hits 1 plate 1–2 away for 2 damage. |
-| BRACE | This slot: 1 less damage from each hit, and you can't be shoved. |
+| STEP | Move 1 plate in any direction. Moves resolve before strikes, so it dodges. |
+| JAB | Hits the plate in front: 1 damage and a shove 1 plate away. |
+| POTSHOT | Hits 1 plate exactly 2 away for 1 damage. |
+| GUARD | This slot: 1 less damage from each hit (you can still be shoved). |
+
+The old basics are now the first parts you buy, cheap Circuit Standard modules (1 energy each):
+**Jump Jets** (DASH, 1–2 plates in a line), **Arm Blade** (SWIPE, the 3 plates in front, 1 damage and a shove),
+**Missile Pod** (MISSILE, 1 plate 1–2 away for 2 damage) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.
@@ -93,9 +98,9 @@ live in the browser; in the Discord Activity they live on the game server, tied 
 and your two order slots beside it. Hover a card to lift it and read its full rules.
 
 - Drag a card onto a glowing plate, or click the card and then the plate. A curved arrow shows where it will go.
-- Brace needs no plate: drag it up out of your hand, or click it and then click above your hand.
+- Guard and Brace need no plate: drag one up out of your hand, or click it and then click above your hand.
 - Right-click or `Esc` puts a held card back. Click a card in a slot to take it back.
-- `1`–`4` pick up a card (Brace plays at once), `P` passes, `Backspace` takes back the last card, `Enter` locks in.
+- `1`–`4` pick up a card (Guard and Brace play at once), `P` passes, `Backspace` takes back the last card, `Enter` locks in.
 
 **Classic.** Pick a move in the right-hand panel (`1`–`4`), tap a glowing plate, then `Enter` to lock in. `Tab`
 switches slot and `Backspace` clears it.

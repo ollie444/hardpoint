@@ -375,7 +375,7 @@ function rebuildDeck(c: Career, maker: Maker, example: CardId[] | null): void {
     for (let k = 0; k < n; k++) deck.push(card);
   }
   const hasMove = deck.some((card) => CARDS[card].phase === "move");
-  const basics: [CardId, number][] = [["dash", hasMove ? 2 : 3], ["swipe", 2], ["missile", 2], ["brace", 1]];
+  const basics: [CardId, number][] = [["step", hasMove ? 2 : 3], ["jab", 2], ["potshot", 2], ["guard", 1]];
   for (const [card, n] of basics) for (let k = 0; k < n && deck.length < 14; k++) deck.push(card);
   f.deck = fixDeck(deck, allowed);
   void maker;

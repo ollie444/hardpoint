@@ -53,33 +53,57 @@ const same = <T>(x: T): [T, T] => [x, x];
 const C = (d: CardDef): CardDef => d;
 
 export const CARDS: Record<CardId, CardDef> = {
-  // ------------------------------------------------------------------------------------------- basic
-  dash: C({
-    id: "dash", name: "DASH", maker: "basic", ap: [1, 1], phase: "move", tags: [], fx: "none",
-    aim: same({ type: "line", min: 1, max: 2, walk: true }),
-    rules: same("Move 1-2 plates in a straight line. Moves happen before strikes, so it dodges."),
-    face: ["MOVE 1-2", "IN A LINE"], flavour: "Boost burn. Out of the line of fire, or into someone's face.",
+  // ------------------------------------------------------------------------------------------- basic (the stock deck)
+  step: C({
+    id: "step", name: "STEP", maker: "basic", ap: [1, 1], phase: "move", tags: [], fx: "none",
+    aim: same({ type: "line", min: 1, max: 1, walk: true }),
+    rules: same("Move 1 plate in any direction. Moves happen before strikes, so it dodges."),
+    face: ["MOVE 1", "ANY WAY"], flavour: "Stock actuators. One careful plate at a time.",
   }),
-  swipe: C({
-    id: "swipe", name: "SWIPE", maker: "basic", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
+  jab: C({
+    id: "jab", name: "JAB", maker: "basic", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
     aim: same(dir),
-    rules: same("Hits the 3 plates in front. 1 damage and shoves them 1 plate away. Shove into the drop = ring-out."),
-    face: ["ARC OF 3", "1 DMG PUSH"], flavour: "Heavy cleave from the arm blade. Clears a whole side.",
+    rules: same("Hits the plate in front: 1 damage and shoves it 1 plate away. Shove into the drop = ring-out."),
+    face: ["1 PLATE", "1 DMG PUSH"], flavour: "A stock fist. Short, honest, enough.",
   }),
-  missile: C({
-    id: "missile", name: "MISSILE", maker: "basic", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
-    aim: same({ type: "tile", min: 1, max: 2 }),
-    rules: same("Hits 1 plate 1-2 away for 2 damage."),
-    face: ["RANGE 1-2", "2 DMG"], flavour: "Shoulder pod salvo. Lands after everyone moves.",
+  potshot: C({
+    id: "potshot", name: "POTSHOT", maker: "basic", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
+    aim: same({ type: "tile", min: 2, max: 2 }),
+    rules: same("Hits 1 plate exactly 2 away for 1 damage."),
+    face: ["RANGE 2", "1 DMG"], flavour: "Stock sidearm. It reaches, just.",
   }),
-  brace: C({
-    id: "brace", name: "BRACE", maker: "basic", ap: [1, 1], phase: "guard", tags: [], fx: "none",
+  guard: C({
+    id: "guard", name: "GUARD", maker: "basic", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same(none),
-    rules: same("This slot: take 1 less damage from each hit and can't be shoved."),
-    face: ["-1 DMG/HIT", "NO SHOVES"], flavour: "Lock the legs, raise the shield. Nobody moves you.",
+    rules: same("This slot: take 1 less damage from each hit. You can still be shoved."),
+    face: ["-1 DMG/HIT", "THIS SLOT"], flavour: "Arms up. It softens the blow, not the shove.",
   }),
 
   // ------------------------------------------------------------------------------------------- Circuit Standard
+  dash: C({
+    id: "dash", name: "DASH", maker: "circuit", ap: [1, 1], phase: "move", tags: [], fx: "none",
+    aim: [{ type: "line", min: 1, max: 2, walk: true }, { type: "line", min: 1, max: 3, walk: true }],
+    rules: ["Move 1-2 plates in a straight line. Moves happen before strikes, so it dodges.", "Move 1-3 plates in a straight line."],
+    face: ["MOVE 1-2", "IN A LINE"], flavour: "Jump jets. Out of the line of fire, or into someone's face.",
+  }),
+  swipe: C({
+    id: "swipe", name: "SWIPE", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
+    aim: same(dir),
+    rules: ["Hits the 3 plates in front. 1 damage and shoves them 1 plate away. Shove into the drop = ring-out.", "As Mk I, but the middle plate takes 2 damage."],
+    face: ["ARC OF 3", "1 DMG PUSH"], flavour: "Heavy cleave from the arm blade. Clears a whole side.",
+  }),
+  missile: C({
+    id: "missile", name: "MISSILE", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
+    aim: [{ type: "tile", min: 1, max: 2 }, { type: "tile", min: 1, max: 3 }],
+    rules: ["Hits 1 plate 1-2 away for 2 damage.", "Hits 1 plate 1-3 away for 2 damage."],
+    face: ["RANGE 1-2", "2 DMG"], flavour: "Shoulder pod salvo. Lands after everyone moves.",
+  }),
+  brace: C({
+    id: "brace", name: "BRACE", maker: "circuit", ap: [1, 1], phase: "guard", tags: [], fx: "none",
+    aim: same(none),
+    rules: ["This slot: take 1 less damage from each hit and can't be shoved.", "As Mk I, and gain Plating 1 until the round ends."],
+    face: ["-1 DMG/HIT", "NO SHOVES"], flavour: "Bracing struts lock the legs. Nobody moves you.",
+  }),
   salvo: C({
     id: "salvo", name: "SALVO", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
     aim: [{ type: "tiles", n: 2, min: 1, max: 2 }, { type: "tiles", n: 2, min: 1, max: 3 }],
@@ -351,7 +375,12 @@ export const CARDS: Record<CardId, CardDef> = {
   }),
 };
 
-export const BASIC_CARDS: CardId[] = ["dash", "swipe", "missile", "brace"];
+/** The stock cards every deck may hold: move, hit, shoot, guard. */
+export const BASIC_CARDS: CardId[] = ["step", "jab", "potshot", "guard"];
+/** The deck every pilot starts with: the 8-card minimum, heavy on movement so a stock mech can outrun the cull. */
+export const BASIC_DECK: CardId[] = ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"];
+/** Classic mode's four moves, every round. */
+export const CLASSIC_CARDS: CardId[] = ["dash", "swipe", "missile", "brace"];
 
 export const cardDef = (id: CardId): CardDef | undefined => CARDS[id];
 

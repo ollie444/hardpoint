@@ -199,6 +199,8 @@ export class CareerUI {
   private shopFor: number | null = null;
   /** Leaving the workshop with unpaid parts: where to, once they're settled. */
   private leaveAsk: Tab | "exit" | null = null;
+  /** A fight picked while the mech is damaged: repair first, or fight as it is. */
+  private repairAsk: number | null = null;
 
   /** Where saves live: this browser, or the game server for Discord players. */
   store: CareerStore = new LocalCareerStore();
@@ -622,7 +624,7 @@ export class CareerUI {
     ctx.drawImage(spr.n, Math.round(W / 2 - spr.buf.w), y + 6, spr.buf.w * 2, spr.buf.h * 2);
     y += spr.buf.h * 2 + 12;
     const lines = [
-      "YOU START IN A STOCK JOURNEYMAN WITH THE BASIC DECK AND 100 CR.",
+      "YOU START IN A STOCK JOURNEYMAN WITH THE STOCK DECK (STEP, JAB, POTSHOT, GUARD) AND 100 CR.",
       "WIN FIGHTS FOR CREDITS AND FAME. BUY PARTS FROM THE MAKERS; THEIR CARDS GO IN YOUR DECK.",
       "LOSSES COST FAME AND LEAVE A REPAIR BILL. REACH THE FAME MARK TO FIGHT FOR THE LEAGUE TITLE.",
     ];
@@ -645,7 +647,7 @@ export class CareerUI {
     const portrait = this.h.view.layout.portrait;
     // an overlay owns the pointer: nothing under it reacts
     const resume = this.resumeAsk && !!c.pending;
-    this.ui.muted = resume || this.leaveAsk !== null;
+    this.ui.muted = resume || this.leaveAsk !== null || this.repairAsk !== null;
     this.header(portrait ? c.pilot : `CAREER // ${c.pilot}`);
     // money and fame, right-aligned
     const L = LEAGUES[c.league];
@@ -682,6 +684,51 @@ export class CareerUI {
     this.ui.muted = false;
     if (resume) this.drawResume();
     else if (this.leaveAsk !== null) this.drawLeave();
+    else if (this.repairAsk !== null) this.drawRepairAsk();
+  }
+
+  /** FIGHT with a damaged frame: offer the repair first. */
+  private pickFight(id: number): void {
+    const f = frameOf(this.career!);
+    if (f && f.bills > 0) this.repairAsk = id;
+    else this.begin(id);
+  }
+
+  private drawRepairAsk(): void {
+    const c = this.career!;
+    const { W, H } = this.h.view.layout, ctx = this.ctx;
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 17, W, H);
+    ctx.globalAlpha = 1;
+    const fr = frameOf(c)!;
+    const fight = c.board.find((x) => x.id === this.repairAsk);
+    if (!fight) return void (this.repairAsk = null);
+    const w = Math.min(260, W - 20), h = 92;
+    const P = { x: Math.round(W / 2 - w / 2), y: Math.round(H / 2 - h / 2), w, h };
+    this.ui.panel(P, C.hazard, "#100e1e");
+    drawText(ctx, "YOUR MECH IS DAMAGED", P.x + w / 2, P.y + 8, C.hazard, { align: "center" });
+    const l = loadoutOf(c);
+    const kit = kitOf(l);
+    const lost = kitStructure(kit) - kitStructure(kit, l.damaged ?? 0);
+    const fault = Math.round(kit.faulty * 100);
+    drawText(ctx, `-${lost} STRUCTURE, AND EACH PART PLAYED FAILS ${fault}% OF THE TIME.`, P.x + w / 2, P.y + 21, C.dim, { font: "mini", align: "center" });
+    drawText(ctx, `REPAIRS: ${fr.owed} CR. YOU HAVE ${c.credits} CR.`, P.x + w / 2, P.y + 31, C.faint, { font: "mini", align: "center" });
+    const total = fr.owed + fight.entry;
+    const short = total > c.credits;
+    const by = P.y + h - 44;
+    if (this.ui.button({ x: P.x + 8, y: by, w: w - 16, h: 16 }, `REPAIR & FIGHT (${total} CR)`, { color: C.gold, selected: !short, disabled: short })) {
+      this.repairAsk = null;
+      if (this.act(() => repair(c, fr.uid))) this.begin(fight.id);
+      return;
+    }
+    const bw = Math.floor((w - 22) / 2);
+    if (this.ui.button({ x: P.x + 8, y: by + 20, w: bw, h: 16 }, "FIGHT DAMAGED", { font: "mini", color: C.hazard })) {
+      this.repairAsk = null;
+      this.begin(fight.id);
+      return;
+    }
+    if (this.ui.button({ x: P.x + 14 + bw, y: by + 20, w: bw, h: 16 }, "BACK", { font: "mini" })) this.repairAsk = null;
   }
 
   /** The breadcrumb after HUB. */
@@ -1835,7 +1882,7 @@ export class CareerUI {
     if (this.ui.button({ x: A.x, y: by, w: 70, h: 16 }, "BACK", { font: "mini" })) this.scout = null;
     const why = fightProblem(c, f.id);
     if (why) drawText(ctx, why.toUpperCase(), A.x + A.w - 132, by + 5, C.hazard, { font: "mini", align: "right" });
-    if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.begin(f.id);
+    if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.pickFight(f.id);
   }
 
   /** A small top-down map of a venue, centred on (cx, y). */

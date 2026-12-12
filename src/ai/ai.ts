@@ -29,6 +29,7 @@ import {
   cardLevel,
   CARDS,
   BASIC_CARDS,
+  CLASSIC_CARDS,
   IDLE,
   WIND,
   CLASSIC_MISSILES,
@@ -95,7 +96,7 @@ function focusFor(s: MatchState, me: Mech): Hex[] {
 
 /** The cards a pilot may play into slots this round: its hand, or for a rival with a hidden hand, its deck list. */
 function playable(s: MatchState, m: Mech): Map<CardId, number> {
-  if (s.mode === "classic") return new Map(BASIC_CARDS.map((c) => [c, c === "missile" ? CLASSIC_MISSILES : 2]));
+  if (s.mode === "classic") return new Map(CLASSIC_CARDS.map((c) => [c, c === "missile" ? CLASSIC_MISSILES : 2]));
   if (m.cards && !m.cards.hand.includes(HIDDEN)) return handCounts(m.cards.hand);
   const out = new Map<CardId, number>();
   for (const c of m.deckList ?? BASIC_CARDS) out.set(c, Math.min(2, (out.get(c) ?? 0) + 1));

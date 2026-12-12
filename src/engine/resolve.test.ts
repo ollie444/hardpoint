@@ -30,6 +30,12 @@ import {
 import { allPlans } from "../ai/ai";
 
 const H = (q: number, r: number): Hex => ({ q, r });
+/** A stock kit that may also play the four Circuit cards these tests were written with. */
+const testKit = () => {
+  const k = stockKit();
+  k.levels = { dash: 1, swipe: 1, missile: 1, brace: 1 };
+  return k;
+};
 const idle: Action = { kind: "idle" };
 const brace: Action = { kind: "brace" };
 const dash = (dir: number, dist = 1): Action => ({ kind: "dash", dir, dist });
@@ -58,7 +64,7 @@ function state(mechs: Record<string, Hex | [Hex, number]>, opts: Partial<MatchSt
     rng: 1,
     mechs: Object.entries(mechs).map(([id, v]) => {
       const [pos, hp] = Array.isArray(v) ? v : [v, MAX_HP];
-      return { id, pos, hp, maxHp: MAX_HP, alive: true, facing: 0, played: [], kit: stockKit(), st: freshStatus(hp), priv: freshPrivate() };
+      return { id, pos, hp, maxHp: MAX_HP, alive: true, facing: 0, played: [], kit: testKit(), st: freshStatus(hp), priv: freshPrivate() };
     }),
     ...opts,
   };
@@ -426,10 +432,11 @@ describe("decks", () => {
   });
 
   it("checks deck lists against the deck-building rules", () => {
-    const basics = new Set(["dash", "swipe", "missile", "brace"] as const);
+    const basics = new Set(["step", "jab", "potshot", "guard"] as const);
     expect(deckProblem(BASIC_DECK, basics)).toBeNull();
     expect(deckProblem(BASIC_DECK.slice(1), basics)).toMatch(/at least 8/);
-    expect(deckProblem([...BASIC_DECK, "dash", "dash"], basics)).toMatch(/at most 3/);
+    expect(deckProblem([...BASIC_DECK, "step"], basics)).toMatch(/at most 3/);
+    expect(deckProblem([...BASIC_DECK, "dash"], basics)).toMatch(/needs its module/);
   });
 });
 

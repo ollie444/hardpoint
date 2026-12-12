@@ -44,7 +44,7 @@ import {
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES } from "../engine";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -397,6 +397,21 @@ describe("rival builds", () => {
         }
       }
   });
+  it("in the Undercard fly the stock deck and at most one cheap part, and always carry Steps", () => {
+    const rand = mulberry32(9);
+    for (const maker of MAKER_ORDER) {
+      if (maker === "circuit") continue;
+      for (let k = 0; k < 10; k++) {
+        const l = makeBuild(rand, "undercard", maker);
+        const parts = l.slots.filter(Boolean);
+        expect(parts.length).toBeLessThanOrEqual(1);
+        for (const e of parts) expect(MODULES[e!.module].energy).toBe(1);
+        expect(l.deck.filter((c) => c === "step").length).toBeGreaterThanOrEqual(2);
+      }
+    }
+    // every league's rivals keep a move card
+    for (const league of LEAGUE_ORDER) for (let k = 0; k < 10; k++) expect(makeBuild(rand, league, "lumen").deck.some((c) => CARDS[c].phase === "move")).toBe(true);
+  });
   it("use partner parts only from the Prime Circuit on", () => {
     const rand = mulberry32(8);
     for (let k = 0; k < 30; k++) {
@@ -433,6 +448,33 @@ describe("saves", () => {
     const back = migrate(raw);
     expect(back.modules.length).toBe(0);
     expect(back.frames[0].slots[0]).toBeNull();
+    expect(loadoutProblems(loadoutOf(back))).toEqual([]);
+  });
+  it("a v1 save gets the parts that carry its old basic cards, fitted where they go", () => {
+    const c = newCareer(1, "OLD", 0, 5);
+    const raw = JSON.parse(serialize(c));
+    raw.version = 1;
+    raw.frames[0].deck = ["dash", "dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
+    const back = migrate(raw);
+    expect(back.version).toBe(2);
+    expect(back.modules.map((m) => m.id).sort()).toEqual(["armblade", "bracingstruts", "jumpjets", "missilepod"]);
+    // the Journeyman's 2 energy fits the two it used most: Jump Jets, then the first of the 2-copy cards
+    const fitted = back.frames[0].slots.filter((u) => u !== null).map((u) => back.modules.find((m) => m.uid === u)!.id);
+    expect(fitted.length).toBe(2);
+    expect(fitted).toContain("jumpjets");
+    const l = loadoutOf(back);
+    expect(loadoutProblems(l)).toEqual([]);
+    expect(l.deck.filter((x) => x === "dash").length).toBe(3);
+    expect(l.deck.length).toBe(9);
+    expect(back.log.join()).toMatch(/OLD BASICS AS PARTS/);
+  });
+  it("sheds parts a frame no longer has the energy for", () => {
+    const c = rich(newCareer(1, "T", 0, 5));
+    const raw = JSON.parse(serialize(c));
+    raw.modules = [{ uid: 50, id: "visor", mk: 1 }, { uid: 51, id: "twinrack", mk: 1 }, { uid: 52, id: "arcwelder", mk: 1 }];
+    raw.frames[0].slots = [50, null, 51, 52, null];
+    const back = migrate(raw);
+    expect(energyUsed(back, frameOf(back)!)).toBeLessThanOrEqual(2);
     expect(loadoutProblems(loadoutOf(back))).toEqual([]);
   });
   it("refuses newer saves and junk", () => {

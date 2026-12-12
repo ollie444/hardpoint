@@ -34,6 +34,9 @@ import {
   frameEnergy,
   moduleEnergy,
   HIDDEN,
+  BASIC_DECK,
+  boardOf,
+  aimActions,
 } from "./index";
 
 const H = (q: number, r: number): Hex => ({ q, r });
@@ -58,6 +61,8 @@ function pilot(id: string, sp: Spec): Mech {
   let lo: Loadout = bareLoadout(frame, sp.mk ?? 1);
   if (sp.modules?.length) lo = buildLoadout(frame, sp.mk ?? 1, sp.modules, lo.deck);
   const kit = sp.modules?.length || sp.frame ? kitOf(lo) : stockKit();
+  // these tests were written with the four Circuit cards that used to be the basics
+  kit.levels = { dash: 1, swipe: 1, missile: 1, brace: 1, ...kit.levels };
   const max = kitStructure(kit);
   const hp = sp.hp ?? max;
   const m: Mech = { id, pos: sp.at, hp, maxHp: max, alive: true, facing: 0, played: [], kit, st: freshStatus(max), priv: freshPrivate() };
@@ -436,14 +441,15 @@ describe("frames, modules and kits", () => {
     for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
   });
 
-  it("the catalogue has 8 frames, 49 modules, and every module card exists", () => {
+  it("the catalogue has 8 frames, 53 modules, and every module card exists", () => {
     expect(Object.keys(FRAMES).length).toBe(8);
-    expect(Object.keys(MODULES).length).toBe(49);
+    expect(Object.keys(MODULES).length).toBe(53);
     for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
   });
 
   it("checks energy, slots and decks", () => {
-    const over = buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], ["missile", "missile", "salvo", "salvo", "patch", "dash", "swipe", "brace"]);
+    const over = buildLoadout("journeyman", 1, ["visor", "twinrack"]);
+    expect(over.deck.filter((c) => c === "salvo").length).toBe(2);
     expect(loadoutProblems(over)).toEqual([]);
     over.slots[0] = { module: "visor", mk: 2 };
     expect(loadoutProblems(over).join()).toMatch(/energy/);
@@ -460,6 +466,52 @@ describe("frames, modules and kits", () => {
     expect(kitStructure(kitOf(bareLoadout("journeyman", 3)))).toBe(5);
     expect(moduleEnergy(MODULES.blinkdrive, 2)).toBe(3);
     expect(kitOf(buildLoadout("swiftlet", 1, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
+  });
+
+  it("the stock deck: Step, Jab, Potshot and Guard; the old basics are Circuit Tier 1 parts", () => {
+    expect(BASIC_DECK).toEqual(["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"]);
+    const stock = allowedCards(stockKit());
+    expect([...stock].sort()).toEqual(["guard", "jab", "potshot", "step"]);
+    expect(stockKit().energy).toBe(2);
+    for (const [part, card] of [["jumpjets", "dash"], ["armblade", "swipe"], ["missilepod", "missile"], ["bracingstruts", "brace"]]) {
+      expect(MODULES[part]).toMatchObject({ maker: "circuit", energy: 1, standing: "walkin", cards: [card] });
+      // every one of them fits the stock Journeyman
+      expect(loadoutProblems(buildLoadout("journeyman", 1, [part]))).toEqual([]);
+    }
+    expect(loadoutProblems(buildLoadout("journeyman", 1, ["jumpjets", "missilepod", "armblade"])).join()).toMatch(/energy/);
+  });
+
+  it("Step goes 1 plate any way; Jab hits the plate in front and shoves; Potshot hits exactly 2 away for 1", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) }, c: { at: H(2, 0) } });
+    const r = run(s, { a: plan(A("jab", { dir: 3 }), A("potshot", { target: H(2, 0) })), c: plan(A("step", { dir: 0, dist: 1 })) });
+    expect(mech(r.after, "b").pos).toEqual(H(0, 2));
+    expect(mech(r.after, "b").hp).toBe(4 - 1);
+    // c stepped out of the Potshot's plate before strikes
+    expect(mech(r.after, "c").pos).toEqual(H(2, -1));
+    expect(mech(r.after, "c").hp).toBe(4);
+    const b = boardOf(s);
+    const shots = aimActions(b, mech(s, "a"), "potshot", H(0, 0));
+    expect(shots.length).toBe(12);
+    expect(shots.every((x) => Math.max(Math.abs(x.target!.q), Math.abs(x.target!.r), Math.abs(x.target!.q + x.target!.r)) === 2)).toBe(true);
+    expect(aimActions(b, mech(s, "a"), "step", H(0, 0)).length).toBe(6);
+  });
+
+  it("Guard takes 1 off each hit but can be shoved; Brace Mk II also gives Plating 1", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } });
+    const r = run(s, { a: plan(A("swipe", { dir: 3 })), b: plan(A("guard")) });
+    expect(mech(r.after, "b").hp).toBe(4);
+    expect(mech(r.after, "b").pos).toEqual(H(0, 2));
+    const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2), modules: [["bracingstruts", 2]] } });
+    const r2 = run(s2, { a: plan(A("missile", { target: H(0, 2) }), A("missile", { target: H(0, 2) })), b: plan(A("brace")) });
+    // slot 1: 2 - 1 (brace) - 1 (plating) = 0; slot 2: the plating lasts the round but is spent, so 2
+    expect(mech(r2.after, "b").hp).toBe(4 - 2);
+  });
+
+  it("Targeting Visor stretches every ranged card that targets plates", () => {
+    const s = arena({ a: { at: H(0, 0), modules: ["visor", "twinrack"] }, b: { at: H(0, 3) } });
+    const b = boardOf(s);
+    const reach = (card: string) => Math.max(...aimActions(b, mech(s, "a"), card, H(0, 0)).flatMap((x) => [x.target, ...(x.targets ?? [])]).filter(Boolean).map((t) => Math.max(Math.abs(t!.q), Math.abs(t!.r), Math.abs(t!.q + t!.r))));
+    expect([reach("potshot"), reach("missile")]).toEqual([3, 3]);
   });
 
   it("tops a deck back up with basic cards when a module comes off", () => {

@@ -8,7 +8,7 @@
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, distance, dirIndex, opposite, hexesWithin, add } from "./hex";
 import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, WIND } from "./moves";
-import { CARDS, BASIC_CARDS, cardAp, isInstant, type FxKind } from "./carddefs";
+import { CARDS, BASIC_CARDS, CLASSIC_CARDS, cardAp, isInstant, type FxKind } from "./carddefs";
 import { CARD_MODULE } from "./catalogue";
 import { allowedCards, cardLevel } from "./kit";
 import { cloneDeck, drawCards, handCounts, redactDeck, rngNext, takeFromHand, HIDDEN } from "./cards";
@@ -270,7 +270,7 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       if (a.kind === "idle" || a.kind === "wind") return false;
       const def = CARDS[a.kind];
       if (!def || def.phase === "instant") return false;
-      if (classic && (def.maker !== "basic" || (a.kind === "missile" && missiles <= 0))) return false;
+      if (classic && (!CLASSIC_CARDS.includes(a.kind) || (a.kind === "missile" && missiles <= 0))) return false;
       if (allowed && !allowed.has(a.kind)) return false;
       if (hand) {
         const n = hand.get(a.kind) ?? 0;
@@ -377,6 +377,8 @@ interface Ctx {
   slot: number;
   /** This slot: Brace (-1 per hit, can't be moved). */
   braced: Set<string>;
+  /** This slot: Guard (-1 per hit, can still be shoved). */
+  guarded: Set<string>;
   /** This slot: Sidestep (can't be shoved). */
   noShove: Set<string>;
   /** This slot: Flutter Dodge (melee misses). */
@@ -398,7 +400,7 @@ interface Hurt {
 function hurt(c: Ctx, m: Mech, amount: number, self = false): Hurt {
   let n = Math.max(0, amount);
   let braced = false;
-  if (!self && n > 0 && c.braced.has(m.id)) {
+  if (!self && n > 0 && (c.braced.has(m.id) || c.guarded.has(m.id))) {
     n -= 1;
     braced = true;
   }
@@ -722,6 +724,14 @@ function guardPhase(c: Ctx, acts: Map<string, Action>): void {
       case "brace":
         c.braced.add(id);
         add(m, "brace", card);
+        if (lv >= 2) {
+          addPlating(m, 1, c.s.round);
+          add(m, "plating", card, { amount: 1 });
+        }
+        break;
+      case "guard":
+        c.guarded.add(id);
+        add(m, "guard", card);
         break;
       case "fortify":
         addPlating(m, lv >= 2 ? 2 : 1, c.s.round);
@@ -1425,6 +1435,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     byId: new Map(s.mechs.map((m) => [m.id, m])),
     slot: 0,
     braced: new Set(),
+    guarded: new Set(),
     noShove: new Set(),
     dodge: new Set(),
     shields: new Map(),
@@ -1443,6 +1454,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   for (let slot = 0; slot < 2 && !s.over; slot++) {
     c.slot = slot;
     c.braced = new Set();
+    c.guarded = new Set();
     c.noShove = new Set();
     c.dodge = new Set();
     c.shields = new Map();

@@ -442,10 +442,12 @@ export class ResolutionPlayer {
           const y = m.y - 36;
           switch (g.kind) {
             case "brace":
+            case "guard":
             case "shield":
-              m.shield = 1.6;
-              this.scene.setPose(g.id, "brace", 3);
+              m.shield = g.kind === "guard" ? 1.1 : 1.6;
+              this.scene.setPose(g.id, "brace", g.kind === "guard" ? 2 : 3);
               if (g.kind === "shield") this.label(m.x, y, "SHIELD WALL", "#b9c8d8");
+              if (g.kind === "guard") this.label(m.x, y, "GUARD", "#b9c8d8");
               break;
             case "plating":
               m.shield = 1.2;

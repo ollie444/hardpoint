@@ -76,13 +76,12 @@ export function aimOf(p: Pilot, card: CardId, movedBefore = false, level = level
   const ranged = def.tags.includes("ranged");
   if (base.type === "tile" || base.type === "tiles") {
     let max = base.max;
-    if (card === "missile" && passive(p, "visor")) max = passive(p, "visor") >= 2 ? 4 : 3;
-    if (ranged) max += rangeBonus(p, movedBefore);
+    if (ranged) max += rangeBonus(p, movedBefore) + Math.min(2, passive(p, "visor"));
     return { ...base, max };
   }
   if (base.type === "line") {
     let max = base.max;
-    if (card === "dash" && p.kit?.trait === "light") max = 3;
+    if ((card === "dash" || card === "step") && p.kit?.trait === "light") max += 1;
     if (passive(p, "redline") >= 2 && inRedline(p)) max += 1;
     return { ...base, max };
   }
@@ -339,7 +338,11 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
   const around = () => [0, 1, 2, 3, 4, 5].map((d) => adj(d));
   switch (card) {
     case "swipe":
-      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: 1, shove: { dir: dirIndex(dir + o), n: 1 } }));
+      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 2 : 1, shove: { dir: dirIndex(dir + o), n: 1 } }));
+    case "jab":
+      return [{ at: adj(dir), dmg: 1, shove: { dir, n: 1 } }];
+    case "potshot":
+      return a.target ? [{ at: a.target, dmg: 1 }] : [];
     case "missile":
     case "furnace":
       return a.target ? [{ at: a.target, dmg: card === "missile" ? 2 : 3 }] : [];

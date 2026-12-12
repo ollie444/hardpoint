@@ -1,7 +1,7 @@
 // Small shared rules: the basic moves, PASS, and how an action reads in a log. Cards themselves are in carddefs.ts.
 
 import type { Action, CardId, GameMode } from "./types";
-import { CARDS, BASIC_CARDS, cardAp } from "./carddefs";
+import { CARDS, CLASSIC_CARDS, cardAp } from "./carddefs";
 
 /** Stock Structure: a Journeyman Mk I with nothing fitted. */
 export const MAX_HP = 4;
@@ -9,7 +9,7 @@ export const BUMP_DAMAGE = 1;
 /** Classic mode has no decks; the missile pod reloads once per round instead. */
 export const CLASSIC_MISSILES = 1;
 /** The four basic cards, in button order. Classic mode plays only these. */
-export const MOVE_ORDER: CardId[] = [...BASIC_CARDS];
+export const MOVE_ORDER: CardId[] = [...CLASSIC_CARDS];
 
 export const IDLE: Action = { kind: "idle" };
 /** A slot spent winding up a multi-AP card. */

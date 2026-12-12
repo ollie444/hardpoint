@@ -33,6 +33,7 @@ export function typeOf(id: CardId): CardType {
 
 /** The icon each card shows. */
 export const CARD_ICON: Record<CardId, string> = {
+  step: "step", jab: "fist", potshot: "missile", guard: "brace",
   dash: "dash", swipe: "swipe", missile: "missile", brace: "brace",
   salvo: "salvo", sidestep: "step", patch: "repair",
   blink: "blink", flutter: "wing", sprint: "sprint", zipline: "hook", leap: "leap",

@@ -2,7 +2,7 @@
 // these, and the career shop sells them.
 
 import type { CardId } from "./types";
-import type { MakerId } from "./carddefs";
+import { BASIC_DECK, isInstant, type MakerId } from "./carddefs";
 
 export type SlotType = "head" | "chassis" | "back" | "arm" | "legs" | "generic";
 /** A frame's hardpoints. Arm L and Arm R are both "arm"; the side only matters for the art. */
@@ -58,8 +58,8 @@ export interface Frame {
 }
 
 export const FRAMES: Record<string, Frame> = {
-  journeyman: { id: "journeyman", name: "Journeyman", maker: "circuit", structure: 4, energy: 3, energyCap: 7, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Mk upgrades cost 25% less.", price: 0, size: "medium" },
-  swiftlet: { id: "swiftlet", name: "Swiftlet", maker: "calder", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitName: "LIGHT", traitText: "Dash moves up to 3 plates.", price: 1200, size: "light" },
+  journeyman: { id: "journeyman", name: "Journeyman", maker: "circuit", structure: 4, energy: 2, energyCap: 6, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Mk upgrades cost 25% less.", price: 0, size: "medium" },
+  swiftlet: { id: "swiftlet", name: "Swiftlet", maker: "calder", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitName: "LIGHT", traitText: "Dash and Step move 1 plate further.", price: 1200, size: "light" },
   bullhorn: { id: "bullhorn", name: "Bullhorn", maker: "brannock", structure: 4, energy: 4, energyCap: 7, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitName: "HEAVY", traitText: "Your collisions deal +1 to the other mech.", price: 1200, size: "heavy" },
   pyre: { id: "pyre", name: "Pyre", maker: "redledger", structure: 5, energy: 5, energyCap: 9, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitName: "FURNACE", traitText: "After you take self-damage, your next strike this round deals +1.", price: 1300, size: "medium" },
   spotter: { id: "spotter", name: "Spotter", maker: "lumen", structure: 4, energy: 4, energyCap: 8, hardpoints: ["head", "back", "back", "armR", "generic"], trait: "rangefinder", traitName: "RANGEFINDER", traitText: "Ranged cards get +1 maximum range.", price: 1400, size: "medium" },
@@ -101,12 +101,16 @@ export interface ModuleDef {
 const M = (d: ModuleDef): ModuleDef => d;
 
 export const MODULES: Record<string, ModuleDef> = {
-  // Circuit Standard
+  // Circuit Standard: the old basic cards, and the first parts a new pilot buys
+  jumpjets: M({ id: "jumpjets", name: "Jump Jets", maker: "circuit", slot: "generic", energy: 1, standing: "walkin", cards: ["dash"] }),
+  armblade: M({ id: "armblade", name: "Arm Blade", maker: "circuit", slot: "arm", energy: 1, standing: "walkin", cards: ["swipe"] }),
+  missilepod: M({ id: "missilepod", name: "Missile Pod", maker: "circuit", slot: "back", energy: 1, standing: "walkin", cards: ["missile"] }),
+  bracingstruts: M({ id: "bracingstruts", name: "Bracing Struts", maker: "circuit", slot: "chassis", energy: 1, standing: "walkin", cards: ["brace"] }),
   reinforced: M({ id: "reinforced", name: "Reinforced Plating", maker: "circuit", slot: "chassis", energy: 1, standing: "walkin", cards: [], passive: "reinforced", text: ["+1 max Structure.", "+2 max Structure."] }),
   twinrack: M({ id: "twinrack", name: "Twin Rack", maker: "circuit", slot: "back", energy: 1, standing: "walkin", cards: ["salvo"] }),
   servolegs: M({ id: "servolegs", name: "Servo Legs", maker: "circuit", slot: "legs", energy: 1, standing: "walkin", cards: ["sidestep"] }),
   arcwelder: M({ id: "arcwelder", name: "Arc Welder", maker: "circuit", slot: "arm", energy: 1, standing: "walkin", cards: ["patch"] }),
-  visor: M({ id: "visor", name: "Targeting Visor", maker: "circuit", slot: "head", energy: 1, standing: "walkin", cards: [], passive: "visor", text: ["Missile reaches range 1-3.", "Missile reaches range 1-4."] }),
+  visor: M({ id: "visor", name: "Targeting Visor", maker: "circuit", slot: "head", energy: 1, standing: "walkin", cards: [], passive: "visor", text: ["Ranged cards that target a plate reach 1 further.", "Ranged cards that target a plate reach 2 further."] }),
   // Calder & Vey
   blinkdrive: M({ id: "blinkdrive", name: "Blink Drive", maker: "calder", slot: "chassis", energy: 2, standing: "walkin", cards: ["blink"] }),
   wings: M({ id: "wings", name: "Hexweave Wings", maker: "calder", slot: "back", energy: 2, standing: "walkin", cards: ["flutter"] }),
@@ -198,10 +202,20 @@ export interface Prebuilt {
   personality: "brawler" | "sniper" | "cautious" | "edgehunter";
 }
 
-const rep = (pairs: [CardId, number][]): CardId[] => pairs.flatMap(([c, n]) => Array<CardId>(n).fill(c));
+/** The stock deck plus two copies of each card the modules unlock (one of an Instant's). */
+export function partsDeck(modules: (string | [string, number])[]): CardId[] {
+  const out = [...BASIC_DECK];
+  for (const entry of modules) {
+    const [id, mmk] = typeof entry === "string" ? [entry, 1] : entry;
+    const def = MODULES[id];
+    if (!def) continue;
+    for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(isInstant(c) ? 1 : 2).fill(c));
+  }
+  return out;
+}
 
-/** Builds a loadout from module ids, putting each in the first free hardpoint that fits. */
-export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck: CardId[]): Loadout {
+/** Builds a loadout from module ids, putting each in the first free hardpoint that fits. No deck: stock + parts. */
+export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck: CardId[] = partsDeck(modules)): Loadout {
   const f = FRAMES[frame];
   const slots: (Equip | null)[] = f.hardpoints.map(() => null);
   for (const entry of modules) {
@@ -217,35 +231,35 @@ export function buildLoadout(frame: string, mk: number, modules: (string | [stri
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["visor", "twinrack", "arcwelder"], rep([["missile", 3], ["salvo", 1], ["dash", 3], ["swipe", 2], ["brace", 2], ["patch", 1]])),
+    loadout: buildLoadout("journeyman", 1, ["missilepod", "jumpjets"]),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"], rep([["blink", 3], ["flutter", 2], ["dash", 2], ["swipe", 2], ["missile", 3]])),
+    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"]),
   },
   {
     id: "ram", name: "BATTERING RAM", blurb: "Closes fast and shoves you out.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs", "reinforced"], rep([["ram", 3], ["haymaker", 2], ["sidestep", 2], ["swipe", 2], ["dash", 1]])),
+    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs", "reinforced"]),
   },
   {
     id: "longwatch", name: "LONG WATCH", blurb: "Lines up the long shot, then shells the plate.", personality: "sniper",
-    loadout: buildLoadout("spotter", 1, ["visor", "artillery", "rail"], rep([["railshot", 2], ["missile", 2], ["dash", 3], ["swipe", 2], ["mortar", 1], ["brace", 2]])),
+    loadout: buildLoadout("spotter", 1, ["visor", "artillery", "rail"]),
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"], rep([["fortify", 2], ["anchor", 1], ["swipe", 3], ["dash", 3], ["brace", 1], ["missile", 1]])),
+    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"]),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "visor"], rep([["mine", 2], ["harpoon", 2], ["swipe", 3], ["missile", 2], ["dash", 3], ["brace", 1]])),
+    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "visor"]),
   },
   {
     id: "bonfire", name: "BONFIRE", blurb: "Burns its own Structure for huge hits.", personality: "brawler",
-    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon", "jaws"], rep([["scrapburst", 2], ["furnace", 2], ["bite", 3], ["swipe", 2], ["dash", 3], ["brace", 1]])),
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon", "jaws"]),
   },
   {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
-    loadout: buildLoadout("oracle", 1, ["epu", "cache", "predictive"], rep([["missile", 3], ["dash", 3], ["swipe", 3], ["brace", 1], ["stash", 2]])),
+    loadout: buildLoadout("oracle", 1, ["epu", "cache", "predictive"]),
   },
 ];
 
@@ -253,31 +267,31 @@ export const PREBUILTS: Prebuilt[] = [
 export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
     id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, Missile from range 3.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 3, ["blinkdrive", "wings", "sprint", "visor"], rep([["blink", 3], ["flutter", 1], ["sprint", 1], ["missile", 3], ["swipe", 2], ["dash", 2]])),
+    loadout: buildLoadout("swiftlet", 3, ["blinkdrive", "wings", "sprint", "visor"]),
   },
   {
     id: "wrecker", name: "WRECKING BALL", blurb: "Close fast, then shove rivals out of the ring.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 3, ["tusk", "piston", "bulldozer", "servolegs"], rep([["ram", 3], ["haymaker", 2], ["bulldoze", 2], ["sidestep", 2], ["swipe", 2]])),
+    loadout: buildLoadout("bullhorn", 3, ["tusk", "piston", "bulldozer", "servolegs"]),
   },
   {
     id: "gunline", name: "GUN LINE", blurb: "Mark, then cover the escape plates with Mortar.", personality: "sniper",
-    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail", "epu"], rep([["mortar", 1], ["railshot", 2], ["salvo", 1], ["missile", 3], ["dash", 3], ["swipe", 2], ["brace", 1]])),
+    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail", "epu"]),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "towershield"], rep([["fortify", 2], ["anchor", 1], ["shieldwall", 2], ["swipe", 3], ["dash", 3], ["missile", 2]])),
+    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "towershield"]),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer"], rep([["harpoon", 3], ["jam", 1], ["mine", 3], ["swipe", 2], ["brace", 1], ["dash", 3]])),
+    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer"]),
   },
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
-    loadout: buildLoadout("pyre", 3, ["scrapcharge", "furnacecannon", "jaws", "redlinegov"], rep([["scrapburst", 2], ["furnace", 2], ["bite", 3], ["swipe", 2], ["dash", 3], ["brace", 1]])),
+    loadout: buildLoadout("pyre", 3, ["scrapcharge", "furnacecannon", "jaws", "redlinegov"]),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",
-    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache"], rep([["reboot", 1], ["stash", 2], ["missile", 3], ["dash", 3], ["swipe", 3], ["brace", 2]])),
+    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache"]),
   },
 ];
 

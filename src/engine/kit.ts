@@ -2,7 +2,9 @@
 // shop data, so a kit can come from the career, a prebuilt or a multiplayer lobby alike.
 
 import type { CardId, Kit } from "./types";
-import { BASIC_CARDS, CARDS } from "./carddefs";
+import { BASIC_CARDS, BASIC_DECK, CARDS } from "./carddefs";
+
+export { BASIC_DECK };
 import {
   FRAMES,
   MODULES,
@@ -22,11 +24,11 @@ export const MIN_DECK = 8;
 export const MAX_DECK = 20;
 export const MAX_COPIES = 3;
 /** Most Structure a frame can lose to unpaid repair bills. */
-export const MAX_DAMAGE = 2;
+export const MAX_DAMAGE = 1;
 
 /** The stock kit: a Journeyman Mk I with nothing fitted. */
 export function stockKit(): Kit {
-  return kitOf({ frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: [] });
+  return kitOf({ frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] });
 }
 
 /** Works out a kit from a loadout. It doesn't check the loadout: see loadoutProblem. */
@@ -48,8 +50,8 @@ export function kitOf(l: Loadout): Kit {
   }
   const energy = frameEnergy(f, l.mk);
   const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
-  // faulty parts: 30% malfunction chance, 10% less per spare energy, never below 10%
-  const faulty = damaged > 0 ? Math.max(0.1, 0.3 - 0.1 * Math.max(0, energy - used)) : 0;
+  // faulty parts: 15% malfunction chance, 5% less per spare energy, never below 5%
+  const faulty = damaged > 0 ? Math.max(0.05, 0.15 - 0.05 * Math.max(0, energy - used)) : 0;
   return {
     frame: f.id,
     mk: l.mk,
@@ -165,9 +167,6 @@ export function buildName(build: string): string {
   if (build.startsWith("frame:")) return `${(FRAMES[build.slice(6)]?.name ?? "?").toUpperCase()} (STOCK)`;
   return prebuilt(build)?.name ?? build.toUpperCase();
 }
-
-/** The deck every pilot starts with: two of each basic card. */
-export const BASIC_DECK: CardId[] = ["dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
 
 /** Copies only the fields a loadout may have, so junk from the network never reaches the engine. Null if malformed. */
 export function cleanLoadout(raw: unknown): Loadout | null {

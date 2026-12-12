@@ -184,7 +184,7 @@ function report(results: Result[], secs: number): void {
   if (process.env.CARDS) {
     console.log("cards (played, hits that landed on a rival per play, damage per play):");
     for (const [k, v] of Object.entries(cards).sort((a, b) => b[1].played - a[1].played))
-      if (v.hits || ["haymaker", "railshot", "mortar", "grab", "allin", "ram", "missile", "swipe", "furnace", "bite", "salvo", "cleave", "quake", "siege", "cluster", "scrapburst", "harpoon"].includes(k))
+      if (v.hits || ["haymaker", "railshot", "mortar", "grab", "allin", "ram", "missile", "swipe", "jab", "potshot", "furnace", "bite", "salvo", "cleave", "quake", "siege", "cluster", "scrapburst", "harpoon"].includes(k))
         console.log(`  ${k.padEnd(11)} ${String(v.played).padStart(5)}  ${(v.hits / Math.max(1, v.played)).toFixed(2)}  ${(v.dmg / Math.max(1, v.played)).toFixed(2)}`);
   }
   const spread = rows.map((b) => (100 * (wins[b] ?? 0)) / seats[b]);

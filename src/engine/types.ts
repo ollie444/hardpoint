@@ -244,7 +244,7 @@ export interface Hit {
   note?: "miss" | "shield" | "plating" | "self" | "mine" | "retaliate" | "martyr" | "effect";
 }
 
-export type GuardKind = "brace" | "plating" | "anchor" | "shield" | "dodge" | "restore" | "steady";
+export type GuardKind = "brace" | "guard" | "plating" | "anchor" | "shield" | "dodge" | "restore" | "steady";
 
 export interface StatusNote {
   id: string;
