@@ -3,6 +3,21 @@
 For review: what the ace ("Pro") AI was tested against, what helped, what didn't, and what to decide. Raw numbers
 are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 
+## In short
+
+- **The ace is a little stronger** (52.6% of 1,386 mirror duels against the ace from before the lab). Most of the
+  gain is the AI pass's cull terms, which cut cull deaths by about 40%; the lab's weight changes add a couple of
+  points: more weight on hurting and finishing rivals, and closing in (snipers no longer back onto the rim).
+- **Search settings barely matter** above the veteran's level: more samples, deeper rival models, risk-averse
+  scoring and always taking the best plan were all within a few points. A slightly random pick is free.
+- **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
+  rival model brings it back to about 60-40 at each step (rookie, veteran, ace).
+- **One duel in five still ends in the cull**, nearly always a pilot on the outer ring with no move card. The
+  decks with only the three stock Steps die to it about twice as often as the rest. That looks like a deck and
+  arena question rather than an AI one: see "Questions for you" at the end.
+- Ten other ideas didn't beat the shipped ace (rounds 8-12). They are listed with their numbers below, and stay in
+  the code at 0 or as lab variants only.
+
 ## Setup
 
 - Every matchup: the shipped ace (`pro`) against one variant, mirror duels (both pilots in the same build), every
@@ -275,3 +290,18 @@ From the lab, in `src/ai/ai.ts`:
   plays like always taking the best plan, a little harder to read).
 - The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is
   `ace1`; the older variants (`aggro`, `closer`, ...) were defined against it.
+
+## Questions for you
+
+1. **Cull deaths and move cards.** Ten of the fifteen lab builds carry only the three stock Steps (3 move cards in
+   9-14), and a 4-card hand has no move card about a third of the time. On a radius-4 arena the outer ring is
+   flagged at the end of round 2, so those builds get stuck on the rim. The AI can't walk without a move card.
+   Options: a fourth stock Step; let a PASS also step one plate; start the cull a round later on small arenas;
+   or keep it as the price of a slow deck (the workshop could warn about decks with few move cards).
+2. **Is a 60-40 step between difficulties right?** The veteran meets players in the first two leagues. If early
+   leagues felt too easy before the AI pass, it can stay closer to the ace (`samples` and `pickTop` in
+   `PROFILE.veteran`).
+3. **Edgehunter builds** (Kestrel's personality) did a little worse with the new weights in four of six seed sets
+   (34-46% in round 6, about 44% pooled). Not significant; worth watching in real play.
+4. **Compute.** The ace scores about 120 plans against 22 rival samples, which takes about 0.05 s a turn on one core
+   of the lab machine (from the lab's throughput: 300 duels of about 6 rounds in 49 s on 4 workers). If the Discord client feels slow on phones, 12 samples cost about 4 points (round 6).
