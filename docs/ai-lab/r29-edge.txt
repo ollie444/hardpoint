@@ -1,0 +1,6 @@
+pro vs proEdge (2 pilots): 900 games in 170s
+  pro 49.8% [47-53]  wins 416-420, 64 draws: no clear difference
+  by build (pro's share): snare 51 clockwork 50 standard 50 engine 50 bonfire 50 redliner 50 gatehouse 50 fortress 50 longwatch 50 gunline 50 ram 50 wrecker 50 skylark 50 hitrun 50 puppeteer 46
+  by personality: cautious 50% of 300  brawler 50% of 240  edgehunter 48% of 120  sniper 50% of 240
+  rounds 6.05; place 1.50 vs 1.50; culled 0.16 vs 0.16; shoved off 0.11 vs 0.11; dealt 2.34 vs 2.34; instants 0.25 vs 0.25
+ALLDONE

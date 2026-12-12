@@ -471,6 +471,12 @@ lean). brawlMid is level and has the shortest worst turn. **Shipped brawlMid's s
 - Brawls: level again. No change in the whole lab moved brawl results clearly: with three or more rivals, who
   wins depends more on who the others go after than on any one pilot's planning.
 
+## Round 29: edgehunter weights, settled (seed 36, 900 games, no early stop)
+
+`proEdge` (edgehunters on their old weights, everything else as pro): the other personalities play identically
+on both sides, so only the edgehunter games count. Edgehunters on the shipped weights: 48% of 120. The earlier
+lean (rounds 5-6) was noise.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -507,8 +513,8 @@ From the lab, in `src/ai/ai.ts`:
 2. **Is a 60-40 step between difficulties right?** The veteran meets players in the first two leagues. If early
    leagues felt too easy before the AI pass, it can stay closer to the ace (`samples` and `pickTop` in
    `PROFILE.veteran`).
-3. **Edgehunter builds** (Kestrel's personality) did a little worse with the new weights in four of six seed sets
-   (34-46% in round 6, about 44% pooled). Not significant; worth watching in real play.
+3. ~~Edgehunter builds~~ (answered in round 29): with the final ace, edgehunters on the new weights against their
+   old ones: 48% of 120 duels. No difference; no separate weights needed.
 4. **Compute.** Measured on one core of the lab machine: in duels the ace takes 76 ms a turn on average (worst
    201 ms), the veteran 29 ms, the rookie 9 ms. In a 6-pilot match the ace now takes 190 ms a turn (worst 471
    ms; it was 355 / 1165 ms before round 25), and the room's bots plan back to back on the solo client's main
