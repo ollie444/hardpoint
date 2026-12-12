@@ -74,3 +74,55 @@ What round 2 says:
    and without the random pick, `hunterSharp` beats the shipped ace about 60-40, and is level or better in every
    one of the 15 build mirrors. It gets shoved off half as often (0.09 vs 0.17 a game).
 2. **Two round 1 verdicts didn't hold** (`safe`, `paranoid`), which is why every lead gets a fresh-seed check.
+
+## Round 3: is hunterSharp real? (seed 3, and brawls)
+
+`pro2` is `hunterSharp` under a new name: rival damage 26, kill 130, proximity 6, always its best plan.
+
+| Matchup | pro's share | Notes |
+| --- | --- | --- |
+| pro vs pro2, duels, seed 3, 300 games | 48.7% | level; shoved off 0.16 vs 0.09 again |
+| pooled with round 2 (486 games) | about 45.4% | pro2 about +4-5 points, the 95% interval just clears 50% |
+| pro vs pro2, 4-pilot brawls, 160 games | 45.3% (69 wins to 84) | same direction, not significant; culled 0.28 vs 0.23 |
+
+The 60-40 on seed 2 was mostly luck. pro2 is a real but small gain: a few points, a steady drop in shove-offs,
+and no loss in brawls.
+
+**Where it helps: sniper builds.** Splitting every aggression-type run by the build's personality (pro's share
+of the mirror, lower is better for the variant):
+
+| Run | cautious | brawler | edgehunter | sniper |
+| --- | --- | --- | --- | --- |
+| aggro, seed 1 | 54% | 54% | 46% | 59%* |
+| closer, seed 1 | 51% | 53% | 54% | 63%* |
+| aggro, seed 2 | 55% | 55% | 52% | 55%* |
+| closer, seed 2 | 53% | 51% | 47% | 53%* |
+| hunter, seed 2 | 60% | 55% | 45% | 58%* |
+| hunterSharp, seed 2 | 66% | 58% | 50% | 58%* |
+| pro2, seed 3 | 48% | 53% | 39% | 60%* |
+
+(These are the variant's shares, i.e. 100 minus pro's; * marks the sniper column.) The sniper column is above 50% in all seven runs, about
+58% pooled over roughly 420 games; edgehunters (Kestrel's Snare and Puppeteer) are at or below 50% in five of
+seven. The shipped sniper personality has proximity -2 (keeps its distance), which on radius 4 arenas means
+backing onto the rim. Round 5 tests fixing that one personality.
+
+## Round 4: tuning around pro2 (seed 4)
+
+| Variant | Change from pro2 | pro2's share | Verdict |
+| --- | --- | --- | --- |
+| p2close8 | proximity 8 | 50.4% | same |
+| p2kill | rival damage 32, kill 160 | 48.8% | same |
+| p2flee | escape 20, strand 40 | 47.5% | same |
+| p2old | the AI pass's cull terms off | 54.0% | leaning worse: culled 0.23 vs 0.14 |
+| p2half | half the rival samples | 52.1% | same |
+| p2tough | own Structure 50 | 49.2% | same |
+| p2pick2 | picks between its top 2 at temperature 0.15 | 49.6% | same |
+
+What round 4 says:
+
+1. **pro2 sits on a plateau.** Pushing any of its weights further does nothing measurable.
+2. **The AI pass's cull terms hold up a second time.** Without them the AI is culled 0.23 times a game against
+   0.14; pooled with round 0's pro vs old, 54% over 480 games.
+3. **Half the search is free** (third time: `narrow`, `wide`, `p2half`).
+4. **A little randomness is free** (`p2pick2`): choosing between the top two plans at a low temperature costs
+   nothing measurable, so the ace can stay hard to read for human players.
