@@ -16,3 +16,22 @@ How a run works:
 - Games run on worker threads, one per core.
 
 `REVIEW.md` is the write-up of the tournament; the `r*.txt` files are each round's console output.
+
+## Why pilots go out to the cull
+
+```bash
+npx tsx tools/ailab/culls.ts pro 160 1
+```
+
+Plays mirror duels for one variant and prints every pilot the cull took: its ring, hand, move cards and plan
+that round and the two before, plus a tally of how every pilot went out (culled, shoved off, destroyed).
+Design experiments, lab only: `EXTRA=step` adds cards to every deck (past the 3-copy rule), `CULL_DELAY=1`
+starts the cull a round later (`setCullDelay` in `src/engine/resolve.ts`, 0 in the game). The `culls-*.txt`
+files are its output.
+
+## Lab-only AI options
+
+Some `Profile` settings exist only for the lab and are 0 or unset in the shipped difficulties: `cheat` (sees
+rival hands, an upper bound), `infer` / `inferT` (weigh dealt hands by the rival's last round; needs
+`AiOptions.prev`, which the lab passes and the game doesn't), `countCards`, `mixDraws`, `risk`, `level2`, and
+the `reach` and `brink` weights. Each has its round in `REVIEW.md`.
