@@ -16,6 +16,9 @@ export interface Variant {
 /** The new cull, hand and charge terms all switched off: how the AI weighed a round before the AI pass. */
 const OLD_TERMS: Partial<Weights> = { doom: 0, escape: 0, strand: 0, keepMove: 0, keepStrike: 0, chargeAim: 0, cycle: 0 };
 
+/** Round 3's lead: more weight on rival damage and kills, and on closing distance. */
+const HUNT: Partial<Weights> = { theirHp: 26, kill: 130, proximity: 6 };
+
 export const VARIANTS: Record<string, Variant> = {
   pro: { note: "The shipped ace AI.", difficulty: "ace" },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
@@ -41,6 +44,15 @@ export const VARIANTS: Record<string, Variant> = {
   hunter: { note: "Aggro and closer together: values rival damage, kills and closing distance.", difficulty: "ace", weights: { theirHp: 26, kill: 130, proximity: 6 } },
   hunterSharp: { note: "Hunter that always takes its best plan.", difficulty: "ace", weights: { theirHp: 26, kill: 130, proximity: 6 }, profile: { pickTop: 1 } },
   stalker: { note: "Closer still: proximity 10.", difficulty: "ace", weights: { proximity: 10 } },
+  // round 4: tuning around hunterSharp ("pro2")
+  pro2: { note: "Round 3's winner (hunterSharp) as the new baseline.", difficulty: "ace", weights: HUNT, profile: { pickTop: 1 } },
+  p2close8: { note: "pro2 with proximity 8.", difficulty: "ace", weights: { ...HUNT, proximity: 8 }, profile: { pickTop: 1 } },
+  p2kill: { note: "pro2 with rival damage 32 and kill 160.", difficulty: "ace", weights: { ...HUNT, theirHp: 32, kill: 160 }, profile: { pickTop: 1 } },
+  p2flee: { note: "pro2 with escape 20 and strand 40.", difficulty: "ace", weights: { ...HUNT, escape: 20, strand: 40 }, profile: { pickTop: 1 } },
+  p2old: { note: "pro2 without the AI pass's cull terms.", difficulty: "ace", weights: { ...HUNT, ...OLD_TERMS }, profile: { pickTop: 1 } },
+  p2half: { note: "pro2 on half the rival samples.", difficulty: "ace", weights: HUNT, profile: { pickTop: 1, samples: 11 } },
+  p2tough: { note: "pro2 valuing its own Structure more (50).", difficulty: "ace", weights: { ...HUNT, myHp: 50 }, profile: { pickTop: 1 } },
+  p2pick2: { note: "pro2 picking between its top 2 at a low temperature (a little less readable).", difficulty: "ace", weights: HUNT, profile: { pickTop: 2, temp: 0.15 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
