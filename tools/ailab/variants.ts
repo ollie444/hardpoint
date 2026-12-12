@@ -127,6 +127,9 @@ export const VARIANTS: Record<string, Variant> = {
   // round 24: brawls cost 4-5 times a duel's thinking a turn and react to nothing: a lighter ace there?
   brawlLite: { note: "Pro with 12 samples and no dealt hands against 3+ rivals (duels unchanged).", difficulty: "ace", profile: { brawlSamples: 12, brawlDeals: 0 } },
   brawlMid: { note: "Pro with 16 samples and 2 dealt hands against 3+ rivals (duels unchanged).", difficulty: "ace", profile: { brawlSamples: 16, brawlDeals: 2 } },
+  // round 30: weigh dealt hands by how well each explains what the rival played last round (the lab passes last
+  // round's state; the game doesn't yet)
+  infer12: { note: "Pro keeping 4 of 12 dealt hands per rival, weighted by how well each explains its last round.", difficulty: "ace", profile: { infer: 12 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

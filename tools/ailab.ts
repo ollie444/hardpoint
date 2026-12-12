@@ -62,6 +62,7 @@ function play(g: Game): Result {
   const culled = ids.map(() => false), shoved = ids.map(() => false), destroyed = ids.map(() => false);
   const instants = ids.map(() => 0), dealt = ids.map(() => 0);
   const outRound: number[] = ids.map(() => Infinity);
+  let prev: MatchState | undefined;
   while (!s.over && s.round <= 20) {
     const plans: Record<string, Plan> = {};
     s.mechs.forEach((m, i) => {
@@ -70,7 +71,7 @@ function play(g: Game): Result {
       instants[i] += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
       const persona: Personality | undefined = v.plain ? undefined : BUILDS[g.builds[i]].personality;
       const weights = { ...v.weights, ...(persona ? v.persona?.[persona] : undefined) };
-      plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights, profile: v.profile });
+      plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights, profile: v.profile, prev });
     });
     const r = resolveRound(s, plans);
     for (const e of r.events) {
@@ -91,6 +92,7 @@ function play(g: Game): Result {
       const others = ids.filter((id) => id !== m.id && s.mechs.find((x) => x.id === id)!.alive);
       for (const o of others) dealt[ids.indexOf(o)] += lost / others.length;
     }
+    prev = s;
     s = r.after;
   }
   const winner = s.winner ? ids.indexOf(s.winner) : -1;

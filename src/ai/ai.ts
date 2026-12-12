@@ -124,6 +124,9 @@ export interface Profile {
    *  lab found them insensitive to both). Unset: the same as duels. */
   brawlSamples?: number;
   brawlDeals?: number;
+  /** Lab: with `AiOptions.prev`, deal this many candidate hands per rival and keep `deals` of them, weighted by how
+   *  well each explains what the rival played last round. */
+  infer?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -275,21 +278,95 @@ export function dealRivals(real: MatchState, s: MatchState, me: string, rand: ()
     mechs: s.mechs.map((m) => {
       const r = real.mechs.find((x) => x.id === m.id)!;
       if (m.id === me || !m.alive || !r.cards) return m;
-      const pool = [...(unplayed(r) ?? [])];
-      // cards a Predictive Suite peeked are known to be in the hand
-      const known: CardId[] = [];
-      for (const c of real.mechs.find((x) => x.id === me)?.priv.peek[m.id] ?? []) {
-        const i = pool.indexOf(c);
-        if (i >= 0) known.push(...pool.splice(i, 1));
-      }
-      for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(rand() * (i + 1));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
-      }
-      const n = Math.max(0, Math.min(r.cards.hand.length - known.length, pool.length));
-      return { ...m, cards: { hand: [...known, ...pool.slice(0, n)], draw: pool.slice(n), discard: [...r.cards.discard] } };
+      return { ...m, cards: { ...dealOne(real, me, r, rand), discard: [...r.cards.discard] } };
     }),
   };
+}
+
+/** One plausible hand for rival `r` (and the rest of what it may hold as its draw pile). */
+function dealOne(real: MatchState, me: string, r: Mech, rand: () => number): { hand: CardId[]; draw: CardId[] } {
+  const pool = [...(unplayed(r) ?? [])];
+  // cards a Predictive Suite peeked are known to be in the hand
+  const known: CardId[] = [];
+  for (const c of real.mechs.find((x) => x.id === me)?.priv.peek[r.id] ?? []) {
+    const i = pool.indexOf(c);
+    if (i >= 0) known.push(...pool.splice(i, 1));
+  }
+  shuffleIn(pool, rand);
+  const n = Math.max(0, Math.min((r.cards?.hand.length ?? 0) - known.length, pool.length));
+  return { hand: [...known, ...pool.slice(0, n)], draw: pool.slice(n) };
+}
+
+function shuffleIn<T>(a: T[], rand: () => number): void {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+}
+
+/** How much the rival's last round fits it having held `hand` (this round's hand) then: the cards it kept plus the
+ *  cards it played. A hand that held a much better plan than the one it played is less likely. Public info only. */
+function handFit(prev: MatchState, r: Mech, hand: CardId[], rand: () => number): number {
+  const pm = prev.mechs.find((x) => x.id === r.id);
+  if (!pm?.alive || !pm.cards) return 1;
+  const played = r.played.filter((p) => p.round === prev.round && p.slot >= 0).map((p) => p.card);
+  if (!played.length) return 1;
+  const kept = pm.cards.hand.length - played.length;
+  if (kept < 0 || kept > hand.length) return 1;
+  const pool = [...hand];
+  shuffleIn(pool, rand);
+  const then = [...pool.slice(0, kept), ...played];
+  const ps: MatchState = {
+    ...prev,
+    mechs: prev.mechs.map((x) =>
+      x.id === r.id ? { ...x, cards: { hand: then, draw: [], discard: [] }, priv: freshPrivate() } : { ...x, cards: undefined, handSize: x.cards?.hand.length, priv: freshPrivate() },
+    ),
+  };
+  const rm = ps.mechs.find((x) => x.id === r.id)!;
+  const others: Record<string, Plan> = {};
+  for (const o of ps.mechs) if (o.alive && o.id !== r.id) others[o.id] = IDLE_PLAN;
+  let plans = allPlans(ps, rm, 1);
+  if (plans.length > 150) plans = plans.filter(() => rand() < 150 / plans.length);
+  const want = [...played].sort().join();
+  let best = -Infinity, act = -Infinity;
+  for (const p of plans) {
+    const v = evaluate(resolveRound(ps, { ...others, [r.id]: p }).after, r.id);
+    best = Math.max(best, v);
+    if (p.filter((a) => a.kind !== "idle" && a.kind !== "wind").map((a) => a.kind).sort().join() === want) act = Math.max(act, v);
+  }
+  if (act === -Infinity) return best === -Infinity ? 1 : 0.2;
+  return Math.exp(-Math.max(0, best - act) / 30);
+}
+
+/** Lab: `keep` worlds, each rival's hand drawn from `cands` dealt hands weighted by how well each explains its
+ *  last round. */
+function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => number, prev: MatchState, cands: number, keep: number): MatchState[] {
+  const per = new Map<string, { hands: { hand: CardId[]; draw: CardId[] }[]; w: number[] }>();
+  for (const m of s.mechs) {
+    const r = real.mechs.find((x) => x.id === m.id)!;
+    if (m.id === me || !m.alive || !r.cards) continue;
+    const hands = [], w = [];
+    for (let c = 0; c < cands; c++) {
+      const h = dealOne(real, me, r, rand);
+      hands.push(h);
+      w.push(handFit(prev, r, h.hand, rand));
+    }
+    per.set(m.id, { hands, w });
+  }
+  const out: MatchState[] = [];
+  for (let d = 0; d < keep; d++)
+    out.push({
+      ...s,
+      mechs: s.mechs.map((m) => {
+        const pr = per.get(m.id);
+        if (!pr) return m;
+        const sum = pr.w.reduce((a, b) => a + b, 0);
+        let roll = rand() * sum, k = 0;
+        while (k < pr.w.length - 1 && (roll -= pr.w[k]) > 0) k++;
+        return { ...m, cards: { ...pr.hands[k], discard: [...real.mechs.find((x) => x.id === m.id)!.cards!.discard] } };
+      }),
+    });
+  return out;
 }
 
 /** A rival's deck less its discard pile (public): the cards its hand can hold. */
@@ -471,6 +548,8 @@ export interface AiOptions {
   /** Lab overrides: weights on top of the personality's, and search settings on top of the difficulty's. */
   weights?: Partial<Weights>;
   profile?: Partial<Profile>;
+  /** The state at the start of last round, for `Profile.infer`. */
+  prev?: MatchState;
 }
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
@@ -490,7 +569,8 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const dealt: MatchState[] = [];
   if ((prof.deals ?? 0) > 0 && s.mode === "cards") {
     const drand = mulberry32(opt.seed ^ 0x1d872b41);
-    for (let d = 0; d < (prof.deals ?? 0); d++) dealt.push(dealRivals(real, s, id, drand));
+    if (prof.infer && opt.prev && opt.prev.round === real.round - 1) dealt.push(...inferRivals(real, s, id, drand, opt.prev, prof.infer, prof.deals ?? 4));
+    else for (let d = 0; d < (prof.deals ?? 0); d++) dealt.push(dealRivals(real, s, id, drand));
   }
   const nWorlds = Math.max(1, dealt.length);
   // rival models in each world: their greedy picks, random plans, and plain standing still
