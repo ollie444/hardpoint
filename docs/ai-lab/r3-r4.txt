@@ -1,0 +1,43 @@
+pro vs pro2 (2 pilots): 300 games in 68s
+  pro 48.7% [43-54]  wins 135-143, 22 draws: no clear difference
+  by build (pro's share): snare 70 wrecker 60 standard 55 clockwork 55 fortress 55 redliner 53 puppeteer 53 engine 50 skylark 48 gatehouse 45 longwatch 45 bonfire 38 ram 38 hitrun 35 gunline 33
+  rounds 6.49; place 1.51 vs 1.49; culled 0.17 vs 0.20; shoved off 0.16 vs 0.09; dealt 2.13 vs 2.16; instants 0.29 vs 0.35
+pro vs pro2 (4 pilots): 160 games in 135s
+  pro 45.3% [38-53]  wins 69-84, 7 draws: no clear difference
+  rounds 6.86; place 2.53 vs 2.47; culled 0.28 vs 0.23; shoved off 0.13 vs 0.14; dealt 2.78 vs 2.71; instants 0.28 vs 0.31
+pro2 vs p2close8 (2 pilots): 240 games in 49s
+  pro2 50.4% [44-57]  wins 116-114, 10 draws: no clear difference
+  by build (pro2's share): ram 69 hitrun 56 clockwork 50 engine 50 bonfire 50 redliner 50 snare 50 gatehouse 50 puppeteer 50 longwatch 50 fortress 50 gunline 50 wrecker 50 skylark 47 standard 34
+  by personality: cautious 47% of 80  brawler 55% of 64  edgehunter 50% of 32  sniper 51% of 64
+  rounds 5.96; place 1.50 vs 1.50; culled 0.13 vs 0.13; shoved off 0.14 vs 0.15; dealt 2.45 vs 2.40; instants 0.32 vs 0.32
+pro2 vs p2kill (2 pilots): 240 games in 45s
+  pro2 48.8% [42-55]  wins 111-117, 12 draws: no clear difference
+  by build (pro2's share): fortress 59 skylark 59 standard 50 bonfire 50 redliner 50 gatehouse 50 puppeteer 50 longwatch 50 gunline 50 ram 50 engine 44 snare 44 wrecker 44 hitrun 44 clockwork 38
+  by personality: cautious 48% of 80  brawler 48% of 64  edgehunter 47% of 32  sniper 51% of 64
+  rounds 5.90; place 1.51 vs 1.49; culled 0.15 vs 0.13; shoved off 0.12 vs 0.15; dealt 2.35 vs 2.39; instants 0.33 vs 0.35
+pro2 vs p2flee (2 pilots): 240 games in 47s
+  pro2 47.5% [41-54]  wins 108-120, 12 draws: no clear difference
+  by build (pro2's share): engine 56 skylark 53 clockwork 50 standard 50 redliner 50 gatehouse 50 ram 50 wrecker 50 puppeteer 47 bonfire 44 snare 44 longwatch 44 fortress 44 gunline 44 hitrun 38
+  by personality: cautious 50% of 80  brawler 48% of 64  edgehunter 45% of 32  sniper 45% of 64
+  rounds 6.06; place 1.52 vs 1.48; culled 0.15 vs 0.13; shoved off 0.15 vs 0.13; dealt 2.38 vs 2.42; instants 0.30 vs 0.33
+pro2 vs p2old (2 pilots): 240 games in 44s
+  pro2 54.0% [48-60]  wins 121-102, 17 draws: no clear difference
+  by build (pro2's share): gatehouse 75 fortress 66 puppeteer 59 clockwork 56 bonfire 56 ram 56 wrecker 56 longwatch 53 standard 50 redliner 50 skylark 50 hitrun 50 snare 47 gunline 44 engine 41
+  by personality: cautious 58% of 80  brawler 55% of 64  edgehunter 53% of 32  sniper 49% of 64
+  rounds 5.73; place 1.46 vs 1.54; culled 0.14 vs 0.23; shoved off 0.11 vs 0.11; dealt 2.21 vs 2.27; instants 0.31 vs 0.30
+pro2 vs p2half (2 pilots): 240 games in 36s
+  pro2 52.1% [46-58]  wins 117-107, 16 draws: no clear difference
+  by build (pro2's share): gatehouse 66 snare 59 wrecker 59 standard 56 bonfire 56 redliner 56 skylark 56 gunline 53 clockwork 50 fortress 50 engine 47 ram 47 longwatch 44 puppeteer 41 hitrun 41
+  by personality: cautious 54% of 80  brawler 55% of 64  edgehunter 50% of 32  sniper 48% of 64
+  rounds 6.27; place 1.48 vs 1.52; culled 0.13 vs 0.14; shoved off 0.11 vs 0.11; dealt 2.50 vs 2.30; instants 0.30 vs 0.28
+pro2 vs p2tough (2 pilots): 240 games in 43s
+  pro2 49.2% [43-55]  wins 111-115, 14 draws: no clear difference
+  by build (pro2's share): fortress 53 engine 50 bonfire 50 redliner 50 snare 50 puppeteer 50 gatehouse 50 longwatch 50 gunline 50 ram 50 wrecker 50 hitrun 50 skylark 47 clockwork 44 standard 44
+  by personality: cautious 48% of 80  brawler 50% of 64  edgehunter 50% of 32  sniper 49% of 64
+  rounds 6.02; place 1.51 vs 1.49; culled 0.13 vs 0.14; shoved off 0.14 vs 0.14; dealt 2.39 vs 2.39; instants 0.33 vs 0.32
+pro2 vs p2pick2 (2 pilots): 240 games in 42s
+  pro2 49.6% [43-56]  wins 114-116, 10 draws: no clear difference
+  by build (pro2's share): ram 69 standard 59 gatehouse 59 gunline 56 bonfire 53 puppeteer 53 longwatch 50 skylark 50 hitrun 50 redliner 44 snare 44 fortress 44 wrecker 44 clockwork 34 engine 34
+  by personality: cautious 46% of 80  brawler 52% of 64  edgehunter 48% of 32  sniper 52% of 64
+  rounds 5.93; place 1.50 vs 1.50; culled 0.13 vs 0.14; shoved off 0.10 vs 0.12; dealt 2.47 vs 2.44; instants 0.38 vs 0.36
+ALLDONE
