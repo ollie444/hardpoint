@@ -629,6 +629,24 @@ for the record: pro vs ace1 (the pre-lab ace) **57.7%** (clear), pro vs ace2 (be
 veteran **62.0%** (clear), veteran vs rookie in Undercard builds **68.8%** (clear), and in round 41 (seed 54)
 pro vs `plain` (no personality) 50.8%.
 
+Round 42 (seeds 55-58, 300 duels each) on all 84 builds:
+
+| Duel | Share | Verdict |
+| --- | --- | --- |
+| pro vs ace1 | **66.7%** | pro better |
+| pro vs ace2 | **56.8%** | pro better |
+| pro vs veteran | **64.5%** | pro better |
+| veteran vs rookie | **69.7%** | veteran better |
+| pro vs plain | 49.0% | level |
+
+So the ladder holds on the career's own builds, and more steeply than on the hand-made ones: each step up wins
+about two duels in three. The lab's gains since the ace before dealt hands (`ace2`) carry over (56.8%), though
+not evenly: by maker the pro's share against `ace2` runs from 69% (Red Ledger) down to 46-50% (Caldervey,
+Kestrel, Lumen), and by personality from 68% (brawler) to 48% (sniper). The newer ace's edge is in close fights;
+on the ranged makers' builds it is level with the old one. Personality again makes no difference overall
+(pro vs `plain` 49.0%), though on Meridian builds `plain` took 64% (a small sample: about 12 builds' worth of
+duels). Worth a look if the sniper ace ever feels soft.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
