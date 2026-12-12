@@ -13,3 +13,63 @@ pro vs loose (2 pilots): 74 games in 14s
 pro vs sharp (2 pilots): 200 games in 36s
   pro 47.3% [40-54]  wins 88-99, 13 draws: no clear difference
   rounds 6.43; place 1.52 vs 1.48; culled 0.15 vs 0.18; shoved off 0.16 vs 0.14; dealt 2.10 vs 2.33; instants 0.41 vs 0.38
+pro vs aggro (2 pilots): 200 games in 45s
+  pro 46.0% [39-53]  wins 88-104, 8 draws: no clear difference
+  by build (pro's share): clockwork 64 ram 58 bonfire 57 puppeteer 57 gatehouse 54 engine 50 snare 50 longwatch 50 gunline 46 redliner 43 fortress 43 skylark 42 wrecker 25 hitrun 25 standard 21
+  rounds 6.25; place 1.54 vs 1.46; culled 0.18 vs 0.14; shoved off 0.18 vs 0.14; dealt 2.14 vs 2.21; instants 0.34 vs 0.38
+pro vs turtle (2 pilots): 200 games in 37s
+  pro 53.3% [46-60]  wins 100-87, 13 draws: no clear difference
+  by build (pro's share): clockwork 68 ram 58 bonfire 57 engine 57 redliner 57 snare 57 gatehouse 57 longwatch 57 standard 54 puppeteer 50 fortress 50 wrecker 50 skylark 46 hitrun 42 gunline 33
+  rounds 6.70; place 1.47 vs 1.53; culled 0.17 vs 0.15; shoved off 0.13 vs 0.15; dealt 2.22 vs 2.19; instants 0.35 vs 0.38
+pro vs centre (2 pilots): 200 games in 36s
+  pro 51.5% [45-58]  wins 95-89, 16 draws: no clear difference
+  by build (pro's share): clockwork 75 snare 64 ram 58 wrecker 58 redliner 57 gatehouse 54 standard 50 bonfire 50 puppeteer 50 fortress 50 engine 43 gunline 42 skylark 42 hitrun 42 longwatch 36
+  rounds 6.52; place 1.49 vs 1.51; culled 0.18 vs 0.11; shoved off 0.15 vs 0.14; dealt 2.40 vs 2.23; instants 0.38 vs 0.39
+pro vs hoarder (2 pilots): 200 games in 39s
+  pro 54.8% [48-61]  wins 103-84, 13 draws: no clear difference
+  by build (pro's share): standard 79 redliner 64 puppeteer 64 skylark 63 ram 58 clockwork 57 snare 57 fortress 57 longwatch 50 hitrun 50 gatehouse 46 gunline 46 engine 43 bonfire 43 wrecker 42
+  rounds 6.63; place 1.45 vs 1.55; culled 0.14 vs 0.21; shoved off 0.15 vs 0.14; dealt 2.15 vs 2.05; instants 0.41 vs 0.30
+pro vs spender (2 pilots): 200 games in 36s
+  pro 49.8% [43-57]  wins 94-95, 11 draws: no clear difference
+  by build (pro's share): clockwork 71 ram 58 bonfire 57 snare 57 puppeteer 57 longwatch 57 gatehouse 54 fortress 50 wrecker 50 skylark 50 gunline 46 standard 43 redliner 39 hitrun 38 engine 18
+  rounds 6.38; place 1.51 vs 1.49; culled 0.16 vs 0.14; shoved off 0.17 vs 0.18; dealt 2.26 vs 2.27; instants 0.33 vs 0.42
+pro vs pusher (2 pilots): 200 games in 36s
+  pro 48.8% [42-56]  wins 90-95, 15 draws: no clear difference
+  by build (pro's share): skylark 58 redliner 57 gatehouse 54 standard 50 clockwork 50 bonfire 50 snare 50 puppeteer 50 longwatch 50 gunline 50 ram 50 wrecker 50 fortress 43 engine 36 hitrun 33
+  rounds 6.69; place 1.51 vs 1.49; culled 0.16 vs 0.15; shoved off 0.17 vs 0.14; dealt 2.23 vs 2.23; instants 0.36 vs 0.35
+pro vs closer (2 pilots): 200 games in 39s
+  pro 45.0% [38-52]  wins 80-100, 20 draws: no clear difference
+  by build (pro's share): gatehouse 71 standard 57 bonfire 50 redliner 50 snare 50 ram 46 clockwork 43 puppeteer 43 longwatch 43 fortress 43 gunline 42 wrecker 42 skylark 42 engine 29 hitrun 21
+  rounds 6.66; place 1.55 vs 1.45; culled 0.18 vs 0.09; shoved off 0.14 vs 0.12; dealt 2.42 vs 2.38; instants 0.40 vs 0.42
+pro vs plain (2 pilots): 200 games in 38s
+  pro 50.0% [43-57]  wins 93-93, 14 draws: no clear difference
+  by build (pro's share): ram 63 wrecker 58 engine 57 gatehouse 57 longwatch 57 clockwork 54 redliner 50 snare 50 puppeteer 50 standard 46 bonfire 46 gunline 42 skylark 42 fortress 39 hitrun 38
+  rounds 6.64; place 1.50 vs 1.50; culled 0.19 vs 0.14; shoved off 0.13 vs 0.13; dealt 2.28 vs 2.21; instants 0.36 vs 0.35
+pro vs humble (2 pilots): 200 games in 38s
+  pro 55.3% [48-62]  wins 106-85, 9 draws: no clear difference
+  by build (pro's share): snare 71 wrecker 67 hitrun 67 skylark 67 gatehouse 64 longwatch 64 ram 63 bonfire 57 redliner 57 puppeteer 57 fortress 57 clockwork 54 standard 43 engine 21 gunline 21
+  rounds 6.28; place 1.45 vs 1.55; culled 0.15 vs 0.20; shoved off 0.10 vs 0.15; dealt 2.21 vs 2.11; instants 0.32 vs 0.34
+pro vs chaos (2 pilots): 200 games in 38s
+  pro 51.7% [45-59]  wins 98-91, 11 draws: no clear difference
+  by build (pro's share): hitrun 75 gatehouse 68 snare 64 longwatch 61 ram 58 wrecker 58 standard 54 clockwork 50 bonfire 50 puppeteer 50 fortress 46 gunline 38 engine 36 redliner 36 skylark 33
+  rounds 6.45; place 1.49 vs 1.51; culled 0.17 vs 0.13; shoved off 0.12 vs 0.14; dealt 2.33 vs 2.30; instants 0.33 vs 0.24
+pro vs safe (2 pilots): 66 games in 15s
+  pro 62.1% [50-73]  wins 40-24, 2 draws: pro better
+  by build (pro's share): wrecker 100 standard 83 bonfire 75 gatehouse 75 puppeteer 75 skylark 75 clockwork 67 engine 50 redliner 50 fortress 50 longwatch 50 gunline 50 ram 50 hitrun 50 snare 25
+  rounds 7.52; place 1.38 vs 1.62; culled 0.08 vs 0.18; shoved off 0.11 vs 0.20; dealt 2.23 vs 2.21; instants 0.55 vs 0.61
+pro vs safer (2 pilots): 200 games in 39s
+  pro 52.5% [46-59]  wins 100-90, 10 draws: no clear difference
+  by build (pro's share): standard 71 puppeteer 64 hitrun 63 engine 61 gunline 58 ram 58 wrecker 58 bonfire 57 fortress 57 redliner 54 clockwork 46 longwatch 43 skylark 38 snare 36 gatehouse 25
+  rounds 6.78; place 1.50 vs 1.50; culled 0.17 vs 0.18; shoved off 0.12 vs 0.14; dealt 2.13 vs 2.13; instants 0.35 vs 0.38
+pro vs deep (2 pilots): 200 games in 39s
+  pro 54.3% [47-61]  wins 105-88, 7 draws: no clear difference
+  by build (pro's share): longwatch 79 engine 71 redliner 64 gunline 58 clockwork 57 snare 57 standard 54 bonfire 54 puppeteer 50 ram 50 wrecker 50 skylark 50 fortress 43 gatehouse 39 hitrun 33
+  rounds 6.58; place 1.46 vs 1.54; culled 0.13 vs 0.17; shoved off 0.10 vs 0.21; dealt 2.04 vs 2.17; instants 0.32 vs 0.29
+pro vs deeper (2 pilots): 188 games in 40s
+  pro 57.2% [50-64]  wins 102-75, 11 draws: pro better
+  by build (pro's share): wrecker 83 gatehouse 75 bonfire 71 longwatch 71 redliner 67 gunline 67 hitrun 58 puppeteer 54 engine 54 standard 50 snare 50 ram 50 fortress 42 skylark 42 clockwork 29
+  rounds 6.71; place 1.43 vs 1.57; culled 0.13 vs 0.18; shoved off 0.10 vs 0.22; dealt 2.09 vs 2.07; instants 0.39 vs 0.31
+pro vs veteran (2 pilots): 46 games in 8s
+  pro 64.1% [50-76]  wins 26-13, 7 draws: no clear difference
+  by build (pro's share): wrecker 100 hitrun 100 clockwork 75 standard 75 engine 75 redliner 75 snare 75 longwatch 75 ram 75 skylark 75 puppeteer 50 fortress 50 bonfire 38 gatehouse 38 gunline 0
+  rounds 6.59; place 1.35 vs 1.65; culled 0.09 vs 0.17; shoved off 0.11 vs 0.20; dealt 2.48 vs 1.76; instants 0.22 vs 0.22
