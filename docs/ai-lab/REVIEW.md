@@ -283,6 +283,18 @@ noise). Win rates (300 games each):
 Nothing. The one-round lookahead already sees most shoves that matter (it plays the rivals' likely pushes), and
 the rest are guesses about which way a rival will push. Left at 0.
 
+## Round 12: walk in early (seed 14, 300 games each)
+
+Most cull deaths start on the outer ring, so: pull harder to the middle, before the cull gets there.
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| centre6 | centre 6 (was 3) | 51.2% |
+| centre10 | centre 10 | 49.5% |
+
+No change in wins. The centre variants did go out to the cull a little less (0.16-0.17 a game against pro's
+0.20) but dealt a little less damage: walking in spends move cards and turns that would otherwise go on hits.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

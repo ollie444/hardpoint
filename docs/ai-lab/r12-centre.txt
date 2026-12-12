@@ -1,0 +1,11 @@
+pro vs centre6 (2 pilots): 300 games in 72s
+  pro 51.2% [46-57]  wins 148-141, 11 draws: no clear difference
+  by build (pro's share): ram 70 skylark 68 longwatch 63 clockwork 50 standard 50 bonfire 50 redliner 50 puppeteer 50 fortress 50 gunline 50 wrecker 50 hitrun 48 engine 40 snare 40 gatehouse 40
+  by personality: cautious 46% of 100  brawler 55% of 80  edgehunter 45% of 40  sniper 57% of 80
+  rounds 5.87; place 1.49 vs 1.51; culled 0.20 vs 0.17; shoved off 0.13 vs 0.11; dealt 2.25 vs 2.16; instants 0.31 vs 0.32
+pro vs centre10 (2 pilots): 300 games in 66s
+  pro 49.5% [44-55]  wins 143-146, 11 draws: no clear difference
+  by build (pro's share): longwatch 68 ram 60 puppeteer 55 fortress 55 gunline 55 wrecker 55 skylark 55 clockwork 50 bonfire 50 standard 48 redliner 45 hitrun 43 snare 40 gatehouse 35 engine 30
+  by personality: cautious 44% of 100  brawler 53% of 80  edgehunter 48% of 40  sniper 55% of 80
+  rounds 5.88; place 1.50 vs 1.50; culled 0.20 vs 0.16; shoved off 0.11 vs 0.10; dealt 2.34 vs 2.21; instants 0.31 vs 0.30
+ALLDONE
