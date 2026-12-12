@@ -258,7 +258,7 @@ export function beliefState(s: MatchState, me: string, seed = s.round, count = f
 
 /** The belief state with each rival holding a hand dealt at random from the cards it may hold (its deck less its
  *  public discard pile), the rest as its draw pile. Uses only what a player at the table can see. */
-function dealRivals(real: MatchState, s: MatchState, me: string, rand: () => number): MatchState {
+export function dealRivals(real: MatchState, s: MatchState, me: string, rand: () => number): MatchState {
   return {
     ...s,
     mechs: s.mechs.map((m) => {

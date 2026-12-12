@@ -27,7 +27,8 @@ import {
   deckProblem,
 
 } from "./index";
-import { allPlans, beliefState } from "../ai/ai";
+import { allPlans, beliefState, dealRivals } from "../ai/ai";
+import { mulberry32 } from "./rng";
 
 const H = (q: number, r: number): Hex => ({ q, r });
 /** A stock kit that may also play the four Circuit cards these tests were written with. */
@@ -527,5 +528,22 @@ describe("AI planning", () => {
     expect(seen(false).deckList).toEqual(b.deckList);
     expect(seen(true).deckList).toEqual(["jab", "step", "step"]);
     expect(seen(true).cards).toBeUndefined();
+  });
+
+  it("deals a rival a hand from what the table can see, never from its real hand", () => {
+    const make = (hand: Action["kind"][], draw: Action["kind"][]) => {
+      const s = state({ a: H(0, 0), b: H(0, 3) });
+      const b = mech(s, "b");
+      b.deckList = ["jab", "railshot", "railshot", "step", "step", "guard"] as Action["kind"][];
+      b.cards = { draw, hand, discard: ["railshot"] };
+      return s;
+    };
+    const s1 = make(["step", "step"], ["jab", "railshot", "guard"]);
+    const s2 = make(["jab", "guard"], ["step", "railshot", "step"]);
+    const deal = (s: ReturnType<typeof make>) => dealRivals(s, beliefState(s, "a", 1), "a", mulberry32(7)).mechs.find((m) => m.id === "b")!.cards!;
+    const d1 = deal(s1);
+    expect(d1).toEqual(deal(s2));
+    expect(d1.hand.length).toBe(2);
+    expect([...d1.hand, ...d1.draw].sort()).toEqual(["guard", "jab", "railshot", "step", "step"]);
   });
 });
