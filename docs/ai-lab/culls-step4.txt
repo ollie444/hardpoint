@@ -1,0 +1,133 @@
+pro (decks + step): 42 pilots culled in 160 duels
+  move cards in hand: 0 26, 1 11, 2 4, 3 1
+  stood on a flagged plate: yes 24, no 18
+  plan moved it: no 28, yes 14
+  pushed that round: no 26, yes 16
+  rings from the edge at the start: 0 25, 1 12, 2 5
+  builds: wrecker 5, redliner 5, puppeteer 5, snare 4, clockwork 3, engine 3, fortress 3, standard 3, gatehouse 3, gunline 2, skylark 2, ram 1, hitrun 1, longwatch 1, bonfire 1
+  r5 wrecker    ring 0/2 flagged 6 hp 5 hand [ram guard jab] moves 1 -> jab+ram end ring 2
+      r3 ring 0/4 fl 24 [bulldoze step] -> bulldoze+idle -> ring 1/3 fl 18 [step ram haymaker guard]
+      r4 ring 1/3 fl 18 [step ram haymaker guard] -> haymaker+step -> ring 0/2 fl 6 [ram guard jab]
+  r5 gunline    ring 2/2 flagged 6 ON hp 4 hand [jab railshot] moves 0 -> idle+jab end ring 2
+      r3 ring 2/4 fl 24 [jab potshot mortar salvo] -> mortar+salvo -> ring 2/3 fl 18 [jab potshot salvo]
+      r4 ring 2/3 fl 18 [jab potshot salvo] -> salvo+potshot -> ring 2/2 fl 6 [jab railshot]
+  r5 ram        ring 1/2 flagged 3 hp 3 hand [ram step] moves 2 -> step+ram end ring 2
+      r3 ring 2/4 fl 18 [haymaker ram ram sidestep] -> sidestep+haymaker -> ring 1/3 fl 12 [ram ram haymaker]
+      r4 ring 1/3 fl 12 [ram ram haymaker] -> ram+haymaker -> ring 1/2 fl 3 [ram step]
+  r5 clockwork  ring 2/2 flagged 6 ON hp 2 hand [step jab guard jab] moves 1 -> step+jab end ring 2 (pushed)
+      r3 ring 1/4 fl 24 [jab potshot potshot stash step] -> step+jab -> ring 1/3 fl 18 [potshot potshot stash step]
+      r4 ring 1/3 fl 18 [potshot potshot stash step] -> potshot+potshot -> ring 2/2 fl 6 [stash step jab]
+  r6 engine     ring 2/2 flagged 3 ON hp 3 hand [potshot jab] moves 0 -> reboot+potshot end ring 2
+      r4 ring 1/3 fl 12 [potshot guard reboot step jab step] -> step+jab -> ring 1/2 fl 3 [potshot guard reboot step stash]
+      r5 ring 1/2 fl 3 [potshot guard reboot step stash] -> step+potshot -> ring 2/2 fl 3 [guard reboot stash step]
+  r6 redliner   ring 1/2 flagged 6 hp 5 hand [scrapburst bite] moves 0 -> idle+scrapburst end ring 2 (pushed)
+      r4 ring 1/3 fl 18 [scrapburst guard jab bite] -> bite+guard -> ring 1/2 fl 6 [scrapburst jab potshot]
+      r5 ring 1/2 fl 6 [scrapburst jab potshot] -> jab+potshot -> ring 1/2 fl 6 [scrapburst bite]
+  r6 redliner   ring 2/2 flagged 6 ON hp 6 hand [scrapburst step] moves 1 -> step+scrapburst end ring 2 (pushed)
+      r4 ring 2/3 fl 18 [bite guard potshot jab] -> potshot+bite -> ring 2/2 fl 6 [guard jab scrapburst]
+      r5 ring 2/2 fl 6 [guard jab scrapburst] -> jab+guard -> ring 2/2 fl 6 [scrapburst step]
+  r4 snare      ring 1/3 flagged 18 hp 4 hand [harpoon jab jab] moves 0 -> jab+idle end ring 3 (pushed)
+      r2 ring 1/4 fl 0 [harpoon mine jab] -> mine+idle -> ring 1/4 fl 24 [harpoon jab step step]
+      r3 ring 1/4 fl 24 [harpoon jab step step] -> step+step -> ring 1/3 fl 18 [harpoon jab jab]
+  r4 snare      ring 1/3 flagged 18 hp 4 hand [jab potshot] moves 0 -> jab+potshot end ring 3 (pushed)
+      r2 ring 2/4 fl 0 [guard jab harpoon mine] -> mine+guard -> ring 2/4 fl 24 [jab harpoon step]
+      r3 ring 2/4 fl 24 [jab harpoon step] -> step+harpoon -> ring 1/3 fl 18 [jab potshot]
+  r4 puppeteer  ring 1/3 flagged 18 hp 4 hand [jam jab jab mine] moves 0 -> jam+mine end ring 3 (pushed)
+      r2 ring 3/4 fl 0 [jam jam jab step] -> step+jam -> ring 2/4 fl 24 [jam jab step]
+      r3 ring 2/4 fl 24 [jam jab step] -> step+idle -> ring 1/3 fl 18 [jam jab jab mine]
+  r6 fortress   ring 2/2 flagged 3 ON hp 5 hand [jab step] moves 1 -> idle+step end ring 2 (pushed)
+      r4 ring 2/3 fl 12 [anchor jab jab potshot] -> anchor+potshot -> ring 2/2 fl 3 [jab jab fortify]
+      r5 ring 2/2 fl 3 [jab jab fortify] -> jab+fortify -> ring 2/2 fl 3 [jab step]
+  r5 gunline    ring 1/2 flagged 6 hp 3 hand [salvo potshot salvo] moves 0 -> salvo+potshot end ring 2 (pushed)
+      r3 ring 2/4 fl 24 [jab step] -> step+jab -> ring 1/3 fl 18 [salvo potshot railshot step]
+      r4 ring 1/3 fl 18 [salvo potshot railshot step] -> step+railshot -> ring 1/2 fl 6 [salvo potshot salvo]
+  r3 wrecker    ring 3/4 flagged 24 hp 2 hand [jab jab guard potshot] moves 0 -> guard+potshot end ring 4 (pushed)
+      r1 ring 3/4 fl 0 [jab bulldoze ram haymaker] -> bulldoze+ram -> ring 2/4 fl 0 [jab haymaker jab]
+      r2 ring 2/4 fl 0 [jab haymaker jab] -> haymaker+idle -> ring 3/4 fl 24 [jab jab guard potshot]
+  r6 skylark    ring 1/2 flagged 6 hp 1 hand [flutter guard blink potshot] moves 1 -> blink+potshot end ring 2
+      r4 ring 1/3 fl 18 [jab blink step flutter] -> blink+jab -> ring 2/2 fl 6 [step flutter guard]
+      r5 ring 2/2 fl 6 [step flutter guard] -> step+idle -> ring 1/2 fl 6 [flutter guard blink potshot]
+  r4 engine     ring 2/3 flagged 18 hp 4 hand [jab reboot jab] moves 0 -> jab+jab end ring 3 (pushed)
+      r2 ring 1/4 fl 0 [potshot stash jab step] -> potshot+step -> ring 1/4 fl 24 [stash jab step]
+      r3 ring 1/4 fl 24 [jab step reboot potshot] -> potshot+step -> ring 2/3 fl 18 [jab reboot jab]
+  r4 puppeteer  ring 3/3 flagged 18 ON hp 5 hand [guard harpoon jab jam] moves 0 -> idle+idle end ring 3
+      r2 ring 3/4 fl 0 [jab jam potshot guard] -> jab+jam -> ring 3/4 fl 24 [potshot guard harpoon]
+      r3 ring 3/4 fl 24 [potshot guard harpoon] -> idle+potshot -> ring 3/3 fl 18 [guard harpoon jab jam]
+  r6 standard   ring 2/2 flagged 6 ON hp 1 hand [guard jab] moves 0 -> idle+guard end ring 2
+      r4 ring 2/3 fl 12 [missile guard step potshot] -> potshot+step -> ring 1/2 fl 6 [missile guard dash]
+      r5 ring 1/2 fl 6 [missile guard dash] -> dash+missile -> ring 2/2 fl 6 [guard jab]
+  r5 redliner   ring 2/2 flagged 6 hp 6 hand [jab step potshot bite] moves 1 -> jab+step end ring 2 (pushed)
+      r3 ring 1/4 fl 24 [potshot guard bite] -> potshot+guard -> ring 2/3 fl 18 [bite step]
+      r4 ring 2/3 fl 18 [bite step] -> step+bite -> ring 2/2 fl 6 [jab step potshot bite]
+  r5 puppeteer  ring 2/2 flagged 6 ON hp 3 hand [guard jab] moves 0 -> guard+jab end ring 2
+      r3 ring 2/4 fl 24 [jab potshot guard step] -> step+jab -> ring 3/3 fl 12 [potshot guard step]
+      r4 ring 3/3 fl 12 ON [potshot guard step] -> step+potshot -> ring 2/2 fl 6 [guard jab]
+  r4 wrecker    ring 1/3 flagged 12 hp 5 hand [step potshot ram ram] moves 3 -> ram+ram end ring 3
+      r2 ring 1/4 fl 0 [guard haymaker bulldoze] -> bulldoze+haymaker -> ring 1/4 fl 24 [guard haymaker]
+      r3 ring 1/4 fl 24 [guard haymaker] -> haymaker+guard -> ring 1/3 fl 12 [step potshot ram ram]
+  r6 hitrun     ring 2/2 flagged 6 ON hp 2 hand [flutter guard sprint jab] moves 1 -> sprint+jab end ring 2
+      r4 ring 1/3 fl 18 [flutter step guard potshot] -> step+potshot -> ring 2/2 fl 6 [flutter guard sprint]
+      r5 ring 2/2 fl 6 [flutter guard sprint] -> sprint+idle -> ring 2/2 fl 6 [flutter guard sprint jab]
+  r4 puppeteer  ring 2/3 flagged 18 hp 5 hand [jam jam step] moves 1 -> step+jam end ring 3 (pushed)
+      r2 ring 3/4 fl 0 [jab jam guard step] -> step+idle -> ring 2/4 fl 24 [jab jam guard jam]
+      r3 ring 2/4 fl 24 [jab jam guard jam] -> jab+guard -> ring 2/3 fl 18 [jam jam step]
+  r6 fortress   ring 2/2 flagged 3 ON hp 3 hand [anchor jab anchor swipe] moves 0 -> idle+anchor end ring 2
+      r4 ring 1/3 fl 12 [guard fortify potshot] -> fortify+potshot -> ring 2/2 fl 3 [guard swipe]
+      r5 ring 2/2 fl 3 [guard swipe] -> swipe+guard -> ring 2/2 fl 3 [anchor jab anchor swipe]
+  r4 wrecker    ring 2/3 flagged 18 hp 5 hand [potshot step bulldoze potshot] moves 2 -> step+bulldoze end ring 3
+      r2 ring 1/4 fl 0 [step haymaker potshot] -> step+haymaker -> ring 2/4 fl 24 [potshot haymaker]
+      r3 ring 2/4 fl 24 [potshot haymaker] -> idle+haymaker -> ring 2/3 fl 18 [potshot step bulldoze potshot]
+  r6 skylark    ring 2/2 flagged 6 ON hp 2 hand [flutter jab jab guard] moves 0 -> idle+idle end ring 2
+      r4 ring 1/3 fl 18 [flutter blink jab] -> blink+idle -> ring 2/2 fl 6 [flutter jab potshot jab]
+      r5 ring 2/2 fl 6 [flutter jab potshot jab] -> potshot+idle -> ring 2/2 fl 6 [flutter jab jab guard]
+  r4 redliner   ring 3/3 flagged 18 ON hp 6 hand [scrapburst guard bite jab] moves 0 -> idle+guard end ring 3
+      r2 ring 3/4 fl 0 [scrapburst jab bite guard] -> idle+jab -> ring 3/4 fl 24 [scrapburst bite guard bite]
+      r3 ring 3/4 fl 24 [scrapburst bite guard bite] -> idle+bite -> ring 3/3 fl 18 [scrapburst guard bite jab]
+  r6 gatehouse  ring 2/2 flagged 6 ON hp 4 hand [jab fortify fortify jab] moves 0 -> jab+fortify end ring 2
+      r4 ring 2/3 fl 18 [anchor jab fortify fortify] -> idle+anchor -> ring 2/2 fl 6 [jab fortify fortify guard]
+      r5 ring 2/2 fl 6 [jab fortify fortify guard] -> idle+guard -> ring 2/2 fl 6 [jab fortify fortify jab]
+  r5 wrecker    ring 2/2 flagged 6 ON hp 1 hand [potshot ram guard] moves 1 -> idle+potshot end ring 2
+      r3 ring 1/4 fl 24 [step step] -> step+step -> ring 2/3 fl 12 [haymaker potshot ram ram]
+      r4 ring 2/3 fl 12 [haymaker potshot ram ram] -> ram+haymaker -> ring 2/2 fl 6 [potshot ram guard]
+  r5 standard   ring 1/2 flagged 6 hp 2 hand [guard potshot missile] moves 0 -> missile+guard end ring 2 (pushed)
+      r3 ring 1/4 fl 24 [jab step] -> step+jab -> ring 1/3 fl 18 [step guard potshot potshot]
+      r4 ring 1/3 fl 18 [step guard potshot potshot] -> step+potshot -> ring 1/2 fl 6 [guard potshot missile]
+  r5 clockwork  ring 2/2 flagged 6 ON hp 2 hand [jab step jab potshot] moves 1 -> step+jab end ring 2
+      r3 ring 1/4 fl 24 [potshot stash jab jab step] -> step+jab -> ring 1/3 fl 18 [potshot stash jab potshot]
+      r4 ring 1/3 fl 18 [potshot stash jab potshot] -> potshot+potshot -> ring 2/2 fl 6 [stash jab step]
+  r5 gatehouse  ring 2/2 flagged 6 ON hp 4 hand [anchor anchor guard] moves 0 -> guard+idle end ring 2
+      r3 ring 2/4 fl 24 [fortify anchor anchor step] -> step+idle -> ring 1/3 fl 18 [fortify anchor anchor potshot]
+      r4 ring 1/3 fl 18 [fortify anchor anchor potshot] -> potshot+fortify -> ring 2/2 fl 6 [anchor anchor guard]
+  r5 standard   ring 1/2 flagged 6 hp 1 hand [guard step] moves 1 -> guard+step end ring 2 (pushed)
+      r3 ring 1/4 fl 24 [jab guard dash missile] -> dash+jab -> ring 1/3 fl 12 [guard missile dash]
+      r4 ring 1/3 fl 12 [guard missile dash] -> dash+missile -> ring 1/2 fl 6 [guard step]
+  r5 engine     ring 1/2 flagged 6 hp 3 hand [potshot stash reboot jab step step] moves 2 -> jab+potshot end ring 2 (pushed)
+      r3 ring 1/4 fl 24 [potshot guard potshot] -> potshot+guard -> ring 1/3 fl 18 [potshot step]
+      r4 ring 1/3 fl 18 [potshot step] -> step+idle -> ring 1/2 fl 6 [potshot stash reboot jab step step]
+  r5 redliner   ring 2/2 flagged 6 ON hp 4 hand [scrapburst jab bite jab] moves 0 -> idle+idle end ring 2
+      r3 ring 1/4 fl 24 [scrapburst guard] -> idle+guard -> ring 2/3 fl 18 [scrapburst jab bite bite]
+      r4 ring 2/3 fl 18 [scrapburst jab bite bite] -> idle+bite -> ring 2/2 fl 6 [scrapburst jab bite jab]
+  r5 snare      ring 2/2 flagged 3 ON hp 4 hand [jab potshot potshot jab] moves 0 -> idle+idle end ring 2
+      r3 ring 2/4 fl 18 [mine jab potshot step] -> mine+step -> ring 2/3 fl 12 [jab potshot potshot]
+      r4 ring 2/3 fl 12 [jab potshot potshot] -> idle+idle -> ring 2/2 fl 3 [jab potshot potshot jab]
+  r5 puppeteer  ring 2/2 flagged 6 ON hp 5 hand [potshot jab guard jab] moves 0 -> idle+potshot end ring 2
+      r3 ring 3/4 fl 24 [potshot jab harpoon step] -> step+harpoon -> ring 2/3 fl 12 [potshot jab guard]
+      r4 ring 2/3 fl 12 [potshot jab guard] -> idle+idle -> ring 2/2 fl 6 [potshot jab guard jab]
+  r6 longwatch  ring 1/2 flagged 6 hp 4 hand [mortar jab] moves 0 -> idle+mortar end ring 2 (pushed)
+      r4 ring 1/3 fl 18 [potshot mortar step railshot] -> mortar+potshot -> ring 1/2 fl 6 [step railshot mortar]
+      r5 ring 1/2 fl 6 [step railshot mortar] -> step+railshot -> ring 1/2 fl 6 [mortar jab]
+  r5 clockwork  ring 2/2 flagged 6 ON hp 3 hand [stash jab jab step potshot step] moves 2 -> potshot+step end ring 2
+      r3 ring 1/4 fl 24 [stash jab potshot jab step] -> step+potshot -> ring 1/3 fl 18 [stash jab jab guard]
+      r4 ring 1/3 fl 18 [stash jab jab guard] -> idle+guard -> ring 2/2 fl 6 [stash jab jab step potshot step]
+  r4 bonfire    ring 3/3 flagged 12 ON hp 5 hand [jab jab furnace] moves 0 -> jab+furnace end ring 3
+      r2 ring 3/4 fl 0 [jab jab potshot potshot] -> idle+potshot -> ring 3/4 fl 24 [jab jab potshot guard]
+      r3 ring 3/4 fl 24 [jab jab potshot guard] -> guard+potshot -> ring 3/3 fl 12 [jab jab furnace]
+  r5 snare      ring 2/2 flagged 6 ON hp 2 hand [guard potshot mine] moves 0 -> idle+idle end ring 2
+      r3 ring 0/4 fl 24 [harpoon step] -> step+harpoon -> ring 1/3 fl 18 [guard jab potshot step]
+      r4 ring 1/3 fl 18 [guard jab potshot step] -> jab+step -> ring 2/2 fl 6 [guard potshot mine]
+  r4 gatehouse  ring 3/3 flagged 18 ON hp 4 hand [potshot jab potshot jab] moves 0 -> idle+jab end ring 3
+      r2 ring 3/4 fl 0 [anchor fortify potshot anchor] -> anchor+anchor -> ring 3/4 fl 24 [fortify potshot jab]
+      r3 ring 3/4 fl 24 [fortify potshot jab] -> idle+fortify -> ring 3/3 fl 18 [potshot jab potshot jab]
+  r5 fortress   ring 2/2 flagged 3 ON hp 5 hand [jab anchor jab] moves 0 -> idle+jab end ring 2
+      r3 ring 2/4 fl 18 [swipe potshot guard jab] -> idle+swipe -> ring 2/3 fl 12 [potshot guard jab anchor]
+      r4 ring 2/3 fl 12 [potshot guard jab anchor] -> potshot+guard -> ring 2/2 fl 3 [jab anchor jab]

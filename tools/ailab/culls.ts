@@ -2,9 +2,11 @@
 // prints what it had going into that round: where it stood, how far the safe plates were, its move cards and the
 // plan it chose. Usage: npx tsx tools/ailab/culls.ts [variant=pro] [games=120] [seed=1]
 // EXTRA=step (or any card ids, comma-separated) adds those cards to every deck: a design experiment.
+// CULL_DELAY=n starts the cull n rounds later.
 
 import { newMatch, resolveRound, applyPlanning, mulberry32, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, type CardId, type Plan, type MatchState, type Loadout } from "../../src/engine";
 import { choosePlan, playInstants } from "../../src/ai/ai";
+import { setCullDelay } from "../../src/engine/resolve";
 import { CARDS } from "../../src/engine/carddefs";
 import { movesYou } from "../../src/engine/targets";
 import { ringOf } from "../../src/engine/hex";
@@ -17,6 +19,8 @@ if (!v) throw new Error(`no variant ${vid}`);
 const games = Number(gamesArg);
 const base = Number(seedArg) * 100000;
 const EXTRA = (process.env.EXTRA ?? "").split(",").filter(Boolean);
+const DELAY = Number(process.env.CULL_DELAY ?? 0);
+setCullDelay(DELAY);
 
 interface Case {
   build: string;
@@ -38,7 +42,7 @@ interface Case {
 }
 
 const cases: Case[] = [];
-let culls = 0, total = 0;
+let culls = 0, total = 0, ringouts = 0, destroyed = 0, roundsTotal = 0;
 for (let k = 0; k < games; k++) {
   const b = BUILDS[(k * 7) % BUILDS.length];
   const ids = ["s0", "s1"];
@@ -82,6 +86,11 @@ for (let k = 0; k < games; k++) {
       return `r${before.round} ring ${ringOf(m.pos)}/${before.maxRing} fl ${before.flagged.length}${onFlag ? " ON" : ""} [${hand.join(" ")}] -> ${plans[id]?.map((x) => x.kind).join("+")} -> ring ${ringOf(a.pos)}/${r.after.maxRing} fl ${r.after.flagged.length} [${ah.join(" ")}]`;
     };
     for (const e of r.events) {
+      if (e.t === "elim")
+        for (const x of e.elims) {
+          if (x.cause === "destroyed") destroyed++;
+          else if (!r.events.some((c) => c.t === "cull" && c.fell.includes(x.id))) ringouts++;
+        }
       if (e.t !== "cull") continue;
       for (const id of e.fell) {
         culls++;
@@ -113,9 +122,10 @@ for (let k = 0; k < games; k++) {
     for (const m of before.mechs) if (m.alive) hist[m.id].push(line(m.id));
     s = r.after;
   }
+  roundsTotal += s.round - 1;
 }
 
-console.log(`${vid}${EXTRA.length ? ` (decks + ${EXTRA.join(" ")})` : ""}: ${culls} pilots culled in ${total} duels`);
+console.log(`${vid}${EXTRA.length ? ` (decks + ${EXTRA.join(" ")})` : ""}${DELAY ? ` (cull ${DELAY} later)` : ""}: ${culls} pilots culled in ${total} duels; ${ringouts} shoved off, ${destroyed} destroyed, ${(roundsTotal / total).toFixed(2)} rounds a duel`);
 const tally = (f: (c: Case) => string) => {
   const t: Record<string, number> = {};
   for (const c of cases) t[f(c)] = (t[f(c)] ?? 0) + 1;

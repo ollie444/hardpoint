@@ -54,7 +54,12 @@ import type {
 export const FIRST_FLAG_ROUND = 1;
 /** Smaller arenas start their cull later, one round per ring short of 5, so every arena reaches its last 7 plates
  *  at about the same round and a duel isn't over before it starts. */
-export const firstFlagRound = (radius: number): number => FIRST_FLAG_ROUND + Math.max(0, 5 - radius);
+export const firstFlagRound = (radius: number): number => FIRST_FLAG_ROUND + Math.max(0, 5 - radius) + cullDelay;
+let cullDelay = 0;
+/** Lab hook: start every cull this many rounds later (0 in the game). */
+export function setCullDelay(rounds: number): void {
+  cullDelay = rounds;
+}
 /** The arena never shrinks past this ring: the centre plus ring 1 is 7 plates. */
 export const MIN_RING = 1;
 /** The ring just outside the minimum drops in two alternating halves over two rounds. */

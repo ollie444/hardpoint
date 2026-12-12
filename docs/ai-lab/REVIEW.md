@@ -12,9 +12,10 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
   scoring and always taking the best plan were all within a few points. A slightly random pick is free.
 - **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
   rival model brings it back to about 60-40 at each step (rookie, veteran, ace).
-- **One duel in five still ends in the cull**, nearly always a pilot on the outer ring with no move card. The
-  decks with only the three stock Steps die to it about twice as often as the rest. That looks like a deck and
-  arena question rather than an AI one: see "Questions for you" at the end.
+- **One duel in five still ends in the cull**, usually a pilot on the outer ring with no move card. Decks with
+  only the three stock Steps go that way more often, but giving every deck a fourth Step didn't reduce cull
+  deaths (42 against 35 in the same 160 duels; more shoves instead). On a radius-4 arena the last plates arrive by
+  round 5-6, so the cull is how a close duel ends more than an AI that's stuck.
 - Ten other ideas didn't beat the shipped ace (rounds 8-12). They are listed with their numbers below, and stay in
   the code at 0 or as lab variants only.
 
@@ -243,8 +244,9 @@ round and the two before (`culls-pro.txt`, `culls-trace.txt`).
   about 214 pilot-games (13%); the five with 5-7 move cards in 8 of about 107 (7.5%). A 14-card deck with 3 move
   cards deals a 4-card hand with none a third of the time.
 
-What this says: the deck-starved deaths are a deck and arena question more than an AI one (see the questions
-below). The shoves were an AI blind spot: the AI treated a missing plate as the edge, but not a plate about to
+What this says: the deck-starved deaths looked like a deck question, but a fourth Step in every deck didn't lower
+them (42 against 35 in the same duels, `culls-step4.txt`): with more move cards the pilots fight closer and get
+shoved off instead. The shoves were an AI blind spot: the AI treated a missing plate as the edge, but not a plate about to
 drop, so it would stand next to one with a rival in reach. Round 11 tests a fix.
 
 ## Round 9: own-draw guesses and stranding (seed 11, 300 games each)
@@ -314,12 +316,13 @@ From the lab, in `src/ai/ai.ts`:
 
 ## Questions for you
 
-1. **Cull deaths and move cards.** Ten of the fifteen lab builds carry only the three stock Steps (3 move cards in
-   9-14), and a 4-card hand has no move card about a third of the time. Three is also the most a deck can hold
-   without a move module: Step is a basic card, and basic cards are capped at 3 copies (`MAX_COPIES`). On a radius-4 arena the outer ring is
-   flagged at the end of round 2, so those builds get stuck on the rim. The AI can't walk without a move card.
-   Options: a fourth stock Step; let a PASS also step one plate; start the cull a round later on small arenas;
-   or keep it as the price of a slow deck (the workshop could warn about decks with few move cards).
+1. **Cull deaths and move cards.** Ten of the fifteen lab builds carry only the three stock Steps (3 move cards
+   in 9-14), which is the most a deck can hold without a move module (basic cards are capped at 3 copies,
+   `MAX_COPIES`). Those builds go out to the cull more often (13% of games against 7.5%). But a fourth Step in
+   every deck (a lab-only experiment, `EXTRA=step npx tsx tools/ailab/culls.ts`) didn't lower cull deaths:
+   42 against 35 in the same duels, with twice the shoves. My read: no deck change needed for this; if pilots
+   "waiting on the edge" still looks bad in play, the lever is the arena (the cull starting a round later on
+   radius 4), not the deck. Your call.
 2. **Is a 60-40 step between difficulties right?** The veteran meets players in the first two leagues. If early
    leagues felt too easy before the AI pass, it can stay closer to the ace (`samples` and `pickTop` in
    `PROFILE.veteran`).
