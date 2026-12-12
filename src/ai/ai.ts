@@ -115,6 +115,8 @@ export interface Profile {
   mixDraws: number;
   /** 1: rule out cards a rival has in its discard pile (public) when guessing its plans. */
   countCards: number;
+  /** Lab only, never in the game: see rivals' hands, to measure what better guessing could be worth. */
+  cheat?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -241,7 +243,8 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
 
 /** The match as `me` knows it: its own hand and choices, its draw pile in an order it can't know (bar the cards a
  *  Recalibrate showed it on top), and rivals whose hands and choices are unknown. */
-export function beliefState(s: MatchState, me: string, seed = s.round, count = false): MatchState {
+export function beliefState(s: MatchState, me: string, seed = s.round, count = false, cheat = false): MatchState {
+  if (cheat) return { ...s, mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed) : { ...m, priv: freshPrivate() })) };
   return {
     ...s,
     mechs: s.mechs.map((m) =>
@@ -433,7 +436,7 @@ export interface AiOptions {
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
-  const s = beliefState(real, id, opt.seed, !!prof.countCards);
+  const s = beliefState(real, id, opt.seed, !!prof.countCards, !!prof.cheat);
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
   const rand = mulberry32(opt.seed);
@@ -454,7 +457,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
   }
   // the pilot's own draw pile, guessed afresh per sample (or one guess for all)
-  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards) : s));
+  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards, !!prof.cheat) : s));
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
     const joint: Record<string, Plan> = {};

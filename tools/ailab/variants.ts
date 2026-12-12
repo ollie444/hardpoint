@@ -106,6 +106,8 @@ export const VARIANTS: Record<string, Variant> = {
   calm: { note: "Pro without the lab's pull towards rivals (proximity 2).", difficulty: "ace", weights: { proximity: 2 }, persona: { brawler: { proximity: 3 }, sniper: { proximity: 1 } } },
   // round 14: card counting: a rival's discard pile is public, so cards in it can't be in its hand
   counter: { note: "Pro ruling out cards in a rival's discard pile when guessing its plans.", difficulty: "ace", profile: { countCards: 1 } },
+  // round 15: where is the headroom? An ace that sees rival hands (lab only) bounds what better guessing can buy
+  cheat: { note: "LAB ONLY: pro that sees its rivals' hands. An upper bound for rival modelling, never shipped.", difficulty: "ace", profile: { cheat: 1 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
