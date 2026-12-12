@@ -596,6 +596,39 @@ times a game (with Structure 3+ and a 2+ AP card in hand).
 
 Level both ways: Overclock's timing doesn't move results. Left as shipped.
 
+## Round 41: how readable is the ace? (seed 53, 300 games each, no early stop)
+
+`modelAce` (lab only): an opponent that knows how the ace thinks. In each dealt world it works out what the
+shipped ace would pick in its rival's seat, seeing only what that rival could see, and uses that as its rival
+model in 90% (`exploit90`) or 50% (`exploit50`) of its samples. It costs about four extra ace turns a turn.
+
+| Matchup | pro's share |
+| --- | --- |
+| pro vs exploit90 | **35.2%** (101-190, clear) |
+| pro vs exploit50 | **35.8%** (97-182, clear) |
+
+**The biggest effect in the lab**: an opponent that predicts the ace beats it about 65-35, as much as the
+hand-seeing cheat did before dealt hands. The ace is readable. It nearly always takes its best plan (top 2 at
+temperature 0.15), and its rival's hand is the only thing hiding its choice. A human who learns its habits could
+exploit some of this, though nowhere near as precisely. Two follow-ups for the review:
+
+- More randomness in the ace's pick (a wider `pickTop` or higher `temp`) makes it harder to read but costs
+  strength against everyone else. The lab measured "always best" and "top 2" as equal against the ace, so a
+  measured trade-off is the next test: each looser ace against both `pro` and `exploit50`.
+- `exploit50` could also be a stronger ace against other bots (it models them exactly), at about 5 times the
+  thinking time. Against humans it would model them as the ace, which they aren't. Not shipped.
+
+## Rounds 40 and 42: on the career's own rival builds (`CAREER=`)
+
+The lab so far played the 15 hand-made builds; career rivals fly builds from the career's generator. `CAREER=`
+plays those instead (3 per maker per league, fixed).
+
+Round 40 (seeds 50-52) had a bug: the build rotation stepped by 7 through 84 builds and so only reached 12 of
+them (mostly sniper and edgehunter makers). Fixed; round 42 re-runs it on every build. Round 40 on its 12 builds,
+for the record: pro vs ace1 (the pre-lab ace) **57.7%** (clear), pro vs ace2 (before dealt hands) 54.5%, pro vs
+veteran **62.0%** (clear), veteran vs rookie in Undercard builds **68.8%** (clear), and in round 41 (seed 54)
+pro vs `plain` (no personality) 50.8%.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

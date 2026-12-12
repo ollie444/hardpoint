@@ -150,7 +150,10 @@ function gamesFor(a: string, b: string, pilots: number, pairs: number, seed0: nu
     const seed = seed0 + k;
     const venue = !process.env.VENUE || process.env.VENUE === "random" ? VENUE_ORDER[k % VENUE_ORDER.length] : process.env.VENUE;
     const pool = ONLY.length ? ONLY : BUILDS.map((_, i) => i);
-    const b0 = pool[(k * 7) % pool.length];
+    // step through the builds by a stride that shares no factor with their count, so every build comes up
+    const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x);
+    const stride = [7, 11, 13, 17, 19, 23, 29, 31].find((p) => gcd(p, pool.length) === 1) ?? 1;
+    const b0 = pool[(k * stride) % pool.length];
     const builds = Array.from({ length: pilots }, (_, i) => (mirror ? b0 : pool[(pool.indexOf(b0) + i * 3) % pool.length]));
     const sides = Array.from({ length: pilots }, (_, i) => (i % 2 === 0 ? a : b));
     const swapped = sides.map((x) => (x === a ? b : a));

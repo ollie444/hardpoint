@@ -1,0 +1,21 @@
+pro vs ace1 (2 pilots): 300 games in 56s
+  pro 57.7% [52-63]  wins 164-118, 18 draws: pro better
+  by build (pro's share): calder 64 lumen 57 kestrel 53
+  by personality: sniper 60% of 200  edgehunter 53% of 100
+  rounds 5.53; place 1.42 vs 1.58; culled 0.17 vs 0.18; shoved off 0.12 vs 0.17; dealt 2.36 vs 2.08; instants 0.00 vs 0.00
+pro vs ace2 (2 pilots): 300 games in 54s
+  pro 54.5% [49-60]  wins 150-123, 27 draws: no clear difference
+  by build (pro's share): calder 58 lumen 57 kestrel 50
+  by personality: sniper 57% of 200  edgehunter 50% of 100
+  rounds 5.37; place 1.45 vs 1.55; culled 0.18 vs 0.21; shoved off 0.11 vs 0.13; dealt 2.38 vs 2.21; instants 0.00 vs 0.00
+pro vs veteran (2 pilots): 300 games in 41s
+  pro 62.0% [56-67]  wins 180-108, 12 draws: pro better
+  by build (pro's share): kestrel 67 calder 62 lumen 58
+  by personality: sniper 60% of 200  edgehunter 67% of 100
+  rounds 5.66; place 1.38 vs 1.62; culled 0.11 vs 0.22; shoved off 0.12 vs 0.14; dealt 2.44 vs 2.09; instants 0.00 vs 0.00
+veteran vs rookie (2 pilots): 300 games in 17s
+  veteran 68.8% [63-74]  wins 201-88, 11 draws: veteran better
+  by build (veteran's share): calder 76 kestrel 68 lumen 64
+  by personality: sniper 70% of 200  edgehunter 68% of 100
+  rounds 6.62; place 1.31 vs 1.69; culled 0.10 vs 0.19; shoved off 0.10 vs 0.20; dealt 2.49 vs 2.06; instants 0.00 vs 0.00
+ALLDONE
