@@ -126,3 +126,35 @@ What round 4 says:
 3. **Half the search is free** (third time: `narrow`, `wide`, `p2half`).
 4. **A little randomness is free** (`p2pick2`): choosing between the top two plans at a low temperature costs
    nothing measurable, so the ace can stay hard to read for human players.
+
+## Round 5: one personality at a time (seed 5, 300 games each)
+
+| Variant | Change | pro's share | cautious / brawler / edgehunter / sniper (variant's share) |
+| --- | --- | --- | --- |
+| sniperFix | sniper builds: proximity +4, rival damage 22 | 48.7% | 50 / 50 / 50 / 55 |
+| sniperHunt | sniper builds: hunter's weights | 50.5% | 50 / 50 / 50 / 48 |
+| huntNotEdge | pro2, but edgehunters keep their weights | 46.5% | 50 / 57 / 54 / 54 |
+| pro2 | (third seed set) | 47.5% | 50 / 57 / 46 / 54 |
+
+Changing one personality leaves the others at exactly 50%, as it should (the same AI on both sides of a mirror,
+seats swapped): a check that the lab is fair.
+
+What round 5 says:
+
+1. **The sniper effect is smaller than seven runs suggested**: 55% and 48% on fresh seeds, about 56% pooled over
+   roughly 580 sniper games. Real, but a few points.
+2. **Splitting by personality buys nothing over pro2.** Keeping the edgehunters' weights (`huntNotEdge`) scores
+   the same as pro2.
+3. **pro2 over three seed sets: 53.8% over 786 duels** (95% interval about 50.3-57.3), plus 54.7% in brawls.
+
+## What shipped
+
+From the lab, in `src/ai/ai.ts`:
+
+- Base weights: rival damage 16 -> 26, kill 90 -> 130, proximity 2 -> 6. Personalities: brawler 28 / 7, sniper
+  proximity 5 (was -2: it no longer backs away), cautious and edgehunter as before less the kill bonus (now base).
+  This applies to every difficulty; rookie and veteran keep their looser picks, which is most of the gap to ace.
+- Ace search: 12 rival samples (was 22: half the compute, no measurable loss in three tests), pick between its top
+  2 plans at temperature 0.15 (was top 3 at 0.25; plays like always taking the best plan, a little harder to read).
+- The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is
+  `ace1`; the older variants (`aggro`, `closer`, ...) were defined against it.
