@@ -27,6 +27,8 @@ interface Case {
   hand: string[];
   moveCards: number;
   plan: string;
+  /** The same pilot's two rounds before. */
+  past: string[];
   endRing: number;
   /** Did the plan move the pilot at all? */
   moved: boolean;
@@ -41,6 +43,7 @@ for (let k = 0; k < games; k++) {
   const loadouts: Record<string, Loadout> = { s0: b.loadout, s1: b.loadout };
   let s: MatchState = newMatch(ids, base + k, {}, "cards", { loadouts, venue: VENUE_ORDER[k % VENUE_ORDER.length], radius: undefined });
   total++;
+  const hist: Record<string, string[]> = { s0: [], s1: [] };
   while (!s.over && s.round <= 20) {
     const plans: Record<string, Plan> = {};
     s.mechs.forEach((m, i) => {
@@ -51,6 +54,14 @@ for (let k = 0; k < games; k++) {
     });
     const before = s;
     const r = resolveRound(s, plans);
+    const line = (id: string): string => {
+      const m = before.mechs.find((x) => x.id === id)!;
+      const hand = (m.cards?.hand ?? []).filter((c) => typeof c === "string") as string[];
+      const onFlag = before.flagged.some((h) => h.q === m.pos.q && h.r === m.pos.r);
+      const a = r.after.mechs.find((x) => x.id === id)!;
+      const ah = (a.cards?.hand ?? []).filter((c) => typeof c === "string") as string[];
+      return `r${before.round} ring ${ringOf(m.pos)}/${before.maxRing} fl ${before.flagged.length}${onFlag ? " ON" : ""} [${hand.join(" ")}] -> ${plans[id]?.map((x) => x.kind).join("+")} -> ring ${ringOf(a.pos)}/${r.after.maxRing} fl ${r.after.flagged.length} [${ah.join(" ")}]`;
+    };
     for (const e of r.events) {
       if (e.t !== "cull") continue;
       for (const id of e.fell) {
@@ -73,12 +84,14 @@ for (let k = 0; k < games; k++) {
           hand,
           moveCards,
           plan,
+          past: hist[id].slice(-2),
           endRing: ringOf(after.pos),
           moved,
           shoved: shovedEv,
         });
       }
     }
+    for (const m of before.mechs) if (m.alive) hist[m.id].push(line(m.id));
     s = r.after;
   }
 }
@@ -97,5 +110,5 @@ console.log(`  rings from the edge at the start: ${tally((c) => String(c.maxRing
 console.log(`  builds: ${tally((c) => c.build)}`);
 for (const c of cases)
   console.log(
-    `  r${c.round} ${c.build.padEnd(10)} ring ${c.ring}/${c.maxRing} flagged ${c.flagged}${c.onFlag ? " ON" : ""} hp ${c.hp} hand [${c.hand.join(" ")}] moves ${c.moveCards} -> ${c.plan} end ring ${c.endRing}${c.shoved ? " (pushed)" : ""}`,
+    `  r${c.round} ${c.build.padEnd(10)} ring ${c.ring}/${c.maxRing} flagged ${c.flagged}${c.onFlag ? " ON" : ""} hp ${c.hp} hand [${c.hand.join(" ")}] moves ${c.moveCards} -> ${c.plan} end ring ${c.endRing}${c.shoved ? " (pushed)" : ""}\n` + c.past.map((x) => `      ${x}`).join("\n"),
   );
