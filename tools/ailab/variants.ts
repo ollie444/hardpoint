@@ -117,6 +117,8 @@ export const VARIANTS: Record<string, Variant> = {
   dealGreedy: { note: "Pro with 90% of rival samples greedy (was 75%).", difficulty: "ace", profile: { greedyShare: 0.9 } },
   dealTop3: { note: "Pro taking rivals' top 3 greedy plans (was 5).", difficulty: "ace", profile: { greedyTop: 3 } },
   dealTop8: { note: "Pro taking rivals' top 8 greedy plans.", difficulty: "ace", profile: { greedyTop: 8 } },
+  dealWide: { note: "Pro with 32 rival samples (8 per dealt hand; was 22).", difficulty: "ace", profile: { samples: 32 } },
+  dealNarrow: { note: "Pro with 12 rival samples (3 per dealt hand).", difficulty: "ace", profile: { samples: 12 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
