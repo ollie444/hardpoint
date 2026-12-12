@@ -37,6 +37,10 @@ export const VARIANTS: Record<string, Variant> = {
   closer: { note: "Closes distance.", difficulty: "ace", weights: { proximity: 6 } },
   humble: { note: "Half the rival samples are random plans (pro: a quarter).", difficulty: "ace", profile: { greedyShare: 0.5 } },
   chaos: { note: "Three quarters of rival samples are random plans.", difficulty: "ace", profile: { greedyShare: 0.25 } },
+  // round 3: the round-1 leads together
+  hunter: { note: "Aggro and closer together: values rival damage, kills and closing distance.", difficulty: "ace", weights: { theirHp: 26, kill: 130, proximity: 6 } },
+  hunterSharp: { note: "Hunter that always takes its best plan.", difficulty: "ace", weights: { theirHp: 26, kill: 130, proximity: 6 }, profile: { pickTop: 1 } },
+  stalker: { note: "Closer still: proximity 10.", difficulty: "ace", weights: { proximity: 10 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
