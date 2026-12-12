@@ -19,8 +19,10 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
   only the three stock Steps go that way more often, but neither a fourth Step in every deck (42 against 35 in
   the same 160 duels) nor a cull starting a round later (37) reduced cull deaths. It's how a close duel ends on a
   shrinking arena more than an AI that's stuck.
-- A dozen other ideas didn't beat the shipped ace (rounds 8-14). They are listed with their numbers below, and stay in
-  the code at 0 or as lab variants only.
+- About fifteen other ideas didn't beat the shipped ace (rounds 8-14 and 19-21). They are listed with their
+  numbers below, and stay in the code at 0 or as lab variants only.
+- **Headroom left: about 8 points**, all in guessing rival hands (round 22: the hand-seeing cheat still wins
+  58.5%). The next step would weigh the dealt hands by what each rival actually did last round.
 
 ## Setup
 
@@ -421,7 +423,7 @@ From the lab, in `src/ai/ai.ts`:
 - Base weights: rival damage 16 -> 26, kill 90 -> 130, proximity 2 -> 6. Personalities: brawler 28 / 7, sniper
   proximity 5 (was -2: it no longer backs away), cautious and edgehunter as before less the kill bonus (now base).
   This applies to every difficulty.
-- The AI pass's cull terms (escape, strand, doom, cycle): the clearest gain in the whole lab. Cull deaths fell by
+- The AI pass's cull terms (escape, strand, doom, cycle): the clearest gain before dealt hands. Cull deaths fell by
   about 40% (0.22 -> 0.13 a game against the same opponent), and `old` (the ace without them) lost every time it
   was tested.
 - Veteran search (round 10): 6 rival samples (was 10), pick among its top 6 at temperature 1 (was top 5 at 0.5).
@@ -430,8 +432,9 @@ From the lab, in `src/ai/ai.ts`:
   left in its deck. About 58% of decided duels against the ace without it: the largest single gain in the lab.
 - Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
   plays like always taking the best plan, a little harder to read).
-- The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is
-  `ace1`; the older variants (`aggro`, `closer`, ...) were defined against it.
+- Lab variants for comparison: `ace1` is the ace before the lab (`pro` in rounds 1-5, and what the older
+  variants such as `aggro` and `closer` were defined against); `ace2` is the ace before dealt hands (`pro` in
+  rounds 6-16).
 
 ## Questions for you
 
