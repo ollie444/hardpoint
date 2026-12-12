@@ -37,7 +37,8 @@ export const VARIANTS: Record<string, Variant> = {
   pro: { note: "The shipped ace AI.", difficulty: "ace" },
   ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
-  veteran: { note: "The shipped veteran AI, for scale.", difficulty: "veteran" },
+  veteran: { note: "The shipped veteran AI, for scale (since round 10: vetSoft's settings).", difficulty: "veteran" },
+  veteran1: { note: "The veteran before round 10 (10 samples, top 5 at temperature 0.5).", difficulty: "veteran", profile: { samples: 10, pickTop: 5, temp: 0.5 } },
   rookie: { note: "The shipped rookie AI, for scale.", difficulty: "rookie" },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
   // search
@@ -98,6 +99,9 @@ export const VARIANTS: Record<string, Variant> = {
   brink10: { note: "Pro wary of a rival within 2 that could shove it onto a plate about to drop or off (10).", difficulty: "ace", weights: { brink: 10 } },
   brink25: { note: "Pro wary of a rival within 2 that could shove it onto a plate about to drop or off (25).", difficulty: "ace", weights: { brink: 25 } },
   brink50: { note: "Pro wary of a rival within 2 that could shove it onto a plate about to drop or off (50).", difficulty: "ace", weights: { brink: 50 } },
+  // round 12: most cull deaths start on the outer ring with no move card; walk in while there are move cards
+  centre6: { note: "Pro pulling harder to the middle (centre 6, was 3).", difficulty: "ace", weights: { center: 6 } },
+  centre10: { note: "Pro pulling much harder to the middle (centre 10).", difficulty: "ace", weights: { center: 10 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

@@ -232,6 +232,33 @@ What this says: the deck-starved deaths are a deck and arena question more than 
 below). The shoves were an AI blind spot: the AI treated a missing plate as the edge, but not a plate about to
 drop, so it would stand next to one with a rival in reach. Round 11 tests a fix.
 
+## Round 9: own-draw guesses and stranding (seed 11, 300 games each)
+
+| Variant | Change | pro's share | culled (pro vs variant) |
+| --- | --- | --- | --- |
+| drawMix | a fresh guess at its own draw order for every rival sample | 50.5% | 0.13 vs 0.14 |
+| drawMixStrand | drawMix, strand 40 | 51.7% | 0.13 vs 0.14 |
+| strand60 | strand 60 | 50.5% | 0.13 vs 0.13 |
+
+None of it matters. The AI isn't over-trusting one lucky draw, and weighing "stranded" harder doesn't help when
+there is no move card to keep. `mixDraws` is left in the profile at 0.
+
+## Round 10: the softer veteran, confirmed (seed 12, no early stop)
+
+| Matchup | Games | Share of the first |
+| --- | --- | --- |
+| pro vs vetSoft | 300 | 60.7% (170-106, clear) |
+| vetSoft vs rookie | 200 | 62.3% (123-74, clear) |
+
+Shipped as the veteran: rookie < veteran < ace again, about 60-40 at each step.
+
+## Round 11: the "brink" (seed 13)
+
+Weight `brink`: a rival within 2 could shove the pilot, straight away from it, onto a plate about to drop or off
+the arena. A first version, counting any flagged neighbour, raised cull deaths (41 against 35), because the safe
+inner ring always borders the flagged one. The shove-line version: 40 against 35 in the cull diagnostic (within
+noise). Win rates: see the table below.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -242,6 +269,8 @@ From the lab, in `src/ai/ai.ts`:
 - The AI pass's cull terms (escape, strand, doom, cycle): the clearest gain in the whole lab. Cull deaths fell by
   about 40% (0.22 -> 0.13 a game against the same opponent), and `old` (the ace without them) lost every time it
   was tested.
+- Veteran search (round 10): 6 rival samples (was 10), pick among its top 6 at temperature 1 (was top 5 at 0.5).
+  Restores the ladder: the ace beats it about 60-40 and it beats the rookie about 60-40.
 - Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
   plays like always taking the best plan, a little harder to read).
 - The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is

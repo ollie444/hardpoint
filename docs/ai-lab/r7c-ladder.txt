@@ -1,0 +1,11 @@
+vetSoft vs rookie (2 pilots): 160 games in 11s
+  vetSoft 60.3% [53-68]  wins 94-61, 5 draws: vetSoft better
+  by build (vetSoft's share): snare 90 wrecker 70 hitrun 70 longwatch 65 bonfire 63 redliner 63 gunline 60 ram 60 skylark 60 clockwork 58 standard 58 engine 50 gatehouse 50 fortress 50 puppeteer 40
+  by personality: cautious 54% of 56  brawler 64% of 44  edgehunter 65% of 20  sniper 64% of 40
+  rounds 5.76; place 1.41 vs 1.59; culled 0.12 vs 0.17; shoved off 0.09 vs 0.18; dealt 2.38 vs 2.18; instants 0.38 vs 0.34
+pro vs vetSix (2 pilots): 300 games in 53s
+  pro 54.2% [49-60]  wins 154-129, 17 draws: no clear difference
+  by build (pro's share): engine 73 skylark 73 clockwork 68 standard 60 bonfire 58 puppeteer 55 gatehouse 55 ram 55 gunline 55 snare 50 wrecker 50 hitrun 45 longwatch 43 fortress 40 redliner 35
+  by personality: cautious 59% of 100  brawler 49% of 80  edgehunter 53% of 40  sniper 54% of 80
+  rounds 6.27; place 1.45 vs 1.55; culled 0.15 vs 0.16; shoved off 0.12 vs 0.14; dealt 2.42 vs 2.29; instants 0.27 vs 0.26
+ALLDONE
