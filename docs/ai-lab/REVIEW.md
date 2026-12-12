@@ -52,3 +52,25 @@ What round 1 says:
 5. **Early stopping on a 95% interval, checked after every pair, calls false verdicts.** `safe` came out clearly
    worse while `safer` (twice the change) came out level. The lab now stops only on a 99% interval after 60
    games, and every "clear" verdict is re-run on fresh seeds.
+
+## Round 2: re-checks and combinations (seed 2, stricter stopping)
+
+| Variant | What it changes | pro's share | Round 1 | Verdict |
+| --- | --- | --- | --- | --- |
+| sharp | always takes its best plan | 48.3% | 47.3% | same |
+| aggro | rival damage 26, kill 130 | 45.4% | 46.0% | leaning better (54% over 440 games) |
+| closer | proximity 6 | 48.5% | 45.0% | same |
+| hunter | aggro + closer | 43.8% | - | leaning better (pro's interval tops out at 50%) |
+| **hunterSharp** | hunter + always its best plan | **40.1%** (186 games) | - | **clearly better** |
+| stalker | proximity 10 | 46.3% | - | same, leaning better |
+| paranoid | rival models all greedy | 53.1% | 63.7% | same; round 1's loss mostly faded |
+| safe | 25% worst case | 50.6% | 62.1% | same: round 1's verdict was a false positive |
+| loose | top 6 at temperature 0.6 | 54.6% | 60.1% | leaning worse (about 5 points) |
+| deeper | rivals answer its greedy plan | 54.8% | 57.2% | leaning worse |
+
+What round 2 says:
+
+1. **The pieces add up.** Aggression alone (+4 points) and closing in alone (+2) are each within noise, but together
+   and without the random pick, `hunterSharp` beats the shipped ace about 60-40, and is level or better in every
+   one of the 15 build mirrors. It gets shoved off half as often (0.09 vs 0.17 a game).
+2. **Two round 1 verdicts didn't hold** (`safe`, `paranoid`), which is why every lead gets a fresh-seed check.
