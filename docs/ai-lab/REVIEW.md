@@ -309,6 +309,19 @@ Does closing in hurt with three rivals around?
 Neither is clear. With round 3 (pro2 54.7% against the old ace in brawls) and round 6 (49.1%), brawls look
 insensitive to the pull towards rivals either way, so one set of weights for duels and brawls is fine.
 
+## Round 14: card counting (seeds 16-17)
+
+A rival's discard pile is public (the client shows it), so a card in it can't be in the rival's hand. `counter`
+rules those cards out when guessing rival plans (`countCards` in the profile).
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs counter, duels (no early stop) | 400 | 49.1% |
+| pro vs counter, 4-pilot brawls | 160 | 54.7% |
+
+Nothing. Decks are small and hands are 4 cards, so ruling out the discards barely narrows the rival's options.
+Left at 0.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

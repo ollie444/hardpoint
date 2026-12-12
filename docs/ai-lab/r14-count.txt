@@ -1,0 +1,9 @@
+pro vs counter (2 pilots): 400 games in 81s
+  pro 49.1% [44-54]  wins 183-190, 27 draws: no clear difference
+  by build (pro's share): bonfire 57 standard 55 puppeteer 54 hitrun 54 gatehouse 52 gunline 52 redliner 50 snare 50 ram 50 wrecker 50 fortress 48 longwatch 46 skylark 44 clockwork 43 engine 32
+  by personality: cautious 46% of 136  brawler 52% of 108  edgehunter 52% of 52  sniper 49% of 104
+  rounds 6.20; place 1.50 vs 1.50; culled 0.15 vs 0.15; shoved off 0.14 vs 0.12; dealt 2.25 vs 2.27; instants 0.34 vs 0.37
+pro vs counter (4 pilots): 160 games in 115s
+  pro 54.7% [47-62]  wins 85-70, 5 draws: no clear difference
+  rounds 6.81; place 2.43 vs 2.57; culled 0.22 vs 0.22; shoved off 0.13 vs 0.14; dealt 2.89 vs 2.75; instants 0.28 vs 0.28
+ALLDONE
