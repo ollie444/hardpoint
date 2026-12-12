@@ -13,9 +13,9 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 - **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
   rival model brings it back to about 60-40 at each step (rookie, veteran, ace).
 - **One duel in five still ends in the cull**, usually a pilot on the outer ring with no move card. Decks with
-  only the three stock Steps go that way more often, but giving every deck a fourth Step didn't reduce cull
-  deaths (42 against 35 in the same 160 duels; more shoves instead). On a radius-4 arena the last plates arrive by
-  round 5-6, so the cull is how a close duel ends more than an AI that's stuck.
+  only the three stock Steps go that way more often, but neither a fourth Step in every deck (42 against 35 in
+  the same 160 duels) nor a cull starting a round later (37) reduced cull deaths. It's how a close duel ends on a
+  shrinking arena more than an AI that's stuck.
 - Ten other ideas didn't beat the shipped ace (rounds 8-12). They are listed with their numbers below, and stay in
   the code at 0 or as lab variants only.
 
@@ -320,9 +320,12 @@ From the lab, in `src/ai/ai.ts`:
    in 9-14), which is the most a deck can hold without a move module (basic cards are capped at 3 copies,
    `MAX_COPIES`). Those builds go out to the cull more often (13% of games against 7.5%). But a fourth Step in
    every deck (a lab-only experiment, `EXTRA=step npx tsx tools/ailab/culls.ts`) didn't lower cull deaths:
-   42 against 35 in the same duels, with twice the shoves. My read: no deck change needed for this; if pilots
-   "waiting on the edge" still looks bad in play, the lever is the arena (the cull starting a round later on
-   radius 4), not the deck. Your call.
+   42 against 35 in the same duels, with twice the shoves. Nor did starting the cull a round later
+   (`CULL_DELAY=1`, a lab-only hook): 37 culled against 35, and the duels ran just as long (6.56 rounds), with
+   fewer ring-outs (37 against 49) and more wrecks (100 against 86). So about one pilot in nine goes out to the
+   cull whatever the deck or the timing: it's how a close duel ends on a shrinking arena, not an AI stuck on the
+   rim (the AI pass already cut that by about 40%). My read: no change needed. If it still looks bad in play,
+   tell me what you saw and I'll trace that case.
 2. **Is a 60-40 step between difficulties right?** The veteran meets players in the first two leagues. If early
    leagues felt too easy before the AI pass, it can stay closer to the ace (`samples` and `pickTop` in
    `PROFILE.veteran`).
