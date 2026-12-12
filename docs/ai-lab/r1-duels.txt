@@ -7,3 +7,6 @@ pro vs narrow (2 pilots): 200 games in 31s
 pro vs paranoid (2 pilots): 62 games in 14s
   pro 63.7% [51-75]  wins 39-22, 1 draws: pro better
   rounds 6.89; place 1.35 vs 1.65; culled 0.13 vs 0.13; shoved off 0.10 vs 0.19; dealt 2.58 vs 2.06; instants 0.26 vs 0.23
+pro vs loose (2 pilots): 74 games in 14s
+  pro 60.1% [49-71]  wins 43-28, 3 draws: no clear difference
+  rounds 6.31; place 1.41 vs 1.59; culled 0.09 vs 0.18; shoved off 0.14 vs 0.19; dealt 2.22 vs 2.07; instants 0.34 vs 0.38

@@ -6,7 +6,7 @@
 //        npm run ailab -- gauntlet <A> <B,C,...> [pilots=2] [games=120] A against each of the others
 //        npm run ailab -- list                                    the variants
 // Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 40), SEED=n, BUILDS=mirror|mixed,
-//        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1.
+//        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes).
 //
 // Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
 // pilots on each side, in four different builds, and score first place.
@@ -35,6 +35,8 @@ interface Game {
 interface Result {
   seed: number;
   sides: string[];
+  /** Build id per seat. */
+  builds: string[];
   /** First place's seat, or -1 for a draw. */
   winner: number;
   /** Finishing place per seat (1 = won). */
@@ -96,7 +98,7 @@ function play(g: Game): Result {
     .sort((a, b) => (a.i === winner ? -1 : b.i === winner ? 1 : 0) || Number(b.alive) - Number(a.alive) || b.out - a.out || b.hp - a.hp);
   const place = ids.map(() => 0);
   order.forEach((o, k) => (place[o.i] = k + 1));
-  return { seed: g.seed, sides: g.sides, winner, place, rounds: s.round - 1, culled, shoved, destroyed, instants, dealt, ms: performance.now() - t0 };
+  return { seed: g.seed, sides: g.sides, builds: g.builds.map((b) => BUILDS[b].id), winner, place, rounds: s.round - 1, culled, shoved, destroyed, instants, dealt, ms: performance.now() - t0 };
 }
 
 // ------------------------------------------------------------------------------------------------ worker
@@ -147,13 +149,15 @@ interface Tally {
   aInstants: number;
   bInstants: number;
   ms: number;
+  /** Duels: A's points (win 1, draw 0.5) and games per build. */
+  byBuild: Record<string, [number, number]>;
 }
 
 async function runMatch(a: string, b: string, pilots: number, budget: number, pool: Pool): Promise<Tally> {
   const min = Number(process.env.MIN ?? 40);
   const seed0 = Number(process.env.SEED ?? 1) * 100000;
   const games = gamesFor(a, b, pilots, Math.ceil(budget / 2), seed0);
-  const t: Tally = { a, b, pilots, games: 0, aWins: 0, bWins: 0, draws: 0, rounds: 0, aPlace: 0, bPlace: 0, aCulled: 0, bCulled: 0, aShoved: 0, bShoved: 0, aDealt: 0, bDealt: 0, aInstants: 0, bInstants: 0, ms: 0 };
+  const t: Tally = { a, b, pilots, games: 0, aWins: 0, bWins: 0, draws: 0, rounds: 0, aPlace: 0, bPlace: 0, aCulled: 0, bCulled: 0, aShoved: 0, bShoved: 0, aDealt: 0, bDealt: 0, aInstants: 0, bInstants: 0, ms: 0, byBuild: {} };
   const share = () => (t.aWins + t.draws / 2) / Math.max(1, t.aWins + t.bWins + t.draws);
   const t0 = performance.now();
   // a pair's two games both finish before the result is checked, so stopping never splits a pair
@@ -167,6 +171,11 @@ async function runMatch(a: string, b: string, pilots: number, budget: number, po
     pending.delete(r.seed);
     for (const x of list) {
       t.games++;
+      if (pilots === 2) {
+        const bb = (t.byBuild[x.builds[0]] ??= [0, 0]);
+        bb[1]++;
+        bb[0] += x.winner < 0 ? 0.5 : x.sides[x.winner] === a ? 1 : 0;
+      }
       t.rounds += x.rounds;
       if (x.winner < 0) t.draws++;
       else if (x.sides[x.winner] === a) t.aWins++;
@@ -202,12 +211,15 @@ function report(t: Tally): string {
   return [
     `${t.a} vs ${t.b} (${t.pilots} pilots): ${t.games} games in ${(t.ms / 1000).toFixed(0)}s`,
     `  ${t.a} ${(p * 100).toFixed(1)}% [${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}]  wins ${t.aWins}-${t.bWins}, ${t.draws} draws: ${verdict}`,
+    ...(Object.keys(t.byBuild).length
+      ? [`  by build (${t.a}'s share): ` + Object.entries(t.byBuild).sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1]).map(([b, [w, n]]) => `${b} ${Math.round((100 * w) / n)}`).join(" ")]
+      : []),
     `  rounds ${(t.rounds / g).toFixed(2)}; place ${f(t.aPlace)} vs ${f(t.bPlace)}; culled ${f(t.aCulled)} vs ${f(t.bCulled)}; shoved off ${f(t.aShoved)} vs ${f(t.bShoved)}; dealt ${f(t.aDealt)} vs ${f(t.bDealt)}; instants ${f(t.aInstants)} vs ${f(t.bInstants)}`,
   ].join("\n");
 }
 
 function store(t: Tally): void {
-  const dir = fileURLToPath(new URL("../docs/ai-lab/", import.meta.url));
+  const dir = process.env.AILAB_OUT ?? fileURLToPath(new URL("../docs/ai-lab/", import.meta.url));
   mkdirSync(dir, { recursive: true });
   const n = Math.max(1, t.aWins + t.bWins + t.draws);
   const p = (t.aWins + t.draws / 2) / n;

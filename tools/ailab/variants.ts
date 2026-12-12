@@ -35,6 +35,8 @@ export const VARIANTS: Record<string, Variant> = {
   spender: { note: "Values cards in hand less.", difficulty: "ace", weights: { hand: 6, handExtra: 1 } },
   pusher: { note: "Values rivals on the rim and ring-outs more.", difficulty: "ace", weights: { edge: 12, kill: 120 } },
   closer: { note: "Closes distance.", difficulty: "ace", weights: { proximity: 6 } },
+  humble: { note: "Half the rival samples are random plans (pro: a quarter).", difficulty: "ace", profile: { greedyShare: 0.5 } },
+  chaos: { note: "Three quarters of rival samples are random plans.", difficulty: "ace", profile: { greedyShare: 0.25 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
