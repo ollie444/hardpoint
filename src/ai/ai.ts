@@ -113,17 +113,19 @@ export interface Profile {
   /** 1: each rival sample also guesses a different order for the pilot's own draw pile, so a plan is scored over
    *  many possible draws instead of one (0: one guessed order for every sample). */
   mixDraws: number;
+  /** 1: rule out cards a rival has in its discard pile (public) when guessing its plans. */
+  countCards: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
   // the lab's weights went to every difficulty and left the veteran level with the ace; a thinner rival model (6
   // samples) and a freer pick among its top 6 put it back at about 40% against the ace and 60% against the rookie
-  veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
+  veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
   // the lab found a near-greedy pick (top 2, low temperature) plays as well as always taking the best plan while
   // staying a little harder to read; halving the samples looked free in three tests but cost about 4 points in a
   // fourth, so the ace keeps 22
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
+  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
@@ -239,11 +241,24 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
 
 /** The match as `me` knows it: its own hand and choices, its draw pile in an order it can't know (bar the cards a
  *  Recalibrate showed it on top), and rivals whose hands and choices are unknown. */
-export function beliefState(s: MatchState, me: string, seed = s.round): MatchState {
+export function beliefState(s: MatchState, me: string, seed = s.round, count = false): MatchState {
   return {
     ...s,
-    mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed) : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate() })),
+    mechs: s.mechs.map((m) =>
+      m.id === me ? hideDraw(m, seed) : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList },
+    ),
   };
+}
+
+/** A rival's deck less its discard pile (public): the cards its hand can hold. */
+function unplayed(m: Mech): CardId[] | undefined {
+  if (!m.deckList || !m.cards) return m.deckList;
+  const left = [...m.deckList];
+  for (const c of m.cards.discard) {
+    const i = left.indexOf(c);
+    if (i >= 0) left.splice(i, 1);
+  }
+  return left.length ? left : m.deckList;
 }
 
 function hideDraw(m: Mech, seed: number): Mech {
@@ -417,10 +432,10 @@ export interface AiOptions {
 }
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
-  const s = beliefState(real, id, opt.seed);
+  const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
+  const s = beliefState(real, id, opt.seed, !!prof.countCards);
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
-  const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
   const rand = mulberry32(opt.seed);
   const w = { ...weightsFor(opt.personality), ...opt.weights };
   const rivals = s.mechs.filter((m) => m.alive && m.id !== id);
@@ -439,7 +454,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
   }
   // the pilot's own draw pile, guessed afresh per sample (or one guess for all)
-  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k) : s));
+  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards) : s));
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
     const joint: Record<string, Plan> = {};

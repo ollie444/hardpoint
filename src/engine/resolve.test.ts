@@ -517,4 +517,15 @@ describe("AI planning", () => {
     expect(seen.size).toBeGreaterThan(1);
     expect(a.cards.draw).toEqual(draw);
   });
+
+  it("can rule out cards in a rival's discard pile (it is public)", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const b = mech(s, "b");
+    b.deckList = ["jab", "railshot", "railshot", "step", "step"] as Action["kind"][];
+    b.cards = { draw: ["step"], hand: ["jab", "step"], discard: ["railshot", "railshot"] };
+    const seen = (count: boolean) => beliefState(s, "a", 1, count).mechs.find((m) => m.id === "b")!;
+    expect(seen(false).deckList).toEqual(b.deckList);
+    expect(seen(true).deckList).toEqual(["jab", "step", "step"]);
+    expect(seen(true).cards).toBeUndefined();
+  });
 });

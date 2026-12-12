@@ -104,6 +104,8 @@ export const VARIANTS: Record<string, Variant> = {
   centre10: { note: "Pro pulling much harder to the middle (centre 10).", difficulty: "ace", weights: { center: 10 } },
   // round 13: brawls, where closing in on one rival can expose you to the others
   calm: { note: "Pro without the lab's pull towards rivals (proximity 2).", difficulty: "ace", weights: { proximity: 2 }, persona: { brawler: { proximity: 3 }, sniper: { proximity: 1 } } },
+  // round 14: card counting: a rival's discard pile is public, so cards in it can't be in its hand
+  counter: { note: "Pro ruling out cards in a rival's discard pile when guessing its plans.", difficulty: "ace", profile: { countCards: 1 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
