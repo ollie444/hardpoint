@@ -322,6 +322,21 @@ rules those cards out when guessing rival plans (`countCards` in the profile).
 Nothing. Decks are small and hands are 4 cards, so ruling out the discards barely narrows the rival's options.
 Left at 0.
 
+## Round 15: where is the headroom? (seed 18, 300 games, no early stop)
+
+`cheat` is a lab-only ace that sees its rivals' hands (never in the game). It measures what perfect guessing of
+rival hands would be worth.
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs cheat | 300 | 35.3% (99-187, clear) |
+
+**About 15 points**: by far the biggest effect in the lab. Every weight and search change landed within 3-4
+points of the ace; knowing what the rival holds is worth four times that. So the ace's weak spot is its model of
+the rival's hand, not its scoring or its search. The ace lets a rival whose hand it can't see play any card left
+in its deck, all at once: a rival far more flexible than a real one with 4 cards. Round 16 tries dealing rivals
+concrete hands instead.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

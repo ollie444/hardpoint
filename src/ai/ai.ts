@@ -117,6 +117,9 @@ export interface Profile {
   countCards: number;
   /** Lab only, never in the game: see rivals' hands, to measure what better guessing could be worth. */
   cheat?: number;
+  /** Deal each rival this many plausible hands (from the cards not in its discard pile) and guess its plans from
+   *  each, instead of letting it play anything in its deck. 0: the old way. */
+  deals?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -250,6 +253,25 @@ export function beliefState(s: MatchState, me: string, seed = s.round, count = f
     mechs: s.mechs.map((m) =>
       m.id === me ? hideDraw(m, seed) : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList },
     ),
+  };
+}
+
+/** The belief state with each rival holding a hand dealt at random from the cards it may hold (its deck less its
+ *  public discard pile), the rest as its draw pile. Uses only what a player at the table can see. */
+function dealRivals(real: MatchState, s: MatchState, me: string, rand: () => number): MatchState {
+  return {
+    ...s,
+    mechs: s.mechs.map((m) => {
+      const r = real.mechs.find((x) => x.id === m.id)!;
+      if (m.id === me || !m.alive || !r.cards) return m;
+      const pool = [...(unplayed(r) ?? [])];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const n = Math.min(r.cards.hand.length, pool.length);
+      return { ...m, cards: { hand: pool.slice(0, n), draw: pool.slice(n), discard: [...r.cards.discard] } };
+    }),
   };
 }
 
@@ -443,13 +465,25 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const w = { ...weightsFor(opt.personality), ...opt.weights };
   const rivals = s.mechs.filter((m) => m.alive && m.id !== id);
 
-  // rival models: their greedy picks, random plans, and plain standing still
+  // rival hands: either "anything left in its deck" (one world), or a few dealt hands, each a world of its own
+  const dealt: MatchState[] = [];
+  if ((prof.deals ?? 0) > 0 && s.mode === "cards") {
+    const drand = mulberry32(opt.seed ^ 0x1d872b41);
+    for (let d = 0; d < (prof.deals ?? 0); d++) dealt.push(dealRivals(real, s, id, drand));
+  }
+  const nWorlds = Math.max(1, dealt.length);
+  // rival models in each world: their greedy picks, random plans, and plain standing still
   const pools = new Map<string, { greedy: Plan[]; all: Plan[] }>();
-  for (const r of rivals)
-    pools.set(r.id, {
-      greedy: prof.greedyShare > 0 ? greedyPlans(s, r.id, prof.greedyTop, opt.seed) : [],
-      all: allPlans(s, r, opt.seed),
-    });
+  for (let d = 0; d < nWorlds; d++) {
+    const sd = dealt[d] ?? s;
+    for (const r0 of rivals) {
+      const r = sd.mechs.find((m) => m.id === r0.id)!;
+      pools.set(`${d}:${r.id}`, {
+        greedy: prof.greedyShare > 0 ? greedyPlans(sd, r.id, prof.greedyTop, opt.seed) : [],
+        all: allPlans(sd, r, opt.seed),
+      });
+    }
+  }
   // one level deeper: each rival's best answers to what this AI would greedily do
   const answers = new Map<string, Plan[]>();
   if (prof.level2 > 0) {
@@ -457,12 +491,14 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
   }
   // the pilot's own draw pile, guessed afresh per sample (or one guess for all)
-  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards, !!prof.cheat) : s));
+  const worlds = Array.from({ length: prof.samples }, (_, k) =>
+    dealt.length ? dealt[k % dealt.length] : prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards, !!prof.cheat) : s,
+  );
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
     const joint: Record<string, Plan> = {};
     for (const r of rivals) {
-      const pool = pools.get(r.id)!;
+      const pool = pools.get(`${k % nWorlds}:${r.id}`)!;
       const ans = answers.get(r.id);
       if (ans?.length && rand() < prof.level2) {
         joint[r.id] = pick(ans, rand);
@@ -480,7 +516,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   // prefilter with the cheapest sample, then score the best candidates against every sample
   const mine = allPlans(s, me, opt.seed);
   if (!mine.length) return IDLE_PLAN;
-  const first = mine.map((p) => ({ p, v: evaluate(resolveRound(s, { ...samples[0], [id]: p }).after, id, w) }));
+  const first = mine.map((p) => ({ p, v: evaluate(resolveRound(worlds[0], { ...samples[0], [id]: p }).after, id, w) }));
   first.sort((a, b) => b.v - a.v);
   const shortlist = first.slice(0, prof.shortlist);
   const scored = shortlist.map(({ p }) => {
