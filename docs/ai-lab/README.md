@@ -15,6 +15,10 @@ How a run works:
   stopped at 40 games on the 95% interval, which let at least one false verdict through: see REVIEW.md.)
 - Games run on worker threads, one per core.
 
+- `CAREER=undercard|regional|prime|crucible|all` plays rival builds from the career's own generator
+  (`makeBuild`: 3 per maker per league, fixed, with the maker's personality) instead of the prebuilts, so a
+  result can be checked on the builds players actually meet. "By build" then reports by maker.
+
 `REVIEW.md` is the write-up of the tournament; the `r*.txt` files are each round's console output.
 
 ## Why pilots go out to the cull

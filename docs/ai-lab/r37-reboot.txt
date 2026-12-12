@@ -1,0 +1,11 @@
+pro vs rebootNever (2 pilots): 300 games in 58s
+  pro 46.2% [41-52]  wins 134-157, 9 draws: no clear difference
+  by build (pro's share): engine 46
+  by personality: cautious 46% of 300
+  rounds 6.32; place 1.54 vs 1.46; culled 0.12 vs 0.11; shoved off 0.15 vs 0.13; dealt 2.54 vs 2.64; instants 5.08 vs 4.81
+pro vs rebootStuck (2 pilots): 300 games in 63s
+  pro 46.8% [41-52]  wins 136-155, 9 draws: no clear difference
+  by build (pro's share): engine 47
+  by personality: cautious 47% of 300
+  rounds 6.31; place 1.53 vs 1.47; culled 0.12 vs 0.11; shoved off 0.15 vs 0.12; dealt 2.57 vs 2.64; instants 5.06 vs 4.87
+ALLDONE

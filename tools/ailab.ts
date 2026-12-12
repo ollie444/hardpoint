@@ -8,7 +8,8 @@
 // Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 60, and only once the 99% interval
 //        clears 50%), SEED=n, BUILDS=mirror|mixed,
 //        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes),
-//        ONLY=build,build (play just these builds).
+//        ONLY=build,build (play just these builds), CAREER=league|all (rival builds from the career's generator
+//        instead of the prebuilts: 3 per maker per league; ONLY then takes ids such as prime-redledger-0).
 //
 // Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
 // pilots on each side, in four different builds, and score first place.
@@ -17,11 +18,26 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { availableParallelism } from "node:os";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, type Plan, type MatchState, type Loadout } from "../src/engine";
+import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, LEAGUE_ORDER, MAKER_ORDER, mulberry32, type Plan, type MatchState, type Loadout, type League } from "../src/engine";
 import { choosePlan, playInstants, type Personality } from "../src/ai/ai";
+import { makeBuild, PERSONA_OF } from "../src/career/career";
 import { VARIANTS } from "./ailab/variants";
 
-const BUILDS = [...PREBUILTS, ...EXAMPLE_BUILDS];
+/** CAREER=undercard|regional|prime|crucible|all: instead of the prebuilts, play rival builds from the career's own
+ *  generator (3 per maker per league, fixed), with their maker's personality. */
+function careerBuilds(which: string): { id: string; personality: Personality; loadout: Loadout }[] {
+  const leagues = which === "all" ? LEAGUE_ORDER : [which as League];
+  if (leagues.some((l) => !LEAGUE_ORDER.includes(l))) throw new Error(`no league "${which}"`);
+  const rand = mulberry32(0xca7ee2);
+  const out: { id: string; personality: Personality; loadout: Loadout }[] = [];
+  for (const league of leagues)
+    for (const maker of MAKER_ORDER)
+      if (maker !== "circuit")
+        for (let k = 0; k < 3; k++) out.push({ id: `${league}-${maker}-${k}`, personality: PERSONA_OF[maker], loadout: makeBuild(rand, league, maker) });
+  return out;
+}
+
+const BUILDS: { id: string; personality?: Personality; loadout: Loadout }[] = process.env.CAREER ? careerBuilds(process.env.CAREER) : [...PREBUILTS, ...EXAMPLE_BUILDS];
 /** ONLY=engine,clockwork: play just these builds. */
 const ONLY = (process.env.ONLY ?? "").split(",").filter(Boolean).map((id) => {
   const i = BUILDS.findIndex((b) => b.id === id);
@@ -186,7 +202,8 @@ async function runMatch(a: string, b: string, pilots: number, budget: number, po
     for (const x of list) {
       t.games++;
       if (pilots === 2) {
-        const bb = (t.byBuild[x.builds[0]] ??= [0, 0]);
+        // career builds are reported by maker (league-maker-k)
+        const bb = (t.byBuild[process.env.CAREER ? x.builds[0].split("-")[1] : x.builds[0]] ??= [0, 0]);
         bb[1]++;
         bb[0] += x.winner < 0 ? 0.5 : x.sides[x.winner] === a ? 1 : 0;
       }
@@ -238,7 +255,7 @@ function report(t: Tally): string {
 function byPersona(byBuild: Record<string, [number, number]>): Record<string, [number, number]> {
   const out: Record<string, [number, number]> = {};
   for (const [b, [w, n]] of Object.entries(byBuild)) {
-    const p = BUILDS.find((x) => x.id === b)?.personality ?? "?";
+    const p = (process.env.CAREER ? PERSONA_OF[b] : BUILDS.find((x) => x.id === b)?.personality) ?? "?";
     const o = (out[p] ??= [0, 0]);
     o[0] += w;
     o[1] += n;
@@ -258,6 +275,8 @@ function store(t: Tally): void {
     seed: Number(process.env.SEED ?? 1),
     builds: process.env.BUILDS ?? (t.pilots === 2 ? "mirror" : "mixed"),
     radius: process.env.RADIUS ? Number(process.env.RADIUS) : "default",
+    ...(process.env.CAREER ? { career: process.env.CAREER } : {}),
+    ...(process.env.ONLY ? { only: process.env.ONLY } : {}),
     ...t,
     share: Number(p.toFixed(4)),
     lo: Number(lo.toFixed(4)),

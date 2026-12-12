@@ -663,7 +663,8 @@ export function renameFrame(c: Career, uid: number, name: string): void {
 
 // ================================================================================================ rival builds
 
-const PERSONA_OF: Record<string, Personality> = {
+/** Each maker's rival personality (exported for the AI lab's career builds). */
+export const PERSONA_OF: Record<string, Personality> = {
   circuit: "cautious", calder: "sniper", brannock: "brawler", lumen: "sniper", bastion: "cautious", kestrel: "edgehunter", redledger: "brawler", meridian: "cautious",
 };
 
