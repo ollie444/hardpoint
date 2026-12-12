@@ -147,6 +147,9 @@ export const VARIANTS: Record<string, Variant> = {
   roll6: { note: "Pro re-scoring its top 6 plans two rounds deep (greedy second round).", difficulty: "ace", profile: { rollout: 6 } },
   roll12: { note: "Pro re-scoring its top 12 plans two rounds deep (greedy second round).", difficulty: "ace", profile: { rollout: 12 } },
   roll6heavy: { note: "roll6, scored mostly on the second round (weight 0.8).", difficulty: "ace", profile: { rollout: 6, rolloutWeight: 0.8 } },
+  // an opponent that knows how the ace thinks (lab): how readable is the ace?
+  exploit50: { note: "Pro whose rival model is, half the time, the ace's own pick in the rival's seat.", difficulty: "ace", profile: { modelAce: 0.5 } },
+  exploit90: { note: "Pro whose rival model is, 90% of the time, the ace's own pick in the rival's seat.", difficulty: "ace", profile: { modelAce: 0.9 } },
   drawLow: { note: "Pro playing Quick Draw once the hand is down to 3 (the ace before round 36).", difficulty: "ace", instants: { stash: "low" } },
   drawAlways: { note: "Pro playing Quick Draw as soon as it's held (shipped in round 36).", difficulty: "ace", instants: { stash: "always" } },
   rebootNever: { note: "Pro that never plays Reboot.", difficulty: "ace", instants: { reboot: "never" } },

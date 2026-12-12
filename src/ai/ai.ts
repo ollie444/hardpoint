@@ -143,6 +143,9 @@ export interface Profile {
   /** Samples per plan for `rollout` (default 6). */
   rolloutSamples?: number;
   rolloutWeight?: number;
+  /** Lab: share of rival samples where the rival plays what the shipped ace would pick in that dealt world (seeing
+   *  only what it could see): an opponent that knows how the ace thinks, to measure how readable the ace is. */
+  modelAce?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -607,6 +610,11 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     const mine0 = greedyPlans(s, id, 1, opt.seed ^ 0x77)[0];
     if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
   }
+  // an opponent that knows the ace: what the ace would pick in the rival's seat, in each dealt world
+  const aceGuess = new Map<string, Plan>();
+  if (prof.modelAce)
+    for (let d = 0; d < nWorlds; d++)
+      for (const r of rivals) aceGuess.set(`${d}:${r.id}`, choosePlan(dealt[d] ?? s, r.id, { difficulty: "ace", personality: opt.personality, seed: opt.seed + 17 * d + 1 }));
   // the pilot's own draw pile, guessed afresh per sample (or one guess for all)
   const worlds = Array.from({ length: prof.samples }, (_, k) =>
     dealt.length ? dealt[k % dealt.length] : prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k, !!prof.countCards, !!prof.cheat) : s,
@@ -616,6 +624,11 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     const joint: Record<string, Plan> = {};
     for (const r of rivals) {
       const pool = pools.get(`${k % nWorlds}:${r.id}`)!;
+      const guess = aceGuess.get(`${k % nWorlds}:${r.id}`);
+      if (guess && rand() < (prof.modelAce ?? 0)) {
+        joint[r.id] = guess;
+        continue;
+      }
       const ans = answers.get(r.id);
       if (ans?.length && rand() < prof.level2) {
         joint[r.id] = pick(ans, rand);
