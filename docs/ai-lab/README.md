@@ -33,5 +33,7 @@ files are its output.
 
 Some `Profile` settings exist only for the lab and are 0 or unset in the shipped difficulties: `cheat` (sees
 rival hands, an upper bound), `infer` / `inferT` (weigh dealt hands by the rival's last round; needs
-`AiOptions.prev`, which the lab passes and the game doesn't), `countCards`, `mixDraws`, `risk`, `level2`, and
-the `reach` and `brink` weights. Each has its round in `REVIEW.md`.
+`AiOptions.prev`, which the lab passes and the game doesn't), `countCards`, `mixDraws`, `risk`, `level2`,
+`nash` / `nashReply` / `nashIters` (duels as a simultaneous game, mixed by regret matching), and the `reach` and
+`brink` weights. Instant timing is a lab policy too (`Variant.instants`: when to play Quick Draw and Reboot).
+Each has its round in `REVIEW.md`.

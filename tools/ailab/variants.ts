@@ -139,6 +139,10 @@ export const VARIANTS: Record<string, Variant> = {
   // round 33: are the AI's Instants worth playing?
   noInstants: { note: "Pro that never plays Instants.", difficulty: "ace", noInstants: true },
   // round 35: Quick Draw timing (test with ONLY=engine,clockwork)
+  // the round as a simultaneous game (lab): mix the top plans by regret matching against the rival's best replies
+  nash4: { note: "Pro mixing its top 4 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 4 } },
+  nash8: { note: "Pro mixing its top 8 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 8 } },
+  nash16: { note: "Pro mixing its top 16 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 16 } },
   drawLow: { note: "Pro playing Quick Draw once the hand is down to 3 (the ace before round 36).", difficulty: "ace", instants: { stash: "low" } },
   drawAlways: { note: "Pro playing Quick Draw as soon as it's held (shipped in round 36).", difficulty: "ace", instants: { stash: "always" } },
   rebootNever: { note: "Pro that never plays Reboot.", difficulty: "ace", instants: { reboot: "never" } },

@@ -129,6 +129,14 @@ export interface Profile {
   infer?: number;
   /** How sharply `infer` weighs a hand by the score its best plan beat the played one by (default 30). */
   inferT?: number;
+  /** Lab: in duels, settle the round as a game of secret simultaneous orders: this many of the pilot's best plans
+   *  against the rival's likely answers in each dealt world, mixed by regret matching, instead of the best reply
+   *  to the rival model. */
+  nash?: number;
+  /** Rival answers kept per world for `nash`: its best replies to each of the pilot's top `nashReply` plans. */
+  nashReply?: number;
+  /** Regret-matching iterations for `nash` (default 300). */
+  nashIters?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -633,6 +641,11 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   });
   scored.sort((a, b) => b.v - a.v);
 
+  if (prof.nash && rivals.length === 1 && scored.length > 1 && s.mode === "cards") {
+    const mineTop = scored.slice(0, prof.nash).map((x) => x.p);
+    return clonePlan(nashPick(dealt.length ? dealt : [s], id, rivals[0].id, mineTop, pools, w, prof, rand));
+  }
+
   // softmax over the top few, so the AI can't be read
   const top = scored.slice(0, prof.pickTop);
   const best = top[0].v;
@@ -645,6 +658,75 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     if (roll <= 0) return clonePlan(top[i].p);
   }
   return clonePlan(top[0].p);
+}
+
+/**
+ * Lab: the round as a simultaneous game. The pilot's candidate plans against, in each dealt world, the rival's
+ * greedy picks, bracing, and its best replies to the pilot's top plans; both sides' payoffs from `evaluate`
+ * (the rival with base weights). Regret matching (RM+, linear averaging) finds a mix for the pilot that the
+ * rival's answers can't exploit, then the pilot draws its plan from that mix.
+ */
+function nashPick(
+  worlds: MatchState[], id: string, rid: string, mine: Plan[], pools: Map<string, { greedy: Plan[]; all: Plan[] }>,
+  w: Weights, prof: Profile, rand: () => number,
+): Plan {
+  const K = mine.length, n = worlds.length;
+  const replies = prof.nashReply ?? 2;
+  const mePay: number[][][] = [], rPay: number[][][] = [];
+  worlds.forEach((sd, d) => {
+    const pool = pools.get(`${d}:${rid}`)!;
+    const list: Plan[] = [...pool.greedy, STILL];
+    const sub = pool.all.length > 200 ? pool.all.filter(() => rand() < 200 / pool.all.length) : pool.all;
+    for (const my of mine.slice(0, replies)) {
+      const sc = sub.map((p) => ({ p, v: evaluate(resolveRound(sd, { [id]: my, [rid]: p }).after, rid, BASE) }));
+      sc.sort((a, b) => b.v - a.v);
+      list.push(...sc.slice(0, 3).map((x) => x.p));
+    }
+    const seen = new Set<string>();
+    const cands = list.filter((p) => {
+      const k = JSON.stringify(p);
+      return seen.has(k) ? false : (seen.add(k), true);
+    });
+    mePay[d] = [];
+    rPay[d] = [];
+    for (let i = 0; i < K; i++) {
+      mePay[d][i] = [];
+      rPay[d][i] = [];
+      for (const rp of cands) {
+        const after = resolveRound(sd, { [id]: mine[i], [rid]: rp }).after;
+        mePay[d][i].push(evaluate(after, id, w));
+        rPay[d][i].push(evaluate(after, rid, BASE));
+      }
+    }
+  });
+  const strat = (r: number[]) => {
+    const tot = r.reduce((a, v) => a + Math.max(0, v), 0);
+    return tot > 0 ? r.map((v) => Math.max(0, v) / tot) : r.map(() => 1 / r.length);
+  };
+  const rx = new Array(K).fill(0), ax = new Array(K).fill(0);
+  const ry = rPay.map((m) => new Array(m[0].length).fill(0));
+  const T = prof.nashIters ?? 300;
+  for (let t = 1; t <= T; t++) {
+    const x = strat(rx), ys = ry.map(strat);
+    const ux = new Array(K).fill(0);
+    for (let d = 0; d < n; d++) for (let i = 0; i < K; i++) for (let j = 0; j < ys[d].length; j++) ux[i] += (ys[d][j] * mePay[d][i][j]) / n;
+    const vx = x.reduce((a, xi, i) => a + xi * ux[i], 0);
+    for (let i = 0; i < K; i++) rx[i] = Math.max(0, rx[i] + ux[i] - vx);
+    for (let d = 0; d < n; d++) {
+      const uy = ys[d].map((_, j) => x.reduce((a, xi, i) => a + xi * rPay[d][i][j], 0));
+      const vy = ys[d].reduce((a, yj, j) => a + yj * uy[j], 0);
+      for (let j = 0; j < uy.length; j++) ry[d][j] = Math.max(0, ry[d][j] + uy[j] - vy);
+    }
+    for (let i = 0; i < K; i++) ax[i] += t * x[i];
+  }
+  const tot = ax.reduce((a, v) => a + v, 0);
+  const mix = ax.map((v) => (v / tot >= 0.05 ? v : 0));
+  let roll = rand() * mix.reduce((a, v) => a + v, 0);
+  for (let i = 0; i < K; i++) {
+    roll -= mix[i];
+    if (roll <= 0 && mix[i] > 0) return mine[i];
+  }
+  return mine[0];
 }
 
 /** How much the AI wants a card on top of its draw pile, for Recalibrate. */
