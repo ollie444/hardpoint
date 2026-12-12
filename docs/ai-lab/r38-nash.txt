@@ -1,0 +1,21 @@
+pro vs rebootNever (2 pilots): 300 games in 64s
+  pro 49.0% [43-55]  wins 137-143, 20 draws: no clear difference
+  by build (pro's share): engine 49
+  by personality: cautious 49% of 300
+  rounds 6.50; place 1.51 vs 1.49; culled 0.11 vs 0.10; shoved off 0.18 vs 0.19; dealt 2.45 vs 2.51; instants 5.18 vs 4.87
+pro vs nash8 (2 pilots): 300 games in 83s
+  pro 49.5% [44-55]  wins 137-140, 23 draws: no clear difference
+  by build (pro's share): ram 78 clockwork 63 snare 58 wrecker 58 standard 55 longwatch 53 fortress 53 hitrun 53 gunline 45 engine 43 redliner 43 puppeteer 43 gatehouse 40 skylark 38 bonfire 25
+  by personality: cautious 51% of 100  brawler 51% of 80  edgehunter 50% of 40  sniper 47% of 80
+  rounds 6.50; place 1.51 vs 1.49; culled 0.14 vs 0.17; shoved off 0.11 vs 0.11; dealt 2.27 vs 2.28; instants 0.50 vs 0.50
+pro vs nash4 (2 pilots): 300 games in 82s
+  pro 51.3% [46-57]  wins 140-132, 28 draws: no clear difference
+  by build (pro's share): redliner 63 standard 58 engine 58 fortress 58 puppeteer 55 gatehouse 55 snare 53 longwatch 53 ram 50 wrecker 50 hitrun 50 clockwork 48 gunline 45 skylark 45 bonfire 33
+  by personality: cautious 55% of 100  brawler 49% of 80  edgehunter 54% of 40  sniper 48% of 80
+  rounds 6.29; place 1.48 vs 1.52; culled 0.15 vs 0.19; shoved off 0.07 vs 0.12; dealt 2.33 vs 2.34; instants 0.51 vs 0.48
+pro vs nash16 (2 pilots): 300 games in 87s
+  pro 53.2% [48-59]  wins 149-130, 21 draws: no clear difference
+  by build (pro's share): ram 73 standard 68 gunline 68 skylark 68 gatehouse 58 snare 55 bonfire 53 redliner 50 longwatch 50 hitrun 50 fortress 45 engine 43 clockwork 40 puppeteer 40 wrecker 40
+  by personality: cautious 51% of 100  brawler 54% of 80  edgehunter 48% of 40  sniper 59% of 80
+  rounds 6.44; place 1.48 vs 1.52; culled 0.14 vs 0.19; shoved off 0.11 vs 0.14; dealt 2.17 vs 2.23; instants 0.51 vs 0.52
+ALLDONE

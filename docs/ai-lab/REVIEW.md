@@ -551,6 +551,25 @@ No clear difference: about 0.3 Reboots a game, and pooled the ace wins 47.5% of 
 rebooting. It leans slightly towards never rebooting (it spends one of the round's two slots), but not clearly.
 Left as shipped.
 
+## Round 38: the round as a simultaneous game (seed 46, 300 games each, no early stop)
+
+Orders are secret and simultaneous, so in theory the right play is a mixed strategy, not the best reply to one
+guess. `nash: n` (lab only, duels): the ace takes its n best plans (as it scores them now) and, in each dealt
+world, the rival's likely answers (its greedy picks, bracing, and its 3 best replies to each of the ace's top 2
+plans). It scores every pairing for both sides (the rival with base weights), then runs 300 rounds of regret
+matching to find a mix of its n plans that the rival's answers can't exploit, and draws its plan from that mix.
+About 10 ms more a turn.
+
+| Variant | Plans mixed | pro's share |
+| --- | --- | --- |
+| nash4 | 4 | 51.3% (140-132) |
+| nash8 | 8 | 49.5% (137-140) |
+| nash16 | 16 | 53.2% (149-130) |
+
+Level at 4 and 8, slightly worse at 16 (it mixes in weaker plans). The ace's near-greedy pick against a mixed
+rival model already does as well as a principled mix. Against these rivals, how it chooses among its plans is no
+longer the limit; how it scores a position is. Left in the lab (`nash`, `nashReply`, `nashIters`).
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
