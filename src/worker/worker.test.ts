@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import worker, { SavesObject, type Env } from "./index";
 import { newCareer, serialize } from "../career/career";
+import { prebuilt } from "../engine";
+import { parseTemplates } from "../net/templates";
 
 const USER = "123456789012345678";
 
@@ -34,6 +36,26 @@ describe("Cloudflare saves", () => {
     expect((await put(9, raw)).status).toBe(400);
     expect((await put(2, "")).status).toBe(200);
     expect(await list()).toEqual([null, null, null]);
+  });
+});
+
+describe("saved builds", () => {
+  it("stores a player's list of legal builds and refuses junk", async () => {
+    const saves = new SavesObject(memoryState(), {} as Env);
+    const get = async () => ((await (await saves.fetch(new Request(`https://saves/?user=${USER}&builds=1`))).json()) as { builds: string }).builds;
+    const put = (body: string) => saves.fetch(new Request(`https://saves/?user=${USER}&builds=1`, { method: "PUT", body }));
+    expect(parseTemplates(await get())).toEqual([]);
+    const list = [{ name: "big iron", loadout: prebuilt("ram")!.loadout }];
+    expect((await put(JSON.stringify(list))).status).toBe(200);
+    expect(parseTemplates(await get())).toEqual([{ name: "BIG IRON", loadout: prebuilt("ram")!.loadout }]);
+    expect((await put("{\"not\":\"a list\"}")).status).toBe(400);
+    expect((await put("x".repeat(60_000))).status).toBe(400);
+    // an illegal build is dropped when read back, never trusted
+    const bad = [{ name: "cheat", loadout: { ...prebuilt("ram")!.loadout, deck: ["swipe"] } }];
+    expect(parseTemplates(JSON.stringify(bad))).toEqual([]);
+    // the career slots are untouched
+    const slots = ((await (await saves.fetch(new Request(`https://saves/?user=${USER}`))).json()) as { slots: unknown[] }).slots;
+    expect(slots).toEqual([null, null, null]);
   });
 });
 

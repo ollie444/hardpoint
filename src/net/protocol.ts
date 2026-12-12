@@ -38,6 +38,8 @@ export interface Settings {
   energyCap: number;
   /** Open Garage: the highest part and frame tier (0: the stock Journeyman and no parts). */
   tierCap?: number;
+  /** The most a build may cost, in career credits (frame, parts, their Mk IIs), prebuilts included. 0 or unset: no cap. */
+  costCap?: number;
   /** Online rooms: shown in the public room list (true) or joined by code only. */
   listed?: boolean;
 }
@@ -70,8 +72,8 @@ export type ClientMsg =
   | { type: "planning"; move: PlanningMove }
   /** What to fly: "basic", a prebuilt id, or "frame:<id>" for a frame in stock trim. The host can set a bot's with `id`. */
   | { type: "build"; build: string; id?: string }
-  /** Open Garage: the mech you bring. */
-  | { type: "loadout"; loadout: Loadout; name?: string }
+  /** Open Garage: the mech you bring (a custom build or a career mech). The host can give a bot one with `id`. */
+  | { type: "loadout"; loadout: Loadout; name?: string; id?: string }
   | { type: "unlock" }
   | { type: "animDone"; seq: number }
   | { type: "rematch" }
@@ -88,6 +90,7 @@ export interface RoomSummary {
   mode: GameMode;
   venue: string;
   garage: "standard" | "open";
+  costCap?: number;
   listed: boolean;
 }
 

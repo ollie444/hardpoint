@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SAVE_SLOTS } from "../career/career";
 import { SNOWFLAKE, saveProblem } from "./discord";
+import { templatesProblem } from "../net/templates";
 
 export { DiscordAuth, bearer, MAX_SAVE_BYTES } from "./discord";
 
@@ -23,6 +24,25 @@ export class SaveStore {
     const out: (string | null)[] = [];
     for (let s = 1; s <= SAVE_SLOTS; s++) out.push(await readFile(this.file(user, s), "utf8").catch(() => null));
     return out;
+  }
+
+  /** A player's saved builds for lobbies, as stored (a JSON list). */
+  async builds(user: string): Promise<string> {
+    if (!SNOWFLAKE.test(user)) throw new Error("bad user id");
+    return await readFile(join(this.dir, "careers", user, "builds.json"), "utf8").catch(() => "[]");
+  }
+
+  /** Stores a player's saved builds. Returns why they were refused, or null. */
+  async putBuilds(user: string, body: string): Promise<string | null> {
+    if (!SNOWFLAKE.test(user)) return "bad user id";
+    const why = templatesProblem(body);
+    if (why) return why;
+    await mkdir(join(this.dir, "careers", user), { recursive: true });
+    const file = join(this.dir, "careers", user, "builds.json");
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    await writeFile(tmp, body, "utf8");
+    await rename(tmp, file);
+    return null;
   }
 
   /** Stores a save (an empty body clears the slot). Returns why it was refused, or null. */

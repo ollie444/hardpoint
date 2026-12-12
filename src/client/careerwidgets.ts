@@ -9,6 +9,23 @@ import { drawText, measure, wrap } from "./gfx/font";
 import { drawLogo, gem, iconOf, typeOf, TYPE_COLORS, cardFace, CW, CH } from "./cardart";
 
 export const ENERGY = "#33c4ff";
+
+/** Text cut to fit a width, with ".." when it doesn't. */
+export const clip = (text: string, w: number, font: "mini" | "big" = "mini"): string => {
+  if (measure(text, font) <= w) return text;
+  let t = text;
+  while (t.length && measure(`${t}..`, font) > w) t = t.slice(0, -1);
+  return `${t.trimEnd()}..`;
+};
+
+/** A maker's colour for text: its main colour, or its accent when the main one is too dark to read. */
+export const makerColor = (m: string): string => {
+  if (!(m in MAKERS)) return C.dim;
+  const [main, accent] = MAKERS[m as Exclude<MakerId, "basic">].colors;
+  const n = parseInt(main.slice(1), 16);
+  const lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return lum < 0.3 ? accent : main;
+};
 /** Tier I-III: plain steel, silver-blue, gold. */
 export const TIER_COLOR = ["#8b93a1", "#c9c3e0", "#9fd8ff", "#ffd23d"];
 export const ROLE_COLOR: Record<Role, { frame: string; light: string }> = {

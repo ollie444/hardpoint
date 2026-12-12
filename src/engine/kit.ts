@@ -10,7 +10,10 @@ import {
   MODULES,
   fits,
   frameEnergy,
+  frameMkPrice,
   frameStructure,
+  modulePrice,
+  upgradePrice,
   moduleCards,
   moduleEnergy,
   PREBUILTS,
@@ -199,9 +202,26 @@ export const loadoutEnergy = (l: Loadout): number => l.slots.reduce<number>((n, 
 
 export const ENERGY_CAPS = [4, 5, 6, 7, 8, 9];
 
-/** Open Garage: problems with a mech brought to a lobby with these caps. */
-export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity, tierCap = 3): string[] {
+/** What a build costs in the career's credits: the frame and its Mk II, each part and its Mk II. Cards are free. */
+export function buildCost(l: Loadout): number {
+  const f = FRAMES[l.frame];
+  if (!f) return 0;
+  let n = f.price + (l.mk >= 2 ? frameMkPrice(f) : 0);
+  for (const e of l.slots) {
+    const m = e && MODULES[e.module];
+    if (m) n += modulePrice(m) + (e.mk >= 2 ? upgradePrice(m) : 0);
+  }
+  return n;
+}
+
+/** The host's cost caps for a lobby (0: no cap). */
+export const COST_CAPS = [0, 1000, 2000, 2500, 3500, 5000, 8000];
+
+/** Open Garage: problems with a mech brought to a lobby with these caps (costCap 0: none). */
+export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity, tierCap = 3, costCap = 0): string[] {
   const out = loadoutProblems(l);
+  const cost = buildCost(l);
+  if (costCap > 0 && cost > costCap) out.push(`this build costs ${cost} cr; this lobby allows ${costCap}`);
   if (l.mk > mkCap) out.push(`this lobby allows frames up to Mk ${mkCap}`);
   const ft = FRAMES[l.frame]?.tier ?? 0;
   if (ft > tierCap) out.push(tierCap === 0 ? "this lobby is stock frames only" : `this lobby allows frames up to tier ${tierCap}`);

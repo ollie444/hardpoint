@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { Room } from "./room";
 import type { ServerMsg, RoomView } from "./protocol";
-import { STANDARD_BUILDS, standardLoadout, buildName, prebuilt, loadoutProblems, loadoutEnergy, FRAMES, type Loadout } from "../engine";
+import { STANDARD_BUILDS, standardLoadout, buildName, buildCost, prebuilt, loadoutProblems, loadoutEnergy, FRAMES, type Loadout } from "../engine";
 
 const rooms: Room[] = [];
 afterEach(() => rooms.splice(0).forEach((r) => r.dispose()));
@@ -113,6 +113,51 @@ describe("open garage", () => {
     expect(errors("c1").at(-1)).toMatch(/tier 1/);
     room.receive("c0", { type: "settings", settings: { tierCap: 0 } });
     expect(seat("p1").build).not.toBe("garage");
+  });
+
+  it("prices builds: frame, parts and their Mk IIs", () => {
+    expect(buildCost(standardLoadout("standard")!)).toBe(400); // stock Journeyman + two Tier 1 parts
+    expect(buildCost(standardLoadout("frame:swiftlet")!)).toBe(1400);
+    const l = structuredClone(prebuilt("ram")!.loadout);
+    const before = buildCost(l);
+    l.mk = 2;
+    expect(buildCost(l)).toBe(before + 700); // a 1400 frame's Mk II is half its price
+  });
+
+  it("enforces the host's cost cap on prebuilts, own builds and bots", () => {
+    const { room, seat, errors, view } = lobby(2);
+    room.receive("c0", { type: "settings", settings: { garage: "open", costCap: 2000 } });
+    expect(view().settings.costCap).toBe(2000);
+    room.receive("c1", { type: "build", build: "bonfire" }); // 3500
+    expect(seat("p1").build).not.toBe("bonfire");
+    expect(errors("c1").at(-1)).toMatch(/this lobby allows 2000/);
+    room.receive("c1", { type: "loadout", loadout: structuredClone(prebuilt("redliner")!.loadout), name: "Hot" });
+    expect(seat("p1").build).not.toBe("garage");
+    room.receive("c1", { type: "build", build: "frame:swiftlet" });
+    expect(seat("p1").build).toBe("frame:swiftlet");
+    // bots only get builds within the cap
+    room.receive("c0", { type: "addBot" });
+    room.receive("c0", { type: "addBot" });
+    for (const s of view().seats.filter((x) => x.kind === "ai")) expect(buildCost(standardLoadout(s.build) ?? standardLoadout("standard")!)).toBeLessThanOrEqual(2000);
+    // a lower cap sends builds over it back to a fair pick; caps outside the list are ignored
+    room.receive("c0", { type: "settings", settings: { costCap: 1000 } });
+    expect(seat("p1").build).toBe("standard");
+    room.receive("c0", { type: "settings", settings: { costCap: 1234 } });
+    expect(view().settings.costCap).toBe(1000);
+  });
+
+  it("lets the host put a saved build on a bot, not on another player", () => {
+    const { room, seat, view } = lobby(2);
+    room.receive("c0", { type: "settings", settings: { garage: "open" } });
+    room.receive("c0", { type: "addBot" });
+    const bot = view().seats.find((s) => s.kind === "ai")!;
+    room.receive("c0", { type: "loadout", loadout: structuredClone(prebuilt("ram")!.loadout), name: "Bot Ram", id: bot.id });
+    expect(seat(bot.id).build).toBe("garage");
+    expect(seat(bot.id).mechName).toBe("BOT RAM");
+    room.receive("c0", { type: "loadout", loadout: structuredClone(prebuilt("ram")!.loadout), name: "Mine", id: "p1" });
+    expect(seat("p1").build).not.toBe("garage");
+    room.receive("c1", { type: "loadout", loadout: structuredClone(prebuilt("ram")!.loadout), name: "Hijack", id: bot.id });
+    expect(seat(bot.id).mechName).toBe("BOT RAM");
   });
 
   it("enforces the energy cap", () => {

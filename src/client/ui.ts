@@ -89,6 +89,8 @@ export class UI {
   hot = false;
   /** While set, nothing reacts to the pointer: an overlay drawn afterwards owns it. */
   muted = false;
+  /** Set by consume(): this frame's click has been used (say, to open an overlay drawn later this frame). */
+  private spent = false;
 
   constructor(private view: View) {}
 
@@ -99,6 +101,12 @@ export class UI {
       this.startY = p.y;
     }
     this.hot = false;
+    this.spent = false;
+  }
+
+  /** Use up this frame's click, so nothing drawn after this reacts to it: call it when a click opens an overlay. */
+  consume(): void {
+    this.spent = true;
   }
 
   get ctx(): CanvasRenderingContext2D {
@@ -108,7 +116,7 @@ export class UI {
   /** True when the pointer was pressed and released inside r this frame. */
   clicked(r: Rect): boolean {
     const p = this.view.pointer;
-    return !this.muted && p.released && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
+    return !this.muted && !this.spent && p.released && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
   }
 
   hover(r: Rect): boolean {

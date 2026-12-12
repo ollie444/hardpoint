@@ -8,6 +8,7 @@ import { Room } from "../net/room";
 import type { ClientMsg } from "../net/protocol";
 import { SAVE_SLOTS } from "../career/career";
 import { DiscordAuth, bearer, exchangeCode, saveProblem, MAX_SAVE_BYTES } from "../server/discord";
+import { MAX_TEMPLATE_BYTES, templatesProblem } from "../net/templates";
 
 // ------------------------------------------------------------------ the few Workers types used here
 
@@ -76,6 +77,7 @@ export default {
         return token ? json({ access_token: token }) : json({ error: "token exchange failed" }, 502);
       }
       if (path === "/api/career" || path.startsWith("/api/career/")) return await career(req, env, path, clientId);
+      if (path === "/api/builds") return await builds(req, env, clientId);
       if (path.startsWith("/api/")) return json({ error: "not found" }, 404);
       if (path === "/ws") {
         if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected a websocket" }, 426);
@@ -114,6 +116,23 @@ async function career(req: Request, env: Env, path: string, clientId: string): P
   if (Number(req.headers.get("content-length") ?? 0) > MAX_SAVE_BYTES) return json({ error: "save too large" }, 413);
   const body = await req.text();
   return stub.fetch(`https://saves/?user=${user}&slot=${slot}`, { method: "PUT", body });
+}
+
+/** A Discord player's saved builds for lobbies: GET the list, PUT a new one (JSON). */
+async function builds(req: Request, env: Env, clientId: string): Promise<Response> {
+  if (!clientId) return json({ error: "Discord is not configured on this server" }, 503);
+  if (req.method !== "GET" && req.method !== "PUT") return json({ error: "not found" }, 404);
+  let user: string | null;
+  try {
+    user = await authFor(clientId).userId(bearer(req.headers.get("authorization")));
+  } catch {
+    return json({ error: "Discord can't be reached" }, 503);
+  }
+  if (!user) return json({ error: "sign in through Discord" }, 401);
+  const stub = env.SAVES.get(env.SAVES.idFromName(user));
+  if (req.method === "GET") return stub.fetch(`https://saves/?user=${user}&builds=1`);
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_TEMPLATE_BYTES) return json({ error: "too many builds" }, 413);
+  return stub.fetch(`https://saves/?user=${user}&builds=1`, { method: "PUT", body: await req.text() });
 }
 
 /** One match room: everyone in the same Activity instance connects to the same one. */
@@ -179,6 +198,18 @@ export class SavesObject {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const user = url.searchParams.get("user") ?? "";
+    // saved builds sit beside the career slots, under one key
+    if (url.searchParams.get("builds")) {
+      if (req.method === "GET") {
+        const got = await this.state.storage.get<string>(["builds"]);
+        return json({ builds: got.get("builds") ?? "[]" });
+      }
+      const body = await req.text();
+      const why = templatesProblem(body);
+      if (why) return json({ error: why }, 400);
+      await this.state.storage.put("builds", body);
+      return json({ ok: true });
+    }
     const keys = Array.from({ length: SAVE_SLOTS }, (_, i) => `slot${i + 1}`);
     if (req.method === "GET") {
       const got = await this.state.storage.get<string>(keys);

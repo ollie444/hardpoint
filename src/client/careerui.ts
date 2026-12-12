@@ -110,7 +110,7 @@ import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem } from "./cardart";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
-import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
 import { sfx } from "./audio";
 
 export interface CareerHost {
@@ -148,22 +148,7 @@ const kindLabel = (f: { kind: string; scrap?: boolean; below?: boolean; league?:
 const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
-/** Text cut to fit a width, with ".." when it doesn't. */
-const clip = (text: string, w: number, font: "mini" | "big" = "mini"): string => {
-  if (measure(text, font) <= w) return text;
-  let t = text;
-  while (t.length && measure(`${t}..`, font) > w) t = t.slice(0, -1);
-  return `${t.trimEnd()}..`;
-};
 const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
-/** A maker's colour for text: its main colour, or its accent when the main one is too dark to read. */
-const makerColor = (m: string): string => {
-  if (!(m in MAKERS)) return C.dim;
-  const [main, accent] = MAKERS[m as Exclude<MakerId, "basic">].colors;
-  const n = parseInt(main.slice(1), 16);
-  const lum = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
-  return lum < 0.3 ? accent : main;
-};
 
 export class CareerUI {
   page: Page = "slots";

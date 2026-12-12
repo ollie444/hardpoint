@@ -11,6 +11,9 @@ import {
   prebuilt,
   cleanLoadout,
   garageProblems,
+  buildCost,
+  buildName,
+  COST_CAPS,
   ENERGY_CAPS,
   STANDARD_BUILDS,
   standardLoadout,
@@ -66,7 +69,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: 6, tierCap: 3 };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0 };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -109,6 +112,7 @@ export class Room {
       mode: this.settings.mode,
       venue: this.settings.venue,
       garage: this.settings.garage,
+      costCap: this.settings.costCap ?? 0,
       listed: !!this.settings.listed,
     };
   }
@@ -157,21 +161,28 @@ export class Room {
             this.settings.garage = s.garage;
             // switching lobby type: everyone goes back to a fair pick
             for (const seat of this.seats)
-              if (s.garage === "standard" && seat.build === "garage") (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
+              if (s.garage === "standard" && seat.build === "garage") this.refit(seat);
           }
           if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(2, Math.round(s.mkCap)));
           if (typeof s.tierCap === "number") this.settings.tierCap = Math.max(0, Math.min(3, Math.round(s.tierCap)));
           if (typeof s.energyCap === "number") this.settings.energyCap = Math.max(ENERGY_CAPS[0], Math.min(ENERGY_CAPS.at(-1)!, Math.round(s.energyCap)));
+          if (typeof s.costCap === "number" && COST_CAPS.includes(s.costCap)) this.settings.costCap = s.costCap;
           // a lower cap sends mechs over it back to a fair pick
-          for (const seat of this.seats)
-            if (seat.build === "garage" && seat.loadout && garageProblems(seat.loadout, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap).length)
-              (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
+          for (const seat of this.seats) {
+            const l = this.loadoutOf(seat);
+            if (seat.build === "garage" && l && garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap).length) this.refit(seat);
+            else if (!this.affordable(l)) this.refit(seat);
+          }
         }
         break;
       case "build": {
         if (this.phase !== "lobby" || typeof msg.build !== "string") break;
         const target = msg.id && isHost ? this.seats.find((x) => x.id === msg.id && x.kind === "ai") : me;
         if (target && STANDARD_BUILDS.includes(msg.build)) {
+          if (!this.affordable(standardLoadout(msg.build))) {
+            c.conn.send({ type: "error", message: `${buildName(msg.build)} costs ${buildCost(standardLoadout(msg.build)!)} cr; this lobby allows ${this.settings.costCap}` });
+            break;
+          }
           target.build = msg.build;
           delete target.loadout;
           delete target.mechName;
@@ -180,13 +191,20 @@ export class Room {
         break;
       }
       case "loadout": {
-        if (!me || this.phase !== "lobby" || this.settings.garage !== "open") break;
+        if (!me || this.phase !== "lobby") break;
+        if (this.settings.garage !== "open") {
+          c.conn.send({ type: "error", message: "the host allows prebuilts only" });
+          break;
+        }
+        // your own mech, or (the host) a bot's
+        const target = msg.id && isHost ? this.seats.find((x) => x.id === msg.id && x.kind === "ai") : msg.id ? undefined : me;
+        if (!target) break;
         const l = cleanLoadout(msg.loadout);
-        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap) : ["that isn't a mech"];
+        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap, this.settings.costCap ?? 0) : ["that isn't a mech"];
         if (l && !problems.length) {
-          me.build = "garage";
-          me.loadout = l;
-          me.mechName = typeof msg.name === "string" ? cleanName(msg.name, "") || undefined : undefined;
+          target.build = "garage";
+          target.loadout = l;
+          target.mechName = typeof msg.name === "string" ? cleanName(msg.name, "") || undefined : undefined;
         } else c.conn.send({ type: "error", message: problems[0] });
         break;
       }
@@ -275,11 +293,13 @@ export class Room {
     if (this.seats.length >= MAX_PILOTS) return;
     const seed = hashString(`${this.id}:${this.botCount++}`);
     const id = `ai-${seed.toString(36)}`;
-    // bots fly a prebuilt, each a different one where possible
+    // bots fly a prebuilt within the cost cap, each a different one where possible
     const taken = new Set(this.seats.map((s) => s.build));
-    const free = PREBUILTS.filter((p) => !taken.has(p.id));
-    const pb = (free.length ? free : PREBUILTS)[seed % (free.length || PREBUILTS.length)];
-    this.personas.set(id, pb.personality ?? PERSONALITIES[seed % PERSONALITIES.length]);
+    const fair = PREBUILTS.filter((p) => this.affordable(p.loadout));
+    const free = fair.filter((p) => !taken.has(p.id));
+    const pool = free.length ? free : fair;
+    const pb = pool.length ? pool[seed % pool.length] : undefined;
+    this.personas.set(id, pb?.personality ?? PERSONALITIES[seed % PERSONALITIES.length]);
     this.seats.push({
       id,
       name: aiCallsign(seed, this.seats.map((s) => s.name)),
@@ -287,8 +307,21 @@ export class Room {
       kind: "ai",
       connected: true,
       autopilot: false,
-      build: pb.id,
+      build: pb?.id ?? "basic",
     });
+  }
+
+  /** Within the host's cost cap (or no cap)? */
+  private affordable(l: Loadout | undefined): boolean {
+    const cap = this.settings.costCap ?? 0;
+    return !l || cap <= 0 || buildCost(l) <= cap;
+  }
+
+  /** Back to a fair pick within the caps: Standard Issue, or the stock Journeyman if even that's over. */
+  private refit(seat: Seat): void {
+    seat.build = this.affordable(standardLoadout("standard")) ? "standard" : "basic";
+    delete seat.loadout;
+    delete seat.mechName;
   }
 
   /** Set a room up in advance (career fights). Seats are filled as soon as the player says hello. */

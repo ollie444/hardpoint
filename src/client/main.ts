@@ -28,15 +28,14 @@ import {
   aimOf,
   type PlanningMove,
   PREBUILTS,
-  prebuilt,
   VENUES,
   VENUE_ORDER,
   kitOf,
   FRAMES,
-  STANDARD_BUILDS,
-  ENERGY_CAPS,
   standardLoadout,
   buildName,
+  buildCost,
+  COST_CAPS,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -53,6 +52,9 @@ import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERV
 import { PeerHostConnection, PeerGuestConnection, lobby, cleanCode, ROOM_CAPACITY } from "./p2p";
 import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
 import { RemoteCareerStore } from "./careerstore";
+import { LocalBuildStore, RemoteBuildStore, type BuildStore } from "./buildstore";
+import { Hangar } from "./hangar";
+import { clip } from "./careerwidgets";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic } from "./cinematic";
@@ -121,9 +123,10 @@ class App {
   career: CareerUI;
   /** The room on screen is a career fight. */
   careerFight = false;
-  /** Lobby: the seat whose build list is open. */
-  picker: string | null = null;
-  private pickerFresh = false;
+  /** Lobby: the hangar, where a seat picks or designs what it flies. */
+  hangar: Hangar;
+  /** Your saved builds: this browser's outside Discord, your account's inside it. */
+  builds: BuildStore = new LocalBuildStore();
   /** A line from the server (a refused mech, a refused order). */
   notice = { text: "", at: -10 };
   /** Signed in through Discord: who, and which activity room to go back to. */
@@ -157,6 +160,21 @@ class App {
       exit: () => (this.discordMe ? this.joinDiscordRoom() : (this.screen = "title")),
     });
     const app = this;
+    this.hangar = new Hangar({
+      view: this.view,
+      ui: this.ui,
+      time: () => this.scene.time,
+      room: () => this.room,
+      you: () => this.you,
+      send: (msg) => this.conn?.send(msg),
+      builds: () => this.builds,
+      careerMechs: () => {
+        const s = this.room?.settings;
+        return s ? this.career.garageMechs(s.mkCap, s.energyCap, s.tierCap ?? 3) : [];
+      },
+      editText: (r, initial, max, done) => this.editText(r, initial, max, done),
+      typing: () => !!this.input,
+    });
     this.view.onResize = () => this.onResize();
     this.onResize();
     window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
@@ -207,6 +225,8 @@ class App {
       this.name = me.name;
       // careers follow the Discord account: they live on the game server
       this.career.store = new RemoteCareerStore("/.proxy/api", me.token);
+      // and so do their saved builds
+      this.builds = new RemoteBuildStore("/.proxy/api", me.token);
       this.joinDiscordRoom();
     } catch (err) {
       this.screen = "error";
@@ -227,7 +247,7 @@ class App {
     this.conn = null;
     this.room = null;
     this.player = null;
-    this.picker = null;
+    this.hangar.close();
     this.showHelp = false;
     this.career.open();
     this.screen = "career";
@@ -254,7 +274,7 @@ class App {
       this.conn = null;
       this.room = null;
       this.player = null;
-      this.picker = null;
+      this.hangar.close();
       this.inspect = null;
       this.error = why;
       this.screen = "error";
@@ -1412,9 +1432,9 @@ class App {
     let y = 26 + 7 * scale + 20;
     const isHost = r.hostId === this.you;
     const solo = r.roomId === "solo";
-    // an open build list owns the pointer
-    if (this.picker && !r.seats.some((s) => s.id === this.picker)) this.picker = null;
-    this.ui.muted = !!this.picker;
+    // an open hangar owns the pointer
+    if (this.hangar.seat && !r.seats.some((s) => s.id === this.hangar.seat)) this.hangar.close();
+    this.ui.muted = this.hangar.isOpen;
     if (!solo && !this.discord) {
       const link = `${pageUrl()}?room=${r.roomId}`;
       drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
@@ -1455,11 +1475,34 @@ class App {
       // what they fly: tap to change your own (the host changes the bots')
       if (r.settings.mode === "cards") {
         const label = s.build === "garage" ? (s.mechName ?? "OWN MECH") : buildName(s.build);
-        const br = { x: rect.x + pw - 132, y: rect.y + 4, w: 86, h: 11 };
-        const can = me || (isHost && s.kind === "ai" && s.build !== "garage");
-        drawText(ctx, can ? `${label} >` : label, br.x, br.y + 2, can && this.ui.hover(br) ? "#ffffff" : s.build === "garage" ? "#5bff8a" : C.gold, { font: "mini" });
-        if (can && this.ui.hover(br)) this.ui.hot = true;
-        if (can && this.ui.clicked(br)) (this.picker = s.id), (this.pickerFresh = true);
+        const br = { x: rect.x + pw - 140, y: rect.y + 3, w: 100, h: 13 };
+        const can = me || (isHost && s.kind === "ai");
+        const hot = can && this.ui.hover(br);
+        if (can) {
+          // a chip: what they fly and what it costs; tap it to open the hangar
+          ctx.fillStyle = hot ? "#2a2450" : "#151229";
+          ctx.fillRect(br.x, br.y, br.w, br.h);
+          ctx.fillStyle = hot ? C.gold : C.edge;
+          ctx.fillRect(br.x, br.y + br.h - 1, br.w, 1);
+        }
+        const l = s.build === "garage" ? s.loadout : standardLoadout(s.build);
+        const cost = l ? buildCost(l) : 0;
+        const cap = r.settings.costCap ?? 0;
+        const cl = cost ? `${cost.toLocaleString("en-US")}` : "";
+        const cw = cl ? measure(cl, "mini") + 4 : 0;
+        drawText(ctx, clip(label, br.w - cw - (can ? 14 : 4)), br.x + 3, br.y + 4, hot ? "#ffffff" : s.build === "garage" ? "#5bff8a" : C.gold, { font: "mini" });
+        if (cl) drawText(ctx, cl, br.x + br.w - (can ? 10 : 3), br.y + 4, cap && cost > cap ? C.hazard : C.dim, { font: "mini", align: "right" });
+        if (can) drawText(ctx, ">", br.x + br.w - 6, br.y + 4, hot ? C.gold : C.faint, { font: "mini" });
+        if (hot) {
+          this.ui.hot = true;
+          drawText(ctx, me ? "OPEN THE HANGAR: INSPECT BUILDS OR MAKE YOUR OWN" : `PICK WHAT ${s.name} FLIES`, W / 2, rect.y + rowH + 1, C.text, { font: "mini", align: "center" });
+        }
+        if (can && this.ui.clicked(br)) {
+          this.hangar.open(s.id);
+          sfx.select();
+          // the click that opened the hangar mustn't also pick whatever lies under it
+          this.ui.consume();
+        }
       }
       const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
       drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
@@ -1505,18 +1548,16 @@ class App {
         this.conn?.send({ type: "settings", settings: { venue: venues[(venues.indexOf(r.settings.venue) + 1) % venues.length] } });
       if (r.settings.mode === "cards") {
         const open = r.settings.garage === "open";
-        if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, open ? "OPEN GARAGE" : "STANDARD", { font: "mini", color: open ? "#5bff8a" : undefined }))
+        const gb = { x: px + 2 * (quarter + 4), y, w: quarter, h: 18 };
+        if (this.ui.button(gb, open ? "OPEN HANGAR" : "PREBUILTS", { font: "mini", color: open ? "#5bff8a" : undefined }))
           this.conn?.send({ type: "settings", settings: { garage: open ? "standard" : "open" } });
-        // the caps: highest frame Mk, most module energy
-        const half = Math.floor((quarter - 2) / 2), cx = px + 3 * (quarter + 4);
-        // one button steps through stock, Tier 1 Mk I, Tier 2 Mk II and anything
-        const tierCap = r.settings.tierCap ?? 3;
-        if (open && this.ui.button({ x: cx, y, w: half, h: 18 }, tierCap === 0 ? "STOCK" : tierCap === 3 ? "ANY" : `TIER ${tierCap}`, { font: "mini" })) {
-          const next = (tierCap + 1) % 4;
-          this.conn?.send({ type: "settings", settings: { tierCap: next, mkCap: next <= 1 ? 1 : 2 } });
-        }
-        if (open && this.ui.button({ x: cx + half + 2, y, w: quarter - half - 2, h: 18 }, `${r.settings.energyCap} EN`, { font: "mini" }))
-          this.conn?.send({ type: "settings", settings: { energyCap: ENERGY_CAPS[(ENERGY_CAPS.indexOf(r.settings.energyCap) + 1) % ENERGY_CAPS.length] } });
+        if (this.ui.hover(gb)) drawText(ctx, open ? "PILOTS MAY FLY THEIR OWN BUILDS. TAP FOR PREBUILTS ONLY." : "PREBUILTS AND STOCK FRAMES ONLY. TAP TO ALLOW OWN BUILDS.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+        // the cost cap: what a build may cost, frame and parts at shop prices
+        const cap = r.settings.costCap ?? 0;
+        const cb = { x: px + 3 * (quarter + 4), y, w: quarter, h: 18 };
+        if (this.ui.button(cb, cap ? `CAP ${cap.toLocaleString("en-US")}` : "NO COST CAP", { font: "mini", color: C.gold, selected: cap > 0 }))
+          this.conn?.send({ type: "settings", settings: { costCap: COST_CAPS[(COST_CAPS.indexOf(cap) + 1) % COST_CAPS.length] } });
+        if (this.ui.hover(cb)) drawText(ctx, "THE MOST A BUILD MAY COST: FRAME AND PARTS AT SHOP PRICES. TAP TO CHANGE.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
       }
       y += 24;
       if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
@@ -1524,7 +1565,8 @@ class App {
     } else {
       drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
-      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (${(r.settings.tierCap ?? 3) === 0 ? "STOCK ONLY" : `UP TO TIER ${r.settings.tierCap ?? 3}`}, MK ${r.settings.mkCap}, ${r.settings.energyCap} ENERGY)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      const cap = r.settings.costCap ?? 0;
+      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? "OPEN HANGAR" : "PREBUILTS ONLY"}   ${cap ? `BUILDS UP TO ${cap.toLocaleString("en-US")} CR` : "NO COST CAP"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
       y += 30;
       drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
@@ -1536,72 +1578,8 @@ class App {
     if (this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "CAREER", { font: "mini", color: C.gold })) this.openCareer();
     if (this.ui.button({ x: px + pw - 80, y, w: 80, h: 14 }, "HOW TO PLAY", { font: "mini", quiet: true })) this.showHelp = !this.showHelp;
     this.ui.muted = false;
-    if (this.picker) this.drawPicker(r);
+    if (this.hangar.isOpen) this.hangar.draw();
     if (this.showHelp) this.drawHelp();
-  }
-
-  /** The build list for a lobby seat: your career mechs in an Open Garage, the prebuilts, then each frame in stock trim. */
-  drawPicker(r: RoomView): void {
-    const s = r.seats.find((x) => x.id === this.picker);
-    if (!s) return;
-    const { W, H } = this.view.layout, ctx = this.view.ctx;
-    const me = s.id === this.you;
-    const garage = me && r.settings.garage === "open";
-    const mechs = garage ? this.career.garageMechs(r.settings.mkCap, r.settings.energyCap, r.settings.tierCap ?? 3) : [];
-    const pre = STANDARD_BUILDS.filter((b) => !b.startsWith("frame:"));
-    const frames = STANDARD_BUILDS.filter((b) => b.startsWith("frame:"));
-    const pw = Math.min(330, W - 12), colW = Math.floor((pw - 16) / 2), rowH = 14;
-    const rowsOf = (n: number) => Math.ceil(n / 2) * rowH;
-    const ph = 27 + (garage ? 12 + Math.max(rowH, rowsOf(mechs.length)) + 4 : 0) + 12 + rowsOf(pre.length) + 4 + 12 + rowsOf(frames.length) + 26;
-    const P = { x: Math.round(W / 2 - pw / 2), y: Math.max(20, Math.round(H / 2 - ph / 2)), w: pw, h: ph };
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(0, 0, W, H);
-    ctx.globalAlpha = 1;
-    this.ui.panel(P, C.gold, "#100e1e");
-    drawText(ctx, me ? "WHAT DO YOU FLY?" : `${s.name} FLIES...`, P.x + 8, P.y + 7, C.gold);
-    let y = P.y + 20;
-    let hint = "";
-    const grid = (title: string, items: { label: string; on: boolean; tip: string; pick(): void }[]) => {
-      drawText(ctx, title, P.x + 8, y, C.dim, { font: "mini" });
-      y += 9;
-      items.forEach((it, i) => {
-        const b = { x: P.x + 8 + (i % 2) * (colW + 2), y: y + Math.floor(i / 2) * rowH, w: colW - 2, h: rowH - 3 };
-        if (this.ui.button(b, it.label, { font: "mini", selected: it.on, color: title.startsWith("YOUR") ? "#5bff8a" : C.gold })) {
-          it.pick();
-          this.picker = null;
-        }
-        if (this.ui.hover(b)) hint = it.tip;
-      });
-      y += rowsOf(items.length) + 4;
-    };
-    if (garage) {
-      if (mechs.length)
-        grid(
-          "YOUR CAREER MECHS",
-          mechs.map((m) => ({
-            label: m.name,
-            on: s.build === "garage" && s.mechName === m.name,
-            tip: `${m.pilot}'S ${FRAMES[m.loadout.frame]?.name.toUpperCase() ?? "MECH"} MK ${m.loadout.mk}`,
-            pick: () => this.conn?.send({ type: "loadout", loadout: m.loadout, name: m.name }),
-          })),
-        );
-      else {
-        drawText(ctx, "YOUR CAREER MECHS", P.x + 8, y, C.dim, { font: "mini" });
-        drawText(ctx, `NONE WITHIN MK ${r.settings.mkCap} AND ${r.settings.energyCap} ENERGY: BUILD ONE IN CAREER MODE`, P.x + 8, y + 10, C.faint, { font: "mini" });
-        y += 9 + rowH + 4;
-      }
-    }
-    const pick = (b: string) => () => this.conn?.send({ type: "build", build: b, id: me ? undefined : s.id });
-    grid("PREBUILTS", pre.map((b) => ({ label: buildName(b), on: s.build === b, tip: prebuilt(b)?.blurb?.toUpperCase() ?? "THE LEAGUE'S STOCK JOURNEYMAN AND BASIC DECK.", pick: pick(b) })));
-    grid("STOCK FRAMES", frames.map((b) => ({ label: buildName(b).replace(" (STOCK)", ""), on: s.build === b, tip: `${FRAMES[b.slice(6)]?.traitName}: ${FRAMES[b.slice(6)]?.traitText.toUpperCase()} NO MODULES.`, pick: pick(b) })));
-    wrap(hint, P.w - 70, "mini").slice(0, 2).forEach((l, i) => drawText(ctx, l, P.x + 8, P.y + P.h - 22 + i * 7, C.text, { font: "mini" }));
-    const close = { x: P.x + P.w - 50, y: P.y + P.h - 16, w: 44, h: 12 };
-    if (this.ui.button(close, "CLOSE", { font: "mini", quiet: true })) this.picker = null;
-    // a tap outside closes it
-    const p = this.view.pointer;
-    if (p.released && !inRect(P, p.x, p.y) && !this.pickerFresh) this.picker = null;
-    this.pickerFresh = false;
   }
 
   drawHelp(): void {
