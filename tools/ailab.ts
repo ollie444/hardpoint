@@ -7,7 +7,8 @@
 //        npm run ailab -- list                                    the variants
 // Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 60, and only once the 99% interval
 //        clears 50%), SEED=n, BUILDS=mirror|mixed,
-//        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes).
+//        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes),
+//        ONLY=build,build (play just these builds).
 //
 // Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
 // pilots on each side, in four different builds, and score first place.
@@ -21,6 +22,12 @@ import { choosePlan, playInstants, type Personality } from "../src/ai/ai";
 import { VARIANTS } from "./ailab/variants";
 
 const BUILDS = [...PREBUILTS, ...EXAMPLE_BUILDS];
+/** ONLY=engine,clockwork: play just these builds. */
+const ONLY = (process.env.ONLY ?? "").split(",").filter(Boolean).map((id) => {
+  const i = BUILDS.findIndex((b) => b.id === id);
+  if (i < 0) throw new Error(`no build "${id}"`);
+  return i;
+});
 
 interface Game {
   seed: number;
@@ -126,8 +133,9 @@ function gamesFor(a: string, b: string, pilots: number, pairs: number, seed0: nu
   for (let k = 0; k < pairs; k++) {
     const seed = seed0 + k;
     const venue = !process.env.VENUE || process.env.VENUE === "random" ? VENUE_ORDER[k % VENUE_ORDER.length] : process.env.VENUE;
-    const b0 = (k * 7) % BUILDS.length;
-    const builds = Array.from({ length: pilots }, (_, i) => (mirror ? b0 : (b0 + i * 3) % BUILDS.length));
+    const pool = ONLY.length ? ONLY : BUILDS.map((_, i) => i);
+    const b0 = pool[(k * 7) % pool.length];
+    const builds = Array.from({ length: pilots }, (_, i) => (mirror ? b0 : pool[(pool.indexOf(b0) + i * 3) % pool.length]));
     const sides = Array.from({ length: pilots }, (_, i) => (i % 2 === 0 ? a : b));
     const swapped = sides.map((x) => (x === a ? b : a));
     out.push({ seed, pilots, sides, builds, venue, radius }, { seed, pilots, sides: swapped, builds, venue, radius });
