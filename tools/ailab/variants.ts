@@ -1,7 +1,7 @@
 // AI variants for the lab: each is an AI setting (difficulty, weight and search overrides) that plays on top of
 // the build's own personality. Add a variant here, then pit it against "pro" with `npm run ailab -- match pro <id>`.
 
-import type { Difficulty, Profile, Weights } from "../../src/ai/ai";
+import type { Difficulty, Personality, Profile, Weights } from "../../src/ai/ai";
 
 export interface Variant {
   /** One line on what it tries. */
@@ -11,6 +11,8 @@ export interface Variant {
   profile?: Partial<Profile>;
   /** Ignore the build's personality and play with the base weights. */
   plain?: boolean;
+  /** Weights for one personality only, on top of `weights`. */
+  persona?: Partial<Record<Personality, Partial<Weights>>>;
 }
 
 /** The new cull, hand and charge terms all switched off: how the AI weighed a round before the AI pass. */
@@ -53,6 +55,10 @@ export const VARIANTS: Record<string, Variant> = {
   p2half: { note: "pro2 on half the rival samples.", difficulty: "ace", weights: HUNT, profile: { pickTop: 1, samples: 11 } },
   p2tough: { note: "pro2 valuing its own Structure more (50).", difficulty: "ace", weights: { ...HUNT, myHp: 50 }, profile: { pickTop: 1 } },
   p2pick2: { note: "pro2 picking between its top 2 at a low temperature (a little less readable).", difficulty: "ace", weights: HUNT, profile: { pickTop: 2, temp: 0.15 } },
+  // round 5: the lead helps sniper builds and not edgehunters: change one personality at a time
+  sniperFix: { note: "Pro with sniper builds closing in (proximity +4, rival damage 22).", difficulty: "ace", persona: { sniper: { proximity: 4, theirHp: 22 } } },
+  sniperHunt: { note: "Pro with sniper builds playing hunter's weights.", difficulty: "ace", persona: { sniper: HUNT } },
+  huntNotEdge: { note: "Hunter's weights for every personality but edgehunter, always its best plan.", difficulty: "ace", weights: HUNT, persona: { edgehunter: { theirHp: 16, kill: 130, proximity: 2 } }, profile: { pickTop: 1 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

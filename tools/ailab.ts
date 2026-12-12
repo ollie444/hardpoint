@@ -69,7 +69,8 @@ function play(g: Game): Result {
       const v = VARIANTS[g.sides[i]];
       instants[i] += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
       const persona: Personality | undefined = v.plain ? undefined : BUILDS[g.builds[i]].personality;
-      plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights: v.weights, profile: v.profile });
+      const weights = { ...v.weights, ...(persona ? v.persona?.[persona] : undefined) };
+      plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights, profile: v.profile });
     });
     const r = resolveRound(s, plans);
     for (const e of r.events) {
@@ -215,10 +216,24 @@ function report(t: Tally): string {
     `${t.a} vs ${t.b} (${t.pilots} pilots): ${t.games} games in ${(t.ms / 1000).toFixed(0)}s`,
     `  ${t.a} ${(p * 100).toFixed(1)}% [${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}]  wins ${t.aWins}-${t.bWins}, ${t.draws} draws: ${verdict}`,
     ...(Object.keys(t.byBuild).length
-      ? [`  by build (${t.a}'s share): ` + Object.entries(t.byBuild).sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1]).map(([b, [w, n]]) => `${b} ${Math.round((100 * w) / n)}`).join(" ")]
+      ? [
+          `  by build (${t.a}'s share): ` + Object.entries(t.byBuild).sort((x, y) => y[1][0] / y[1][1] - x[1][0] / x[1][1]).map(([b, [w, n]]) => `${b} ${Math.round((100 * w) / n)}`).join(" "),
+          `  by personality: ` + Object.entries(byPersona(t.byBuild)).map(([p, [w, n]]) => `${p} ${Math.round((100 * w) / n)}% of ${n}`).join("  "),
+        ]
       : []),
     `  rounds ${(t.rounds / g).toFixed(2)}; place ${f(t.aPlace)} vs ${f(t.bPlace)}; culled ${f(t.aCulled)} vs ${f(t.bCulled)}; shoved off ${f(t.aShoved)} vs ${f(t.bShoved)}; dealt ${f(t.aDealt)} vs ${f(t.bDealt)}; instants ${f(t.aInstants)} vs ${f(t.bInstants)}`,
   ].join("\n");
+}
+
+function byPersona(byBuild: Record<string, [number, number]>): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {};
+  for (const [b, [w, n]] of Object.entries(byBuild)) {
+    const p = BUILDS.find((x) => x.id === b)?.personality ?? "?";
+    const o = (out[p] ??= [0, 0]);
+    o[0] += w;
+    o[1] += n;
+  }
+  return out;
 }
 
 function store(t: Tally): void {
