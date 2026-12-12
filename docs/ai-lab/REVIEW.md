@@ -5,9 +5,12 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 
 ## In short
 
-- **The ace is a little stronger** (52.6% of 1,386 mirror duels against the ace from before the lab). Most of the
-  gain is the AI pass's cull terms, which cut cull deaths by about 40%; the lab's weight changes add a couple of
-  points: more weight on hurting and finishing rivals, and closing in (snipers no longer back onto the rim).
+- **The ace is clearly stronger.** The big gain came late (rounds 15-17): a lab-only ace that could see rival
+  hands won 65-35, which showed the weak spot was guessing what an unseen rival holds. The ace used to let such
+  a rival play any card left in its deck at once; now it deals each rival 4 plausible hands from what a player
+  can see and plans against those. That wins about 58% of decided duels against the previous ace.
+- Before that: the AI pass's cull terms cut cull deaths by about 40%, and the lab's weights (more on hurting
+  and finishing rivals, closing in) added a couple of points (52.6% of 1,386 duels against the pre-lab ace).
 - **Search settings barely matter** above the veteran's level: more samples, deeper rival models, risk-averse
   scoring and always taking the best plan were all within a few points. A slightly random pick is free.
 - **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
@@ -16,7 +19,7 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
   only the three stock Steps go that way more often, but neither a fourth Step in every deck (42 against 35 in
   the same 160 duels) nor a cull starting a round later (37) reduced cull deaths. It's how a close duel ends on a
   shrinking arena more than an AI that's stuck.
-- Ten other ideas didn't beat the shipped ace (rounds 8-12). They are listed with their numbers below, and stay in
+- A dozen other ideas didn't beat the shipped ace (rounds 8-14). They are listed with their numbers below, and stay in
   the code at 0 or as lab variants only.
 
 ## Setup
@@ -337,6 +340,31 @@ the rival's hand, not its scoring or its search. The ace lets a rival whose hand
 in its deck, all at once: a rival far more flexible than a real one with 4 cards. Round 16 tries dealing rivals
 concrete hands instead.
 
+## Round 16: deal the rivals hands (seed 19)
+
+`deals: n`: for each rival whose hand it can't see, the ace deals n plausible hands at random from what the table
+can see (the rival's deck list less its public discard pile, and its hand size), guesses the rival's plans from
+each, and spreads its rival samples over them. A test checks the dealt hands don't depend on the real hand.
+
+| Variant | Games | pro's share |
+| --- | --- | --- |
+| deal4 | 162 | 39.2% (clear) |
+| deal8 | 156 | 39.1% (clear) |
+
+Both clear under the strict 99% stopping rule. Four hands are as good as eight.
+
+## Round 17: deal4 confirmed (seeds 20-21)
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs deal4, duels (no early stop) | 300 | 43.8% (121-158, clear) |
+| pro vs deal4, 4-pilot brawls | 160 | 48.4% |
+
+Over both seed sets **deal4 wins about 58% of the decided duels** (251-179), and in round 16 it won with every
+personality (58-68%), went out to the cull less (0.16 against 0.22 a game) and dealt more damage. Brawls are
+level, as they were for every change in the lab. Cost: about 20% more time a turn. Shipped as the ace (`deals: 4`);
+the ace before this is the variant `ace2`, and the variants from earlier rounds were measured against it.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -349,6 +377,8 @@ From the lab, in `src/ai/ai.ts`:
   was tested.
 - Veteran search (round 10): 6 rival samples (was 10), pick among its top 6 at temperature 1 (was top 5 at 0.5).
   Restores the ladder: the ace beats it about 60-40 and it beats the rookie about 60-40.
+- Ace rival model (round 17): 4 dealt hands per rival (`deals: 4`) instead of a rival that may play any card
+  left in its deck. About 58% of decided duels against the ace without it: the largest single gain in the lab.
 - Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
   plays like always taking the best plan, a little harder to read).
 - The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is
