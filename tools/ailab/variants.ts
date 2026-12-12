@@ -108,7 +108,7 @@ export const VARIANTS: Record<string, Variant> = {
   // round 14: card counting: a rival's discard pile is public, so cards in it can't be in its hand
   counter: { note: "Pro ruling out cards in a rival's discard pile when guessing its plans.", difficulty: "ace", profile: { countCards: 1 } },
   // round 15: where is the headroom? An ace that sees rival hands (lab only) bounds what better guessing can buy
-  cheat: { note: "LAB ONLY: pro that sees its rivals' hands. An upper bound for rival modelling, never shipped.", difficulty: "ace", profile: { cheat: 1 } },
+  cheat: { note: "LAB ONLY: pro that sees its rivals' hands. An upper bound for rival modelling, never shipped.", difficulty: "ace", profile: { cheat: 1, deals: 0 } },
   // round 16: the cheat says rival guessing is worth about 15 points. The ace lets an unknown rival play anything
   // left in its deck at once; deal it a few concrete hands instead, from what a player can see
   deal4: { note: "Pro guessing rival plans from 4 dealt hands per rival (from its deck less its discards).", difficulty: "ace", profile: { deals: 4 } },
