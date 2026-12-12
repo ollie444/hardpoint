@@ -10,8 +10,9 @@ How a run works:
   prebuilts and the 7 example builds; the venue rotates through all 6.
 - Every seed is played twice with the sides swapped, so seats, spawns and builds cancel out.
 - Brawls (`4` pilots) seat two pilots per variant in four different builds and score first place.
-- A run stops early once it has at least `MIN` (40) games and the 95% Wilson interval for A's share (draws count
-  half) no longer contains 50%, or when its game budget runs out.
+- A run stops early once it has at least `MIN` (60) games and the 99% Wilson interval for A's share (draws count
+  half) no longer contains 50%, or when its game budget runs out. The report gives the 95% interval. (Round 1
+  stopped at 40 games on the 95% interval, which let at least one false verdict through: see REVIEW.md.)
 - Games run on worker threads, one per core.
 
 `REVIEW.md` is the write-up of the tournament; the `r*.txt` files are each round's console output.

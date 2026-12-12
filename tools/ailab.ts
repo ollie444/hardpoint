@@ -5,7 +5,8 @@
 // Usage: npm run ailab -- match <A> <B> [pilots=2] [games=200]     A against B
 //        npm run ailab -- gauntlet <A> <B,C,...> [pilots=2] [games=120] A against each of the others
 //        npm run ailab -- list                                    the variants
-// Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 40), SEED=n, BUILDS=mirror|mixed,
+// Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 60, and only once the 99% interval
+//        clears 50%), SEED=n, BUILDS=mirror|mixed,
 //        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes).
 //
 // Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
@@ -107,9 +108,11 @@ function play(g: Game): Result {
 
 // ------------------------------------------------------------------------------------------------ main
 
-function wilson(p: number, n: number): [number, number] {
+/** The Wilson interval for a share p of n games: 95% by default; early stopping uses 99%, because checking after
+ *  every pair would otherwise call too many coin flips. */
+function wilson(p: number, n: number, z = 1.96): [number, number] {
   if (!n) return [0, 1];
-  const z = 1.96, d = 1 + (z * z) / n, c = p + (z * z) / (2 * n), m = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  const d = 1 + (z * z) / n, c = p + (z * z) / (2 * n), m = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
   return [(c - m) / d, (c + m) / d];
 }
 
@@ -154,7 +157,7 @@ interface Tally {
 }
 
 async function runMatch(a: string, b: string, pilots: number, budget: number, pool: Pool): Promise<Tally> {
-  const min = Number(process.env.MIN ?? 40);
+  const min = Number(process.env.MIN ?? 60);
   const seed0 = Number(process.env.SEED ?? 1) * 100000;
   const games = gamesFor(a, b, pilots, Math.ceil(budget / 2), seed0);
   const t: Tally = { a, b, pilots, games: 0, aWins: 0, bWins: 0, draws: 0, rounds: 0, aPlace: 0, bPlace: 0, aCulled: 0, bCulled: 0, aShoved: 0, bShoved: 0, aDealt: 0, bDealt: 0, aInstants: 0, bInstants: 0, ms: 0, byBuild: {} };
@@ -192,7 +195,7 @@ async function runMatch(a: string, b: string, pilots: number, budget: number, po
       });
     }
     const n = t.aWins + t.bWins + t.draws;
-    const [lo, hi] = wilson(share(), n);
+    const [lo, hi] = wilson(share(), n, 2.576);
     if (n >= min && (lo > 0.5 || hi < 0.5)) stop = true;
     if (!process.env.QUIET && t.games % 20 === 0) process.stdout.write(`  ${a} vs ${b}: ${t.games} games, ${a} ${(share() * 100).toFixed(0)}%\r`);
     return stop;
