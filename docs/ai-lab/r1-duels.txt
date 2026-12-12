@@ -10,3 +10,6 @@ pro vs paranoid (2 pilots): 62 games in 14s
 pro vs loose (2 pilots): 74 games in 14s
   pro 60.1% [49-71]  wins 43-28, 3 draws: no clear difference
   rounds 6.31; place 1.41 vs 1.59; culled 0.09 vs 0.18; shoved off 0.14 vs 0.19; dealt 2.22 vs 2.07; instants 0.34 vs 0.38
+pro vs sharp (2 pilots): 200 games in 36s
+  pro 47.3% [40-54]  wins 88-99, 13 draws: no clear difference
+  rounds 6.43; place 1.52 vs 1.48; culled 0.15 vs 0.18; shoved off 0.16 vs 0.14; dealt 2.10 vs 2.33; instants 0.41 vs 0.38
