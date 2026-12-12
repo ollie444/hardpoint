@@ -148,3 +148,6 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
   public discard pile, hand size, cards a Predictive Suite peeked) and guesses its plans from those, instead of
   letting an unseen rival play any card left in its deck. About 58% of decided duels against the ace without it;
   a lab-only ace that saw rival hands had shown 65-35 was there to find.
+- Round 25: against 3+ rivals the ace uses 16 samples and 2 dealt hands (`brawlSamples`, `brawlDeals`): a 6-pilot
+  turn fell from 355 ms (worst 1.2 s) to 190 ms (worst 0.5 s), level in 6-pilot lab games. The solo client runs
+  the room's bots back to back on the main thread, so a web worker for the AI is the full fix if phones stall.
