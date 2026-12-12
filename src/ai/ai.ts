@@ -267,12 +267,18 @@ export function dealRivals(real: MatchState, s: MatchState, me: string, rand: ()
       const r = real.mechs.find((x) => x.id === m.id)!;
       if (m.id === me || !m.alive || !r.cards) return m;
       const pool = [...(unplayed(r) ?? [])];
+      // cards a Predictive Suite peeked are known to be in the hand
+      const known: CardId[] = [];
+      for (const c of real.mechs.find((x) => x.id === me)?.priv.peek[m.id] ?? []) {
+        const i = pool.indexOf(c);
+        if (i >= 0) known.push(...pool.splice(i, 1));
+      }
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(rand() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
-      const n = Math.min(r.cards.hand.length, pool.length);
-      return { ...m, cards: { hand: pool.slice(0, n), draw: pool.slice(n), discard: [...r.cards.discard] } };
+      const n = Math.max(0, Math.min(r.cards.hand.length - known.length, pool.length));
+      return { ...m, cards: { hand: [...known, ...pool.slice(0, n)], draw: pool.slice(n), discard: [...r.cards.discard] } };
     }),
   };
 }

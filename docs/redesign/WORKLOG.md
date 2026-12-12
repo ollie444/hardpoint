@@ -144,3 +144,7 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
   deeper. None beat the shipped ace.
 - `tools/ailab/culls.ts` traces every cull death: most come with no move card in hand on the outer ring, and the
   decks with only the 3 stock Steps are culled about twice as often (an open question in the review).
+- Later (round 17): the ace deals each rival 4 plausible hands from what the table can see (deck list less the
+  public discard pile, hand size, cards a Predictive Suite peeked) and guesses its plans from those, instead of
+  letting an unseen rival play any card left in its deck. About 58% of decided duels against the ace without it;
+  a lab-only ace that saw rival hands had shown 65-35 was there to find.

@@ -1,0 +1,6 @@
+pro vs veteran (2 pilots): 300 games in 47s
+  pro 60.0% [54-65]  wins 172-112, 16 draws: pro better
+  by build (pro's share): standard 83 engine 80 clockwork 73 wrecker 70 bonfire 60 puppeteer 60 fortress 60 longwatch 58 hitrun 58 snare 55 gatehouse 53 skylark 53 redliner 50 gunline 45 ram 45
+  by personality: cautious 70% of 100  brawler 56% of 80  edgehunter 58% of 40  sniper 53% of 80
+  rounds 5.89; place 1.39 vs 1.61; culled 0.14 vs 0.21; shoved off 0.08 vs 0.13; dealt 2.36 vs 2.04; instants 0.23 vs 0.24
+ALLDONE

@@ -113,6 +113,10 @@ export const VARIANTS: Record<string, Variant> = {
   // left in its deck at once; deal it a few concrete hands instead, from what a player can see
   deal4: { note: "Pro guessing rival plans from 4 dealt hands per rival (from its deck less its discards).", difficulty: "ace", profile: { deals: 4 } },
   deal8: { note: "Pro guessing rival plans from 8 dealt hands per rival.", difficulty: "ace", profile: { deals: 8 } },
+  // round 19: with realistic rival hands, trust the rivals' best plans more or less
+  dealGreedy: { note: "Pro with 90% of rival samples greedy (was 75%).", difficulty: "ace", profile: { greedyShare: 0.9 } },
+  dealTop3: { note: "Pro taking rivals' top 3 greedy plans (was 5).", difficulty: "ace", profile: { greedyTop: 3 } },
+  dealTop8: { note: "Pro taking rivals' top 8 greedy plans.", difficulty: "ace", profile: { greedyTop: 8 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

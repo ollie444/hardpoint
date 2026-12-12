@@ -365,6 +365,14 @@ personality (58-68%), went out to the cull less (0.16 against 0.22 a game) and d
 level, as they were for every change in the lab. Cost: about 20% more time a turn. Shipped as the ace (`deals: 4`);
 the ace before this is the variant `ace2`, and the variants from earlier rounds were measured against it.
 
+## Round 18: the ladder with the new ace (seed 22, no early stop)
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro (dealt hands) vs veteran | 300 | 60.0% (172-112, clear) |
+
+Still about 60-40, as before the change. The play link was republished with this ace.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
