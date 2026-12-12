@@ -96,12 +96,17 @@ export interface Profile {
   shortlist: number;
   /** Share of samples where a rival just braces. */
   stillShare: number;
+  /** 0 scores a plan by its average over the samples; 1 by its worst sample (plays safe). */
+  risk: number;
+  /** Share of samples where a rival plays its best answer to what this AI would greedily do (thinking one level
+   *  deeper than "what would they do if I stood still"). */
+  level2: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1 },
-  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1 },
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25, shortlist: 120, stillShare: 0.1 },
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0 },
+  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
+  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
@@ -331,11 +336,12 @@ function weightsFor(p: Personality | undefined): Weights {
   return { ...BASE, ...(p ? PERSONA[p] : {}) };
 }
 
-/** Plans `id` would pick if everyone else stood still: a cheap model of a rival who goes for it. */
-function greedyPlans(s: MatchState, id: string, top: number, seed: number): Plan[] {
+/** Plans `id` would pick if everyone else stood still (or played `fixed`): a cheap model of a rival who goes
+ *  for it. */
+function greedyPlans(s: MatchState, id: string, top: number, seed: number, fixed: Record<string, Plan> = {}): Plan[] {
   const m = s.mechs.find((x) => x.id === id)!;
   const others: Record<string, Plan> = {};
-  for (const o of s.mechs) if (o.alive && o.id !== id) others[o.id] = IDLE_PLAN;
+  for (const o of s.mechs) if (o.alive && o.id !== id) others[o.id] = fixed[o.id] ?? IDLE_PLAN;
   const pool = allPlans(s, m, seed);
   const rand = mulberry32(seed ^ 0x5bd1);
   // greedy guesses don't need the whole space
@@ -370,11 +376,22 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
       greedy: prof.greedyShare > 0 ? greedyPlans(s, r.id, prof.greedyTop, opt.seed) : [],
       all: allPlans(s, r, opt.seed),
     });
+  // one level deeper: each rival's best answers to what this AI would greedily do
+  const answers = new Map<string, Plan[]>();
+  if (prof.level2 > 0) {
+    const mine0 = greedyPlans(s, id, 1, opt.seed ^ 0x77)[0];
+    if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
+  }
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
     const joint: Record<string, Plan> = {};
     for (const r of rivals) {
       const pool = pools.get(r.id)!;
+      const ans = answers.get(r.id);
+      if (ans?.length && rand() < prof.level2) {
+        joint[r.id] = pick(ans, rand);
+        continue;
+      }
       const roll = rand();
       if (opt.difficulty === "rookie") joint[r.id] = k === 0 ? IDLE_PLAN : pick(pool.all, rand);
       else if (roll < prof.greedyShare && pool.greedy.length) joint[r.id] = pick(pool.greedy, rand);
@@ -391,9 +408,13 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   first.sort((a, b) => b.v - a.v);
   const shortlist = first.slice(0, prof.shortlist);
   const scored = shortlist.map(({ p }) => {
-    let total = 0;
-    for (const joint of samples) total += evaluate(resolveRound(s, { ...joint, [id]: p }).after, id, w);
-    return { p, v: total / samples.length };
+    let total = 0, worst = Infinity;
+    for (const joint of samples) {
+      const v = evaluate(resolveRound(s, { ...joint, [id]: p }).after, id, w);
+      total += v;
+      worst = Math.min(worst, v);
+    }
+    return { p, v: (1 - prof.risk) * (total / samples.length) + prof.risk * worst };
   });
   scored.sort((a, b) => b.v - a.v);
 

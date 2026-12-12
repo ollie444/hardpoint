@@ -35,6 +35,12 @@ export const VARIANTS: Record<string, Variant> = {
   spender: { note: "Values cards in hand less.", difficulty: "ace", weights: { hand: 6, handExtra: 1 } },
   pusher: { note: "Values rivals on the rim and ring-outs more.", difficulty: "ace", weights: { edge: 12, kill: 120 } },
   closer: { note: "Closes distance.", difficulty: "ace", weights: { proximity: 6 } },
+  // risk: weigh each plan's worst sample as well as its average
+  safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
+  safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
+  // deeper rival models
+  deep: { note: "A third of rival samples are their best answers to this AI's greedy plan.", difficulty: "ace", profile: { level2: 0.33 } },
+  deeper: { note: "Two thirds of rival samples are best answers to this AI's greedy plan.", difficulty: "ace", profile: { level2: 0.66 } },
   // the AI pass's terms, one at a time on top of "old"
   escOnly: { note: "Old plus the escape term only.", difficulty: "ace", weights: { ...OLD_TERMS, escape: 10 } },
   strandOnly: { note: "Old plus escape and strand.", difficulty: "ace", weights: { ...OLD_TERMS, escape: 10, strand: 20 } },

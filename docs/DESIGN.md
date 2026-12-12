@@ -12,7 +12,7 @@ from any existing tabletop game are used.
 ## Rules
 
 - 2–6 pilots, free for all. AI fills seats. 1v1 is a lobby with two pilots.
-- Hex arena, flat-top axial coordinates. Radius 5 for up to 4 pilots, 6 for 5–6. Spawns on ring radius−1.
+- Hex arena, flat-top axial coordinates. Radius 4 for up to 4 pilots, 5 for 5–6 (smaller arenas start the cull a round later per ring short of 5). Spawns on ring radius−1.
 - In v1 every mech had 4 Structure. In v2 Structure comes from the frame (3 to 5) and its modules; the stock
   Journeyman and classic mode keep 4.
 - Each round every pilot fills two slots in secret. The plan timer is 30 s by default (host can pick 15–60 s).
