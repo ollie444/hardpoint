@@ -51,19 +51,21 @@ When everyone has locked in (or the timer runs out), the orders are revealed and
 slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
 at once) and **Effects** (shoves, pulls, mines).
 
-**Mechs.** A mech is a frame plus modules. There are 8 frames (Structure 3 to 5, an energy budget, 5
-hardpoints and a trait) and 53 modules from 8 makers. Each module fits one kind of hardpoint, costs energy and
+**Mechs.** A mech is a frame plus modules. There are 23 frames in four tiers: the stock Journeyman, 8 entry
+frames (600 CR, walk-in), 7 line frames (1,400 CR, Customer) and 7 flagships (3,500 CR, Partner; Energy 5, 6
+hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 53 modules
+from 8 makers. Each module fits one kind of hardpoint, costs energy and
 adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its energy, price
 and the standing it needs: Tier 1 (1 energy, 200 CR, walk-in), Tier 2 (2 energy, 600 CR, Customer) and Tier 3
 (3 energy, 1,500 CR, Partner; a signature card, 1 copy in a deck). A module goes to Mk II for its price again and
 no extra energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
-card before and after. Frames have Mk levels too.
+card before and after. A frame goes to Mk II once (+1 Structure, +1 energy); there is no Mk III.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly the stock deck plus two copies of each card their
 parts unlock. In an **Open Garage** lobby each pilot can bring a mech from
-their career instead; the host sets a frame Mk cap and an energy cap, and the server checks every mech against
-the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
+their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
+and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
 
 The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Guard ×1:
 
@@ -88,7 +90,8 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
-credits and fame. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
+credits and fame. The board also keeps one fight from the league below: its pay, half its fame, and it never
+takes you to the title bout. A fight in a damaged mech asks first: repair and fight, or fight damaged. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
 the hangar and the shop on one screen: drag a part from the shop (or your spares) onto the mech to try it on,
 and its cards join your deck at once; parts sit on a receipt until you pay for them, and leaving the workshop
 asks you to pay or hand them back. Earn standing with the makers (and a sponsor), repair damage, and take

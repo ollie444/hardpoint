@@ -79,6 +79,7 @@ import {
   STANDING_REP,
   STANDING_ORDER,
   MK_NAMES,
+  FRAME_TIER_NAMES,
   VENUES,
   cardRules,
   hexesWithin,
@@ -142,7 +143,8 @@ interface Drag {
 const WORKSHOP = "#9d8cff";
 
 const SLOT_LABEL: Record<string, string> = { head: "HEAD", chassis: "CHASSIS", back: "BACK", armL: "ARM L", armR: "ARM R", legs: "LEGS", generic: "GENERIC" };
-const kindLabel = (f: { kind: string; scrap?: boolean }): string => (f.scrap ? "SCRAP BOUT" : KIND_LABEL[f.kind]);
+const kindLabel = (f: { kind: string; scrap?: boolean; below?: boolean; league?: string }): string =>
+  f.scrap ? "SCRAP BOUT" : f.below ? `${KIND_LABEL[f.kind]} (${f.league?.toUpperCase()}, HALF FAME)` : KIND_LABEL[f.kind];
 const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
@@ -241,7 +243,7 @@ export class CareerUI {
   }
 
   /** Mechs from your careers that an Open Garage with these caps allows (damage doesn't come along). */
-  garageMechs(mkCap: number, energyCap: number): { name: string; pilot: string; loadout: Loadout }[] {
+  garageMechs(mkCap: number, energyCap: number, tierCap = 3): { name: string; pilot: string; loadout: Loadout }[] {
     if (this.store.state !== "ready") return [];
     const out: { name: string; pilot: string; loadout: Loadout }[] = [];
     for (let s = 1; s <= SAVE_SLOTS; s++) {
@@ -249,7 +251,7 @@ export class CareerUI {
       for (const f of c?.frames ?? []) {
         const l = loadoutOf(c!, f.uid);
         delete l.damaged;
-        if (!garageProblems(l, mkCap, energyCap).length) out.push({ name: f.name, pilot: c!.pilot, loadout: l });
+        if (!garageProblems(l, mkCap, energyCap, tierCap).length) out.push({ name: f.name, pilot: c!.pilot, loadout: l });
       }
     }
     return out;
@@ -938,7 +940,7 @@ export class CareerUI {
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
       const k = fightThreat(f) / Math.max(1, f.rivals.length) / Math.max(1, mine);
       drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", r.x + r.w - 5, r.y + 4, k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a", { font: "mini", align: "right" });
-      const pay = `WIN ${Math.round(L.pay[0] * (f.scrap ? 0.5 : 1)) + (f.contract?.credits ?? 0)} CR`;
+      const pay = `WIN ${Math.round(LEAGUES[f.league].pay[0] * (f.scrap ? 0.5 : 1)) + (f.contract?.credits ?? 0)} CR`;
       drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
       drawText(ctx, clip(`VS ${f.rivals.map((x) => x.name).join(", ")}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
       y += 24;
@@ -1680,25 +1682,30 @@ export class CareerUI {
 
   private drawFrameShop(P: Rect): void {
     const c = this.career!, ctx = this.ctx;
-    drawText(ctx, "FRAMES: EACH MAKER SELLS ITS FRAME TO PARTNERS", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
+    drawText(ctx, "FRAMES: ENTRY (WALK-IN), LINE (CUSTOMER), FLAGSHIP (PARTNER)", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
     const top = P.y + 16;
-    this.list("frames", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, shopFrames(c), 21, (it, r) => {
+    // by tier, then by maker, so the ladder reads top to bottom
+    const items = shopFrames(c).sort((a, b) => FRAMES[a.id].tier - FRAMES[b.id].tier || MAKER_ORDER.indexOf(FRAMES[a.id].maker) - MAKER_ORDER.indexOf(FRAMES[b.id].maker));
+    this.list("frames", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, 21, (it, r) => {
       const f = FRAMES[it.id];
       const owned = c.frames.some((x) => x.frame === it.id);
       this.row(r, false, it.locked ? C.faint : makerColor(f.maker));
-      this.hint(r, () => frameTip(it.id, { locked: it.locked ? "needs Partner standing" : null, owned }));
+      this.hint(r, () => frameTip(it.id, { locked: it.locked, owned }));
       drawLogo(ctx, f.maker, r.x + 5, r.y + 4);
       drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 3, it.locked ? C.faint : "#ffffff", { font: "mini" });
-      drawText(ctx, f.traitName.toUpperCase() === f.size.toUpperCase() ? f.size.toUpperCase() : `${f.size.toUpperCase()}  ${f.traitName.toUpperCase()}`, r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
+      tag(ctx, r.x + 20 + measure(f.name.toUpperCase(), "mini"), r.y + 1, FRAME_TIER_NAMES[f.tier], it.locked ? C.faint : TIER_COLOR[f.tier], f.tier === 3 && !it.locked);
+      drawText(ctx, clip(`${f.size.toUpperCase()}  ${f.traitName.toUpperCase()}`, Math.floor(r.w * 0.42) - 20), r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
       let cx = r.x + Math.floor(r.w * 0.42);
       this.pips(cx, r.y + 9, f.structure, f.structure, "#5bff8a");
       cx += f.structure * 4 + 8;
       bolts(ctx, cx, r.y + 8, f.energy);
+      cx += f.energy * 5 + 6;
+      drawText(ctx, `${f.hardpoints.length} SLOTS`, cx, r.y + 8, C.dim, { font: "mini" });
       const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
       if (owned) drawText(ctx, "OWNED", br.x + br.w, r.y + 7, C.gold, { font: "mini", align: "right" });
       else if (it.locked) {
         drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
-        drawText(ctx, "PARTNER", br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
+        drawText(ctx, STANDING_NAMES[f.standing], br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
       } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyFrame(c, it.id));
     });
   }

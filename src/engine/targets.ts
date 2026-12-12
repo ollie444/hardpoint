@@ -77,11 +77,13 @@ export function aimOf(p: Pilot, card: CardId, movedBefore = false, level = level
   if (base.type === "tile" || base.type === "tiles") {
     let max = base.max;
     if (ranged) max += rangeBonus(p, movedBefore) + Math.min(2, passive(p, "visor"));
+    if ((card === "potshot" || card === "missile") && p.kit?.trait === "lookout") max += 1;
     return { ...base, max };
   }
   if (base.type === "line") {
     let max = base.max;
     if ((card === "dash" || card === "step") && p.kit?.trait === "light") max += 1;
+    if (card === "step" && p.kit?.trait === "nimble") max += 1;
     if (passive(p, "redline") >= 2 && inRedline(p)) max += 1;
     return { ...base, max };
   }

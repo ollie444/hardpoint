@@ -15,8 +15,10 @@ import {
   moduleCards,
   MAKERS,
   MAKER_ORDER,
-  FRAME_MK_PRICE,
+  frameMkPrice,
   MAX_MK,
+  MK_NAMES,
+  FRAME_ORDER,
   STANDING_ORDER,
   STANDING_REP,
   LEAGUE_ORDER,
@@ -69,9 +71,9 @@ export interface LeagueInfo {
 
 export const LEAGUES: Record<League, LeagueInfo> = {
   undercard: { id: "undercard", name: "UNDERCARD", entry: 0, pay: [120, 60, 30], fame: 30, fameLoss: 5, bill: 30, floor: 0, mark: 150, champion: "GRAVEL KING" },
-  regional: { id: "regional", name: "REGIONAL CIRCUIT", entry: 50, pay: [250, 120, 50], fame: 50, fameLoss: 10, bill: 80, floor: 150, mark: 450, champion: "THE METRONOME" },
-  prime: { id: "prime", name: "PRIME CIRCUIT", entry: 100, pay: [450, 220, 80], fame: 80, fameLoss: 15, bill: 150, floor: 450, mark: 1000, champion: "SAINT RIVET" },
-  crucible: { id: "crucible", name: "CRUCIBLE CHAMPIONSHIP", entry: 200, pay: [800, 380, 150], fame: 120, fameLoss: 25, bill: 250, floor: 1000, mark: 1800, champion: "NULL CROWN" },
+  regional: { id: "regional", name: "REGIONAL CIRCUIT", entry: 50, pay: [300, 140, 60], fame: 50, fameLoss: 10, bill: 80, floor: 150, mark: 450, champion: "THE METRONOME" },
+  prime: { id: "prime", name: "PRIME CIRCUIT", entry: 100, pay: [650, 300, 110], fame: 80, fameLoss: 15, bill: 150, floor: 450, mark: 1000, champion: "SAINT RIVET" },
+  crucible: { id: "crucible", name: "CRUCIBLE CHAMPIONSHIP", entry: 200, pay: [1200, 560, 220], fame: 120, fameLoss: 25, bill: 250, floor: 1000, mark: 1800, champion: "NULL CROWN" },
 };
 
 export const nextLeague = (l: League): League | null => LEAGUE_ORDER[LEAGUE_ORDER.indexOf(l) + 1] ?? null;
@@ -138,6 +140,8 @@ export interface Fight {
   contract?: Contract;
   /** A free fight for half pay, offered while you can't afford the league's entry fee. */
   scrap?: boolean;
+  /** A fight from the league below: its pay, half its fame, and no progress toward your own title bout. */
+  below?: boolean;
 }
 
 export interface NamedRival {
@@ -424,7 +428,8 @@ export function setActive(c: Career, uid: number): void {
 }
 
 /** Threat: Structure plus energy, the fight board's yardstick. */
-export const threatOf = (l: Loadout): number => kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], l.mk);
+export const threatOf = (l: Loadout): number =>
+  kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], l.mk) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
 export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
 export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
 
@@ -603,9 +608,9 @@ export function sellModule(c: Career, uid: number): string | null {
 }
 
 export function shopFrames(c: Career): ShopItem[] {
-  return Object.values(FRAMES)
+  return FRAME_ORDER.map((id) => FRAMES[id])
     .filter((f) => f.id !== "journeyman")
-    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), "partner") ? null : "needs PARTNER standing" }));
+    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), f.standing) ? null : `needs ${f.standing.toUpperCase()} standing` }));
 }
 
 export function buyFrame(c: Career, id: string): string | null {
@@ -621,23 +626,22 @@ export function buyFrame(c: Career, id: string): string | null {
   return null;
 }
 
-/** The next Mk's price (the Journeyman's Workhorse trait takes 25% off). */
+/** Mk II's price: frames go up one Mk, once. */
 export function frameUpgradeCost(f: OwnedFrame): number | null {
   if (f.mk >= MAX_MK) return null;
-  const base = FRAME_MK_PRICE[f.mk + 1];
-  return FRAMES[f.frame].trait === "workhorse" ? Math.round(base * 0.75) : base;
+  return frameMkPrice(FRAMES[f.frame]);
 }
 
 export function upgradeFrame(c: Career, uid: number): string | null {
   const f = frameOf(c, uid);
   if (!f) return "no such frame";
   const cost = frameUpgradeCost(f);
-  if (cost === null) return "already Mk V";
+  if (cost === null) return "already Mk II";
   if (c.credits < cost) return "not enough credits";
   c.credits -= cost;
   f.mk++;
   addRep(c, FRAMES[f.frame].maker, 30);
-  note(c, `${FRAMES[f.frame].name.toUpperCase()} UPGRADED TO MK ${["", "I", "II", "III", "IV", "V"][f.mk]}.`);
+  note(c, `${FRAMES[f.frame].name.toUpperCase()} UPGRADED TO ${MK_NAMES[f.mk]}.`);
   return null;
 }
 
@@ -674,11 +678,14 @@ const COUNTER: Record<string, Exclude<MakerId, "basic">> = {
  */
 export function makeBuild(rand: () => number, league: League, maker: Exclude<MakerId, "basic">, boost = 0): Loadout {
   const tier = LEAGUE_ORDER.indexOf(league);
-  const ownFrame = Object.values(FRAMES).find((f) => f.maker === maker);
-  const frameId = tier === 0 && rand() < 0.65 ? "journeyman" : (ownFrame?.id ?? "journeyman");
+  // the maker's frame for the league: Journeyman or entry, entry or line, line, line or flagship
+  const frameOfTier = (t: number) => Object.values(FRAMES).find((f) => f.maker === maker && f.tier === t)?.id;
+  const r = rand();
+  const want = [r < 0.65 ? 0 : 1, r < 0.5 ? 1 : 2, 2, r < 0.4 ? 2 : 3][tier] + (boost && tier < 3 && r < 0.5 ? 1 : 0);
+  const frameId = (want === 0 ? "journeyman" : frameOfTier(Math.min(3, want))) ?? "journeyman";
   const f = FRAMES[frameId];
-  const mkRange = [[1, 1], [1, 2], [2, 3], [3, 5]][tier];
-  const mk = Math.min(5, mkRange[0] + Math.floor(rand() * (mkRange[1] - mkRange[0] + 1)) + boost);
+  const mk2Chance = [0, 0.2, 0.6, 0.8][tier] + (boost ? 0.3 : 0);
+  const mk = Math.min(MAX_MK, rand() < mk2Chance ? 2 : 1);
   // each league caps its rivals' tiers: stock and one Tier 1 part, then Tier 1 and one Tier 2, Tier 2 and one Tier 3, anything
   const topTier = Math.min(3, tier + 1);
   const oneTop = tier < 3;
@@ -768,8 +775,7 @@ export const BOARD_SIZE = 6;
 
 const otherColors = (c: Career): number[] => [0, 1, 2, 3, 4, 5].filter((k) => k !== c.color);
 
-function makeFight(c: Career, kind: FightKind, rand: () => number): Fight {
-  const league = c.league;
+function makeFight(c: Career, kind: FightKind, rand: () => number, league: League = c.league): Fight {
   const L = LEAGUES[league];
   const colors = shuffled(otherColors(c), rand);
   const used = new Set<string>([c.pilot]);
@@ -822,7 +828,15 @@ export function contractText(k: Contract): string {
 /** Fill the board back up to six fights: the title bout when it's earned, a grudge match now and then, contracts. */
 export function refreshBoard(c: Career): void {
   const rand = rng(c);
-  c.board = c.board.filter((f) => f.league === c.league);
+  c.board = c.board.filter((f) => f.league === c.league || f.below);
+  // a fight from the league below, for a pilot who was promoted before their mech was ready
+  const lower = LEAGUE_ORDER[LEAGUE_ORDER.indexOf(c.league) - 1];
+  c.board = c.board.filter((f) => !f.below || f.league === lower);
+  if (lower && !c.board.some((f) => f.below)) {
+    const b = makeFight(c, rand() < 0.5 ? "duel" : "brawl", rand, lower);
+    b.below = true;
+    c.board.push(b);
+  }
   const L = LEAGUES[c.league];
   const titleDue = c.fame >= L.mark && !(c.league === "crucible" && c.champion);
   if (titleDue && !c.board.some((f) => f.kind === "title")) c.board.unshift(makeFight(c, "title", rand));
@@ -830,7 +844,7 @@ export function refreshBoard(c: Career): void {
   const grudgeDue = c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
   if (grudgeDue) c.board.push(makeFight(c, "grudge", rand));
   const canContract = MAKER_ORDER.some((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
-  while (c.board.length < BOARD_SIZE) {
+  while (c.board.filter((f) => !f.below).length < BOARD_SIZE) {
     const contracts = c.board.filter((f) => f.kind === "contract").length;
     const roll = rand();
     const kind: FightKind = canContract && contracts < 2 && roll < 0.25 ? "contract" : roll < 0.55 ? "brawl" : "duel";
@@ -980,7 +994,9 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   } else {
     if (won) c.streak = 0;
     const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
-    r.fame = Math.round(L.fame * share * (1 + r.hype + r.reloadBonus));
+    r.fame = Math.round(L.fame * share * (1 + r.hype + r.reloadBonus) * (f.below ? 0.5 : 1));
+    // a fight from the league below never calls your own title bout
+    if (f.below) r.fame = Math.min(r.fame, Math.max(0, LEAGUES[c.league].mark - 1 - c.fame));
     c.fame += r.fame;
   }
   // reputation: every module you fought with
@@ -1110,6 +1126,19 @@ export function migrate(raw: unknown): Career {
   }
   // v1 -> v2: Dash, Swipe, Missile and Brace became Circuit parts, and Step, Jab, Potshot and Guard the stock deck
   if (x.version < 2) migrateBasics(c);
+  // frames now go to Mk II once: anything above comes down, and the old Mk III-V upgrades are refunded
+  const OLD_MK_PRICE = [0, 0, 300, 500, 800, 1200];
+  let refund = 0;
+  for (const f of c.frames)
+    if (f.mk > MAX_MK) {
+      for (let k = MAX_MK + 1; k <= Math.min(5, f.mk); k++) refund += Math.round(OLD_MK_PRICE[k] * (FRAMES[f.frame].trait === "workhorse" ? 0.75 : 1));
+      f.mk = MAX_MK;
+      for (let i = f.slots.length - 1; i >= 0 && energyUsed(c, f) > energyOf(f); i--) f.slots[i] = null;
+    }
+  if (refund) {
+    c.credits += refund;
+    note(c, `FRAMES NOW STOP AT MK II. REFUNDED ${refund} CR FOR THE MKS ABOVE.`);
+  }
   for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
   // a cart left open when the game closed: hand the parts back
   if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);

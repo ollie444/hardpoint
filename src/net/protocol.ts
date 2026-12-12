@@ -36,6 +36,8 @@ export interface Settings {
   mkCap: number;
   /** Open Garage: the most module energy a mech may fit. */
   energyCap: number;
+  /** Open Garage: the highest part and frame tier (0: the stock Journeyman and no parts). */
+  tierCap?: number;
 }
 
 export interface RoomView {

@@ -69,6 +69,8 @@ interface Body {
   legs: "straight" | "digi" | "stump";
   torso: "wedge" | "sleek" | "box";
   head: "antenna" | "fin" | "horns" | "stacks" | "mast" | "brow" | "spool" | "halo";
+  /** Entry frames show bare struts; flagships wear a crest and pauldron in the maker's colours. */
+  grade?: "entry" | "flagship";
 }
 
 const BODIES: Record<string, Body> = {
@@ -80,6 +82,23 @@ const BODIES: Record<string, Body> = {
   rampart: { tw: 20, th: 12, leg: 7, legW: 6, stance: 9, legs: "stump", torso: "box", head: "brow" },
   weaver: { tw: 14, th: 10, leg: 10, legW: 3, stance: 9, legs: "digi", torso: "sleek", head: "spool" },
   oracle: { tw: 12, th: 10, leg: 9, legW: 3, stance: 6, legs: "straight", torso: "sleek", head: "halo" },
+  // entry frames: leaner takes on the line frames, struts showing
+  contender: { tw: 14, th: 10, leg: 9, legW: 4, stance: 7, legs: "straight", torso: "wedge", head: "antenna", grade: "entry" },
+  kitehawk: { tw: 11, th: 8, leg: 10, legW: 3, stance: 7, legs: "digi", torso: "sleek", head: "fin", grade: "entry" },
+  mule: { tw: 17, th: 12, leg: 7, legW: 5, stance: 7, legs: "stump", torso: "box", head: "horns", grade: "entry" },
+  lookout: { tw: 13, th: 10, leg: 10, legW: 3, stance: 7, legs: "straight", torso: "wedge", head: "mast", grade: "entry" },
+  picket: { tw: 17, th: 11, leg: 7, legW: 5, stance: 8, legs: "stump", torso: "box", head: "brow", grade: "entry" },
+  shrike: { tw: 13, th: 9, leg: 9, legW: 3, stance: 8, legs: "digi", torso: "sleek", head: "spool", grade: "entry" },
+  tinder: { tw: 14, th: 10, leg: 9, legW: 4, stance: 7, legs: "straight", torso: "wedge", head: "stacks", grade: "entry" },
+  abacus: { tw: 11, th: 9, leg: 9, legW: 3, stance: 6, legs: "straight", torso: "sleek", head: "halo", grade: "entry" },
+  // flagships: bigger, armoured, crested
+  peregrine: { tw: 15, th: 11, leg: 12, legW: 4, stance: 9, legs: "digi", torso: "sleek", head: "fin", grade: "flagship" },
+  juggernaut: { tw: 22, th: 14, leg: 9, legW: 7, stance: 9, legs: "stump", torso: "box", head: "horns", grade: "flagship" },
+  longsight: { tw: 17, th: 12, leg: 12, legW: 4, stance: 9, legs: "straight", torso: "wedge", head: "mast", grade: "flagship" },
+  citadel: { tw: 22, th: 13, leg: 8, legW: 7, stance: 10, legs: "stump", torso: "box", head: "brow", grade: "flagship" },
+  spindle: { tw: 17, th: 12, leg: 11, legW: 4, stance: 10, legs: "digi", torso: "sleek", head: "spool", grade: "flagship" },
+  kiln: { tw: 19, th: 13, leg: 10, legW: 5, stance: 8, legs: "straight", torso: "wedge", head: "stacks", grade: "flagship" },
+  sibyl: { tw: 15, th: 12, leg: 11, legW: 4, stance: 7, legs: "straight", torso: "sleek", head: "halo", grade: "flagship" },
 };
 
 /** Where things are for a frame in a pose: the torso box and one point per hardpoint. */
@@ -135,6 +154,7 @@ function shade(ramp: RGBA[], lo: number, hi: number, cx: number, cy: number, kx 
 const WHITE = 0xffffffff;
 const EMBER = fromHex("#ffb347");
 const FIRE = fromHex("#ff5a2a");
+const GOLD = fromHex("#ffd23d");
 const SOOT = fromHex("#1a1418");
 
 interface MakerPal {
@@ -265,7 +285,16 @@ function torso(b: Buf, tx: number, T: number, body: Body, fill: (x: number, y: n
   b.rect(tx + Math.floor(w / 2), T + 1, 1, h - 2, A[1]);
   // the maker's trim along the belly
   b.rect(tx + 2, T + h - 2, Math.max(3, w - 7), 1, trim.accent);
-  void S;
+  if (body.grade === "entry") {
+    // a bare frame: cross-bracing where the armour would go
+    b.line(tx + 2, T + 3, tx + 6, T + h - 3, S[1]);
+    b.line(tx + 6, T + 3, tx + 2, T + h - 3, S[1]);
+  } else if (body.grade === "flagship") {
+    // a pauldron in the maker's colours and a gold rivet line: the champion's frame
+    b.rect(tx - 2, T - 2, 9, 3, trim.main);
+    b.rect(tx - 2, T - 2, 9, 1, trim.accent);
+    for (let x = tx + 2; x < tx + w - 2; x += 3) b.set(x, T + h - 4, GOLD);
+  }
 }
 
 function headFeature(b: Buf, body: Body, tx: number, T: number, p: Pal, S: RGBA[], A: RGBA[], trim: MakerPal): void {

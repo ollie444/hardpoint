@@ -442,8 +442,10 @@ describe("frames, modules and kits", () => {
     for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
   });
 
-  it("the catalogue has 8 frames, 53 modules, and every module card exists", () => {
-    expect(Object.keys(FRAMES).length).toBe(8);
+  it("the catalogue has 23 frames (stock, 8 entry, 7 line, 7 flagships), 53 modules, and every module card exists", () => {
+    expect(Object.keys(FRAMES).length).toBe(23);
+    expect([0, 1, 2, 3].map((t) => Object.values(FRAMES).filter((f) => f.tier === t).length)).toEqual([1, 8, 7, 7]);
+    for (const f of Object.values(FRAMES)) if (f.tier === 3) expect([f.structure >= 6, f.energy, f.hardpoints.length, f.price]).toEqual([true, 5, 6, 3500]);
     expect(Object.keys(MODULES).length).toBe(53);
     for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
   });
@@ -465,8 +467,9 @@ describe("frames, modules and kits", () => {
   });
 
   it("frames grow with Mk; Mk II modules cost no more energy and level their cards; a part's tier sets energy, price and standing", () => {
-    expect([1, 2, 3, 4, 5].map((mk) => frameEnergy(FRAMES.rampart, mk))).toEqual([3, 4, 5, 6, 6]);
-    expect(kitStructure(kitOf(bareLoadout("journeyman", 3)))).toBe(5);
+    expect([1, 2].map((mk) => frameEnergy(FRAMES.rampart, mk))).toEqual([3, 4]);
+    expect(kitStructure(kitOf(bareLoadout("journeyman", 2)))).toBe(5);
+    expect(loadoutProblems(bareLoadout("journeyman", 3)).join()).toMatch(/Mk must be I or II/);
     expect(moduleEnergy(MODULES.blinkdrive, 2)).toBe(2);
     expect([MODULES.tusk, MODULES.piston, MODULES.clamps].map((m) => [m.tier, m.energy, m.standing, modulePrice(m)])).toEqual([
       [1, 1, "walkin", 200],
@@ -543,6 +546,37 @@ describe("frames, modules and kits", () => {
     const v = redactState(s, "o");
     expect(mech(v, "b").cards!.hand.filter((c) => c !== HIDDEN).length).toBe(1);
     expect(mech(redactState(s, "b"), "o").priv.peek).toEqual({});
+  });
+
+  it("new frame traits: Nimble, Lookout, Picket, Juggernaut, Citadel, Warm-up, and flagships' built-in parts", () => {
+    const b0 = (fr: string) => {
+      const s = arena({ a: { at: H(0, 0), frame: fr }, b: { at: H(0, 4) } });
+      return { s, b: boardOf(s) };
+    };
+    const reach = (fr: string, card: string) => {
+      const { s, b } = b0(fr);
+      return Math.max(...aimActions(b, mech(s, "a"), card, H(0, 0)).map((x) => x.dist ?? Math.max(Math.abs(x.target!.q), Math.abs(x.target!.r), Math.abs(x.target!.q + x.target!.r))));
+    };
+    expect([reach("kitehawk", "step"), reach("journeyman", "step")]).toEqual([2, 1]);
+    expect([reach("lookout", "potshot"), reach("lookout", "missile")]).toEqual([3, 3]);
+    // Picket halves the first bump; Juggernaut's collisions deal +2
+    const jug = arena({ a: { at: H(0, 0), frame: "juggernaut" }, b: { at: H(0, 2), frame: "picket" } });
+    const rj = run(jug, { a: plan(A("dash", { dir: 3, dist: 2 })) });
+    expect(mech(rj.after, "b").hp).toBe(4 - Math.floor(3 / 2));
+    // Citadel: Guard stops the shove too
+    const cit = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1), frame: "citadel" } });
+    const rc = run(cit, { a: plan(A("swipe", { dir: 3 })), b: plan(A("guard")) });
+    expect(mech(rc.after, "b").pos).toEqual(H(0, 1));
+    expect(mech(rc.after, "b").hp).toBe(7);
+    // flagships carry a part's passive, and Sibyl holds 6
+    expect(kitOf(bareLoadout("peregrine")).passives.momentum).toBe(1);
+    expect(kitOf(bareLoadout("sibyl")).hand).toBe(6);
+    // Abacus: 2 cards instead of 1 at the end of rounds 1 and 2
+    const ab = newMatch(["a", "b"], 5, {}, "cards", { loadouts: { a: bareLoadout("abacus"), b: bareLoadout("journeyman") } });
+    for (const m of ab.mechs) m.cards!.hand = ["step", "step", "jab", "guard"];
+    const play = plan(A("guard"), A("jab", { dir: 0 }));
+    const r1 = resolveRound(ab, { a: play, b: play });
+    expect(r1.after.mechs.map((m) => m.cards!.hand.length)).toEqual([4, 3]);
   });
 
   it("frame traits: Light dashes 3, Heavy bumps harder, Rangefinder reaches further, Leverage shoves further, Stubborn shrugs off bumps", () => {

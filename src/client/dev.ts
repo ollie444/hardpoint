@@ -26,7 +26,7 @@ export interface DevHost {
 
 const HELP = [
   "CAREER: CR <N>  FAME <N>  LEAGUE <NAME/NEXT>  REP <MAKER/ALL> <N>  UNLOCK  SPONSOR <MAKER>",
-  "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-5>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
+  "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
   "MATCH:  WIN  LOSE  HP <N>  KILL <NAME>  NOW (RESOLVE THE ROUND)",
   "OTHER:  HELP  PARTS  FRAMES",
 ];
@@ -117,7 +117,7 @@ export function runDev(host: DevHost, line: string): string[] {
       case "mk": {
         const k = needCareer();
         const f = frameOf(k)!;
-        f.mk = Math.max(1, Math.min(5, num(0, f.mk + 1)));
+        f.mk = Math.max(1, Math.min(2, num(0, f.mk + 1)));
         return done(`${f.name}: mk ${f.mk}`);
       }
       case "heal": {

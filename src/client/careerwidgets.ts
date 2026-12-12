@@ -2,7 +2,7 @@
 // follows the pointer. Tooltips are built from parts (a title, a row of chips, a card with its rules, wrapped
 // text), measured, then drawn beside the pointer and kept on screen.
 
-import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, cardAp, cardRules, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
 import { C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
@@ -308,9 +308,9 @@ export function cardTip(id: CardId, level: number, note?: string): Tip {
 export function frameTip(id: string, o: { locked?: string | null; owned?: boolean } = {}): Tip {
   const f = FRAMES[id];
   const parts: Part[] = [
-    { k: "title", text: f.name.toUpperCase(), logo: f.maker, sub: `${MAKERS[f.maker].name.toUpperCase()}  ${f.size.toUpperCase()} FRAME`, subColor: makerTitleColor(f.maker) },
+    { k: "title", text: f.name.toUpperCase(), logo: f.maker, sub: `${MAKERS[f.maker].name.toUpperCase()}  ${FRAME_TIER_NAMES[f.tier]} ${f.size.toUpperCase()} FRAME`, subColor: makerTitleColor(f.maker) },
     { k: "chips", chips: [{ k: "text", label: "STRUCTURE", color: C.dim }, { k: "pips", n: f.structure, of: f.structure, color: "#5bff8a" }] },
-    { k: "chips", chips: [{ k: "text", label: "ENERGY", color: C.dim }, { k: "energy", n: f.energy, of: f.energyCap }, { k: "text", label: `${f.energy} (UP TO ${f.energyCap})`, color: ENERGY }] },
+    { k: "chips", chips: [{ k: "text", label: "ENERGY", color: C.dim }, { k: "energy", n: f.energy, of: f.energyCap }, { k: "text", label: `${f.energy} (MK II: ${f.energyCap})`, color: ENERGY }] },
     { k: "chips", chips: f.hardpoints.map((h): Chip => ({ k: "tag", label: SLOT_NAMES[h], color: "#c9c3e0" })) },
     { k: "text", text: `${f.traitName}: ${f.traitText.toUpperCase()}`, color: "#e8b8ff" },
   ];

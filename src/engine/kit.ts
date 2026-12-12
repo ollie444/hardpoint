@@ -15,6 +15,7 @@ import {
   moduleEnergy,
   PREBUILTS,
   FRAME_ORDER,
+  MAX_MK,
   prebuilt,
   cardTier,
   type Loadout,
@@ -49,6 +50,8 @@ export function kitOf(l: Loadout): Kit {
     for (const c of moduleCards(def, mk)) levels[c] = Math.max(levels[c] ?? 0, mk);
     if (def.passive) passives[def.passive] = Math.max(passives[def.passive] ?? 0, mk);
   }
+  // a flagship's built-in part
+  for (const [id, n] of Object.entries(f.passives ?? {})) passives[id] = Math.max(passives[id] ?? 0, n);
   const energy = frameEnergy(f, l.mk);
   const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
   // faulty parts: 15% malfunction chance, 5% less per spare energy, never below 5%
@@ -59,7 +62,7 @@ export function kitOf(l: Loadout): Kit {
     levels,
     passives,
     trait: f.trait,
-    hand: (f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0),
+    hand: (f.trait === "sibyl" ? 6 : f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0),
     modules,
     energy,
     energyUsed: used,
@@ -89,7 +92,7 @@ export function loadoutProblems(l: Loadout): string[] {
   const out: string[] = [];
   const f = FRAMES[l.frame];
   if (!f) return [`unknown frame ${l.frame}`];
-  if (!Number.isInteger(l.mk) || l.mk < 1 || l.mk > 5) out.push("frame Mk must be I-V");
+  if (!Number.isInteger(l.mk) || l.mk < 1 || l.mk > MAX_MK) out.push("frame Mk must be I or II");
   if (l.slots.length !== f.hardpoints.length) out.push("wrong number of slots for the frame");
   let used = 0;
   l.slots.forEach((e, i) => {
@@ -197,9 +200,13 @@ export const loadoutEnergy = (l: Loadout): number => l.slots.reduce<number>((n, 
 export const ENERGY_CAPS = [4, 5, 6, 7, 8, 9];
 
 /** Open Garage: problems with a mech brought to a lobby with these caps. */
-export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity): string[] {
+export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity, tierCap = 3): string[] {
   const out = loadoutProblems(l);
   if (l.mk > mkCap) out.push(`this lobby allows frames up to Mk ${mkCap}`);
+  const ft = FRAMES[l.frame]?.tier ?? 0;
+  if (ft > tierCap) out.push(tierCap === 0 ? "this lobby is stock frames only" : `this lobby allows frames up to tier ${tierCap}`);
+  const top = Math.max(0, ...l.slots.map((e) => (e && MODULES[e.module] ? MODULES[e.module].tier : 0)));
+  if (top > tierCap) out.push(tierCap === 0 ? "this lobby allows no parts" : `this lobby allows parts up to tier ${tierCap}`);
   const used = loadoutEnergy(l);
   if (used > energyCap) out.push(`your modules use ${used} energy; this lobby allows ${energyCap}`);
   return out;

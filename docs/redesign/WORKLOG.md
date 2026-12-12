@@ -78,3 +78,22 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
 - FINDING: `ladder:lumen` (6 duels a pair) ranked regional 72%, undercard 50%, crucible 39%, prime 33%. Higher
   tiers are not winning in AI hands (crucible build spent 20% of slots winding up Siege). The AI pass and the
   tournament should look at this before tuning cards.
+
+### Phase 5+6: frame ladder and economy (done)
+- Frames: 23 in four tiers. Journeyman (stock, S4 E2, workhorse: its Mk II costs 25% less); 8 entry frames
+  (600 CR, walk-in, S4 E3, 4 hardpoints; Contender 5): Contender, Kitehawk (nimble: Step +1), Mule (heavy, S5 E2),
+  Lookout (Potshot and Missile +1 range), Picket (first bump halved), Shrike (pulls +1), Tinder (furnace),
+  Abacus (warm-up: draw 2 at the end of rounds 1-2); the 7 line frames (1,400 CR, Customer); 7 flagships
+  (3,500 CR, Partner, E5, 6 hardpoints, a built-in part): Peregrine (light + Momentum), Juggernaut (+2 collisions,
+  Retaliation), Longsight (rangefinder + Stabiliser), Citadel (stubborn, Guard holds like Brace), Spindle
+  (leverage + Fault Tolerance), Kiln (furnace + Redline Governor), Sibyl (hand 6 + Predictive).
+- Frame Mk stops at II (+1 Structure, +1 energy) for max(300, half the price); the Journeyman's is 225.
+  Old saves with Mk III-V are clamped to II and refunded what those Mks cost.
+- League pay: Undercard 120 / Regional 300 / Prime 650 / Crucible 1,200 for a win.
+- Fights below: the board keeps one fight from the league below (its pay, half its fame). My reading of "no
+  title progress": its fame cannot take you to the title bout mark (capped at mark - 1).
+- Rivals' frames by league: Undercard mostly stock, Regional entry/line, Prime line, Crucible line/flagship;
+  Mk II more often higher up.
+- Open Garage: one tier cap (stock / T1 / T2 / any) caps frames and parts; frame Mk cap is now 1-2.
+- Art: entry frames draw cross-bracing, flagships a pauldron and gold rivets.
+- Not done from the design doc: "prebuilts get a league tag".

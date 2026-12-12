@@ -66,7 +66,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 3, energyCap: 6 };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: 6, tierCap: 3 };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -138,11 +138,12 @@ export class Room {
             for (const seat of this.seats)
               if (s.garage === "standard" && seat.build === "garage") (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
           }
-          if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(5, Math.round(s.mkCap)));
+          if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(2, Math.round(s.mkCap)));
+          if (typeof s.tierCap === "number") this.settings.tierCap = Math.max(0, Math.min(3, Math.round(s.tierCap)));
           if (typeof s.energyCap === "number") this.settings.energyCap = Math.max(ENERGY_CAPS[0], Math.min(ENERGY_CAPS.at(-1)!, Math.round(s.energyCap)));
           // a lower cap sends mechs over it back to a fair pick
           for (const seat of this.seats)
-            if (seat.build === "garage" && seat.loadout && garageProblems(seat.loadout, this.settings.mkCap, this.settings.energyCap).length)
+            if (seat.build === "garage" && seat.loadout && garageProblems(seat.loadout, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap).length)
               (seat.build = "standard"), delete seat.loadout, delete seat.mechName;
         }
         break;
@@ -160,7 +161,7 @@ export class Room {
       case "loadout": {
         if (!me || this.phase !== "lobby" || this.settings.garage !== "open") break;
         const l = cleanLoadout(msg.loadout);
-        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap) : ["that isn't a mech"];
+        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap) : ["that isn't a mech"];
         if (l && !problems.length) {
           me.build = "garage";
           me.loadout = l;

@@ -225,17 +225,25 @@ describe("the shop and the hangar", () => {
     expect(c.credits).toBe(100);
     expect(f.slots[0]).toBeNull();
   });
-  it("buys frames at partner standing and upgrades Mk (Workhorse 25% off)", () => {
+  it("sells entry frames to walk-ins, line frames to customers and flagships to partners; Mk II once", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    expect(buyFrame(c, "rampart")).toMatch(/PARTNER/);
-    c.rep.bastion = 300;
+    expect(buyFrame(c, "picket")).toBeNull();
+    expect(c.credits).toBe(10_000 - 600);
+    expect(buyFrame(c, "rampart")).toMatch(/CUSTOMER/);
+    c.rep.bastion = 100;
     expect(buyFrame(c, "rampart")).toBeNull();
+    expect(buyFrame(c, "citadel")).toMatch(/PARTNER/);
     const ramp = c.frames.at(-1)!;
-    expect(frameUpgradeCost(ramp)).toBe(300);
+    expect(frameUpgradeCost(ramp)).toBe(700);
     expect(frameUpgradeCost(frameOf(c)!)).toBe(225);
     expect(upgradeFrame(c, ramp.uid)).toBeNull();
     expect(ramp.mk).toBe(2);
     expect(energyOf(ramp)).toBe(4);
+    expect(frameUpgradeCost(ramp)).toBeNull();
+    expect(upgradeFrame(c, ramp.uid)).toMatch(/Mk II/);
+    c.rep.bastion = 300;
+    expect(buyFrame(c, "citadel")).toBeNull();
+    expect(kitStructure(kitOf(loadoutOf(c, c.frames.at(-1)!.uid)))).toBe(7);
   });
 });
 
@@ -312,11 +320,11 @@ describe("fights and rewards", () => {
     ensureScrapBout(c);
     const s = c.board.find((f) => f.scrap)!;
     expect(s.entry).toBe(0);
-    expect(c.board.length).toBe(BOARD_SIZE);
+    expect(c.board.filter((f) => !f.below).length).toBe(BOARD_SIZE);
     expect(fightProblem(c, s.id)).toBeNull();
     startFight(c, s.id);
     const r = finishFight(c, 1, tally())!;
-    expect(r.credits).toBe(225);
+    expect(r.credits).toBe(325);
     // flush again: the safety net goes
     expect(c.board.some((f) => f.scrap)).toBe(false);
   });
@@ -339,7 +347,7 @@ describe("fights and rewards", () => {
     const r = finishFight(c, 1, tally())!;
     expect(r.promoted).toBe("regional");
     expect(c.league).toBe("regional");
-    expect(c.board.every((f) => f.league === "regional")).toBe(true);
+    expect(c.board.every((f) => f.league === "regional" || (f.below && f.league === "undercard"))).toBe(true);
     c.league = "crucible";
     c.fame = 2000;
     c.credits = 1000;
@@ -348,6 +356,21 @@ describe("fights and rewards", () => {
     startFight(c, final.id);
     expect(finishFight(c, 1, tally())!.champion).toBe(true);
     expect(c.champion).toBe(true);
+  });
+  it("a fight from the league below pays its own rate, gives half its fame, and never calls your title bout", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.league = "regional";
+    c.fame = 440;
+    c.credits = 500;
+    refreshBoard(c);
+    const below = c.board.find((f) => f.below)!;
+    expect(below.league).toBe("undercard");
+    startFight(c, below.id);
+    const r = finishFight(c, 1, tally())!;
+    expect(r.credits).toBe(120);
+    // half of 30 is 15, but only 9 fits under the mark of 450
+    expect(r.fame).toBe(9);
+    expect(c.fame).toBe(449);
   });
   it("contracts pay out when their goal is met", () => {
     const c = newCareer(1, "T", 0, 11);

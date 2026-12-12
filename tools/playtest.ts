@@ -32,6 +32,7 @@ import {
   frameUpgradeCost,
   upgradeFrame,
   upgradeCost,
+  upgradeProblem,
   upgradeModule,
   repair,
   sponsorOffers,
@@ -326,7 +327,7 @@ function proShop(c: Career, persona: PersonaId, maker: Maker, log: CareerLog): v
     const m = c.modules.find((x) => x.uid === u);
     if (!m || m.mk >= 2 || MODULES[m.id].maker !== maker) continue;
     const up = upgradeCost(c, m);
-    if (c.credits >= up + reserve + 400 && energyUsed(c, f) + 1 <= energyOf(f)) {
+    if (c.credits >= up + reserve + 400 && !upgradeProblem(c, m)) {
       if (!upgradeModule(c, m.uid)) log.spent.upgrades += up;
       break;
     }

@@ -45,37 +45,80 @@ export interface Frame {
   id: string;
   name: string;
   maker: keyof typeof MAKERS;
+  /** 0 the stock Journeyman, 1 entry, 2 line, 3 flagship: sets price and the standing it needs. */
+  tier: 0 | 1 | 2 | 3;
   structure: number;
-  /** Energy at Mk I, and the most it can reach. */
+  /** Energy at Mk I (Mk II adds 1). */
   energy: number;
   energyCap: number;
   hardpoints: Hardpoint[];
   trait: string;
   traitName: string;
   traitText: string;
+  /** A flagship's second trait: a passive built in, as if a part were fitted. */
+  passives?: Record<string, number>;
   price: number;
+  standing: Standing;
   size: FrameSize;
 }
 
+export const FRAME_TIER_NAMES = ["STOCK", "ENTRY", "LINE", "FLAGSHIP"];
+const FRAME_TIER_PRICE = [0, 600, 1400, 3500];
+const FRAME_TIER_STANDING: Standing[] = ["walkin", "walkin", "customer", "partner"];
+
+type FrameSpec = Omit<Frame, "id" | "price" | "standing" | "energyCap" | "traitName"> & { traitName?: string };
+const F = (id: string, d: FrameSpec): Frame => ({
+  id,
+  ...d,
+  traitName: d.traitName ?? d.trait.toUpperCase(),
+  energyCap: d.energy + 1,
+  price: FRAME_TIER_PRICE[d.tier],
+  standing: FRAME_TIER_STANDING[d.tier],
+});
+
 export const FRAMES: Record<string, Frame> = {
-  journeyman: { id: "journeyman", name: "Journeyman", maker: "circuit", structure: 4, energy: 2, energyCap: 6, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Mk upgrades cost 25% less.", price: 0, size: "medium" },
-  swiftlet: { id: "swiftlet", name: "Swiftlet", maker: "calder", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitName: "LIGHT", traitText: "Dash and Step move 1 plate further.", price: 1200, size: "light" },
-  bullhorn: { id: "bullhorn", name: "Bullhorn", maker: "brannock", structure: 4, energy: 4, energyCap: 7, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitName: "HEAVY", traitText: "Your collisions deal +1 to the other mech.", price: 1200, size: "heavy" },
-  pyre: { id: "pyre", name: "Pyre", maker: "redledger", structure: 5, energy: 5, energyCap: 9, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitName: "FURNACE", traitText: "After you take self-damage, your next strike this round deals +1.", price: 1300, size: "medium" },
-  spotter: { id: "spotter", name: "Spotter", maker: "lumen", structure: 4, energy: 4, energyCap: 8, hardpoints: ["head", "back", "back", "armR", "generic"], trait: "rangefinder", traitName: "RANGEFINDER", traitText: "Ranged cards get +1 maximum range.", price: 1400, size: "medium" },
-  rampart: { id: "rampart", name: "Rampart", maker: "bastion", structure: 4, energy: 3, energyCap: 6, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitName: "STUBBORN", traitText: "The first bump each round deals you no damage.", price: 1400, size: "heavy" },
-  weaver: { id: "weaver", name: "Weaver", maker: "kestrel", structure: 4, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "armL", "generic"], trait: "leverage", traitName: "LEVERAGE", traitText: "Your shoves and pulls move targets 1 extra plate.", price: 1400, size: "medium" },
-  oracle: { id: "oracle", name: "Oracle", maker: "meridian", structure: 3, energy: 4, energyCap: 8, hardpoints: ["head", "chassis", "back", "generic", "generic"], trait: "foresight", traitName: "FORESIGHT", traitText: "Draw 5 cards instead of 4.", price: 1500, size: "light" },
+  journeyman: F("journeyman", { name: "Journeyman", maker: "circuit", tier: 0, structure: 4, energy: 2, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitText: "Its Mk II costs 25% less.", size: "medium" }),
+  // ---- entry frames: a cheap way into a maker's style
+  contender: F("contender", { name: "Contender", maker: "circuit", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "none", traitName: "NO TRAIT", traitText: "Five hardpoints and nothing else.", size: "medium" }),
+  kitehawk: F("kitehawk", { name: "Kitehawk", maker: "calder", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "legs", "generic"], trait: "nimble", traitText: "Step moves up to 2 plates.", size: "light" }),
+  mule: F("mule", { name: "Mule", maker: "brannock", tier: 1, structure: 5, energy: 2, hardpoints: ["head", "chassis", "armR", "legs"], trait: "heavy", traitText: "Your collisions deal +1 to the other mech.", size: "heavy" }),
+  lookout: F("lookout", { name: "Lookout", maker: "lumen", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armR", "generic"], trait: "lookout", traitText: "Potshot and Missile reach 1 plate further.", size: "medium" }),
+  picket: F("picket", { name: "Picket", maker: "bastion", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "legs"], trait: "picket", traitText: "The first bump each round deals you half (rounded down).", size: "heavy" }),
+  shrike: F("shrike", { name: "Shrike", maker: "kestrel", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armL", "generic"], trait: "shrike", traitText: "Your pulls move targets 1 extra plate.", size: "medium" }),
+  tinder: F("tinder", { name: "Tinder", maker: "redledger", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1.", size: "medium" }),
+  abacus: F("abacus", { name: "Abacus", maker: "meridian", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "generic", "generic"], trait: "warmup", traitName: "WARM-UP", traitText: "Draw 2 instead of 1 at the end of rounds 1 and 2.", size: "light" }),
+  // ---- line frames: the middle of a career
+  swiftlet: F("swiftlet", { name: "Swiftlet", maker: "calder", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further.", size: "light" }),
+  bullhorn: F("bullhorn", { name: "Bullhorn", maker: "brannock", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitText: "Your collisions deal +1 to the other mech.", size: "heavy" }),
+  pyre: F("pyre", { name: "Pyre", maker: "redledger", tier: 2, structure: 5, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1.", size: "medium" }),
+  spotter: F("spotter", { name: "Spotter", maker: "lumen", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "back", "back", "armR", "generic"], trait: "rangefinder", traitText: "Ranged cards get +1 maximum range.", size: "medium" }),
+  rampart: F("rampart", { name: "Rampart", maker: "bastion", tier: 2, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitText: "The first bump each round deals you no damage.", size: "heavy" }),
+  weaver: F("weaver", { name: "Weaver", maker: "kestrel", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "back", "armL", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate.", size: "medium" }),
+  oracle: F("oracle", { name: "Oracle", maker: "meridian", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "generic", "generic"], trait: "foresight", traitText: "Hand limit 5 instead of 4.", size: "light" }),
+  // ---- flagships: what a champion fights in
+  peregrine: F("peregrine", { name: "Peregrine", maker: "calder", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further. Built-in Momentum Governor: after a move, your next strike's first hit deals +1.", passives: { momentum: 1 }, size: "light" }),
+  juggernaut: F("juggernaut", { name: "Juggernaut", maker: "brannock", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "juggernaut", traitText: "Your collisions deal +2 to the other mech. Built-in Retaliation Plate: melee strikes on you cost the striker 1.", passives: { retaliation: 1 }, size: "heavy" }),
+  longsight: F("longsight", { name: "Longsight", maker: "lumen", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "back", "armR", "generic"], trait: "rangefinder", traitText: "Ranged cards get +1 maximum range. Built-in Stabiliser Legs Mk II: hold still for +1 more, and your first ranged hit each round deals +1.", passives: { stabiliser: 2 }, size: "medium" }),
+  citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "citadel", traitText: "The first bump each round deals you no damage, and Guard also stops shoves.", size: "heavy" }),
+  spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore the first Jam on you each round.", passives: { faulttol: 1 }, size: "medium" }),
+  kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1. Built-in Redline Governor: in Redline, your strikes' first hit deals +1.", passives: { redline: 1 }, size: "medium" }),
+  sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "sibyl", traitName: "FORESIGHT+", traitText: "Hand limit 6. Built-in Predictive Suite: each round, see 1 random card in each rival's hand.", passives: { predictive: 1 }, size: "light" }),
 };
 
-export const FRAME_ORDER = ["journeyman", "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle"];
-export const MAX_MK = 5;
-export const MK_NAMES = ["", "MK I", "MK II", "MK III", "MK IV", "MK V"];
-/** Credits to reach each Mk from the one before (index = target Mk). */
-export const FRAME_MK_PRICE = [0, 0, 300, 500, 800, 1200];
+export const FRAME_ORDER = [
+  "journeyman",
+  "contender", "kitehawk", "mule", "lookout", "picket", "shrike", "tinder", "abacus",
+  "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle",
+  "peregrine", "juggernaut", "longsight", "citadel", "spindle", "kiln", "sibyl",
+];
+/** Frames go to Mk II once: +1 energy and +1 Structure. */
+export const MAX_MK = 2;
+export const MK_NAMES = ["", "MK I", "MK II"];
+/** Credits for a frame's Mk II: half its price (300 at least; the Journeyman's Workhorse takes 25% off). */
+export const frameMkPrice = (f: Frame): number => (f.trait === "workhorse" ? 225 : Math.max(300, Math.round(f.price / 2)));
 
-export const frameEnergy = (f: Frame, mk: number): number => Math.min(f.energyCap, f.energy + mk - 1);
-export const frameStructure = (f: Frame, mk: number): number => f.structure + (mk >= 3 ? 1 : 0);
+export const frameEnergy = (f: Frame, mk: number): number => f.energy + (mk >= 2 ? 1 : 0);
+export const frameStructure = (f: Frame, mk: number): number => f.structure + (mk >= 2 ? 1 : 0);
 export const hardpointType = (h: Hardpoint): SlotType => (h === "armL" || h === "armR" ? "arm" : h);
 
 // ------------------------------------------------------------------------------------------------ modules
@@ -280,31 +323,31 @@ export const PREBUILTS: Prebuilt[] = [
 export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
     id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, Missile from range 3.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 3, ["blinkdrive", "wings", "sprint", "visor"]),
+    loadout: buildLoadout("swiftlet", 2, ["blinkdrive", "wings", "sprint"]),
   },
   {
     id: "wrecker", name: "WRECKING BALL", blurb: "Close fast, then shove rivals out of the ring.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 3, ["tusk", "piston", "bulldozer", "servolegs"]),
+    loadout: buildLoadout("bullhorn", 2, ["tusk", "piston", "bulldozer"]),
   },
   {
     id: "gunline", name: "GUN LINE", blurb: "Mark, then cover the escape plates with Mortar.", personality: "sniper",
-    loadout: buildLoadout("spotter", 3, ["artillery", "twinrack", "visor", "rail", "epu"]),
+    loadout: buildLoadout("spotter", 2, ["artillery", "twinrack", "visor", "rail"]),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", 3, ["ablative", "anchorspikes", "towershield"]),
+    loadout: buildLoadout("rampart", 2, ["ablative", "anchorspikes", "armblade"]),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 3, ["harpoon", "emp", "minelayer", "jumpjets"]),
+    loadout: buildLoadout("weaver", 2, ["harpoon", "emp", "minelayer"]),
   },
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
-    loadout: buildLoadout("pyre", 3, ["scrapcharge", "furnacecannon", "redlinegov"]),
+    loadout: buildLoadout("pyre", 2, ["scrapcharge", "redlinegov", "jaws"]),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",
-    loadout: buildLoadout("oracle", 3, [["epu", 2], "predictive", "cache", "uplink"]),
+    loadout: buildLoadout("oracle", 2, [["epu", 2], "cache", "uplink"]),
   },
 ];
 

@@ -1409,8 +1409,12 @@ class App {
           this.conn?.send({ type: "settings", settings: { garage: open ? "standard" : "open" } });
         // the caps: highest frame Mk, most module energy
         const half = Math.floor((quarter - 2) / 2), cx = px + 3 * (quarter + 4);
-        if (open && this.ui.button({ x: cx, y, w: half, h: 18 }, `MK ${r.settings.mkCap}`, { font: "mini" }))
-          this.conn?.send({ type: "settings", settings: { mkCap: (r.settings.mkCap % 5) + 1 } });
+        // one button steps through stock, Tier 1 Mk I, Tier 2 Mk II and anything
+        const tierCap = r.settings.tierCap ?? 3;
+        if (open && this.ui.button({ x: cx, y, w: half, h: 18 }, tierCap === 0 ? "STOCK" : tierCap === 3 ? "ANY" : `TIER ${tierCap}`, { font: "mini" })) {
+          const next = (tierCap + 1) % 4;
+          this.conn?.send({ type: "settings", settings: { tierCap: next, mkCap: next <= 1 ? 1 : 2 } });
+        }
         if (open && this.ui.button({ x: cx + half + 2, y, w: quarter - half - 2, h: 18 }, `${r.settings.energyCap} EN`, { font: "mini" }))
           this.conn?.send({ type: "settings", settings: { energyCap: ENERGY_CAPS[(ENERGY_CAPS.indexOf(r.settings.energyCap) + 1) % ENERGY_CAPS.length] } });
       }
@@ -1420,7 +1424,7 @@ class App {
     } else {
       drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
-      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (UP TO MK ${r.settings.mkCap}, ${r.settings.energyCap} ENERGY)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? `OPEN GARAGE (${(r.settings.tierCap ?? 3) === 0 ? "STOCK ONLY" : `UP TO TIER ${r.settings.tierCap ?? 3}`}, MK ${r.settings.mkCap}, ${r.settings.energyCap} ENERGY)` : "STANDARD LOBBY"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
       y += 30;
       drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
@@ -1441,7 +1445,7 @@ class App {
     const { W, H } = this.view.layout, ctx = this.view.ctx;
     const me = s.id === this.you;
     const garage = me && r.settings.garage === "open";
-    const mechs = garage ? this.career.garageMechs(r.settings.mkCap, r.settings.energyCap) : [];
+    const mechs = garage ? this.career.garageMechs(r.settings.mkCap, r.settings.energyCap, r.settings.tierCap ?? 3) : [];
     const pre = STANDARD_BUILDS.filter((b) => !b.startsWith("frame:"));
     const frames = STANDARD_BUILDS.filter((b) => b.startsWith("frame:"));
     const pw = Math.min(330, W - 12), colW = Math.floor((pw - 16) / 2), rowH = 14;

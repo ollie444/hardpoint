@@ -575,12 +575,16 @@ function applyBumps(c: Ctx, bumps: Bump[], immune: ReadonlySet<string> = new Set
         if (o === id) continue;
         const om = c.byId.get(o)!;
         if (om.kit?.trait === "heavy") amount++;
+        if (om.kit?.trait === "juggernaut") amount += 2;
         if (passive(om, "counterweight")) amount++;
       }
       if (anchored(c, m) || immune.has(id)) amount = 0;
-      else if (m.kit?.trait === "stubborn" && !m.st.stubbornUsed && amount > 0) {
+      else if ((m.kit?.trait === "stubborn" || m.kit?.trait === "citadel") && !m.st.stubbornUsed && amount > 0) {
         m.st.stubbornUsed = true;
         amount = 0;
+      } else if (m.kit?.trait === "picket" && !m.st.stubbornUsed && amount > 0) {
+        m.st.stubbornUsed = true;
+        amount = Math.floor(amount / 2);
       }
       const h = hurt(c, m, amount);
       const prev = notes.get(id);
@@ -730,7 +734,9 @@ function guardPhase(c: Ctx, acts: Map<string, Action>): void {
         }
         break;
       case "guard":
-        c.guarded.add(id);
+        // Citadel: Guard also holds you in place
+        if (m.kit?.trait === "citadel") c.braced.add(id);
+        else c.guarded.add(id);
         add(m, "guard", card);
         break;
       case "fortify":
@@ -893,6 +899,8 @@ interface Queued {
 }
 
 const leverage = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" ? 1 : 0);
+/** Pulls: Leverage, or the Shrike's pull-only version. */
+const pullBonus = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" || m?.kit?.trait === "shrike" ? 1 : 0);
 
 /** Lands a set of blows at once: misses, shields, bonuses, Mark, Brace, Plating, then the side effects. */
 function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
@@ -1197,7 +1205,7 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
         const line = lineTiles(c.b, m.pos, a.dir ?? 0, HARPOON_RANGE);
         const hitM = line.map((h) => c.b.mech(h)).find((x) => x && x.id !== id);
         if (hitM) {
-          q.displace.push({ id: hitM.id, kind: "pull", dir: opposite(a.dir ?? 0), n: 2 + leverage(m), src: id });
+          q.displace.push({ id: hitM.id, kind: "pull", dir: opposite(a.dir ?? 0), n: 2 + pullBonus(m), src: id });
           afterHits.push({ m: hitM, src: id, card, n: lv >= 2 ? 2 : 1 });
         }
         break;
@@ -1214,7 +1222,7 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
         for (const o of c.s.mechs) {
           if (!o.alive || o.id === id || o.hp <= 0) continue;
           const d = distance(o.pos, at);
-          if (d >= 1 && d <= 2) q.displace.push({ id: o.id, kind: "pull", dir: roughDir(o.pos, at), n: (lv >= 2 ? 2 : 1) + leverage(m), toward: { ...at }, src: id });
+          if (d >= 1 && d <= 2) q.displace.push({ id: o.id, kind: "pull", dir: roughDir(o.pos, at), n: (lv >= 2 ? 2 : 1) + pullBonus(m), toward: { ...at }, src: id });
         }
         singularities.push({ src: id, at: { ...at } });
         break;
@@ -1552,7 +1560,9 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     const limit = handLimit(m);
     const passed = !!p && p.some((a) => a.kind === "idle");
     const kind: "clean" | "pass" | "one" = d.hand.length === 0 ? "clean" : passed ? "pass" : "one";
-    const want = kind === "one" ? Math.min(1 + momentum, Math.max(0, limit - d.hand.length)) : Math.max(0, limit - d.hand.length);
+    // Abacus's Warm-up: 2 instead of 1 at the end of rounds 1 and 2
+    const warm = m.kit?.trait === "warmup" && s.round <= 2 ? 1 : 0;
+    const want = kind === "one" ? Math.min(1 + momentum + warm, Math.max(0, limit - d.hand.length)) : Math.max(0, limit - d.hand.length);
     const before = d.hand.length;
     s.rng = drawCards(d, want, s.rng);
     if (kind === "clean") m.st.reloads++;

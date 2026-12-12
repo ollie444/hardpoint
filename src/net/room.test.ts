@@ -68,13 +68,13 @@ describe("open garage", () => {
 
   it("accepts a legal mech under the cap and refuses one over it, with a reason", () => {
     const { room, seat, errors } = lobby();
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 2 } });
+    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 1 } });
     room.receive("c1", { type: "loadout", loadout: garageMech(1), name: "Big Iron" });
     expect(seat("p1").build).toBe("garage");
     expect(seat("p1").mechName).toBe("BIG IRON");
-    room.receive("c1", { type: "loadout", loadout: garageMech(3), name: "Too Big" });
+    room.receive("c1", { type: "loadout", loadout: garageMech(2), name: "Too Big" });
     expect(seat("p1").mechName).toBe("BIG IRON");
-    expect(errors("c1").at(-1)).toMatch(/Mk 2/);
+    expect(errors("c1").at(-1)).toMatch(/Mk 1/);
   });
 
   it("refuses an illegal deck or a module that doesn't fit", () => {
@@ -93,10 +93,10 @@ describe("open garage", () => {
 
   it("sends mechs over a lowered cap, and every own mech when the garage closes, back to a fair pick", () => {
     const { room, seat } = lobby(3);
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 3 } });
-    room.receive("c1", { type: "loadout", loadout: garageMech(3), name: "Heavy" });
+    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 2 } });
+    room.receive("c1", { type: "loadout", loadout: garageMech(2), name: "Heavy" });
     room.receive("c2", { type: "loadout", loadout: garageMech(1), name: "Light" });
-    room.receive("c0", { type: "settings", settings: { mkCap: 2 } });
+    room.receive("c0", { type: "settings", settings: { mkCap: 1 } });
     expect(seat("p1").build).toBe("standard");
     expect(seat("p1").mechName).toBeUndefined();
     expect(seat("p2").build).toBe("garage");
@@ -104,10 +104,21 @@ describe("open garage", () => {
     expect(seat("p2").build).toBe("standard");
   });
 
+  it("enforces the tier cap on parts and frames", () => {
+    const { room, seat, errors } = lobby(2);
+    room.receive("c0", { type: "settings", settings: { garage: "open", tierCap: 1 } });
+    room.receive("c1", { type: "loadout", loadout: structuredClone(prebuilt("standard")!.loadout), name: "Cheap" });
+    expect(seat("p1").build).toBe("garage");
+    room.receive("c1", { type: "loadout", loadout: structuredClone(prebuilt("skylark")!.loadout), name: "Line" });
+    expect(errors("c1").at(-1)).toMatch(/tier 1/);
+    room.receive("c0", { type: "settings", settings: { tierCap: 0 } });
+    expect(seat("p1").build).not.toBe("garage");
+  });
+
   it("enforces the energy cap", () => {
     const { room, seat, errors } = lobby(2);
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 3, energyCap: 5 } });
-    const heavy = structuredClone(prebuilt("hitrun")!.loadout); // a Mk III Swiftlet fitting 6 energy
+    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 2, energyCap: 5 } });
+    const heavy = structuredClone(prebuilt("redliner")!.loadout); // a Mk II Pyre fitting 6 energy
     expect(loadoutEnergy(heavy)).toBe(6);
     room.receive("c1", { type: "loadout", loadout: heavy, name: "Heavy" });
     expect(seat("p1").build).not.toBe("garage");
