@@ -137,6 +137,12 @@ export interface Profile {
   nashReply?: number;
   /** Regret-matching iterations for `nash` (default 300). */
   nashIters?: number;
+  /** Lab: re-score this many of the best plans two rounds deep: after each sampled round, every pilot plays its
+   *  greedy plan for the next one, and the score blends both rounds (`rolloutWeight` on the second, default 0.5). */
+  rollout?: number;
+  /** Samples per plan for `rollout` (default 6). */
+  rolloutSamples?: number;
+  rolloutWeight?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -640,6 +646,28 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     return { p, v: (1 - prof.risk) * (total / samples.length) + prof.risk * worst };
   });
   scored.sort((a, b) => b.v - a.v);
+
+  if (prof.rollout && scored.length > 1) {
+    const R = Math.min(prof.rolloutSamples ?? 6, samples.length), lam = prof.rolloutWeight ?? 0.5;
+    const top = scored.slice(0, prof.rollout);
+    for (const c of top) {
+      let v2 = 0;
+      for (let k = 0; k < R; k++) {
+        const after = resolveRound(worlds[k], { ...samples[k], [id]: c.p }).after;
+        const meAfter = after.mechs.find((m) => m.id === id);
+        if (after.over || !meAfter?.alive) {
+          v2 += evaluate(after, id, w);
+          continue;
+        }
+        const next: Record<string, Plan> = {};
+        for (const m of after.mechs) if (m.alive) next[m.id] = greedyPlans(after, m.id, 1, opt.seed + 31 * k)[0] ?? IDLE_PLAN;
+        v2 += evaluate(resolveRound(after, next).after, id, w);
+      }
+      c.v = (1 - lam) * c.v + lam * (v2 / R);
+    }
+    top.sort((a, b) => b.v - a.v);
+    scored.splice(0, top.length, ...top);
+  }
 
   if (prof.nash && rivals.length === 1 && scored.length > 1 && s.mode === "cards") {
     const mineTop = scored.slice(0, prof.nash).map((x) => x.p);

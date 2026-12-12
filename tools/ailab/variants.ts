@@ -143,6 +143,10 @@ export const VARIANTS: Record<string, Variant> = {
   nash4: { note: "Pro mixing its top 4 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 4 } },
   nash8: { note: "Pro mixing its top 8 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 8 } },
   nash16: { note: "Pro mixing its top 16 plans by regret matching against the rival's likely replies (duels).", difficulty: "ace", profile: { nash: 16 } },
+  // two rounds deep (lab): re-score the best plans with a greedy round after each sample
+  roll6: { note: "Pro re-scoring its top 6 plans two rounds deep (greedy second round).", difficulty: "ace", profile: { rollout: 6 } },
+  roll12: { note: "Pro re-scoring its top 12 plans two rounds deep (greedy second round).", difficulty: "ace", profile: { rollout: 12 } },
+  roll6heavy: { note: "roll6, scored mostly on the second round (weight 0.8).", difficulty: "ace", profile: { rollout: 6, rolloutWeight: 0.8 } },
   drawLow: { note: "Pro playing Quick Draw once the hand is down to 3 (the ace before round 36).", difficulty: "ace", instants: { stash: "low" } },
   drawAlways: { note: "Pro playing Quick Draw as soon as it's held (shipped in round 36).", difficulty: "ace", instants: { stash: "always" } },
   rebootNever: { note: "Pro that never plays Reboot.", difficulty: "ace", instants: { reboot: "never" } },
