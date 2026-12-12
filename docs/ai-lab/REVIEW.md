@@ -373,6 +373,16 @@ the ace before this is the variant `ace2`, and the variants from earlier rounds 
 
 Still about 60-40, as before the change. The play link was republished with this ace.
 
+## Round 19: tuning the rival model around dealt hands (seed 23, 300 games each)
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| dealGreedy | 90% of rival samples are their best plans (was 75%) | 51.0% |
+| dealTop3 | rivals' top 3 plans (was 5) | 49.5% |
+| dealTop8 | rivals' top 8 plans | 51.3% |
+
+All level: the shipped mix is fine.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

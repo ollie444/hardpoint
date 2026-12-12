@@ -1,0 +1,16 @@
+pro vs dealGreedy (2 pilots): 300 games in 65s
+  pro 51.0% [45-57]  wins 142-136, 22 draws: no clear difference
+  by build (pro's share): redliner 63 gatehouse 63 hitrun 58 clockwork 55 engine 50 bonfire 50 puppeteer 50 fortress 50 gunline 50 skylark 50 standard 48 ram 48 snare 45 wrecker 45 longwatch 43
+  by personality: cautious 53% of 100  brawler 51% of 80  edgehunter 48% of 40  sniper 50% of 80
+  rounds 6.22; place 1.48 vs 1.52; culled 0.17 vs 0.14; shoved off 0.09 vs 0.10; dealt 2.45 vs 2.36; instants 0.28 vs 0.29
+pro vs dealTop3 (2 pilots): 300 games in 56s
+  pro 49.5% [44-55]  wins 136-139, 25 draws: no clear difference
+  by build (pro's share): gunline 65 standard 60 redliner 60 snare 60 gatehouse 58 wrecker 58 fortress 50 longwatch 50 bonfire 48 clockwork 45 puppeteer 45 hitrun 40 skylark 40 engine 33 ram 33
+  by personality: cautious 49% of 100  brawler 49% of 80  edgehunter 53% of 40  sniper 49% of 80
+  rounds 6.02; place 1.50 vs 1.50; culled 0.14 vs 0.15; shoved off 0.12 vs 0.09; dealt 2.39 vs 2.33; instants 0.22 vs 0.23
+pro vs dealTop8 (2 pilots): 300 games in 63s
+  pro 51.3% [46-57]  wins 145-137, 18 draws: no clear difference
+  by build (pro's share): engine 63 gatehouse 63 bonfire 60 snare 60 redliner 55 fortress 55 clockwork 53 puppeteer 53 longwatch 53 ram 50 skylark 50 wrecker 45 hitrun 45 standard 35 gunline 33
+  by personality: cautious 54% of 100  brawler 53% of 80  edgehunter 56% of 40  sniper 45% of 80
+  rounds 6.12; place 1.48 vs 1.52; culled 0.14 vs 0.15; shoved off 0.08 vs 0.12; dealt 2.43 vs 2.37; instants 0.29 vs 0.25
+ALLDONE
