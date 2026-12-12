@@ -1,0 +1,18 @@
+pro vs veteran (2 pilots): 300 games in 49s
+  pro 50.5% [45-56]  wins 141-138, 21 draws: no clear difference
+  by build (pro's share): hitrun 65 wrecker 63 puppeteer 60 standard 58 gatehouse 58 clockwork 55 skylark 55 snare 53 fortress 50 bonfire 45 gunline 45 ram 45 redliner 40 longwatch 35 engine 33
+  by personality: cautious 51% of 100  brawler 48% of 80  edgehunter 56% of 40  sniper 50% of 80
+  rounds 6.06; place 1.49 vs 1.51; culled 0.20 vs 0.16; shoved off 0.12 vs 0.13; dealt 2.35 vs 2.20; instants 0.28 vs 0.22
+/home/user/hardpoint/tools/ailab.ts:304
+  for (const id of [a, ...names]) if (!VARIANTS[id]) throw new Error(`no variant "${id}" (npm run ailab -- list)`);
+                                                           ^
+
+Error: no variant "rookie" (npm run ailab -- list)
+    at main (/home/user/hardpoint/tools/ailab.ts:304:60)
+    at <anonymous> (/home/user/hardpoint/tools/ailab.ts:324:9)
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5
+ALLDONE

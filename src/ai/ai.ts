@@ -36,6 +36,7 @@ import {
   freshPrivate,
   instantProblem,
   HIDDEN,
+  aimOf,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -72,6 +73,8 @@ export interface Weights {
   /** Stranded (the cull is coming and no move card in hand): each card in the discard pile, so playing cards to
    *  dig for a move card beats sitting on a full hand. */
   cycle: number;
+  /** Each rival a strike card in hand can reach from where the pilot stands: set up next round's hit. */
+  reach: number;
 }
 
 // Tuned in the AI lab (docs/ai-lab/REVIEW.md): rival damage 26 (was 16), kill 130 (90) and proximity 6 (2) beat
@@ -79,7 +82,7 @@ export interface Weights {
 // rim of the smaller arenas, so every personality now closes in.
 export const BASE: Weights = {
   myHp: 40, theirHp: 26, kill: 130, center: 3, danger: 70, proximity: 6, edge: 4, hand: 12, handExtra: 4,
-  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6,
+  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6, reach: 0,
 };
 export const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 28, proximity: 7 },
@@ -261,6 +264,7 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   const rivals = after.mechs.filter((m) => m.id !== me);
   const cullOn = after.flagged.length > 0 || after.maxRing < after.radius;
   let moveCards = 2; // a pilot whose hand we can't see is assumed to have a way to move
+  let reachLo = Infinity, reachHi = -1;
   if (self.cards && after.mode === "cards") {
     const hand = self.cards.hand.filter((c): c is CardId => c !== HIDDEN);
     const h = self.cards.hand.length;
@@ -268,6 +272,14 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
     moveCards = hand.filter((c) => CARDS[c]?.phase === "move" || movesYou(self, { kind: c })).length;
     if (cullOn && moveCards > 0) score += w.keepMove;
     if (hand.some((c) => CARDS[c]?.phase === "strike")) score += w.keepStrike;
+    if (w.reach) {
+      for (const c of hand) {
+        if (CARDS[c]?.phase !== "strike") continue;
+        const [lo, hi] = reachOf(self, c);
+        reachLo = Math.min(reachLo, lo);
+        reachHi = Math.max(reachHi, hi);
+      }
+    }
   } else if (after.mode === "classic") moveCards = 2;
   // armour still on, and a big card already winding up, are worth something
   for (const p of self.st.plating) score += 12 * p.n;
@@ -286,6 +298,7 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
       if (r.st.jammed) score += 10;
       const d = distance(self.pos, r.pos);
       score -= w.proximity * Math.min(d, 6);
+      if (d >= reachLo && d <= reachHi) score += w.reach;
       // being next to someone while low is how you get shoved off
       if (d === 1 && self.hp <= 2) score -= 12;
       // standing where a locked charge lands
@@ -333,6 +346,23 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
     if (after.flagged.some((h) => h.q === r.pos.q && h.r === r.pos.r)) score += w.edge;
   }
   return score;
+}
+
+/** Rough distances a strike card can hit at from where the pilot stands (ignores lines and walls). */
+function reachOf(m: Mech, card: CardId): [number, number] {
+  const aim = aimOf(m, card);
+  switch (aim.type) {
+    case "tile":
+    case "tiles":
+    case "line":
+      return [Math.max(1, aim.min), aim.max];
+    case "near":
+      return [1, aim.max];
+    case "echo":
+      return [Infinity, -1];
+    default:
+      return [1, 1];
+  }
 }
 
 const STILL: Plan = [{ kind: "brace" }, { kind: "brace" }];

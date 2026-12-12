@@ -38,6 +38,7 @@ export const VARIANTS: Record<string, Variant> = {
   ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
   veteran: { note: "The shipped veteran AI, for scale.", difficulty: "veteran" },
+  rookie: { note: "The shipped rookie AI, for scale.", difficulty: "rookie" },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
   // search
   wide: { note: "Ace scoring a longer shortlist against more rival samples.", difficulty: "ace", profile: { samples: 32, shortlist: 200 } },
@@ -76,6 +77,15 @@ export const VARIANTS: Record<string, Variant> = {
   pro2full: { note: "pro2 exactly as tested in rounds 2-5 (22 samples, always its best plan).", difficulty: "ace", weights: HUNT, profile: { samples: 22, pickTop: 1 } },
   pro22: { note: "The shipped ace on 22 samples.", difficulty: "ace", profile: { samples: 22 } },
   proEdge: { note: "The shipped ace with edgehunters on their old weights (rival damage 16, proximity 2).", difficulty: "ace", persona: { edgehunter: { theirHp: 16, proximity: 2 } } },
+  // round 7: the ace and the veteran play alike since the weight change: ways to soften the veteran
+  vetSoft: { note: "Veteran on 6 rival samples, picking among its top 6 at temperature 1.", difficulty: "veteran", profile: { samples: 6, pickTop: 6, temp: 1 } },
+  vetLoose: { note: "Veteran picking among its top 6 at temperature 1 (samples as shipped).", difficulty: "veteran", profile: { pickTop: 6, temp: 1 } },
+  vetSix: { note: "Veteran on 6 rival samples (pick as shipped).", difficulty: "veteran", profile: { samples: 6 } },
+  vetBlunt: { note: "Veteran that models rivals as half random plans and scores a short list.", difficulty: "veteran", profile: { greedyShare: 0.3, shortlist: 40 } },
+  // round 8: new term: rivals a strike card in hand can reach next round
+  reach8: { note: "Pro valuing each rival in reach of a strike card in hand (8).", difficulty: "ace", weights: { reach: 8 } },
+  reach20: { note: "Pro valuing each rival in reach of a strike card in hand (20).", difficulty: "ace", weights: { reach: 20 } },
+  reachNoProx: { note: "Pro trading closing distance for reach: proximity 2, reach 20.", difficulty: "ace", weights: { reach: 20, proximity: 2 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

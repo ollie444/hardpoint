@@ -147,14 +147,52 @@ What round 5 says:
    the same as pro2.
 3. **pro2 over three seed sets: 53.8% over 786 duels** (95% interval about 50.3-57.3), plus 54.7% in brawls.
 
+## Round 6: the shipped settings on fresh seeds (seed 6)
+
+The first ship used pro2's weights with 12 rival samples and a top-2 pick. Checked on a fresh seed set:
+
+| Matchup | Games | Share of the first | Note |
+| --- | --- | --- | --- |
+| shipped (12 samples) vs ace1 | 300 | 46.2% | the old ace won here |
+| shipped vs ace1, 4-pilot brawls | 160 | 49.1% | |
+| shipped vs veteran | 200 | 46.8% | the veteran won here too |
+| ace1 vs pro2full (22 samples, best plan) | 300 | 48.0% | |
+| ace1 vs pro22 (shipped weights, 22 samples, top 2) | 300 | 49.8% | |
+| ace1 vs proEdge (edgehunters on old weights) | 300 | 53.0% | |
+
+What round 6 says:
+
+1. **Halving the samples was not free after all**: 46.2% against ace1 with 12 samples, 50.2% (100 - 49.8) with
+   22, on the same seeds. Three earlier tests said "no difference"; this one says about 4 points. The ace went back
+   to 22 samples (commit `5a32897`).
+2. **Edgehunter mirrors favoured ace1 in every seed-6 run** (34%, 40%, 44% for the new weights). Over rounds 3-6
+   edgehunter builds lean towards the old weights; the other three personalities lean towards the new ones. Only
+   40 edgehunter games a run, so this is a lean, not a finding.
+3. **Pooled over every seed set, the new weights beat the old ace 52.6% of 1,386 duels** (95% interval about
+   50.0-55.3). Real but small: about one game in forty changes hands.
+
+## Round 7: the difficulty ladder (seed 7)
+
+| Matchup | Games | Share of the first |
+| --- | --- | --- |
+| pro vs veteran | 300 | 50.5% (141-138, 21 draws) |
+
+**The ace and the veteran now play alike.** Before the lab the ace beat the veteran 64% (round 1, 46 games). The
+lab's weights went to every difficulty, and the veteran picks among its top 5 at temperature 0.5, which, with plan
+scores spread as they are, is nearly always its best plan anyway. So the gap between them was never the search (the
+samples matter a few points at most); it was the weights, and those are now shared. See round 7b for the fix.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
 
 - Base weights: rival damage 16 -> 26, kill 90 -> 130, proximity 2 -> 6. Personalities: brawler 28 / 7, sniper
   proximity 5 (was -2: it no longer backs away), cautious and edgehunter as before less the kill bonus (now base).
-  This applies to every difficulty; rookie and veteran keep their looser picks, which is most of the gap to ace.
-- Ace search: 12 rival samples (was 22: half the compute, no measurable loss in three tests), pick between its top
-  2 plans at temperature 0.15 (was top 3 at 0.25; plays like always taking the best plan, a little harder to read).
+  This applies to every difficulty.
+- The AI pass's cull terms (escape, strand, doom, cycle): the clearest gain in the whole lab. Cull deaths fell by
+  about 40% (0.22 -> 0.13 a game against the same opponent), and `old` (the ace without them) lost every time it
+  was tested.
+- Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
+  plays like always taking the best plan, a little harder to read).
 - The variant `ace1` is the ace as it was before the lab, kept for comparison. Note that `pro` in rounds 1-5 is
   `ace1`; the older variants (`aggro`, `closer`, ...) were defined against it.
