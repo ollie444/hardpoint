@@ -198,6 +198,40 @@ samples matter a few points at most); it was the weights, and those are now shar
 - `vetSoft` sits where the veteran used to: about 37% against the ace (the old veteran: 36% against ace1) and
   still a clear step above the rookie (60%).
 
+## Round 8: a "reach" term (seed 10, 300 games each)
+
+New weight `reach`: each rival a strike card in hand could hit from where the pilot stands (rough distances: it
+ignores lines and walls). The idea: set up next round's hit rather than just closing distance.
+
+| Variant | pro's share |
+| --- | --- |
+| reach8 | 47.5% |
+| reach20 | 51.3% |
+| reachNoProx (reach 20, proximity 2) | 52.8% |
+
+Nothing: the one-round lookahead already finds most of what this term adds. Left in the code at 0.
+
+## Why pilots go out to the cull (`tools/ailab/culls.ts`)
+
+A new diagnostic plays ace mirror duels and, for every pilot the cull takes, prints what it held and did that
+round and the two before (`culls-pro.txt`, `culls-trace.txt`).
+
+- **35 pilots culled in 160 duels** (about one duel in five ends this way).
+- 29 of the 35 had **no move card in hand** that round; 26 stood on a flagged plate at the start of it.
+- From the 13 traced in full: **6 were shoved** onto a plate about to drop, **5 had no move card for two or
+  three rounds running** (redliner, gunline, fortress and snare decks hold few move cards), **2 walked outward**
+  chasing a hit and spent their last move cards doing it.
+- Guessing the AI's own draw order afresh for every sample (`drawMix`, so it can't count on one lucky draw)
+  barely moved it: 33 culled against 35.
+
+- By deck: the ten builds with only the three stock Steps as move cards (out of 9-14 cards) were culled in 27 of
+  about 214 pilot-games (13%); the five with 5-7 move cards in 8 of about 107 (7.5%). A 14-card deck with 3 move
+  cards deals a 4-card hand with none a third of the time.
+
+What this says: the deck-starved deaths are a deck and arena question more than an AI one (see the questions
+below). The shoves were an AI blind spot: the AI treated a missing plate as the edge, but not a plate about to
+drop, so it would stand next to one with a rival in reach. Round 11 tests a fix.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

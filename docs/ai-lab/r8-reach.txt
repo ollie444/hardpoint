@@ -1,0 +1,16 @@
+pro vs reach8 (2 pilots): 300 games in 74s
+  pro 47.5% [42-53]  wins 128-143, 29 draws: no clear difference
+  by build (pro's share): puppeteer 55 longwatch 55 gunline 55 wrecker 55 snare 50 redliner 50 engine 48 bonfire 48 skylark 48 clockwork 45 standard 45 ram 43 hitrun 43 fortress 40 gatehouse 35
+  by personality: cautious 43% of 100  brawler 49% of 80  edgehunter 53% of 40  sniper 50% of 80
+  rounds 6.10; place 1.53 vs 1.47; culled 0.16 vs 0.15; shoved off 0.17 vs 0.12; dealt 2.25 vs 2.27; instants 0.29 vs 0.28
+pro vs reach20 (2 pilots): 300 games in 65s
+  pro 51.3% [46-57]  wins 142-134, 24 draws: no clear difference
+  by build (pro's share): wrecker 65 longwatch 63 fortress 60 gatehouse 58 puppeteer 55 gunline 55 hitrun 55 bonfire 53 redliner 50 standard 48 clockwork 45 snare 45 ram 45 skylark 40 engine 35
+  by personality: cautious 49% of 100  brawler 53% of 80  edgehunter 50% of 40  sniper 53% of 80
+  rounds 6.13; place 1.49 vs 1.51; culled 0.15 vs 0.15; shoved off 0.13 vs 0.17; dealt 2.23 vs 2.25; instants 0.30 vs 0.27
+pro vs reachNoProx (2 pilots): 300 games in 55s
+  pro 52.8% [47-58]  wins 146-129, 25 draws: no clear difference
+  by build (pro's share): wrecker 68 fortress 65 longwatch 63 standard 58 gatehouse 58 puppeteer 55 gunline 55 ram 53 redliner 50 hitrun 50 bonfire 48 snare 48 clockwork 45 engine 40 skylark 40
+  by personality: cautious 53% of 100  brawler 54% of 80  edgehunter 51% of 40  sniper 52% of 80
+  rounds 6.10; place 1.48 vs 1.52; culled 0.14 vs 0.16; shoved off 0.13 vs 0.18; dealt 2.25 vs 2.24; instants 0.29 vs 0.32
+ALLDONE

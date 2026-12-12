@@ -75,6 +75,8 @@ export interface Weights {
   cycle: number;
   /** Each rival a strike card in hand can reach from where the pilot stands: set up next round's hit. */
   reach: number;
+  /** Next to a flagged plate: one shove from going down with it. Doubled with a rival within 2. */
+  brink: number;
 }
 
 // Tuned in the AI lab (docs/ai-lab/REVIEW.md): rival damage 26 (was 16), kill 130 (90) and proximity 6 (2) beat
@@ -82,7 +84,7 @@ export interface Weights {
 // rim of the smaller arenas, so every personality now closes in.
 export const BASE: Weights = {
   myHp: 40, theirHp: 26, kill: 130, center: 3, danger: 70, proximity: 6, edge: 4, hand: 12, handExtra: 4,
-  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6, reach: 0,
+  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6, reach: 0, brink: 0,
 };
 export const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 28, proximity: 7 },
@@ -330,6 +332,12 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
         score -= 10;
         break;
       }
+  if (w.brink && after.flagged.length) {
+    const flags = new Set(after.flagged.map(key));
+    let near = false;
+    for (let d = 0; d < 6 && !near; d++) near = flags.has(key(step(self.pos, d)));
+    if (near) score -= w.brink * (rivals.some((r) => r.alive && distance(r.pos, self.pos) <= 2) ? 2 : 1);
+  }
   for (const o of after.objects) {
     if (o.kind !== "mine") continue;
     if (o.owner !== me) {

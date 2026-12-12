@@ -91,6 +91,11 @@ export const VARIANTS: Record<string, Variant> = {
   drawMix: { note: "Pro guessing its own draw order afresh for every rival sample.", difficulty: "ace", profile: { mixDraws: 1 } },
   drawMixStrand: { note: "drawMix, and twice the weight on being stranded (strand 40).", difficulty: "ace", profile: { mixDraws: 1 }, weights: { strand: 40 } },
   strand60: { note: "Pro with strand 60 (one draw guess).", difficulty: "ace", weights: { strand: 60 } },
+  // round 11: half the cull deaths in a trace were shoves onto a flagged plate; the AI only counted missing plates
+  // as the edge
+  brink10: { note: "Pro wary of standing next to a flagged plate (10, doubled with a rival within 2).", difficulty: "ace", weights: { brink: 10 } },
+  brink25: { note: "Pro wary of standing next to a flagged plate (25, doubled with a rival within 2).", difficulty: "ace", weights: { brink: 25 } },
+  brink50: { note: "Pro wary of standing next to a flagged plate (50, doubled with a rival within 2).", difficulty: "ace", weights: { brink: 50 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

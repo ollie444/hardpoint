@@ -1,0 +1,46 @@
+pro: 13 pilots culled in 60 duels
+  move cards in hand: 0 9, 1 3, 2 1
+  stood on a flagged plate: no 7, yes 6
+  plan moved it: no 9, yes 4
+  pushed that round: no 7, yes 6
+  rings from the edge at the start: 0 8, 1 4, 2 1
+  builds: redliner 3, skylark 2, snare 1, fortress 1, standard 1, ram 1, puppeteer 1, longwatch 1, gunline 1, wrecker 1
+  r6 snare      ring 2/2 flagged 6 ON hp 4 hand [harpoon jab harpoon guard] moves 0 -> idle+harpoon end ring 2
+      r4 ring 2/3 fl 18 [jab harpoon jab harpoon] -> idle+idle -> ring 2/2 fl 6 [jab harpoon jab harpoon]
+      r5 ring 2/2 fl 6 [jab harpoon jab harpoon] -> idle+jab -> ring 2/2 fl 6 [harpoon jab harpoon guard]
+  r5 skylark    ring 2/2 flagged 6 hp 3 hand [flutter flutter step] moves 1 -> step+idle end ring 2 (pushed)
+      r3 ring 2/4 fl 24 [blink blink] -> blink+blink -> ring 1/3 fl 18 [flutter step flutter potshot]
+      r4 ring 1/3 fl 18 [flutter step flutter potshot] -> step+potshot -> ring 2/2 fl 6 [flutter flutter step]
+  r4 redliner   ring 3/3 flagged 18 ON hp 6 hand [potshot guard jab potshot] moves 0 -> idle+idle end ring 3
+      r2 ring 3/4 fl 0 [bite jab potshot guard] -> idle+bite -> ring 3/4 fl 24 [jab potshot guard jab]
+      r3 ring 3/4 fl 24 [jab potshot guard jab] -> idle+jab -> ring 3/3 fl 18 [potshot guard jab potshot]
+  r5 fortress   ring 2/2 flagged 6 ON hp 5 hand [fortify fortify anchor anchor] moves 0 -> idle+fortify end ring 2
+      r3 ring 2/4 fl 24 [swipe guard jab fortify] -> swipe+guard -> ring 2/3 fl 18 [jab fortify fortify]
+      r4 ring 2/3 fl 18 [jab fortify fortify] -> idle+jab -> ring 2/2 fl 6 [fortify fortify anchor anchor]
+  r4 skylark    ring 2/3 flagged 18 hp 3 hand [potshot step flutter guard] moves 1 -> potshot+step end ring 3 (pushed)
+      r2 ring 2/4 fl 0 [blink blink jab] -> blink+jab -> ring 1/4 fl 24 [blink flutter]
+      r3 ring 1/4 fl 24 [blink flutter] -> blink+flutter -> ring 2/3 fl 18 [potshot step flutter guard]
+  r5 standard   ring 2/2 flagged 6 ON hp 4 hand [guard potshot jab] moves 0 -> guard+jab end ring 2
+      r3 ring 1/4 fl 24 [step dash guard] -> step+idle -> ring 1/3 fl 18 [dash guard potshot step]
+      r4 ring 1/3 fl 18 [dash guard potshot step] -> dash+step -> ring 2/2 fl 6 [guard potshot jab]
+  r5 redliner   ring 2/2 flagged 6 ON hp 6 hand [potshot potshot bite jab] moves 0 -> idle+potshot end ring 2
+      r3 ring 2/4 fl 24 [potshot potshot jab guard] -> jab+guard -> ring 2/3 fl 18 [potshot potshot bite]
+      r4 ring 2/3 fl 18 [potshot potshot bite] -> idle+bite -> ring 2/2 fl 6 [potshot potshot bite jab]
+  r4 ram        ring 2/3 flagged 18 hp 3 hand [guard haymaker haymaker] moves 0 -> idle+haymaker end ring 3 (pushed)
+      r2 ring 3/4 fl 0 [sidestep guard ram] -> sidestep+idle -> ring 3/4 fl 24 [guard ram step haymaker]
+      r3 ring 3/4 fl 24 [guard ram step haymaker] -> ram+step -> ring 2/3 fl 18 [guard haymaker haymaker]
+  r5 redliner   ring 2/2 flagged 6 hp 6 hand [jab scrapburst step] moves 1 -> step+jab end ring 2 (pushed)
+      r3 ring 3/4 fl 24 [jab jab scrapburst] -> idle+idle -> ring 3/3 fl 18 [jab jab scrapburst step]
+      r4 ring 3/3 fl 18 ON [jab jab scrapburst step] -> jab+step -> ring 2/2 fl 6 [jab scrapburst step]
+  r4 puppeteer  ring 1/3 flagged 12 hp 5 hand [guard potshot mine] moves 0 -> guard+idle end ring 3 (pushed)
+      r2 ring 2/4 fl 0 [guard jam step] -> step+idle -> ring 1/4 fl 24 [guard jam potshot harpoon]
+      r3 ring 1/4 fl 24 [guard jam potshot harpoon] -> jam+harpoon -> ring 1/3 fl 12 [guard potshot mine]
+  r6 longwatch  ring 1/2 flagged 6 hp 2 hand [jab mortar mortar railshot] moves 0 -> mortar+mortar end ring 2 (pushed)
+      r4 ring 1/3 fl 18 [jab potshot railshot] -> potshot+railshot -> ring 1/2 fl 6 [jab jab]
+      r5 ring 1/2 fl 6 [jab jab] -> idle+jab -> ring 1/2 fl 6 [jab mortar mortar railshot]
+  r5 gunline    ring 2/2 flagged 6 ON hp 2 hand [mortar jab salvo] moves 0 -> idle+mortar end ring 2
+      r3 ring 2/4 fl 24 [jab railshot] -> jab+railshot -> ring 2/3 fl 18 [mortar railshot mortar jab]
+      r4 ring 2/3 fl 18 [mortar railshot mortar jab] -> mortar+railshot -> ring 2/2 fl 6 [mortar jab salvo]
+  r6 wrecker    ring 1/2 flagged 6 hp 3 hand [ram step haymaker] moves 2 -> ram+haymaker end ring 2
+      r4 ring 2/3 fl 12 [potshot haymaker] -> potshot+haymaker -> ring 2/2 fl 6 [step jab ram step]
+      r5 ring 2/2 fl 6 [step jab ram step] -> jab+step -> ring 1/2 fl 6 [ram step haymaker]
