@@ -34,12 +34,13 @@ const ACE1: Pick<Variant, "weights" | "persona" | "profile"> = {
 };
 
 export const VARIANTS: Record<string, Variant> = {
-  pro: { note: "The shipped ace AI.", difficulty: "ace" },
+  pro: { note: "The shipped ace AI (since round 17: dealt rival hands). Variants before round 17 were measured against ace2.", difficulty: "ace" },
   ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
   veteran: { note: "The shipped veteran AI, for scale (since round 10: vetSoft's settings).", difficulty: "veteran" },
   veteran1: { note: "The veteran before round 10 (10 samples, top 5 at temperature 0.5).", difficulty: "veteran", profile: { samples: 10, pickTop: 5, temp: 0.5 } },
   rookie: { note: "The shipped rookie AI, for scale.", difficulty: "rookie" },
+  ace2: { note: "The ace before round 17 (rival plans from anything left in its deck, no dealt hands).", difficulty: "ace", profile: { deals: 0 } },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
   // search
   wide: { note: "Ace scoring a longer shortlist against more rival samples.", difficulty: "ace", profile: { samples: 32, shortlist: 200 } },

@@ -1,0 +1,11 @@
+pro vs deal4 (2 pilots): 162 games in 33s
+  pro 39.2% [32-47]  wins 58-93, 11 draws: deal4 better
+  by build (pro's share): ram 65 gatehouse 60 hitrun 60 fortress 50 clockwork 42 bonfire 42 gunline 40 wrecker 40 longwatch 35 engine 33 snare 33 puppeteer 30 redliner 25 skylark 25 standard 17
+  by personality: cautious 39% of 56  brawler 42% of 44  edgehunter 32% of 22  sniper 40% of 40
+  rounds 6.15; place 1.60 vs 1.40; culled 0.22 vs 0.16; shoved off 0.12 vs 0.09; dealt 2.12 vs 2.41; instants 0.36 vs 0.36
+pro vs deal8 (2 pilots): 156 games in 32s
+  pro 39.1% [32-47]  wins 57-91, 8 draws: deal8 better
+  by build (pro's share): snare 55 bonfire 50 gatehouse 50 puppeteer 50 ram 50 skylark 50 wrecker 45 hitrun 45 fortress 40 gunline 40 clockwork 33 longwatch 30 engine 25 redliner 20 standard 13
+  by personality: cautious 31% of 56  brawler 41% of 40  edgehunter 53% of 20  sniper 41% of 40
+  rounds 6.04; place 1.60 vs 1.40; culled 0.19 vs 0.16; shoved off 0.12 vs 0.09; dealt 2.06 vs 2.42; instants 0.36 vs 0.37
+ALLDONE

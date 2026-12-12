@@ -123,14 +123,16 @@ export interface Profile {
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
   // the lab's weights went to every difficulty and left the veteran level with the ace; a thinner rival model (6
   // samples) and a freer pick among its top 6 put it back at about 40% against the ace and 60% against the rookie
-  veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
+  veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
   // the lab found a near-greedy pick (top 2, low temperature) plays as well as always taking the best plan while
   // staying a little harder to read; halving the samples looked free in three tests but cost about 4 points in a
   // fourth, so the ace keeps 22
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0 },
+  // and it guesses rival plans from 4 hands dealt from what the table can see (each rival's deck less its discard
+  // pile), not from a rival that may play any card left in its deck: 56-61% against the ace without it
+  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 4 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */

@@ -1,0 +1,9 @@
+pro vs deal4 (2 pilots): 300 games in 61s
+  pro 43.8% [38-49]  wins 121-158, 21 draws: deal4 better
+  by build (pro's share): clockwork 58 bonfire 50 redliner 50 ram 50 snare 48 gatehouse 45 fortress 45 gunline 45 wrecker 45 longwatch 43 standard 40 puppeteer 40 hitrun 40 engine 30 skylark 30
+  by personality: cautious 44% of 100  brawler 49% of 80  edgehunter 44% of 40  sniper 39% of 80
+  rounds 6.03; place 1.55 vs 1.45; culled 0.14 vs 0.14; shoved off 0.15 vs 0.11; dealt 2.27 vs 2.45; instants 0.32 vs 0.25
+pro vs deal4 (4 pilots): 160 games in 122s
+  pro 48.4% [41-56]  wins 75-80, 5 draws: no clear difference
+  rounds 6.84; place 2.51 vs 2.49; culled 0.25 vs 0.22; shoved off 0.14 vs 0.15; dealt 2.80 vs 2.82; instants 0.31 vs 0.27
+ALLDONE
