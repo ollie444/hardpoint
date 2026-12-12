@@ -1,7 +1,6 @@
 # Publishes the browser version to GitHub Pages (free, always on) on every push to main, or by hand.
 # It needs Pages switched on once: Settings → Pages → Source: GitHub Actions. Until then it skips and says so.
-# Without a server it is the solo build (solo, career, saves in the browser). Set the repo variable
-# GAME_SERVER_URL to a game server (e.g. https://hardpoint.onrender.com) to add online rooms to it.
+# It needs no game server: online rooms run peer to peer, hosted in the host player's browser.
 name: Pages
 
 on:
@@ -58,15 +57,9 @@ jobs:
 
       - name: Build
         if: steps.check.outputs.ready == 'true'
-        env:
-          GAME_SERVER_URL: ${{ vars.GAME_SERVER_URL }}
         run: |
           npm ci
-          if [ -n "$GAME_SERVER_URL" ]; then
-            VITE_SERVER_URL="$GAME_SERVER_URL" npx vite build --base ./ --outDir dist-static
-          else
-            npm run build:static
-          fi
+          npm run build:static
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.check.outputs.ready == 'true'
@@ -86,9 +79,4 @@ jobs:
       - name: Summary
         env:
           URL: ${{ steps.deployment.outputs.page_url }}
-          GAME_SERVER_URL: ${{ vars.GAME_SERVER_URL }}
-        run: |
-          {
-            echo "## Live at $URL"
-            if [ -n "$GAME_SERVER_URL" ]; then echo "Online rooms use $GAME_SERVER_URL."; else echo "Solo and career. Set the GAME_SERVER_URL variable to add online rooms."; fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: echo "## Live at $URL (solo, career and peer-to-peer online rooms)" >> "$GITHUB_STEP_SUMMARY"

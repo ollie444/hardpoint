@@ -19,6 +19,8 @@ export interface Connection {
   close(): void;
   onMessage: (msg: ServerMsg) => void;
   onStatus: (s: Status) => void;
+  /** The connection gave up for good (a peer-to-peer room that can't be reached, or whose host left). */
+  onFail?: (why: string) => void;
   readonly local: boolean;
 }
 

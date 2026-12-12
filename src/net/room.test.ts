@@ -139,3 +139,18 @@ describe("open garage", () => {
     expect(view().settings.garage).toBe("standard");
   });
 });
+
+describe("online room summary", () => {
+  it("counts people, follows the host's public/private choice and ignores guests'", () => {
+    const { room, view } = lobby(3);
+    expect(room.summary()).toMatchObject({ phase: "lobby", people: 3, seats: 3, hostName: "PILOT 0", listed: false });
+    room.receive("c1", { type: "settings", settings: { listed: true } });
+    expect(view().settings.listed).toBeFalsy();
+    room.receive("c0", { type: "settings", settings: { listed: true } });
+    expect(room.summary().listed).toBe(true);
+    room.receive("c0", { type: "addBot" });
+    expect(room.summary()).toMatchObject({ people: 3, seats: 4 });
+    room.disconnect("c2");
+    expect(room.summary()).toMatchObject({ people: 2, seats: 3 });
+  });
+});
