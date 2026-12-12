@@ -139,7 +139,10 @@ export const VARIANTS: Record<string, Variant> = {
   // round 33: are the AI's Instants worth playing?
   noInstants: { note: "Pro that never plays Instants.", difficulty: "ace", noInstants: true },
   // round 35: Quick Draw timing (test with ONLY=engine,clockwork)
-  drawAlways: { note: "Pro playing Quick Draw as soon as it's held.", difficulty: "ace", instants: { stash: "always" } },
+  drawLow: { note: "Pro playing Quick Draw once the hand is down to 3 (the ace before round 36).", difficulty: "ace", instants: { stash: "low" } },
+  drawAlways: { note: "Pro playing Quick Draw as soon as it's held (shipped in round 36).", difficulty: "ace", instants: { stash: "always" } },
+  rebootNever: { note: "Pro that never plays Reboot.", difficulty: "ace", instants: { reboot: "never" } },
+  rebootStuck: { note: "Pro playing Reboot only with neither a strike nor a move card in hand.", difficulty: "ace", instants: { reboot: "stuck" } },
   drawStranded: { note: "Pro playing Quick Draw when the hand is low or has no move card.", difficulty: "ace", instants: { stash: "stranded" } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },

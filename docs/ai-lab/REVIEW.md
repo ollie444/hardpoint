@@ -18,7 +18,8 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 - **Search settings barely matter** above the veteran's level: more samples, deeper rival models, risk-averse
   scoring and always taking the best plan were all within a few points. A slightly random pick is free.
 - **The AI's Instant play pays**: on builds that carry Instants, the ace that plays them beats one that doesn't
-  58.7-41.3 and goes out to the cull half as often (round 34).
+  58.7-41.3 and goes out to the cull half as often (round 34). Playing Quick Draw at once instead of saving it
+  for a low hand added another 59-41 on those builds (rounds 35-36, shipped).
 - **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
   rival model brings it back to about 60-40 at each step (rookie, veteran, ace).
 - **One duel in five still ends in the cull**, usually a pilot on the outer ring with no move card. Decks with
@@ -517,6 +518,24 @@ both sides: exactly 50%). In those two, the Instant-playing ace won: engine (Rec
 the cull half as often (0.06 against 0.13 a game) and was shoved off half as often: Quick Draw and Recalibrate
 dig out move cards when the rim closes in. The AI pass's Instant play (Recalibrate, Overclock, Quick Draw) works.
 
+## Rounds 35-36: when to play Quick Draw (seeds 42-44, engine and clockwork only, 300 games, no early stop)
+
+The ace held Quick Draw until its hand was down to 3, to save it for a coming PASS. Two other timings:
+`drawAlways` plays it as soon as it's held; `drawStranded` also plays it whenever the hand has no move card.
+
+| Matchup | Round | pro's share |
+| --- | --- | --- |
+| pro vs drawAlways | 35 | **41.7%** (114-164, clear) |
+| pro vs drawStranded | 35 | **43.5%** (120-159, clear) |
+| pro vs drawAlways | 36 (fresh seed) | **41.0%** (109-163, clear) |
+| drawStranded vs drawAlways | 36 | 49.8% (128-129) |
+
+Both beat holding it, by about the same margin, and are level with each other. Playing it at once wins about
+59% of decided duels, played Instants rise from 2 to 3.3 a game, and the pilot deals a little more damage (2.4
+against 2.2) and goes out to the cull a little less. Cards in hand now are worth more than a bigger refill later.
+**Shipped**: the ace (and every difficulty) plays Quick Draw as soon as it's held (`stash: "always"`, the simpler
+of the two). The old timing stays as the lab variant `drawLow`.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -532,6 +551,8 @@ From the lab, in `src/ai/ai.ts`:
 - Ace rival model (round 17): 4 dealt hands per rival (`deals: 4`) instead of a rival that may play any card
   left in its deck. About 58% of decided duels against the ace without it: the largest single gain in the lab.
 - Ace against 3+ rivals (round 25): 16 samples and 2 dealt hands, halving its thinking time in big brawls.
+- Quick Draw (round 36): played as soon as it's held, not saved for a low hand. 59% of decided duels on the
+  builds that carry it.
 - Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
   plays like always taking the best plan, a little harder to read).
 - Lab variants for comparison: `ace1` is the ace before the lab (`pro` in rounds 1-5, and what the older

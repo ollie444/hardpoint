@@ -151,3 +151,5 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
 - Round 25: against 3+ rivals the ace uses 16 samples and 2 dealt hands (`brawlSamples`, `brawlDeals`): a 6-pilot
   turn fell from 355 ms (worst 1.2 s) to 190 ms (worst 0.5 s), level in 6-pilot lab games. The solo client runs
   the room's bots back to back on the main thread, so a web worker for the AI is the full fix if phones stall.
+- Round 36: every difficulty plays Quick Draw as soon as it's held (it used to save it for a hand of 3). 59% of
+  decided duels on the builds that carry it, over two seeds; also playing it with no move card in hand was level.

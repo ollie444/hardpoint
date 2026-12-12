@@ -1,0 +1,11 @@
+pro vs drawAlways (2 pilots): 300 games in 55s
+  pro 41.7% [36-47]  wins 114-164, 22 draws: drawAlways better
+  by build (pro's share): engine 45 clockwork 38
+  by personality: cautious 42% of 300
+  rounds 5.78; place 1.58 vs 1.42; culled 0.12 vs 0.09; shoved off 0.12 vs 0.11; dealt 2.20 vs 2.42; instants 2.03 vs 3.26
+pro vs drawStranded (2 pilots): 300 games in 55s
+  pro 43.5% [38-49]  wins 120-159, 21 draws: drawStranded better
+  by build (pro's share): clockwork 44 engine 43
+  by personality: cautious 44% of 300
+  rounds 5.96; place 1.57 vs 1.43; culled 0.14 vs 0.10; shoved off 0.12 vs 0.08; dealt 2.27 vs 2.38; instants 2.10 vs 2.92
+ALLDONE

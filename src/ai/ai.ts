@@ -659,10 +659,13 @@ function topValue(m: Mech, card: CardId, hand: CardId[]): number {
 }
 
 /** The next Instant worth playing right now, or null. */
-/** Lab: when to play Quick Draw. "low" (shipped): once the hand is down to 3; "stranded": also with no move card
- *  in hand; "always": as soon as it's held. */
+/** Lab: when to play Quick Draw. "always" (shipped since round 36): as soon as it's held; "low": once the hand is
+ *  down to 3 (before round 36); "stranded": "low", or with no move card in hand. */
 export interface InstantPolicy {
   stash?: "low" | "stranded" | "always";
+  /** Lab: when to play Reboot. "noStrike" (shipped): no strike card in hand; "stuck": no strike and no move card;
+   *  "never". */
+  reboot?: "noStrike" | "stuck" | "never";
 }
 
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
@@ -670,14 +673,17 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
   const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
   // Recalibrate first: it sets up the draws that follow
   if (can("recalibrate")) return { kind: "instant", card: "recalibrate" };
-  // Quick Draw: when the hand is running low and a PASS is coming
-  const when = policy.stash ?? "low";
+  // Quick Draw: as soon as it's held. Cards in hand now beat cards later: it beat holding it for a low hand
+  // 59-41 on the builds that carry it (lab rounds 35-36)
+  const when = policy.stash ?? "always";
   const noMove = !hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
   if (can("stash") && (when === "always" || hand.length - 1 <= 2 || (when === "stranded" && noMove))) return { kind: "instant", card: "stash" };
   const big = hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant");
   if (can("overclock") && m.hp >= 3 && (big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
     return { kind: "instant", card: "overclock" };
-  if (can("reboot") && !hand.some((c) => CARDS[c]?.phase === "strike")) return { kind: "instant", card: "reboot" };
+  const rb = policy.reboot ?? "noStrike";
+  if (can("reboot") && rb !== "never" && !hand.some((c) => CARDS[c]?.phase === "strike") && (rb === "noStrike" || noMove))
+    return { kind: "instant", card: "reboot" };
   return null;
 }
 
