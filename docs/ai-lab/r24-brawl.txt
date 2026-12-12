@@ -1,0 +1,7 @@
+pro vs brawlLite (4 pilots): 160 games in 111s
+  pro 49.4% [42-57]  wins 77-79, 4 draws: no clear difference
+  rounds 6.49; place 2.49 vs 2.51; culled 0.20 vs 0.23; shoved off 0.13 vs 0.12; dealt 2.88 vs 2.98; instants 0.22 vs 0.24
+pro vs brawlLite (6 pilots): 120 games in 192s
+  pro 58.3% [49-67]  wins 67-47, 6 draws: no clear difference
+  rounds 6.80; place 3.39 vs 3.61; culled 0.38 vs 0.41; shoved off 0.13 vs 0.10; dealt 2.58 vs 2.39; instants 0.27 vs 0.25
+ALLDONE

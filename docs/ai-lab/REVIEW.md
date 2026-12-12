@@ -424,6 +424,20 @@ evaluation of last round per dealt hand: maybe twice the thinking time. Search a
 
 The round-21 lean was noise: pooled over both seed sets, 50.9% for dealDeep. Left at 0.
 
+## Round 24: a lighter ace for big brawls? (seeds 28-29)
+
+Thinking time grows with the rivals: in a 6-pilot match the ace takes 355 ms a turn on average (worst 1.2 s), and
+the room's bots plan back to back (30 ms apart) on the solo client's main thread: about 1.7 s a round of frozen
+screen here, more on a phone. `brawlLite` uses 12 samples and no dealt hands against 3 or more rivals: 171 ms a
+turn (worst 0.7 s), 0.7 s a round.
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs brawlLite, 4 pilots | 160 | 49.4% |
+| pro vs brawlLite, 6 pilots | 120 | 58.3% (not clear) |
+
+Free in 4-pilot brawls, maybe not in 6-pilot ones. Round 25 re-checks, with a middle setting.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
