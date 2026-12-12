@@ -50,6 +50,7 @@ import { markPlan, drawPlan, badge, ghostPlate } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
 import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERVER_URL } from "./net";
+import { PeerHostConnection, PeerGuestConnection, lobby, cleanCode, ROOM_CAPACITY } from "./p2p";
 import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
 import { RemoteCareerStore } from "./careerstore";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
@@ -61,13 +62,10 @@ import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import { runDev, type DevHost } from "./dev";
 
-/** Static builds (no game server) offer solo play only. */
-const SOLO_ONLY = import.meta.env.VITE_SOLO_ONLY === "1";
+type Screen = "title" | "online" | "connecting" | "room" | "error" | "career";
 
-type Screen = "title" | "connecting" | "room" | "error" | "career";
-
-const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const randomRoom = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
+/** The page's address without its query: invite links add ?room=CODE to it. */
+const pageUrl = () => `${location.origin}${location.pathname}`;
 
 function storedId(): string {
   let id = load("hp.playerId");
@@ -176,10 +174,12 @@ class App {
       }
     });
     (window as unknown as { hpdev: (line: string) => string[] }).hpdev = (line) => this.dev(line);
-    wakeServer();
-    if (SOLO_ONLY) this.discord = false;
-    else if (this.discord) void this.startDiscord();
-    else {
+    if (this.discord) {
+      wakeServer();
+      void this.startDiscord();
+    } else {
+      // online rooms run peer to peer: start looking for public ones straight away
+      lobby.start();
       const room = new URLSearchParams(location.search).get("room");
       if (room) this.joinRoom(room);
     }
@@ -236,9 +236,30 @@ class App {
   connect(c: Connection): void {
     this.conn?.close();
     this.conn = c;
+    this.room = null;
+    this.player = null;
+    this.matchNo = -1;
     this.screen = "connecting";
     c.onStatus = (s) => {
+      if (this.conn !== c) return;
+      if (s === "open" && c instanceof PeerHostConnection) {
+        this.roomCode = c.code;
+        history.replaceState(null, "", `?room=${c.code}`);
+      }
       if (s === "open" && this.screen === "connecting") this.screen = "room";
+      if (s === "closed" && this.screen === "room" && !c.local) this.notice = { text: "LINK TO THE HOST LOST. RECONNECTING...", at: this.scene.time };
+    };
+    c.onFail = (why) => {
+      if (this.conn !== c) return;
+      this.conn = null;
+      this.room = null;
+      this.player = null;
+      this.picker = null;
+      this.inspect = null;
+      this.error = why;
+      this.screen = "error";
+      history.replaceState(null, "", location.pathname);
+      this.scene.sync(this.demo, (id) => this.colorOf(id));
     };
     // a closed connection can still have messages in flight: drop them
     c.onMessage = (m) => this.conn === c && this.onMessage(m);
@@ -253,12 +274,21 @@ class App {
     this.connect(new LocalConnection(this.hello(), 3));
   }
 
+  /** Join an online room by its code: a direct link to the host's browser. */
   joinRoom(code: string): void {
-    code = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    code = cleanCode(code);
     if (!code) return;
     this.roomCode = code;
+    this.careerFight = false;
     history.replaceState(null, "", `?room=${code}`);
-    this.connect(new WsConnection(wsUrl(code, false), this.hello()));
+    this.connect(new PeerGuestConnection(code, this.hello()));
+  }
+
+  /** Host an online room in this tab: public rooms show in everyone's room list, private ones are joined by code. */
+  hostRoom(listed: boolean): void {
+    this.roomCode = "";
+    this.careerFight = false;
+    this.connect(new PeerHostConnection(this.hello(), listed, lobby));
   }
 
   /** Out of a career fight, back to the career screens (the fight stays saved until it ends). */
@@ -285,7 +315,7 @@ class App {
     this.player = null;
     this.screen = "title";
     this.roomCode = "";
-    if (!SOLO_ONLY) history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname);
     this.scene.sync(this.demo, (id) => this.colorOf(id));
   }
 
@@ -820,7 +850,13 @@ class App {
   drawScreen(): void {
     if (this.screen === "title") return this.drawTitle();
     if (this.screen === "career") return this.career.draw();
-    if (this.screen === "connecting") return this.drawCentered(this.discord ? "SIGNING IN WITH DISCORD..." : "LINKING TO THE ARENA...", !this.discord && SERVER_URL ? "THE FREE SERVER CAN TAKE A MINUTE TO WAKE UP" : undefined);
+    if (this.screen === "online") return this.drawOnline();
+    if (this.screen === "connecting") {
+      if (this.discord) return this.drawCentered("SIGNING IN WITH DISCORD...", SERVER_URL ? "THE FREE SERVER CAN TAKE A MINUTE TO WAKE UP" : undefined);
+      if (this.conn instanceof PeerHostConnection) return this.drawCentered("OPENING YOUR ROOM...", undefined, true);
+      if (this.conn instanceof PeerGuestConnection) return this.drawCentered(`LINKING TO ROOM ${this.conn.code}...`, "CONNECTING STRAIGHT TO THE HOST'S BROWSER", true);
+      return this.drawCentered("LINKING TO THE ARENA...");
+    }
     if (this.screen === "error") return this.drawError();
     const r = this.room;
     if (!r) return this.drawCentered("WAITING FOR THE SERVER...");
@@ -877,7 +913,7 @@ class App {
     }
   }
 
-  drawCentered(text: string, sub?: string): void {
+  drawCentered(text: string, sub?: string, cancel = false): void {
     const { W, H } = this.view.layout, ctx = this.view.ctx;
     ctx.globalAlpha = 0.7;
     ctx.fillStyle = C.ink;
@@ -890,15 +926,21 @@ class App {
       ctx.fillStyle = i < dots ? C.gold : C.faint;
       ctx.fillRect(W / 2 - 8 + i * 6, H / 2 + 22, 3, 3);
     }
+    if (cancel && this.ui.button({ x: W / 2 - 40, y: H / 2 + 36, w: 80, h: 16 }, "CANCEL", { font: "mini", quiet: true })) this.leave();
   }
 
   drawError(): void {
     const { W, H } = this.view.layout, ctx = this.view.ctx;
     ctx.fillStyle = "rgba(7,6,13,0.85)";
     ctx.fillRect(0, 0, W, H);
-    drawText(ctx, "CONNECTION LOST", W / 2, H / 2 - 30, C.hazard, { align: "center", scale: 2 });
+    drawText(ctx, this.discord ? "CONNECTION LOST" : "NO LINK", W / 2, H / 2 - 30, C.hazard, { align: "center", scale: 2 });
     wrap(this.error.toUpperCase(), W - 40, "mini").forEach((l, i) => drawText(ctx, l, W / 2, H / 2 - 6 + i * 8, C.dim, { font: "mini", align: "center" }));
-    if (this.ui.button({ x: W / 2 - 50, y: H / 2 + 24, w: 100, h: 18 }, "TRY AGAIN", { color: C.gold })) location.reload();
+    if (this.discord) {
+      if (this.ui.button({ x: W / 2 - 50, y: H / 2 + 24, w: 100, h: 18 }, "TRY AGAIN", { color: C.gold })) location.reload();
+    } else if (this.ui.button({ x: W / 2 - 50, y: H / 2 + 24, w: 100, h: 18 }, "BACK", { color: C.gold })) {
+      this.leave();
+      this.screen = "online";
+    }
   }
 
   logo(cx: number, y: number, scale: number): void {
@@ -947,16 +989,67 @@ class App {
     y += 26;
     if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "SOLO VS AI", { color: C.gold, icon: "dash" })) this.solo();
     y += 26;
-    if (SOLO_ONLY) {
-      drawText(ctx, "ONLINE ROOMS AND DISCORD NEED THE GAME SERVER.", W / 2, y + 4, C.faint, { font: "mini", align: "center" });
-    } else {
-      if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "CREATE ROOM", { color: "#33c4ff", icon: "swipe" })) this.joinRoom(randomRoom());
-      y += 26;
-      const joinRect = { x: bx, y, w: bw, h: 20 };
-      if (this.ui.button(joinRect, "JOIN ROOM", { color: "#5bff8a", icon: "missile" }))
-        this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
-    }
+    if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "PLAY ONLINE", { color: "#33c4ff", icon: "swipe" })) this.screen = "online";
+    const open = lobby.rooms.filter((l) => l.phase === "lobby" && l.people < ROOM_CAPACITY).length;
+    if (open) drawText(ctx, `${open} OPEN`, bx + bw - 6, y + 8, "#5bff8a", { font: "mini", align: "right" });
     drawText(ctx, "INSPIRED BY TACTICS GAMES AND MECH TABLETOP RPGS. ALL ART ORIGINAL.", W / 2, H - 10, C.faint, { font: "mini", align: "center" });
+    this.muteButton();
+  }
+
+  /** Online: the public room list, and ways to open a room or join one by code. */
+  drawOnline(): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    const scale = W < 400 ? 3 : 4;
+    this.logo(W / 2, 14, scale);
+    const pw = Math.min(340, W - 16), px = Math.round(W / 2 - pw / 2);
+    let y = 14 + 7 * scale + 22;
+    drawText(ctx, "ONLINE ROOMS", px, y, "#ffffff");
+    drawText(ctx, `UP TO ${ROOM_CAPACITY} PEOPLE A ROOM. EMPTY SEATS CAN BE AI PILOTS.`, px + pw, y + 1, C.dim, { font: "mini", align: "right" });
+    y += 14;
+    const third = Math.floor((pw - 8) / 3);
+    if (this.ui.button({ x: px, y, w: third, h: 20 }, "PUBLIC ROOM", { font: "mini", color: "#33c4ff", icon: "swipe" })) this.hostRoom(true);
+    if (this.ui.button({ x: px + third + 4, y, w: third, h: 20 }, "PRIVATE ROOM", { font: "mini", color: C.gold, icon: "plate" })) this.hostRoom(false);
+    const joinRect = { x: px + 2 * (third + 4), y, w: pw - 2 * (third + 4), h: 20 };
+    if (this.ui.button(joinRect, "JOIN BY CODE", { font: "mini", color: "#5bff8a", icon: "missile" }))
+      this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
+    y += 24;
+    drawText(ctx, "PUBLIC ROOMS SHOW HERE FOR ANYONE TO JOIN. PRIVATE ROOMS ARE JOINED WITH THEIR CODE OR INVITE LINK.", W / 2, y, C.faint, { font: "mini", align: "center" });
+    y += 12;
+    // the list
+    const rooms = lobby.rooms;
+    const status =
+      lobby.status === "down"
+        ? "CAN'T REACH THE MATCHMAKING SERVICE. RETRYING..."
+        : lobby.status === "connecting"
+          ? "LOOKING FOR PUBLIC ROOMS..."
+          : rooms.length
+            ? `${rooms.length} PUBLIC ROOM${rooms.length === 1 ? "" : "S"}`
+            : "NO PUBLIC ROOMS RIGHT NOW. OPEN ONE AND IT SHOWS UP HERE FOR EVERYONE.";
+    drawText(ctx, status, px, y, lobby.status === "down" ? C.hazard : C.dim, { font: "mini" });
+    y += 10;
+    const rowH = 20, bottom = H - 30;
+    const fit = Math.max(1, Math.floor((bottom - y) / (rowH + 2)));
+    const shown = rooms.slice(0, fit);
+    shown.forEach((l, i) => {
+      const rect = { x: px, y: y + i * (rowH + 2), w: pw, h: rowH };
+      const full = l.people >= ROOM_CAPACITY;
+      this.ui.panel(rect, full ? C.faint : l.phase === "lobby" ? "#33c4ff" : C.gold, C.panel);
+      drawText(ctx, `${l.host}'S ROOM`, rect.x + 6, rect.y + 4, "#ffffff");
+      const venue = l.venue === "random" ? "RANDOM" : VENUES[l.venue]?.name ?? "";
+      const what = [l.phase === "lobby" ? "IN LOBBY" : l.phase === "over" ? "MATCH ENDING" : "MATCH ON", l.mode === "cards" ? "CARDS" : "CLASSIC", l.garage === "open" ? "OPEN GARAGE" : "", venue.toUpperCase()].filter(Boolean).join("  ");
+      drawText(ctx, `${l.code}  ${what}`, rect.x + 6, rect.y + 13, C.dim, { font: "mini" });
+      const bwJ = 46;
+      drawText(ctx, `${l.people}/${ROOM_CAPACITY}`, rect.x + pw - bwJ - 10, rect.y + 7, full ? C.hazard : "#ffffff", { align: "right" });
+      const label = full ? "FULL" : l.phase === "lobby" ? "JOIN" : "WATCH";
+      if (this.ui.button({ x: rect.x + pw - bwJ - 4, y: rect.y + 3, w: bwJ, h: rowH - 6 }, label, { font: "mini", disabled: full, color: l.phase === "lobby" ? "#5bff8a" : C.gold })) this.joinRoom(l.code);
+    });
+    if (rooms.length > shown.length) drawText(ctx, `+${rooms.length - shown.length} MORE`, W / 2, y + shown.length * (rowH + 2) + 2, C.dim, { font: "mini", align: "center" });
+    if (this.ui.button({ x: px, y: H - 22, w: 60, h: 14 }, "BACK", { font: "mini", quiet: true }) || (!this.input && this.view.keys.includes("Escape"))) this.screen = "title";
+    drawText(ctx, "ROOMS RUN IN THE HOST'S BROWSER: IF THE HOST LEAVES, THE ROOM CLOSES.", px + pw, H - 18, C.faint, { font: "mini", align: "right" });
     this.muteButton();
   }
 
@@ -1323,8 +1416,15 @@ class App {
     if (this.picker && !r.seats.some((s) => s.id === this.picker)) this.picker = null;
     this.ui.muted = !!this.picker;
     if (!solo && !this.discord) {
-      const link = `${location.origin}/?room=${r.roomId}`;
+      const link = `${pageUrl()}?room=${r.roomId}`;
       drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
+      // public rooms are in everyone's room list; private ones need the code
+      const listed = !!r.settings.listed, vx = px + measure(`ROOM ${r.roomId}`) + 8;
+      if (isHost) {
+        if (this.ui.button({ x: vx, y: y - 4, w: 56, h: 14 }, listed ? "PUBLIC" : "PRIVATE", { font: "mini", color: listed ? "#33c4ff" : C.gold }))
+          this.conn?.send({ type: "settings", settings: { listed: !listed } });
+        if (this.ui.hover({ x: vx, y: y - 4, w: 56, h: 14 })) drawText(ctx, listed ? "IN THE PUBLIC ROOM LIST. TAP TO HIDE IT." : "CODE ONLY. TAP TO LIST IT PUBLICLY.", W / 2, y + 11, C.text, { font: "mini", align: "center" });
+      } else drawText(ctx, listed ? "PUBLIC" : "PRIVATE", vx, y + 1, C.dim, { font: "mini" });
       if (this.ui.button({ x: px + pw - 92, y: y - 4, w: 92, h: 14 }, this.copied > this.scene.time ? "LINK COPIED" : "COPY INVITE", { font: "mini", color: C.gold })) {
         void navigator.clipboard?.writeText(link);
         this.copied = this.scene.time + 2;
@@ -1430,6 +1530,8 @@ class App {
     }
     y += 30;
     if (!this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
+    if (!this.discord && isHost && this.conn instanceof PeerHostConnection && r.seats.some((s) => s.kind === "human" && s.id !== this.you))
+      drawText(ctx, "YOU HOST: LEAVING CLOSES THE ROOM", px + 66, y + 4, C.faint, { font: "mini" });
     // Discord has no title screen: career mode opens from here
     if (this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "CAREER", { font: "mini", color: C.gold })) this.openCareer();
     if (this.ui.button({ x: px + pw - 80, y, w: 80, h: 14 }, "HOW TO PLAY", { font: "mini", quiet: true })) this.showHelp = !this.showHelp;
@@ -1612,4 +1714,4 @@ class App {
 void distance;
 void shade;
 const app = new App();
-if (import.meta.env.DEV) (window as unknown as { __hp: App }).__hp = app;
+if (import.meta.env.DEV) Object.assign(window as unknown as { __hp: App; __hpLobby: typeof lobby }, { __hp: app, __hpLobby: lobby });

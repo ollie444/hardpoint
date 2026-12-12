@@ -4,34 +4,44 @@ Inside Discord the game loads in an iframe from `https://<app-id>.discordsays.co
 Discord's proxy. The server answers every route both with and without the `/.proxy` prefix, so one URL mapping is
 enough.
 
-## The quick way (about 10 minutes, all in the browser)
+## The quick way: Cloudflare (free, no card, about 15 minutes, all in the browser)
 
-GitHub Actions does the hosting: `.github/workflows/deploy.yml` creates the Fly.io app and its save volume, sets the
-Discord keys, deploys, checks the server answers, and writes a checklist with your exact values into the run's
-summary. After that, every push to `main` that passes CI redeploys on its own.
+Discord Activities can't use the browser-to-browser rooms of the web version (Discord doesn't allow WebRTC), so the
+Activity needs a small game server. `wrangler.jsonc` and `src/worker/` run it on Cloudflare Workers' free plan: it
+serves the game, signs players in through Discord, runs one room per voice channel in a Durable Object and keeps
+career saves per Discord account. Cloudflare rebuilds it from GitHub on every push to `main`.
 
-1. **Fly.io:** sign up at fly.io (it asks for a card; one small machine and a 1 GB volume cost a few dollars a
-   month). In the dashboard open **Tokens** and create a token. Copy it.
-2. **Discord:** in the Developer Portal (discord.com/developers/applications) select **New Application**, name it
-   HARDPOINT. On the **OAuth2** page copy the **Client ID** and the **Client Secret** (Reset Secret shows it).
-3. **GitHub:** in the repo open **Settings → Secrets and variables → Actions** and add:
-   - under **Secrets**: `FLY_API_TOKEN` (the Fly token) and `DISCORD_CLIENT_SECRET`;
-   - under **Variables**: `DISCORD_CLIENT_ID`.
-4. **Run it:** **Actions → Deploy → Run workflow**. When it finishes (a few minutes), open the run: its summary
-   gives your server address and the Discord checklist below with the values filled in.
-5. **Discord checklist** (the run's summary has the links):
-   - **OAuth2 → Redirects:** add `https://127.0.0.1` (Activities don't use it, but sign-in needs one).
+1. **Discord, part 1:** open the Developer Portal (discord.com/developers/applications), select **New Application**
+   and name it HARDPOINT. On the **OAuth2** page copy the **Client ID**, then select **Reset Secret** and copy the
+   **Client Secret**. While you're there, under **Redirects** add `https://127.0.0.1` and save (Activities don't use
+   it, but sign-in needs one).
+2. **Cloudflare:** sign up at dash.cloudflare.com (free). Open **Workers & Pages → Create → Import a repository**,
+   connect GitHub, pick this repo, keep the name `hardpoint`, leave the build command empty and the deploy
+   command as `npx wrangler deploy`, and deploy. When it's done, open the Worker's **Settings → Variables and
+   Secrets** and add two **Secrets**: `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. Note the Worker's address,
+   `hardpoint.<your-subdomain>.workers.dev`; `https://<that address>/healthz` should answer `"discord":true`.
+3. **Discord, part 2:** in your application:
    - **Activities → Settings:** enable Activities; tick Web, iOS and Android.
-   - **Activities → URL Mappings:** prefix `/`, target `hardpoint-<your github name>.fly.dev`.
-   - Add the app to your server with the install link in the summary.
-6. **Play:** join a voice channel, open Activities (the rocket icon) and pick HARDPOINT.
+   - **Activities → URL Mappings:** prefix `/`, target `hardpoint.<your-subdomain>.workers.dev` (no `https://`).
+   - **Installation:** open the install link and add the app to your server.
+4. **Play:** join a voice channel, open Activities (the rocket icon) and pick HARDPOINT.
 
-Optional variables: `FLY_APP_NAME` (default `hardpoint-<owner>`; set one if that name is taken), `FLY_ORG`
-(default `personal`) and `FLY_REGION` (default `lhr`; pick one near your players before the first run, since the
-save volume stays where it was made).
+Free-plan limits (100,000 requests a day) are far more than a group of friends uses. A room lasts while anyone is
+in it; when the last player leaves, the next one opens a fresh lobby.
 
-Until `FLY_API_TOKEN` is set, the Deploy workflow does nothing and its summary says what to add. The sections below
-are the manual route and the reference.
+## Paid alternative: Fly.io
+
+`.github/workflows/deploy.yml` hosts the Node server on Fly.io instead (it asks for a card; a few dollars a
+month):
+
+1. In fly.io's dashboard open **Tokens** and create a token.
+2. In the repo's **Settings → Secrets and variables → Actions** add the secrets `FLY_API_TOKEN` and
+   `DISCORD_CLIENT_SECRET` and the variable `DISCORD_CLIENT_ID`.
+3. Run **Actions → Deploy → Run workflow**; its summary gives your address and the Discord checklist, with the URL
+   mapping target `hardpoint-<your github name>.fly.dev`.
+
+Optional variables: `FLY_APP_NAME` (default `hardpoint-<owner>`), `FLY_ORG` (default `personal`) and `FLY_REGION`
+(default `lhr`). Until `FLY_API_TOKEN` is set, the Deploy workflow does nothing.
 
 ## Manual route
 
@@ -39,7 +49,7 @@ are the manual route and the reference.
 
 The Activity needs a public HTTPS host running `npm start` (or the Docker image).
 
-- **Production:** deploy to Fly.io (`fly launch --copy-config`, then `fly deploy`) or any Node host.
+- **Production:** Cloudflare (above), Fly.io (`fly launch --copy-config`, then `fly deploy`) or any Node host.
 - **Development:** run `npm run build && npm start`, then expose port 8787 with a tunnel, for example
   `cloudflared tunnel --url http://localhost:8787`. Note the `*.trycloudflare.com` host it prints.
 
@@ -87,6 +97,8 @@ The **CAREER** button under the seats leaves the lobby for career mode; leaving 
 - **"The server has no DISCORD_CLIENT_ID set":** the environment variable is missing on the host.
 - **Stuck on "Signing in with Discord":** check the URL mapping target, and that the server is reachable at
   `https://your-host/healthz`.
+- **Cloudflare: "The server has no DISCORD_CLIENT_ID set":** add the two secrets under the Worker's **Settings →
+  Variables and Secrets** (adding one redeploys it).
 - **Sign-in fails:** the Client Secret is wrong or was reset in the portal.
 - **"Can't reach the save server" or "Save server error 500" in career mode:** check the server log, and that
   `DATA_DIR` is writable by the server.
