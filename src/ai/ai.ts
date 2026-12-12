@@ -748,6 +748,9 @@ export interface InstantPolicy {
   /** Lab: when to play Reboot. "noStrike" (shipped): no strike card in hand; "stuck": no strike and no move card;
    *  "never". */
   reboot?: "noStrike" | "stuck" | "never";
+  /** Lab: when to play Overclock. "big" (shipped): Structure 3+ and a 2+ AP card in hand (Mk II: also to dig for
+   *  cards); "always": whenever Structure is 3+; "never". */
+  overclock?: "big" | "always" | "never";
 }
 
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
@@ -761,7 +764,8 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
   const noMove = !hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
   if (can("stash") && (when === "always" || hand.length - 1 <= 2 || (when === "stranded" && noMove))) return { kind: "instant", card: "stash" };
   const big = hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant");
-  if (can("overclock") && m.hp >= 3 && (big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
+  const oc = policy.overclock ?? "big";
+  if (can("overclock") && oc !== "never" && m.hp >= 3 && (oc === "always" || big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
     return { kind: "instant", card: "overclock" };
   const rb = policy.reboot ?? "noStrike";
   if (can("reboot") && rb !== "never" && !hand.some((c) => CARDS[c]?.phase === "strike") && (rb === "noStrike" || noMove))

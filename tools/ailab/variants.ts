@@ -147,6 +147,8 @@ export const VARIANTS: Record<string, Variant> = {
   drawAlways: { note: "Pro playing Quick Draw as soon as it's held (shipped in round 36).", difficulty: "ace", instants: { stash: "always" } },
   rebootNever: { note: "Pro that never plays Reboot.", difficulty: "ace", instants: { reboot: "never" } },
   rebootStuck: { note: "Pro playing Reboot only with neither a strike nor a move card in hand.", difficulty: "ace", instants: { reboot: "stuck" } },
+  ocNever: { note: "Pro that never plays Overclock.", difficulty: "ace", instants: { overclock: "never" } },
+  ocAlways: { note: "Pro playing Overclock whenever Structure is 3+.", difficulty: "ace", instants: { overclock: "always" } },
   drawStranded: { note: "Pro playing Quick Draw when the hand is low or has no move card.", difficulty: "ace", instants: { stash: "stranded" } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
