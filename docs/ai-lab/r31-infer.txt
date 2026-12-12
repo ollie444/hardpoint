@@ -1,0 +1,16 @@
+pro vs infer24 (2 pilots): 300 games in 78s
+  pro 44.5% [39-50]  wins 124-157, 19 draws: no clear difference
+  by build (pro's share): redliner 65 fortress 65 wrecker 60 standard 53 bonfire 50 longwatch 43 clockwork 40 gunline 40 skylark 40 hitrun 40 snare 38 engine 35 gatehouse 35 puppeteer 35 ram 30
+  by personality: cautious 46% of 100  brawler 51% of 80  edgehunter 36% of 40  sniper 41% of 80
+  rounds 6.11; place 1.56 vs 1.44; culled 0.17 vs 0.15; shoved off 0.13 vs 0.09; dealt 2.34 vs 2.36; instants 0.26 vs 0.27
+pro vs inferSharp (2 pilots): 300 games in 59s
+  pro 49.5% [44-55]  wins 137-140, 23 draws: no clear difference
+  by build (pro's share): longwatch 60 clockwork 58 gatehouse 58 gunline 58 wrecker 58 standard 53 fortress 53 bonfire 50 hitrun 50 snare 48 redliner 45 puppeteer 45 skylark 40 ram 38 engine 33
+  by personality: cautious 51% of 100  brawler 48% of 80  edgehunter 46% of 40  sniper 52% of 80
+  rounds 6.10; place 1.51 vs 1.49; culled 0.15 vs 0.13; shoved off 0.10 vs 0.12; dealt 2.46 vs 2.42; instants 0.26 vs 0.25
+pro vs infer12 (2 pilots): 300 games in 58s
+  pro 50.2% [45-56]  wins 140-139, 21 draws: no clear difference
+  by build (pro's share): standard 60 fortress 60 wrecker 60 hitrun 60 gunline 53 bonfire 50 puppeteer 50 ram 50 snare 48 gatehouse 48 longwatch 48 redliner 45 clockwork 43 engine 43 skylark 38
+  by personality: cautious 51% of 100  brawler 51% of 80  edgehunter 49% of 40  sniper 49% of 80
+  rounds 6.19; place 1.50 vs 1.50; culled 0.15 vs 0.13; shoved off 0.07 vs 0.13; dealt 2.46 vs 2.41; instants 0.26 vs 0.26
+ALLDONE

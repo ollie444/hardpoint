@@ -477,6 +477,23 @@ lean). brawlMid is level and has the shortest worst turn. **Shipped brawlMid's s
 on both sides, so only the edgehunter games count. Edgehunters on the shipped weights: 48% of 120. The earlier
 lean (rounds 5-6) was noise.
 
+## Rounds 30-31: inferring rival hands from their last round (seeds 37-38, lab only)
+
+`infer: n`: deal n candidate hands per rival and keep 4, weighted by how well each explains the cards the rival
+played last round. For each candidate the ace rebuilds the rival's hand last round (the played cards plus the
+right number of cards still held), scores the rival's options from where it stood then, and down-weights hands
+that held a much better plan than the one it played. It needs last round's state, which only the lab passes in
+for now (`AiOptions.prev`).
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| infer12 (round 30) | 12 candidates | 47.8% |
+| infer12 (round 31) | | 50.2% |
+| infer24 | 24 candidates | 44.5% (not clear) |
+| inferSharp | 12 candidates, weighted more sharply (temperature 12, was 30) | 49.5% |
+
+infer12 pools to 51%: nothing. infer24 leans its way (55.5%); round 32 re-checks it.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
