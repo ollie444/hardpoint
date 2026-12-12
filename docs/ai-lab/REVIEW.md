@@ -383,6 +383,16 @@ Still about 60-40, as before the change. The play link was republished with this
 
 All level: the shipped mix is fine.
 
+## Round 20: samples with dealt hands (seed 24, 300 games each)
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| dealWide | 32 rival samples (was 22) | 49.7% |
+| dealNarrow | 12 rival samples | 49.3% |
+
+Level both ways. 12 samples would halve the ace's thinking time at no measurable cost on this seed set, but
+round 6 saw 12 cost 4 points once, so the ace keeps 22. If the ace is ever too slow on a phone, this is the knob.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -419,5 +429,6 @@ From the lab, in `src/ai/ai.ts`:
    `PROFILE.veteran`).
 3. **Edgehunter builds** (Kestrel's personality) did a little worse with the new weights in four of six seed sets
    (34-46% in round 6, about 44% pooled). Not significant; worth watching in real play.
-4. **Compute.** The ace scores about 120 plans against 22 rival samples, which takes about 0.05 s a turn on one core
-   of the lab machine (from the lab's throughput: 300 duels of about 6 rounds in 49 s on 4 workers). If the Discord client feels slow on phones, 12 samples cost about 4 points (round 6).
+4. **Compute.** The ace scores about 120 plans against 22 rival samples, which takes about 0.05-0.06 s a turn on
+   one core of the lab machine (from the lab's throughput). If the Discord client feels slow on phones, 12 samples
+   cost nothing measurable with dealt hands (round 20), though 4 points once before them (round 6).

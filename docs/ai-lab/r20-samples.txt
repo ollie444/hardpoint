@@ -1,0 +1,11 @@
+pro vs dealWide (2 pilots): 300 games in 75s
+  pro 49.7% [44-55]  wins 136-138, 26 draws: no clear difference
+  by build (pro's share): longwatch 68 gunline 58 wrecker 58 hitrun 58 snare 55 puppeteer 55 gatehouse 53 standard 48 bonfire 48 skylark 48 fortress 45 engine 40 clockwork 40 redliner 40 ram 35
+  by personality: cautious 45% of 100  brawler 45% of 80  edgehunter 55% of 40  sniper 58% of 80
+  rounds 5.72; place 1.50 vs 1.50; culled 0.15 vs 0.17; shoved off 0.12 vs 0.12; dealt 2.21 vs 2.25; instants 0.23 vs 0.21
+pro vs dealNarrow (2 pilots): 300 games in 48s
+  pro 49.3% [44-55]  wins 136-140, 24 draws: no clear difference
+  by build (pro's share): gatehouse 65 gunline 63 standard 60 skylark 58 fortress 55 bonfire 53 engine 50 hitrun 48 clockwork 45 snare 45 puppeteer 45 longwatch 43 redliner 40 wrecker 40 ram 33
+  by personality: cautious 55% of 100  brawler 41% of 80  edgehunter 45% of 40  sniper 53% of 80
+  rounds 5.74; place 1.50 vs 1.50; culled 0.17 vs 0.14; shoved off 0.10 vs 0.13; dealt 2.22 vs 2.24; instants 0.22 vs 0.24
+ALLDONE
