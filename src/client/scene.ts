@@ -73,6 +73,8 @@ export interface MechStatus {
   plating: number;
   marked: boolean;
   jammed: boolean;
+  /** Can't move itself in the next slot. */
+  pinned: boolean;
   anchored: boolean;
   /** A charging card's name, or null. */
   charge: CardId | null;
@@ -82,13 +84,14 @@ export interface MechStatus {
   reload: number;
 }
 
-export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, anchored: false, charge: null, cards: -1, reload: 0 };
+export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, pinned: false, anchored: false, charge: null, cards: -1, reload: 0 };
 
 export function statusOf(m: Mech, round: number): MechStatus {
   return {
     plating: m.st.plating.reduce((n, p) => n + p.n, 0),
     marked: m.st.markUntil >= round,
     jammed: m.st.jammed,
+    pinned: m.st.pinAt >= round * 2,
     anchored: m.st.anchorUntil >= round,
     charge: m.st.charge ? m.st.charge.action.kind : null,
     cards: m.cards ? m.cards.hand.length : -1,
@@ -655,6 +658,7 @@ export class Scene {
       if (m.status.charge) icons.push([ICON_CHARGE, Math.floor(this.time * 4) % 2 ? "#ffffff" : m.color]);
       if (m.status.marked) icons.push([ICON_MARK, "#ff3b30"]);
       if (m.status.jammed) icons.push([ICON_JAM, "#ffd23d"]);
+      if (m.status.pinned) icons.push([ICON_PIN, "#d9c2ff"]);
       if (m.status.anchored) icons.push([ICON_ANCHOR, "#b9c8d8"]);
       // hand size: one small card per card held, under the Structure bar (public, so passes can be read)
       if (m.status.cards >= 0) {
@@ -694,6 +698,7 @@ export class Scene {
 const ICON_CHARGE = ["#####", ".###.", "..#..", ".###.", "#####"];
 const ICON_MARK = [".###.", "#.#.#", "##.##", "#.#.#", ".###."];
 const ICON_JAM = ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"];
+const ICON_PIN = [".###.", ".###.", "#####", "..#..", "..#.."];
 const ICON_ANCHOR = ["..#..", ".###.", "..#..", "#.#.#", ".###."];
 
 export const DECK_CSS = DECK.map(toCss);

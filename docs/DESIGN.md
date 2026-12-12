@@ -60,7 +60,7 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
   carry into the next round, shown to everyone as charging. PASS costs 1 AP. 0 AP Instants resolve during
   planning, once each per round and at most two per round in total.
 - **Phases per slot:** Guard, Move, Strike, Effects.
-- **Keywords:** Plating, Pull, Jam, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
+- **Keywords:** Plating, Pull, Jam, Pin, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
   you last took damage), mines, barriers, Instants. Terrain: walls, pillars and holes; line cards stop at walls,
   lobbed cards pass over them.
 - **Catalogue** (`src/engine/catalogue.ts`): 8 frames, 49 modules from 8 makers, 8 prebuilt mechs and 7 example
@@ -118,6 +118,35 @@ What was broken, and the fixes:
 
 Still open: Gatehouse still leads brawls (33-41% on every seed): it holds the centre while others trade. Stash, Recalibrate and Overclock are rarely played by the AI, so the
 tool can't tell whether they are weak or only hard for it to use.
+
+### The weakest modules (December 2026)
+
+A deck-strength model (the exact chance of each card landing, played out over a short match) scored every module by the
+win rate it adds to the best deck around it. Thirteen added little or nothing at Mk I, and these changes bring them up
+to the rest. They were worked out on paper: nothing here has been through `npm run balance` or the AI lab yet.
+
+- **Numbers only.** Bite deals 2 (Mk II 3). Repulse shoves 2 (3). Grab & Throw is 1 AP and deals 2 (3).
+- **All In** is 1 AP, X goes to 2 (3), and you only pay when it hits a mech (1 less at Mk II).
+- **Spot** deals 1 and Marks until the end of next round; the Mark adds +2 at Mk II.
+- **Flutter Dodge** steps 1 plate at Mk I too; Mk II also takes 1 off ranged hits.
+- **Anchor** (now Tier 1) takes 1 off each hit all round; Mk II lifts your next strike by 1.
+- **Echo** (now Tier 2, so 3 copies) adds +1 (+2) to the first hit of what it repeats.
+- **Barrier** is cover: next to one of yours, each hit deals you 1 less. Whose barrier it is matters now, so when two
+  pilots place on the same plate in the same slot, neither goes down (it used to go to whoever was listed first).
+- **Overclock** draws 1, gives your strikes +1 (+2) this round, and the first that hits restores 1.
+- **Jam** (now Tier 1) reaches 3 and deals 1 (2). A Jammed mech can't be Jammed again until the end of next round: it
+  can't dodge either, so Jams in a row would lock a pilot out.
+- **Fault Tolerance** ignores the first shove, pull, throw, Jam, Mark or Pin each round (of several at once, the
+  strongest), and holds 1 more card; Mk II draws 1 more a round.
+- **Disrupt** deals 2 (3), cancels a charge and **Pins**: the target can't move itself in the next slot. A Pin that lands
+  in slot 1 makes a planned move fail in slot 2; one from slot 2 shows while the next round is planned.
+
+"1 less from each hit" never adds up: Guard, Brace, Anchor, cover and Flutter Dodge Mk II together still take off 1.
+
+The eight prebuilts stopped using the stock deck plus two of everything. Each now flies a deck of 8 to 10 cards that
+averages Tier 1 or better with stock cards as at most half of it, inside the same lobby cost cap as before.
+
+Watch first: Barrier Emitter, Hexweave Wings and Fault Tolerance, which turn up most in the model's strongest builds.
 
 ## Career
 

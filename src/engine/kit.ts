@@ -65,7 +65,7 @@ export function kitOf(l: Loadout): Kit {
     levels,
     passives,
     trait: f.trait,
-    hand: (f.trait === "sibyl" ? 6 : f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0),
+    hand: (f.trait === "sibyl" ? 6 : f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0) + (passives.faulttol ? 1 : 0),
     modules,
     energy,
     energyUsed: used,

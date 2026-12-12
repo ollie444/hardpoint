@@ -77,10 +77,18 @@ export interface Status {
   healCap: number;
   /** The next action becomes PASS. */
   jammed: boolean;
-  /** Marked until the end of this round (0: not marked). The next hit on you deals +1. */
+  /** Can't be Jammed again until the end of this round (0: can be). Set by a Jam, so Jams can't chain into a lockout. */
+  jamSafe: number;
+  /** Pinned: can't move itself in this slot, counted as round x 2 + slot (0: never). */
+  pinAt: number;
+  /** Marked until the end of this round (0: not marked). The next hit on you deals +`markN`. */
   markUntil: number;
+  /** What the Mark adds: 1, or 2 from Spot Mk II. */
+  markN: number;
   /** Anchored until the end of this round (0: not anchored). */
   anchorUntil: number;
+  /** Anchor Mk II: your next strike this round deals this much more (0: nothing waiting). */
+  anchorStrike: number;
   /** A multi-AP card winding up. */
   charge: Charge | null;
   /** Moved under your own power in each slot this round. */
@@ -93,13 +101,11 @@ export interface Status {
   rangedBonusUsed: boolean;
   /** Stubborn has shrugged off its one bump this round. */
   stubbornUsed?: boolean;
-  /** Fault Tolerance: the first Jam this round has been ignored. */
-  jamIgnored: boolean;
+  /** Fault Tolerance: the first shove, pull, throw, Jam, Mark or Pin this round has been ignored. */
+  warded: boolean;
   martyrUsed: boolean;
   /** Passive modules switched off this round by a malfunction. */
   off: string[];
-  /** Fault Tolerance Mk II: a cancelled charging card comes back to hand next round. */
-  returnCard: CardId | null;
   /** The card that resolved in the last slot, for Echo. */
   last: CardId | null;
   /** Clean reloads this match: rounds ended with an empty hand, which draws back up to the limit for free. */
@@ -112,6 +118,10 @@ export interface Status {
 export interface Private {
   /** Overclock: the first card this round that costs 2+ AP costs this much less. */
   discount: number;
+  /** Overclock: the first hit of every strike this round deals this much more. */
+  strikeUp: number;
+  /** Overclock: the first strike that hits a mech this round restores 1. */
+  siphon: boolean;
   /** 0 AP Instant cards played this round. */
   instants: CardId[];
   /** Overclock self-damage, taken when the round starts to resolve. */
@@ -248,7 +258,7 @@ export type GuardKind = "brace" | "guard" | "plating" | "anchor" | "shield" | "d
 
 export interface StatusNote {
   id: string;
-  kind: "jam" | "jammed" | "mark" | "cancel" | "malfunction" | "martyr" | "restore" | "charge" | "returned";
+  kind: "jam" | "jammed" | "mark" | "cancel" | "malfunction" | "martyr" | "restore" | "charge" | "pin" | "pinned" | "ward";
   card?: CardId;
   amount?: number;
   hp?: number;

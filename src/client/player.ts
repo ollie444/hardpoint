@@ -489,7 +489,9 @@ export class ResolutionPlayer {
       martyr: ["SAVED", "#ffffff"],
       restore: ["+1", "#5bff8a"],
       charge: ["CHARGING", "#ffffff"],
-      returned: ["RETURNED", "#8affc4"],
+      pin: ["PINNED", "#d9c2ff"],
+      pinned: ["PINNED!", "#d9c2ff"],
+      ward: ["SHRUGGED OFF", "#8affc4"],
     };
     this.beats.push({
       dur: 0.45,
@@ -505,9 +507,11 @@ export class ResolutionPlayer {
           if (n.kind === "jam") m.status.jammed = true;
           if (n.kind === "jammed") m.status.jammed = false;
           if (n.kind === "mark") m.status.marked = true;
+          if (n.kind === "pin") m.status.pinned = true;
+          if (n.kind === "pinned") m.status.pinned = false;
           if (n.kind === "charge") m.status.charge = n.card ?? null;
           if (n.kind === "cancel") m.status.charge = null;
-          if (n.kind === "jam" || n.kind === "malfunction" || n.kind === "jammed") {
+          if (n.kind === "jam" || n.kind === "malfunction" || n.kind === "jammed" || n.kind === "pinned") {
             m.jitter = 0.3;
             this.scene.particles.sparks(m.x, m.y - 16, 8, "#ffd23d", 60);
           }

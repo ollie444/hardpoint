@@ -106,8 +106,9 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   const st: [string, string][] = [];
   if (mech.st.charge) st.push([`CHARGING ${CARDS[mech.st.charge.action.kind]?.name ?? ""}: ${mech.st.charge.round > m.round ? "NEXT ROUND" : "THIS ROUND"}, SLOT ${mech.st.charge.slot + 1}`, "#ffffff"]);
   if (plating) st.push([`PLATING ${plating}`, "#9fe8ff"]);
-  if (mech.st.markUntil >= m.round) st.push(["MARKED: NEXT HIT +1", C.live]);
+  if (mech.st.markUntil >= m.round) st.push([`MARKED: NEXT HIT +${mech.st.markN}`, C.live]);
   if (mech.st.jammed) st.push(["JAMMED: NEXT ACTION FAILS", C.gold]);
+  if (mech.st.pinAt >= m.round * 2) st.push(["PINNED: CAN'T MOVE ITSELF IN SLOT 1", "#d9c2ff"]);
   if (mech.st.anchorUntil >= m.round) st.push(["ANCHORED", "#b9c8d8"]);
   if (st.length) {
     section("STATUS");

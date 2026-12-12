@@ -116,7 +116,7 @@ describe("open garage", () => {
   });
 
   it("prices builds: frame, parts and their Mk IIs", () => {
-    expect(buildCost(standardLoadout("standard")!)).toBe(400); // stock Journeyman + two Tier 1 parts
+    expect(buildCost(standardLoadout("standard")!)).toBe(600); // stock Journeyman + two Tier 1 parts, one at Mk II
     expect(buildCost(standardLoadout("frame:swiftlet")!)).toBe(1400);
     const l = structuredClone(prebuilt("ram")!.loadout);
     const before = buildCost(l);

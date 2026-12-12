@@ -38,6 +38,8 @@ import {
   HIDDEN,
   aimOf,
   roughDir,
+  pinnedIn,
+  inCover,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -251,7 +253,10 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     const c = costOf(m, card);
     return disc > 0 && c >= 2 ? Math.max(1, c - disc) : c;
   };
+  const pinned = pinnedIn(s, m, 0);
   for (const a1 of optionsAt(origin0, moved0, prev0, counts)) {
+    // Pinned: a move can't go off in this slot, so don't plan one
+    if (pinned && a1.kind !== "idle" && movesYou(m, a1) && cost1(a1.kind) <= 1) continue;
     if (a1.kind !== "idle" && cost1(a1.kind) > 1 && s.mode !== "classic") {
       plans.push([a1, WIND]);
       continue;
@@ -450,13 +455,17 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
     if (at && rivals.some((r) => r.alive && distance(r.pos, at) <= 1)) score += w.chargeAim;
   }
   if (self.st.jammed) score -= 15;
+  if (pinnedIn(after, self, 0)) score -= 12;
+  // a barrier beside you softens the next hits
+  if (inCover(after, self)) score += 8;
   for (const r of rivals) {
     if (!r.alive) score += w.kill;
     else {
       score -= w.theirHp * r.hp;
       for (const p of r.st.plating) score -= 6 * p.n;
-      if (r.st.markUntil >= after.round) score += 6;
+      if (r.st.markUntil >= after.round) score += 6 * r.st.markN;
       if (r.st.jammed) score += 10;
+      if (pinnedIn(after, r, 0)) score += 8;
       const d = distance(self.pos, r.pos);
       score -= w.proximity * Math.min(d, 6);
       if (d >= reachLo && d <= reachHi) score += w.reach;
@@ -789,9 +798,9 @@ export interface InstantPolicy {
   /** Lab: when to play Reboot. "noStrike" (shipped): no strike card in hand; "stuck": no strike and no move card;
    *  "never". */
   reboot?: "noStrike" | "stuck" | "never";
-  /** Lab: when to play Overclock. "big" (shipped): Structure 3+ and a 2+ AP card in hand (Mk II: also to dig for
-   *  cards); "always": whenever Structure is 3+; "never". */
-  overclock?: "big" | "always" | "never";
+  /** Lab: when to play Overclock. "strike" (shipped): Structure 3+ and a strike or a 2+ AP card in hand to use it on;
+   *  "always": whenever Structure is 3+; "never". */
+  overclock?: "strike" | "always" | "never";
 }
 
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
@@ -804,9 +813,9 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
   const when = policy.stash ?? "always";
   const noMove = !hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
   if (can("stash") && (when === "always" || hand.length - 1 <= 2 || (when === "stranded" && noMove))) return { kind: "instant", card: "stash" };
-  const big = hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant");
-  const oc = policy.overclock ?? "big";
-  if (can("overclock") && oc !== "never" && m.hp >= 3 && (oc === "always" || big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
+  const useful = hand.some((c) => CARDS[c]?.phase === "strike" || (costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant"));
+  const oc = policy.overclock ?? "strike";
+  if (can("overclock") && oc !== "never" && m.hp >= 3 && (oc === "always" || useful))
     return { kind: "instant", card: "overclock" };
   const rb = policy.reboot ?? "noStrike";
   if (can("reboot") && rb !== "never" && !hand.some((c) => CARDS[c]?.phase === "strike") && (rb === "noStrike" || noMove))
@@ -816,7 +825,7 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
 
 /**
  * Instant cards the AI plays before it plans, one at a time against the live state: Recalibrate (then the best card
- * on top), Quick Draw when the hand runs low, Overclock when a big card is in hand and Structure can spare it,
+ * on top), Quick Draw when the hand runs low, Overclock when there is a strike to use it on and Structure can spare it,
  * Reboot when the hand has nothing to hit with. `apply` plays a move and returns an error or null.
  */
 export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null, policy?: InstantPolicy): PlanningMove[] {

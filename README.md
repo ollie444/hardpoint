@@ -76,8 +76,7 @@ no extra energy (Customer standing with its maker; Circuit parts need none): hit
 card before and after. A frame goes to Mk II once (+1 Structure, +1 energy); there is no Mk III.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
-frame in stock trim (no modules, the stock deck). Prebuilts fly the stock deck plus two copies of each card their
-parts unlock. In an **Open Garage** lobby each pilot can bring a mech from
+frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
 their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
 and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
 

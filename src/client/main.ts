@@ -24,6 +24,9 @@ import {
   isInstant,
   instantProblem,
   echoable,
+  pinnedIn,
+  movesYou,
+  costOf,
   cardLevel,
   aimOf,
   type PlanningMove,
@@ -798,7 +801,7 @@ class App {
       return n ? `${n}/${aim.n} PICKED. PICK ANOTHER, OR CLICK A PICKED PLATE TO FIRE` : `PICK UP TO ${aim.n} PLATES`;
     }
     if (aim.type === "grab") return part ? "NOW PICK WHERE TO THROW THEM" : "PICK WHO TO GRAB";
-    if (aim.type === "allin") return part ? "NOW PICK HOW FAR: X PLATES OF SHOVE, 2X DAMAGE, X TO YOU" : "PICK WHO TO HIT";
+    if (aim.type === "allin") return part ? `NOW PICK HOW FAR: X PLATES OF SHOVE, 2X DAMAGE, ${cardLevel(me.kit, real) >= 2 ? "X-1" : "X"} TO YOU IF IT HITS` : "PICK WHO TO HIT";
     return "";
   }
 
@@ -814,6 +817,7 @@ class App {
     if (me.cards && (this.handCount().get(id) ?? 0) <= used) return false;
     const f = this.frames()[slot];
     if (id === "echo" && !echoable(me, f.prev)) return false;
+    if (pinnedIn(m, me, slot) && costOf(me, id) - me.priv.discount <= 1 && movesYou(me, { kind: id, of: f.prev ?? undefined })) return false;
     if (!needsAim(me, id, id === "echo" ? f.prev : null)) return true;
     const saved = this.plan.partial;
     this.plan.partial = null;

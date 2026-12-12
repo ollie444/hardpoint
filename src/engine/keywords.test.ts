@@ -38,6 +38,10 @@ import {
   BASIC_DECK,
   boardOf,
   aimActions,
+  buildCost,
+  cardTier,
+  movesYou,
+  pinnedIn,
 } from "./index";
 
 const H = (q: number, r: number): Hex => ({ q, r });
@@ -100,10 +104,13 @@ const run = (s: MatchState, plans: Record<string, Plan>) => resolveRound(s, plan
 // directions: 0 N (0,-1)  1 NE (1,-1)  2 SE (1,0)  3 S (0,1)  4 SW (-1,1)  5 NW (-1,0)
 
 describe("multi-AP cards", () => {
-  // Mortar is a 1 AP card now; these tests borrow it as a 2 AP ranged card, to check the timing rules
-  const ap = CARDS.mortar.ap;
-  beforeAll(() => void (CARDS.mortar.ap = [2, 2]));
-  afterAll(() => void (CARDS.mortar.ap = ap));
+  // Mortar and All In are 1 AP cards now; these tests borrow them as 2 AP cards, to check the timing rules
+  const ap = { mortar: CARDS.mortar.ap, allin: CARDS.allin.ap };
+  beforeAll(() => void (CARDS.mortar.ap = CARDS.allin.ap = [2, 2]));
+  afterAll(() => {
+    CARDS.mortar.ap = ap.mortar;
+    CARDS.allin.ap = ap.allin;
+  });
   const mortar = (targets: Hex[]) => A("mortar", { targets });
   const lw = { frame: "spotter", modules: ["artillery", "drone", "rail"] };
 
@@ -187,13 +194,19 @@ describe("multi-AP cards", () => {
     expect(ofType(r4.events, "status").some((e) => e.notes.some((n) => n.kind === "cancel" && n.id === "a"))).toBe(true);
   });
 
-  it("Disrupt cancels a charge, or Marks a pilot who isn't charging", () => {
+  it("Disrupt hits, cancels a charge and Pins its target for the next slot", () => {
     const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["siegecannon"] }, d: { at: H(2, 0), frame: "weaver", modules: ["interdictor"] }, b: { at: H(0, 3) } });
     const r = run(s, { a: plan(A("siege", { target: H(0, 3) })), d: plan(A("disrupt", { target: H(0, 0) }), A("disrupt", { target: H(0, 3) })) });
     expect(mech(r.after, "a").st.charge).toBeNull();
     const notes = ofType(r.events, "status").flatMap((e) => e.notes);
     expect(notes.some((n) => n.id === "a" && n.kind === "cancel" && n.card === "siege")).toBe(true);
-    expect(notes.some((n) => n.id === "b" && n.kind === "mark")).toBe(true);
+    expect(notes.some((n) => n.id === "b" && n.kind === "pin")).toBe(true);
+    expect([mech(r.after, "a").hp, mech(r.after, "b").hp]).toEqual([2, 2]);
+    // Pinned in slot 2, so b can't plan a move in slot 1 of the next round; slot 2 is free again
+    const b1 = mech(r.after, "b");
+    expect([pinnedIn(r.after, b1, 0), pinnedIn(r.after, b1, 1)]).toEqual([true, false]);
+    const dash = A("dash", { dir: 2, dist: 1 });
+    expect(sanitizePlan(r.after, b1, [dash, dash]).map((x) => x.kind)).toEqual(["idle", "dash"]);
   });
 
   it("destruction cancels a charge", () => {
@@ -216,14 +229,17 @@ describe("multi-AP cards", () => {
     expect(mech(r.after, "b").hp).toBe(4 - 2);
   });
 
-  it("Overclock takes 1 now and makes the first 2+ AP card cost 1 less", () => {
-    const s = arena({ a: { at: H(0, 0), frame: "pyre", modules: ["overclock", "allin"], hand: ["overclock", "allin", "swipe", "dash"] }, b: { at: H(0, -1) } });
+  it("Overclock takes 1, draws 1, lifts strikes, gives 1 back on a hit and makes the first 2+ AP card cost 1 less", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "pyre", modules: ["overclock", "allin"], hand: ["overclock", "allin", "swipe", "dash"] }, b: { at: H(0, -1), hp: 8 } });
     expect(applyPlanning(s, "a", { kind: "instant", card: "overclock" })).toBeNull();
+    expect(mech(s, "a").cards!.hand).toEqual(["allin", "swipe", "dash", "brace"]);
     expect(applyPlanning(s, "a", { kind: "instant", card: "overclock" })).toMatch(/once per round|not in your hand/);
     const r = run(s, { a: plan(A("allin", { dir: 0, x: 1 }), A("swipe", { dir: 0 })) });
     expect(r.plans.a.map((x) => x.cost)).toEqual([1, 1]);
-    // overclock 1 + all in 1 = 2 self damage; b takes 2 then is shoved 1, then swiped
-    expect(mech(r.after, "a").hp).toBe(5 - 2);
+    // overclock 1 + all in 1 = 2 self damage, and 1 back for the hit; b takes 2, +1 Overclock, +1 Furnace, and is
+    // shoved out of the swipe
+    expect(mech(r.after, "a").hp).toBe(5 - 2 + 1);
+    expect(mech(r.after, "b").hp).toBe(8 - 4);
     expect(mech(r.after, "a").played.some((p) => p.card === "overclock" && p.slot === -1)).toBe(true);
   });
 });
@@ -268,12 +284,38 @@ describe("keywords", () => {
     expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "jammed" && n.id === "b"))).toBe(true);
   });
 
-  it("Mark adds 1 to the next hit, then wears off", () => {
-    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["drone"] }, b: { at: H(0, 3) } });
-    const r = run(s, { a: plan(A("spot", { target: H(0, 3) }), A("missile", { target: H(0, 3) })) });
-    // Spotter Rangefinder: missile reaches 3
+  it("Jams can't chain: a Jammed mech is safe from Jam until the end of next round", () => {
+    const s = arena({ j: { at: H(0, 0), frame: "weaver", modules: ["emp"] }, b: { at: H(0, 3), hp: 8 } });
+    const jam = A("jam", { target: H(0, 3) });
+    const kinds = (ev: GameEvent[]) => ofType(ev, "status").flatMap((e) => e.notes.map((n) => n.kind));
+    const r = run(s, { j: plan(jam, jam) });
+    expect(kinds(r.events)).toEqual(["jam", "ward"]);
+    expect(mech(r.after, "b").hp).toBe(8 - 2); // the second Jam still hits for 1
+    const r2 = run(r.after, { j: plan(jam), b: plan(A("guard")) });
+    expect(kinds(r2.events)).toEqual(["jammed", "ward"]);
+    const r3 = run(r2.after, { j: plan(jam) });
+    expect(kinds(r3.events)).toEqual(["jam"]);
+  });
+
+  it("a Pinned mech can't move itself in the next slot, but can be shoved", () => {
+    const s = arena({ d: { at: H(0, 0), frame: "weaver", modules: ["interdictor"] }, b: { at: H(0, 1) } });
+    const r = run(s, { d: plan(A("disrupt", { target: H(0, 1) }), A("jab", { dir: 3 })), b: plan(idle, A("dash", { dir: 2, dist: 2 })) });
+    expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "pinned" && n.id === "b"))).toBe(true);
+    // the dash failed, so the jab landed: 2 + 1 damage, and Leverage shoves 2
     expect(mech(r.after, "b").hp).toBe(4 - 3);
+    expect(mech(r.after, "b").pos).toEqual(H(0, 3));
+  });
+
+  it("Spot hits for 1, then its Mark adds 1 to the next hit (2 at Mk II), up to the end of next round", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["drone"] }, b: { at: H(0, 3), hp: 8 } });
+    const spot = A("spot", { target: H(0, 3) }), missile = A("missile", { target: H(0, 3) });
+    const r = run(s, { a: plan(spot, missile) });
+    // Spotter Rangefinder: missile reaches 3
+    expect(mech(r.after, "b").hp).toBe(8 - 1 - 3);
     expect(mech(r.after, "b").st.markUntil).toBe(0);
+    const s2 = arena({ a: { at: H(0, 0), frame: "spotter", modules: [["drone", 2]] }, b: { at: H(0, 3), hp: 8 } });
+    const r2 = run(run(s2, { a: plan(idle, spot) }).after, { a: plan(missile, missile) });
+    expect(mech(r2.after, "b").hp).toBe(8 - 1 - 4 - 2);
   });
 
   it("Reckless Ram stops at the first mech and hits it for the plates it moved", () => {
@@ -318,6 +360,62 @@ describe("keywords", () => {
     expect(r2.after.objects.length).toBe(0);
   });
 
+  it("next to your own barrier each hit deals 1 less, and it doesn't add to Guard", () => {
+    const shot = (second: Action, own = true) => {
+      const s = arena({ k: { at: H(0, 0), modules: ["emitter"] }, b: { at: H(0, -2), modules: ["emitter"] } });
+      const wall = A("barrier", { target: H(0, -1) });
+      return mech(run(s, { k: plan(own ? wall : idle, second), b: plan(own ? idle : wall, A("missile", { target: H(0, 0) })) }).after, "k").hp;
+    };
+    expect(shot(idle)).toBe(4 - 1);
+    expect(shot(A("guard"))).toBe(4 - 1);
+    expect(shot(idle, false)).toBe(4 - 2); // a rival's barrier is no cover
+  });
+
+  it("two pilots placing on the same plate at once both fail, whoever is listed first", () => {
+    const s = arena({ a: { at: H(0, 0), modules: ["emitter"] }, b: { at: H(0, 2), frame: "weaver", modules: ["minelayer"] } });
+    const at = { target: H(0, 1) };
+    expect(run(s, { a: plan(A("barrier", at)), b: plan(A("mine", at)) }).after.objects).toEqual([]);
+    expect(run(s, { a: plan(A("barrier", at)) }).after.objects.length).toBe(1);
+  });
+
+  it("Bite hits for 2 and restores 1; Repulse shoves 2 plates", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 3, modules: ["jaws"] }, b: { at: H(0, -1) } });
+    const r = run(s, { a: plan(A("bite", { dir: 0 })) });
+    expect([mech(r.after, "a").hp, mech(r.after, "b").hp]).toEqual([4, 2]);
+    const s2 = arena({ a: { at: H(0, 0), modules: ["repulsor"] }, b: { at: H(0, -1) }, c: { at: H(1, 0) } });
+    const r2 = run(s2, { a: plan(A("repulse")) });
+    expect([mech(r2.after, "b").pos, mech(r2.after, "c").pos]).toEqual([H(0, -3), H(3, 0)]);
+  });
+
+  it("All In only costs Structure when it hits, 1 less at Mk II", () => {
+    const swing = (mk: number, x: number, b: Hex, guard: Action = idle) => {
+      const s = arena({ a: { at: H(0, 0), modules: [["allin", mk]] }, b: { at: b, hp: 8, frame: "swiftlet", modules: ["wings"] } });
+      const r = run(s, { a: plan(A("allin", { dir: 0, x })), b: plan(guard) });
+      return [mech(r.after, "a").hp, mech(r.after, "b").hp];
+    };
+    expect(swing(1, 2, H(0, -1))).toEqual([4 - 2, 8 - 4]);
+    expect(swing(2, 3, H(0, -1))).toEqual([4 - 2, 8 - 6]);
+    expect(swing(1, 3, H(0, -1))).toEqual([4, 8]); // X stops at 2 at Mk I: not a legal play
+    expect(swing(1, 2, H(0, -3))).toEqual([4, 8]);
+    // Flutter Dodge into the fist: a dodged hit is a miss
+    expect(swing(1, 2, H(0, -2), A("flutter", { dir: 3, dist: 1 }))).toEqual([4, 8]);
+  });
+
+  it("Fault Tolerance shrugs off the first shove each round, holds 1 more card, and draws 1 more at Mk II", () => {
+    const s = arena({ a: { at: H(0, 0), modules: ["faulttol"] }, b: { at: H(0, -1) } });
+    const r = run(s, { b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
+    expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "ward" && n.id === "a"))).toBe(true);
+    expect(mech(r.after, "a").pos).toEqual(H(0, 1));
+    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").st.warded).toBe(false);
+    expect(mech(s, "a").kit!.hand).toBe(5);
+    const hold = (mk: number) => {
+      const t = arena({ a: { at: H(0, 0), modules: [["faulttol", mk]], hand: ["guard", "guard", "jab"] }, b: { at: H(0, 4) } });
+      return mech(run(t, { a: plan(A("guard"), A("guard")) }).after, "a").cards!.hand.length;
+    };
+    expect([hold(1), hold(2)]).toEqual([2, 3]);
+  });
+
   it("Instant cards: Quick Draw draws 2, Recalibrate reorders the draw, Reboot redraws and takes a slot", () => {
     const s = arena({
       a: { at: H(0, 0), frame: "oracle", modules: ["cache", "uplink", ["epu", 2]], hand: ["stash", "recalibrate", "missile", "dash", "reboot"], draw: ["swipe", "brace", "dash", "missile", "brace", "swipe"] },
@@ -345,7 +443,7 @@ describe("keywords", () => {
     const r = run(s, { a: plan(A("missile", { target: H(0, 2) }), A("echo", { target: H(2, 0) })) });
     expect(r.plans.a[1].of).toBe("missile");
     expect(mech(r.after, "b").hp).toBe(2);
-    expect(mech(r.after, "c").hp).toBe(2);
+    expect(mech(r.after, "c").hp).toBe(4 - 3); // the repeat hits 1 harder
   });
 
   it("Shield Wall stops strikes from the front, Flutter Dodge makes melee miss", () => {
@@ -356,23 +454,34 @@ describe("keywords", () => {
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
     expect(mech(r.after, "b").hp).toBe(3);
     const f = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: ["wings"] }, b: { at: H(0, -1) } });
-    const r2 = run(f, { a: plan(A("flutter")), b: plan(A("swipe", { dir: 3 })) });
+    const step = A("flutter", { dir: 5, dist: 1 });
+    const r2 = run(f, { a: plan(step), b: plan(A("swipe", { dir: 3 })) });
+    expect(mech(r2.after, "a").pos).toEqual(H(-1, 0));
     expect(mech(r2.after, "a").hp).toBe(3);
     expect(ofType(r2.events, "hits")[0].hits[0].note).toBe("miss");
+    // Mk II: ranged hits deal 1 less as well
+    const shoot = (mk: number) => {
+      const g = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: [["wings", mk]] }, b: { at: H(0, -1) } });
+      return mech(run(g, { a: plan(step), b: plan(A("missile", { target: H(-1, 0) })) }).after, "a").hp;
+    };
+    expect([shoot(1), shoot(2)]).toEqual([1, 2]);
   });
 
-  it("Anchor holds you in place and takes the sting out of bumps", () => {
+  it("Anchor holds you in place and takes 1 off each hit all round; at Mk II the next strike hits harder", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["anchorspikes"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("anchor")), b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
-    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").hp).toBe(4);
+    const s2 = arena({ a: { at: H(0, 0), frame: "rampart", modules: [["anchorspikes", 2]] }, b: { at: H(0, -1) } });
+    const r2 = run(s2, { a: plan(A("anchor"), A("swipe", { dir: 0 })) });
+    expect(mech(r2.after, "b").hp).toBe(4 - 2);
   });
 
   it("Grab & Throw lands its target 2 plates away, or bumps it into whoever is there", () => {
     const s = arena({ a: { at: H(0, 0), frame: "bullhorn", modules: ["clamps"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("grab", { dir: 0, dir2: 2 })) });
     expect(mech(r.after, "b").pos).toEqual(H(2, -1));
-    expect(mech(r.after, "b").hp).toBe(3);
+    expect(mech(r.after, "b").hp).toBe(4 - 2);
   });
 
   it("Martyr Engine keeps you in the fight once, and burns your neighbours", () => {
@@ -440,6 +549,19 @@ describe("terrain", () => {
 describe("frames, modules and kits", () => {
   it("every prebuilt and example build is legal", () => {
     for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
+  });
+
+  it("prebuilt decks average Tier 1 or better, are at most half stock cards, can move, and keep their price", () => {
+    const price: Record<string, number> = { standard: 600, skylark: 2600, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3500, clockwork: 2200 };
+    for (const { id, loadout } of PREBUILTS) {
+      const kit = kitOf(loadout);
+      const n = loadout.deck.length;
+      const tiers = loadout.deck.map((c) => cardTier(c) + (kit.levels[c] === 2 ? 1 : 0));
+      expect([id, tiers.reduce((a, b) => a + b, 0) >= n]).toEqual([id, true]);
+      expect([id, tiers.filter((t) => t === 0).length <= n / 2]).toEqual([id, true]);
+      expect([id, loadout.deck.filter((c) => movesYou(mech(arena({ a: { at: H(0, 0) } }), "a"), A(c))).length >= 2]).toEqual([id, true]);
+      expect([id, buildCost(loadout)]).toEqual([id, price[id]]);
+    }
   });
 
   it("the catalogue has 23 frames (stock, 8 entry, 7 line, 7 flagships), 53 modules, and every module card exists", () => {
