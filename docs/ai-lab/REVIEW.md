@@ -570,6 +570,32 @@ Level at 4 and 8, slightly worse at 16 (it mixes in weaker plans). The ace's nea
 rival model already does as well as a principled mix. Against these rivals, how it chooses among its plans is no
 longer the limit; how it scores a position is. Left in the lab (`nash`, `nashReply`, `nashIters`).
 
+## Round 39: two rounds deep, and Overclock timing (seeds 48-49, 300 games each, no early stop)
+
+`rollout: n` (lab only): the ace re-scores its n best plans two rounds deep. After each sampled round, every
+pilot plays its greedy plan for the next round, and the plan's score blends both rounds (half each, or 0.8 on the
+second for `roll6heavy`). About twice the thinking time for `roll6`, three times for `roll12`.
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| roll6 | top 6 plans two rounds deep | 50.7% (140-136) |
+| roll12 | top 12 | 52.3% (147-133) |
+| roll6heavy | top 6, mostly the second round | 52.3% (147-133) |
+
+Level. With greedy play standing in for the second round, looking further ahead adds nothing the cull terms
+(escape, strand, doom) don't already see. Left in the lab (`rollout`, `rolloutSamples`, `rolloutWeight`).
+
+**Overclock**: no prebuilt or example build carries it, so this ran on the three career rival builds that do
+(`CAREER=all ONLY=undercard-redledger-0,regional-redledger-1,regional-redledger-2`). The ace plays it about 0.2
+times a game (with Structure 3+ and a 2+ AP card in hand).
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| ocNever | never plays Overclock | 52.5% (155-140) |
+| ocAlways | plays it whenever Structure is 3+ (0.9 a game) | 48.7% (140-148) |
+
+Level both ways: Overclock's timing doesn't move results. Left as shipped.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

@@ -1,0 +1,26 @@
+pro vs roll6 (2 pilots): 300 games in 150s
+  pro 50.7% [45-56]  wins 140-136, 24 draws: no clear difference
+  by build (pro's share): fortress 75 clockwork 65 gunline 63 gatehouse 55 bonfire 53 puppeteer 53 skylark 53 standard 50 snare 48 engine 45 redliner 45 wrecker 43 ram 40 longwatch 38 hitrun 38
+  by personality: cautious 58% of 100  brawler 45% of 80  edgehunter 50% of 40  sniper 48% of 80
+  rounds 6.23; place 1.48 vs 1.52; culled 0.18 vs 0.17; shoved off 0.10 vs 0.11; dealt 2.42 vs 2.34; instants 0.46 vs 0.44
+pro vs roll12 (2 pilots): 300 games in 217s
+  pro 52.3% [47-58]  wins 147-133, 20 draws: no clear difference
+  by build (pro's share): snare 65 wrecker 65 clockwork 63 standard 58 engine 58 fortress 55 gunline 55 hitrun 55 gatehouse 53 skylark 50 redliner 48 ram 45 puppeteer 43 bonfire 38 longwatch 38
+  by personality: cautious 57% of 100  brawler 49% of 80  edgehunter 54% of 40  sniper 49% of 80
+  rounds 6.04; place 1.46 vs 1.54; culled 0.16 vs 0.19; shoved off 0.11 vs 0.10; dealt 2.36 vs 2.27; instants 0.46 vs 0.44
+pro vs roll6heavy (2 pilots): 300 games in 148s
+  pro 52.3% [47-58]  wins 147-133, 20 draws: no clear difference
+  by build (pro's share): clockwork 83 fortress 70 skylark 63 snare 60 standard 58 engine 55 puppeteer 55 bonfire 53 gunline 53 gatehouse 48 redliner 45 longwatch 45 wrecker 43 ram 30 hitrun 28
+  by personality: cautious 63% of 100  brawler 43% of 80  edgehunter 58% of 40  sniper 47% of 80
+  rounds 6.21; place 1.46 vs 1.54; culled 0.16 vs 0.16; shoved off 0.09 vs 0.11; dealt 2.54 vs 2.32; instants 0.46 vs 0.46
+pro vs ocNever (2 pilots): 300 games in 53s
+  pro 52.5% [47-58]  wins 155-140, 5 draws: no clear difference
+  by build (pro's share): redledger 53
+  by personality: brawler 53% of 300
+  rounds 7.13; place 1.48 vs 1.52; culled 0.19 vs 0.21; shoved off 0.12 vs 0.13; dealt 2.12 vs 2.23; instants 0.22 vs 0.00
+pro vs ocAlways (2 pilots): 300 games in 54s
+  pro 48.7% [43-54]  wins 140-148, 12 draws: no clear difference
+  by build (pro's share): redledger 49
+  by personality: brawler 49% of 300
+  rounds 6.63; place 1.51 vs 1.49; culled 0.21 vs 0.17; shoved off 0.14 vs 0.08; dealt 2.72 vs 2.33; instants 0.22 vs 0.88
+ALLDONE
