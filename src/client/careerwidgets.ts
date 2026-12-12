@@ -2,13 +2,15 @@
 // follows the pointer. Tooltips are built from parts (a title, a row of chips, a card with its rules, wrapped
 // text), measured, then drawn beside the pointer and kept on screen.
 
-import { CARDS, MAKERS, MODULES, FRAMES, cardAp, cardRules, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, cardAp, cardRules, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
 import { C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { drawLogo, gem, iconOf, typeOf, TYPE_COLORS, cardFace, CW, CH } from "./cardart";
 
 export const ENERGY = "#33c4ff";
+/** Tier I-III: plain steel, silver-blue, gold. */
+export const TIER_COLOR = ["#8b93a1", "#c9c3e0", "#9fd8ff", "#ffd23d"];
 export const ROLE_COLOR: Record<Role, { frame: string; light: string }> = {
   attack: TYPE_COLORS.ATTACK,
   move: TYPE_COLORS.MOVE,
@@ -72,6 +74,8 @@ export type Part =
   | { k: "text"; text: string; color?: string }
   | { k: "card"; id: CardId; level: number }
   | { k: "face"; id: CardId; level: number }
+  /** A card now and after an upgrade, side by side. */
+  | { k: "pair"; id: CardId }
   | { k: "rule" };
 
 export interface Tip {
@@ -147,6 +151,10 @@ function layout(tip: Tip, inner: number): number[] {
         return 12 + wrap(cardRules(p.id, p.level).toUpperCase(), inner - 4, "mini").length * 7 + 4;
       case "face":
         return Math.max(CH, 12 + wrap(cardRules(p.id, p.level).toUpperCase(), inner - CW - 6, "mini").length * 7) + 4;
+      case "pair": {
+        const col = Math.floor((inner - 6) / 2);
+        return 9 + CH + 3 + Math.max(...[1, 2].map((lv) => wrap(cardRules(p.id, lv).toUpperCase(), col, "mini").length)) * 7 + 4;
+      }
       case "rule":
         return 5;
     }
@@ -212,6 +220,19 @@ export function drawTip(ctx: CanvasRenderingContext2D, tip: Tip, px: number, py:
         wrap(cardRules(p.id, p.level).toUpperCase(), inner - CW - 6, "mini").forEach((l, j) => drawText(ctx, l, tx, yy + 11 + j * 7, C.text, { font: "mini" }));
         break;
       }
+      case "pair": {
+        const col = Math.floor((inner - 6) / 2);
+        [1, 2].forEach((lv, j) => {
+          const x0 = cx + j * (col + 6);
+          drawText(ctx, lv === 1 ? "NOW: MK I" : "AFTER: MK II", x0 + col / 2, yy, lv === 1 ? C.dim : "#ffe08a", { font: "mini", align: "center" });
+          ctx.drawImage(cardFace(p.id, lv), Math.round(x0 + col / 2 - CW / 2), yy + 9);
+          wrap(cardRules(p.id, lv).toUpperCase(), col, "mini").forEach((l, k) => drawText(ctx, l, x0, yy + 12 + CH + k * 7, lv === 2 ? "#ffe08a" : C.text, { font: "mini" }));
+        });
+        ctx.fillStyle = C.edge;
+        ctx.fillRect(cx + col + 2, yy + 9, 1, CH);
+        drawText(ctx, ">", cx + col + 1, yy + 9 + CH / 2 - 3, "#ffe08a", { font: "mini" });
+        break;
+      }
       case "rule":
         ctx.fillStyle = C.edge;
         ctx.fillRect(cx, yy + 1, inner, 1);
@@ -243,6 +264,7 @@ export function moduleTip(id: string, mk = 1, o: { locked?: string | null; owned
         { k: "text", label: "ENERGY", color: ENERGY },
       ],
     },
+    { k: "chips", chips: [{ k: "tag", label: `TIER ${md.tier}: ${TIER_NAMES[md.tier]}`, color: TIER_COLOR[md.tier], filled: md.tier >= 3 }, ...(md.tier >= 3 && md.cards.length ? [{ k: "text" as const, label: "1 COPY IN A DECK", color: C.dim }] : [])] },
   ];
   if (md.text) parts.push({ k: "text", text: md.text[mk >= 2 ? 1 : 0].toUpperCase(), color: "#e8b8ff" });
   for (const card of moduleCards(md, mk)) parts.push({ k: "card", id: card, level: mk });
@@ -253,6 +275,23 @@ export function moduleTip(id: string, mk = 1, o: { locked?: string | null; owned
   if (o.owned) parts.push({ k: "text", text: `YOU OWN ${o.owned}.`, color: C.gold });
   if (o.locked) parts.push({ k: "chips", chips: [{ k: "icon", name: "lock", color: C.hazard }, { k: "text", label: o.locked.toUpperCase(), color: C.hazard }] });
   return { parts, accent: ROLE_COLOR[role].frame, w: 200 };
+}
+
+/** What upgrading a part to Mk II does: each card before and after, or the passive's new text. */
+export function upgradeTip(id: string, cost: number, why: string | null): Tip {
+  const md = MODULES[id];
+  const parts: Part[] = [{ k: "title", text: `UPGRADE ${md.name.toUpperCase()}`, logo: md.maker, sub: `MK II: ${cost} CR, SAME ENERGY`, subColor: ENERGY }];
+  for (const card of md.cards) parts.push({ k: "pair", id: card });
+  if (md.text) {
+    parts.push({ k: "text", text: `NOW: ${md.text[0].toUpperCase()}`, color: C.dim });
+    parts.push({ k: "text", text: `MK II: ${md.text[1].toUpperCase()}`, color: "#ffe08a" });
+  }
+  for (const card of md.mk2Cards ?? []) {
+    parts.push({ k: "text", text: "MK II ALSO UNLOCKS:", color: "#ffe08a" });
+    parts.push({ k: "card", id: card, level: 2 });
+  }
+  if (why) parts.push({ k: "chips", chips: [{ k: "icon", name: "lock", color: C.hazard }, { k: "text", label: why.toUpperCase(), color: C.hazard }] });
+  return { parts, accent: "#ffe08a", w: md.cards.length ? 150 : 200 };
 }
 
 /** A card in a deck: its face beside its full rules. */

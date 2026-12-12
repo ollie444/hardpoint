@@ -16,6 +16,7 @@ import {
   PREBUILTS,
   FRAME_ORDER,
   prebuilt,
+  cardTier,
   type Loadout,
 } from "./catalogue";
 
@@ -109,6 +110,9 @@ export function loadoutProblems(l: Loadout): string[] {
   return out;
 }
 
+/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, else 3. */
+export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : MAX_COPIES);
+
 /** Checks a deck list against the deck-building rules. Returns a reason, or null if it is legal. */
 export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>): string | null {
   if (cards.length < MIN_DECK) return `a deck needs at least ${MIN_DECK} cards`;
@@ -118,7 +122,8 @@ export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardI
   for (const [c, n] of counts) {
     if (!CARDS[c]) return `unknown card ${c}`;
     if (!allowed.has(c)) return `${CARDS[c].name} needs its module fitted`;
-    if (n > MAX_COPIES) return `at most ${MAX_COPIES} copies of ${CARDS[c].name}`;
+    const most = copiesAllowed(c);
+    if (n > most) return most === 1 ? `${CARDS[c].name} is a signature card: 1 copy` : `at most ${most} copies of ${CARDS[c].name}`;
   }
   return null;
 }
@@ -133,7 +138,7 @@ export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>): 
   for (const c of deck) {
     if (!allowed.has(c) || !CARDS[c]) continue;
     const n = counts.get(c) ?? 0;
-    if (n >= MAX_COPIES || out.length >= MAX_DECK) continue;
+    if (n >= copiesAllowed(c) || out.length >= MAX_DECK) continue;
     counts.set(c, n + 1);
     out.push(c);
   }

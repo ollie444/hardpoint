@@ -40,6 +40,7 @@ import {
   buyFrame,
   upgradeModule,
   upgradeCost,
+  upgradeProblem,
   sellModule,
   sellPrice,
   upgradeFrame,
@@ -95,6 +96,7 @@ import {
   garageProblems,
   fits,
   type Loadout,
+  copiesAllowed,
 } from "../engine";
 import type { RoomSetup } from "../net/room";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -107,7 +109,7 @@ import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem } from "./cardart";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
-import { type Tip, drawTip, moduleTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, ROLE_COLOR, ROLE_ICON, SLOT_NAMES } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES } from "./careerwidgets";
 import { sfx } from "./audio";
 
 export interface CareerHost {
@@ -425,6 +427,12 @@ export class CareerUI {
   }
 
   /** Over r: show this tip by the pointer. A tap on touch pins it until the next tap. */
+  /** After the first win, until the first upgrade: point at the UP buttons. */
+  private upgradeNudge(): boolean {
+    const c = this.career;
+    return !!c && c.stats.wins >= 1 && !c.modules.some((m) => m.mk >= 2) && c.modules.some((m) => m.unpaid === undefined && !upgradeProblem(c, m));
+  }
+
   private hint(r: Rect, tip: () => Tip): void {
     if (this.drag?.live) return;
     if (this.ui.hover(r)) this.tip = tip();
@@ -1186,6 +1194,7 @@ export class CareerUI {
     const live = this.drag?.live ? this.drag : null;
     this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
+    if (this.upgradeNudge()) drawText(ctx, "NEW: UPGRADE A PART", P.x + 52, P.y + 5, Math.floor(this.h.time() * 2) % 2 ? C.gold : "#ffe08a", { font: "mini" });
     const used = energyUsed(c, f), cap = energyOf(f);
     bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
     drawText(ctx, `${used}/${cap}`, P.x + P.w - 6, P.y + 5, used > cap ? C.hazard : ENERGY, { font: "mini", align: "right" });
@@ -1218,8 +1227,17 @@ export class CareerUI {
         bolts(ctx, right, r.y + 4, e);
         if (m.unpaid !== undefined) right -= tag(ctx, right - 26, r.y + 2, "CART", C.gold, true) + 4;
         else if (m.mk >= 2) right -= tag(ctx, right - 26, r.y + 2, "MK II", ENERGY, true) + 4;
-        drawText(ctx, clip(md.name.toUpperCase(), right - nx - 16), nx + 12, r.y + 4, "#ffffff", { font: "mini" });
+        drawText(ctx, clip(md.name.toUpperCase(), right - nx - 16 - (m.mk < 2 && m.unpaid === undefined ? 22 : 0)), nx + 12, r.y + 4, "#ffffff", { font: "mini" });
         if (!live) this.hint(r, () => moduleTip(m.id, m.mk, { price: m.unpaid }));
+        // the upgrade sits on the part itself; its tip shows the card before and after
+        if (m.mk < 2 && m.unpaid === undefined && !live) {
+          const why = upgradeProblem(c, m);
+          const cost = upgradeCost(c, m);
+          const ur = { x: right - 24, y: r.y + 1, w: 20, h: r.h - 2 };
+          const nudge = !why && this.upgradeNudge() && Math.floor(this.h.time() * 3) % 2 === 0;
+          if (this.ui.button(ur, "UP", { font: "mini", color: why ? C.faint : nudge ? C.gold : "#ffe08a", selected: nudge })) this.act(() => upgradeModule(c, m.uid));
+          this.hint(ur, () => upgradeTip(m.id, cost, why));
+        }
         if (verdict === "energy" && inRect(r, p.x, p.y)) drawText(ctx, "NO ENERGY", r.x + r.w - 4, r.y + 4, C.hazard, { font: "mini", align: "right" });
       } else if (verdict === "ok") drawText(ctx, "DROP HERE", nx, r.y + 4, "#5bff8a", { font: "mini" });
       else if (verdict === "energy") drawText(ctx, "NOT ENOUGH ENERGY", nx, r.y + 4, C.hazard, { font: "mini" });
@@ -1484,7 +1502,7 @@ export class CareerUI {
     const allowed = [...allowedFor(c, f.uid)].sort((a, b) => (CARDS[a].maker === "basic" ? 0 : 1) - (CARDS[b].maker === "basic" ? 0 : 1) || a.localeCompare(b));
     const why = deckIssue(c, f.uid);
     drawText(ctx, `DECK ${f.deck.length}/${MAX_DECK}`, P.x + 6, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
-    drawText(ctx, why ? clip(why.toUpperCase(), P.w - 60) : "8-20 CARDS, UP TO 3 OF EACH", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
+    drawText(ctx, why ? clip(why.toUpperCase(), P.w - 60) : "8-20 CARDS, UP TO 3 OF EACH (1 OF A TIER III)", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
     const rh = 15;
     const top = P.y + 16;
     const foot = allowed.length <= 4 ? 12 : 0;
@@ -1497,9 +1515,10 @@ export class CareerUI {
       drawIcon(ctx, iconOf(id), r.x + 5, r.y + 2, t.light);
       drawText(ctx, CARDS[id].name + (lv >= 2 ? "+" : ""), r.x + 17, r.y + 5, n ? "#ffffff" : C.dim, { font: "mini" });
       gem(ctx, cardAp(id, lv), r.x + r.w - 76, r.y + 2);
-      this.pips(r.x + r.w - 52, r.y + 6, n, MAX_COPIES, C.gold);
+      const most = copiesAllowed(id);
+      this.pips(r.x + r.w - 52, r.y + 6, n, most, C.gold);
       if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 4 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
-      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 4 }, "+", { font: "mini", disabled: n >= MAX_COPIES || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
+      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 4 }, "+", { font: "mini", disabled: n >= most || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
     });
     if (foot) drawText(ctx, "FIT PARTS TO UNLOCK THEIR CARDS.", P.x + 6, P.y + P.h - 12, C.faint, { font: "mini" });
   }
@@ -1636,6 +1655,7 @@ export class CareerUI {
       drawText(ctx, md.name.toUpperCase(), r.x + 18, r.y + 3, lockedCol("#ffffff"), { font: "mini" });
       drawLogo(ctx, md.maker, r.x + 18, r.y + 10);
       drawText(ctx, MAKERS[md.maker].short, r.x + 28, r.y + 12, lockedCol(makerColor(md.maker)), { font: "mini" });
+      tag(ctx, r.x + 32 + measure(MAKERS[md.maker].short, "mini"), r.y + 10, `T${md.tier}`, lockedCol(TIER_COLOR[md.tier]), md.tier >= 3 && !it.locked);
       // where it fits and what it draws
       let cx = r.x + Math.floor(r.w * (wide ? 0.38 : 0.5));
       cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], lockedCol("#c9c3e0")) + 4;
@@ -1719,7 +1739,10 @@ export class CareerUI {
         } else this.confirm = key;
       if (m.mk < 2) {
         const cost = upgradeCost(c, m);
-        if (this.ui.button({ x: r.x + r.w - 124, y: r.y + 4, w: 60, h: 12 }, `MK II ${cost}`, { font: "mini", color: ENERGY, disabled: c.credits < cost })) this.act(() => upgradeModule(c, m.uid));
+        const ur = { x: r.x + r.w - 124, y: r.y + 4, w: 60, h: 12 };
+        const why = upgradeProblem(c, m);
+        if (this.ui.button(ur, `MK II ${cost}`, { font: "mini", color: why ? C.faint : ENERGY })) this.act(() => upgradeModule(c, m.uid));
+        this.hint(ur, () => upgradeTip(m.id, cost, why));
       }
     });
   }

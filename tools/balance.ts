@@ -3,12 +3,15 @@
 // Usage: npm run balance -- [duel|brawl] [games=12] [skill=veteran] [builds=all] [shards=4]
 //   duel:  every pair of builds plays `games` duels (seats swapped half the time), across every venue in turn.
 //   brawl: `games` x builds 4-pilot brawls; every build sits in the same number, against varied company.
-//   builds: prebuilt, examples, all, or a comma list of build ids.
+//   builds: prebuilt, examples, all, a comma list of build ids, league:<undercard|regional|prime|crucible> (each
+//           maker's rival build for that league, so within a tier cap), or ladder:<maker> (one maker's build in
+//           each league, so across tiers).
 // TWEAK='{"frames":{"rampart":{"structure":5}},"modules":{...},"decks":{"gatehouse":[["fortify",2]]}}' tries
 // changes without editing the catalogue. SEED=n plays a fresh set of matches.
 
 import { spawn } from "node:child_process";
-import { PREBUILTS, EXAMPLE_BUILDS, VENUES, FRAMES, MODULES, type Prebuilt, type CardId } from "../src/engine";
+import { PREBUILTS, EXAMPLE_BUILDS, VENUES, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, mulberry32, hashString, type Prebuilt, type CardId, type League } from "../src/engine";
+import { makeBuild } from "../src/career/career";
 import { playMatch, type Skill } from "./headless";
 
 export function applyTweak(): void {
@@ -39,8 +42,30 @@ const SEED = Number(process.env.SEED ?? 0) * 100003;
 applyTweak();
 const all = [...PREBUILTS, ...EXAMPLE_BUILDS];
 const pool: Prebuilt[] =
-  buildArg === "prebuilt" ? PREBUILTS : buildArg === "examples" ? EXAMPLE_BUILDS : buildArg === "all" ? all : all.filter((p) => buildArg.split(",").includes(p.id));
+  buildArg.includes(":") ? tierPool(buildArg) : buildArg === "prebuilt" ? PREBUILTS : buildArg === "examples" ? EXAMPLE_BUILDS : buildArg === "all" ? all : all.filter((p) => buildArg.split(",").includes(p.id));
 const venues = Object.keys(VENUES);
+
+/**
+ * Builds made the way career rivals are, registered as example builds so every shard finds them by id. The same
+ * seed makes the same builds in every shard.
+ */
+export function tierPool(arg: string): Prebuilt[] {
+  const [kind, what] = arg.split(":");
+  const PERSONA: Record<string, Prebuilt["personality"]> = { calder: "sniper", brannock: "brawler", lumen: "sniper", bastion: "cautious", kestrel: "edgehunter", redledger: "brawler", meridian: "cautious" };
+  const out: Prebuilt[] = [];
+  const add = (maker: string, league: League) => {
+    const rand = mulberry32(hashString(`${maker}:${league}:${process.env.SEED ?? 0}`));
+    const id = `${maker}-${league}`;
+    const p: Prebuilt = { id, name: id.toUpperCase(), blurb: "", personality: PERSONA[maker], loadout: makeBuild(rand, league, maker as never) };
+    EXAMPLE_BUILDS.push(p);
+    out.push(p);
+  };
+  const makers = MAKER_ORDER.filter((m) => m !== "circuit");
+  if (kind === "league") for (const m of makers) add(m, what as League);
+  else if (kind === "ladder") for (const l of LEAGUE_ORDER) add(what, l);
+  else throw new Error(`unknown pool ${arg}`);
+  return out;
+}
 
 interface Job {
   seats: string[];

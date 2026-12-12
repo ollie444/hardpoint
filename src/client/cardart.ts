@@ -2,7 +2,7 @@
 // cached as canvases. Placeholder art in the house style: a coloured frame per card type, a stripe and logo in the
 // maker's colours, the card's icon in the art window, and a two-line summary. The full rules live in the tooltip.
 
-import { CARDS, MAKERS, cardAp, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, cardAp, cardTier, type CardId, type MakerId } from "../engine";
 import { C, ICONS, shade } from "./ui";
 import { drawText, measure } from "./gfx/font";
 
@@ -178,6 +178,15 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
   drawText(ctx, ty, CW / 2, 41, t.light, { font: "mini", align: "center" });
   (def?.face ?? ["", ""]).forEach((l, i) => drawText(ctx, l, CW / 2, 49 + i * 6, C.text, { font: "mini", align: "center" }));
   gem(ctx, cardAp(id, level));
+  // a part's card: its tier by the logo, and its Mk as pips along the bottom edge
+  const tier = cardTier(id);
+  if (tier) {
+    drawText(ctx, `T${tier}`, 6, 33, shade(t.light, -0.1), { font: "mini", outline: C.ink });
+    for (let i = 0; i < 2; i++) {
+      ctx.fillStyle = i < level ? "#ffe08a" : "#3a3456";
+      ctx.fillRect(CW - 10 + i * 4, 42, 3, 3);
+    }
+  }
   c = cv;
   cache.set(k, c);
   return c;

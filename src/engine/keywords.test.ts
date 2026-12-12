@@ -33,6 +33,7 @@ import {
   FRAMES,
   frameEnergy,
   moduleEnergy,
+  modulePrice,
   HIDDEN,
   BASIC_DECK,
   boardOf,
@@ -409,7 +410,7 @@ describe("terrain", () => {
   it("holes ring out what is shoved in, and line cards pass over them", () => {
     const s = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["rail"] }, b: { at: H(0, 3), hp: 5 } }, { voids: [H(0, 2)] });
     const r = run(s, { a: plan(A("railshot", { dir: 3 })) });
-    expect(mech(r.after, "b").hp).toBe(4);
+    expect(mech(r.after, "b").hp).toBe(3);
     const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { voids: [H(0, 2)] });
     const r2 = run(s2, { a: plan(A("swipe", { dir: 3 })) });
     expect(mech(r2.after, "b").alive).toBe(false);
@@ -452,6 +453,8 @@ describe("frames, modules and kits", () => {
     expect(over.deck.filter((c) => c === "salvo").length).toBe(2);
     expect(loadoutProblems(over)).toEqual([]);
     over.slots[0] = { module: "visor", mk: 2 };
+    expect(loadoutProblems(over)).toEqual([]);
+    over.slots[3] = { module: "arcwelder", mk: 1 };
     expect(loadoutProblems(over).join()).toMatch(/energy/);
     const wrong = bareLoadout("journeyman");
     wrong.slots[0] = { module: "twinrack", mk: 1 };
@@ -461,10 +464,20 @@ describe("frames, modules and kits", () => {
     expect(loadoutProblems(deck).join()).toMatch(/needs its module/);
   });
 
-  it("frames grow with Mk, and Mk II modules cost 1 more energy and level their cards", () => {
+  it("frames grow with Mk; Mk II modules cost no more energy and level their cards; a part's tier sets energy, price and standing", () => {
     expect([1, 2, 3, 4, 5].map((mk) => frameEnergy(FRAMES.rampart, mk))).toEqual([3, 4, 5, 6, 6]);
     expect(kitStructure(kitOf(bareLoadout("journeyman", 3)))).toBe(5);
-    expect(moduleEnergy(MODULES.blinkdrive, 2)).toBe(3);
+    expect(moduleEnergy(MODULES.blinkdrive, 2)).toBe(2);
+    expect([MODULES.tusk, MODULES.piston, MODULES.clamps].map((m) => [m.tier, m.energy, m.standing, modulePrice(m)])).toEqual([
+      [1, 1, "walkin", 200],
+      [2, 2, "customer", 600],
+      [3, 3, "partner", 1500],
+    ]);
+    // a signature card is 1 copy
+    const sig = buildLoadout("bullhorn", 3, ["clamps"]);
+    expect(sig.deck.filter((c) => c === "grab").length).toBe(1);
+    sig.deck.push("grab");
+    expect(loadoutProblems(sig).join()).toMatch(/signature/);
     expect(kitOf(buildLoadout("swiftlet", 1, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
   });
 

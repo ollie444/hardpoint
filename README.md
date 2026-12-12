@@ -53,7 +53,11 @@ at once) and **Effects** (shoves, pulls, mines).
 
 **Mechs.** A mech is a frame plus modules. There are 8 frames (Structure 3 to 5, an energy budget, 5
 hardpoints and a trait) and 53 modules from 8 makers. Each module fits one kind of hardpoint, costs energy and
-adds cards to what your deck may hold, or gives a passive. Frames and modules have Mk levels.
+adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its energy, price
+and the standing it needs: Tier 1 (1 energy, 200 CR, walk-in), Tier 2 (2 energy, 600 CR, Customer) and Tier 3
+(3 energy, 1,500 CR, Partner; a signature card, 1 copy in a deck). A module goes to Mk II for its price again and
+no extra energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
+card before and after. Frames have Mk levels too.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly the stock deck plus two copies of each card their

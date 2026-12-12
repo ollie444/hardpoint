@@ -103,11 +103,11 @@ describe("the cart", () => {
     expect(equip(c, f.uid, 0, uid)).toBeNull();
     expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
     expect(c.credits).toBe(credits);
-    expect(cartTotal(c)).toBe(150);
+    expect(cartTotal(c)).toBe(200);
     expect(fightProblem(c, c.board[0].id)).toMatch(/cart/);
     expect(upgradeModule(c, uid)).toMatch(/pay/);
     expect(checkout(c)).toBeNull();
-    expect(c.credits).toBe(credits - 150);
+    expect(c.credits).toBe(credits - 200);
     expect(cartOf(c)).toEqual([]);
     expect(c.rep.brannock).toBe(20);
     expect(f.slots[0]).toBe(uid);
@@ -170,10 +170,12 @@ describe("the shop and the hangar", () => {
     buyModule(c, "tusk");
     const f = frameOf(c)!;
     expect(equip(c, f.uid, 1, c.modules.at(-1)!.uid)).toMatch(/fit/); // head module in the chassis slot
+    expect(buyModule(c, "blinkdrive")).toMatch(/CUSTOMER/); // Tier 2
+    c.rep.calder = 100;
     buyModule(c, "blinkdrive"); // chassis, 2
     buyModule(c, "wings"); // back, 2
     expect(equip(c, f.uid, 1, c.modules.at(-2)!.uid)).toBeNull();
-    expect(equip(c, f.uid, 2, c.modules.at(-1)!.uid)).toMatch(/energy/); // 4 > 3
+    expect(equip(c, f.uid, 2, c.modules.at(-1)!.uid)).toMatch(/energy/); // 4 > 2
   });
   it("drops cards the new fit no longer allows", () => {
     const c = rich(newCareer(1, "T", 0, 3));
@@ -191,7 +193,7 @@ describe("the shop and the hangar", () => {
     expect(standing(c, "brannock")).toBe("partner");
     expect(buyModule(c, "clamps")).toBeNull();
     const item = shopModules(c).find((i) => i.id === "clamps")!;
-    expect(item.price).toBe(Math.round(150 * 2 * 0.9));
+    expect(item.price).toBe(Math.round(1500 * 0.9));
   });
   it("sponsors halve their rival's reputation", () => {
     const c = newCareer(1, "T", 0, 3);
@@ -202,7 +204,7 @@ describe("the shop and the hangar", () => {
     // Calder's rival is Bastion
     expect(addRep(c, "bastion", 40)).toBe(20);
   });
-  it("upgrades a module to Mk II only with energy to spare", () => {
+  it("upgrades a module to Mk II at Customer standing, for the part's price and no extra energy", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     buyModule(c, "tusk");
     const m = c.modules.at(-1)!;
@@ -212,15 +214,15 @@ describe("the shop and the hangar", () => {
     equip(c, f.uid, 0, m.uid);
     expect(upgradeModule(c, m.uid)).toBeNull();
     expect(m.mk).toBe(2);
-    expect(energyUsed(c, f)).toBe(2);
+    expect(energyUsed(c, f)).toBe(1);
   });
   it("sells for half and unfits first", () => {
-    const c = rich(newCareer(1, "T", 0, 3), 150);
+    const c = rich(newCareer(1, "T", 0, 3), 200);
     buyModule(c, "tusk");
     const f = frameOf(c)!;
     equip(c, f.uid, 0, c.modules.at(-1)!.uid);
     expect(sellModule(c, c.modules.at(-1)!.uid)).toBeNull();
-    expect(c.credits).toBe(75);
+    expect(c.credits).toBe(100);
     expect(f.slots[0]).toBeNull();
   });
   it("buys frames at partner standing and upgrades Mk (Workhorse 25% off)", () => {
@@ -412,12 +414,17 @@ describe("rival builds", () => {
     // every league's rivals keep a move card
     for (const league of LEAGUE_ORDER) for (let k = 0; k < 10; k++) expect(makeBuild(rand, league, "lumen").deck.some((c) => CARDS[c].phase === "move")).toBe(true);
   });
-  it("use partner parts only from the Prime Circuit on", () => {
+  it("keep to their league's tier cap: one part at the top tier, the rest below", () => {
     const rand = mulberry32(8);
-    for (let k = 0; k < 30; k++) {
-      const l = makeBuild(rand, "regional", "brannock");
-      for (const e of l.slots) if (e) expect(MODULES[e.module].standing).toBe("walkin");
-    }
+    LEAGUE_ORDER.forEach((league, t) => {
+      for (let k = 0; k < 30; k++) {
+        const l = makeBuild(rand, league, "brannock");
+        const tiers = l.slots.filter(Boolean).map((e) => MODULES[e!.module].tier);
+        const top = Math.min(3, t + 1);
+        expect(Math.max(0, ...tiers)).toBeLessThanOrEqual(top);
+        if (t < 3) expect(tiers.filter((x) => x === top).length).toBeLessThanOrEqual(1);
+      }
+    });
   });
 });
 

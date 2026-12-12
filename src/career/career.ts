@@ -23,6 +23,7 @@ import {
   BASIC_CARDS,
   BASIC_DECK,
   MAX_COPIES,
+  copiesAllowed,
   MAX_DECK,
   frameEnergy,
   frameStructure,
@@ -396,7 +397,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
   if (fresh) {
     const m = moduleOf(c, moduleUid)!;
     for (const card of moduleCards(MODULES[m.id], m.mk)) {
-      const want = isInstant(card) ? 1 : 2;
+      const want = isInstant(card) || copiesAllowed(card) === 1 ? 1 : 2;
       while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
     }
   }
@@ -409,7 +410,7 @@ export function setCopies(c: Career, frameUid: number, card: CardId, n: number):
   const f = frameOf(c, frameUid);
   if (!f) return "no such frame";
   if (!allowedFor(c, frameUid).has(card)) return "fit the module that unlocks it first";
-  n = Math.max(0, Math.min(MAX_COPIES, Math.round(n)));
+  n = Math.max(0, Math.min(copiesAllowed(card), Math.round(n)));
   const others = f.deck.filter((x) => x !== card);
   if (others.length + n > MAX_DECK) return `a deck holds at most ${MAX_DECK} cards`;
   f.deck = [...others, ...Array<CardId>(n).fill(card)];
@@ -559,18 +560,24 @@ export function cancelCart(c: Career): void {
 
 export const upgradeCost = (c: Career, m: OwnedModule): number => priceFor(c, MODULES[m.id].maker, upgradePrice(MODULES[m.id]));
 
-export function upgradeModule(c: Career, uid: number): string | null {
-  const m = moduleOf(c, uid);
-  if (!m) return "no such module";
+/** Why a part can't go to Mk II now, or null. Circuit's stock parts need no standing. */
+export function upgradeProblem(c: Career, m: OwnedModule): string | null {
   if (m.mk >= 2) return "already Mk II";
   if (m.unpaid !== undefined) return "pay for it first";
   const def = MODULES[m.id];
-  if (!atLeast(standing(c, def.maker), "customer")) return "needs CUSTOMER standing";
+  if (def.maker !== "circuit" && !atLeast(standing(c, def.maker), "customer")) return `needs CUSTOMER standing with ${MAKERS[def.maker].short} (${c.rep[def.maker] ?? 0}/100 rep)`;
+  if (c.credits < upgradeCost(c, m)) return "not enough credits";
+  return null;
+}
+
+export function upgradeModule(c: Career, uid: number): string | null {
+  const m = moduleOf(c, uid);
+  if (!m) return "no such module";
+  const why = upgradeProblem(c, m);
+  if (why) return why;
+  const def = MODULES[m.id];
   const price = upgradeCost(c, m);
-  if (c.credits < price) return "not enough credits";
-  // Mk II takes 1 more energy: the frame it's fitted to must have room
   const f = fittedIn(c, uid);
-  if (f && energyUsed(c, f) + 1 > energyOf(f)) return "the frame it's fitted to has no energy to spare";
   c.credits -= price;
   m.mk = 2;
   // a card Mk II unlocks goes straight in the deck
@@ -672,19 +679,24 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const f = FRAMES[frameId];
   const mkRange = [[1, 1], [1, 2], [2, 3], [3, 5]][tier];
   const mk = Math.min(5, mkRange[0] + Math.floor(rand() * (mkRange[1] - mkRange[0] + 1)) + boost);
-  const allowedStanding: Standing[] = tier <= 1 ? ["walkin"] : tier === 2 ? ["walkin", "partner"] : ["walkin", "partner", "sponsor"];
-  const own = shuffled(Object.values(MODULES).filter((m) => m.maker === maker && allowedStanding.includes(m.standing)), rand);
+  // each league caps its rivals' tiers: stock and one Tier 1 part, then Tier 1 and one Tier 2, Tier 2 and one Tier 3, anything
+  const topTier = Math.min(3, tier + 1);
+  const oneTop = tier < 3;
+  const own = shuffled(Object.values(MODULES).filter((m) => m.maker === maker && m.tier <= topTier), rand);
   const stock = shuffled(Object.values(MODULES).filter((m) => m.maker === "circuit"), rand);
+  // the best part first, so a rival always shows its league's signature
+  own.sort((a, b) => b.tier - a.tier);
   const energy = frameEnergy(f, mk);
   const slots: ({ module: string; mk: number } | null)[] = f.hardpoints.map(() => null);
   let used = 0;
   // the Undercard is where pilots learn: its rivals fly the stock deck and at most one cheap part (none, a third of the time)
   const maxParts = tier === 0 ? (rand() < 0.35 + 0.65 * Math.min(1, boost) ? 1 : 0) : 99;
-  const pool = tier === 0 ? [...own, ...stock].filter((m) => m.energy <= 1 && m.standing === "walkin") : [...own, ...stock];
-  let parts = 0;
+  const pool = [...own, ...stock];
+  let parts = 0, tops = 0;
   const wantMk2 = tier >= 2 ? 0.5 : tier === 1 ? 0.2 : 0;
   for (const def of pool) {
     if (parts >= maxParts) break;
+    if (oneTop && def.tier === topTier && tops >= 1 && tier > 0) continue;
     const i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(def, h));
     if (i < 0) continue;
     const mmk = rand() < wantMk2 && used + moduleEnergy(def, 2) <= energy ? 2 : 1;
@@ -693,6 +705,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     slots[i] = { module: def.id, mk: mmk };
     used += e;
     parts++;
+    if (def.tier === topTier) tops++;
   }
   const base: Loadout = { frame: frameId, mk, slots, deck: [] };
   const allowed = allowedCards(kitOf(base));
@@ -701,7 +714,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const copies = tier >= 2 ? 3 : 2;
   for (const card of allowed) {
     if (BASIC_CARDS.includes(card)) continue;
-    const n = isInstant(card) ? Math.min(2, copies - 1) : copies;
+    const n = copiesAllowed(card) === 1 ? 1 : isInstant(card) ? Math.min(2, copies - 1) : copies;
     for (let k = 0; k < n; k++) deck.push(card);
   }
   const fill: CardId[] = ["step", "step", "jab", "potshot", "step", "guard", "jab", "potshot"];
