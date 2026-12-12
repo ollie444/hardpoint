@@ -2,7 +2,7 @@
 // engine and resolver, round by round, as a Room would.
 
 import { newMatch, resolveRound, applyPlanning, mulberry32, type Plan, type MatchState, type Loadout, type CardId } from "../src/engine";
-import { choosePlan, chooseInstants, allPlans, type Difficulty, type Personality } from "../src/ai/ai";
+import { choosePlan, playInstants, allPlans, type Difficulty, type Personality } from "../src/ai/ai";
 
 /** How well a pilot plays: the AI's difficulties, plus "noob", who half the time plays any legal plan. */
 export type Skill = "noob" | Difficulty;
@@ -31,6 +31,9 @@ export interface MatchStats {
   groups: string[][];
   /** Per pilot and card: hits that landed on a rival, and the damage they did. */
   landed: Record<string, Record<string, { hits: number; dmg: number }>>;
+  /** Per pilot: clean reloads (an empty hand refilled for free) and PASSes. */
+  reloads: Record<string, number>;
+  passes: Record<string, number>;
   state: MatchState;
 }
 
@@ -59,7 +62,9 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
     for (const m of s.mechs) {
       if (!m.alive) continue;
       const p = by.get(m.id)!;
-      for (const mv of chooseInstants(s, m.id)) if (applyPlanning(s, m.id, mv)) played[m.id][(mv as { card?: CardId }).card ?? "instant"] = (played[m.id][(mv as { card?: CardId }).card ?? "instant"] ?? 0) + 1;
+      // (this used to count an Instant only when playing it failed, so Instants looked unplayed in every report)
+      for (const mv of playInstants(s, m.id, (x) => applyPlanning(s, m.id, x)))
+        if (mv.kind === "instant") played[m.id][mv.card] = (played[m.id][mv.card] ?? 0) + 1;
       const pseed = seed * 977 + s.round * 31 + pilots.indexOf(p);
       if (p.skill === "noob" && rand() < 0.5) {
         const all = allPlans(s, m, pseed);
@@ -84,5 +89,7 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
     s = r.after;
     for (const m of s.mechs) minHp[m.id] = Math.min(minHp[m.id], Math.max(0, m.hp));
   }
-  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, landed, groups, state: s };
+  const reloads = Object.fromEntries(s.mechs.map((m) => [m.id, m.st.reloads]));
+  const passes = Object.fromEntries(s.mechs.map((m) => [m.id, m.st.passes]));
+  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, landed, groups, reloads, passes, state: s };
 }

@@ -2,7 +2,8 @@
 // full rules. Click a card and then a glowing plate, or drag it onto the plate (a curved arrow follows the pointer).
 // Cards that need no target (Brace) play when clicked and then confirmed above the hand, or dragged up out of it.
 // Right-click or Esc puts a held card back. Played cards fly into the two order slots; click one to take it back.
-// Every round the hand is dealt from the draw pile, and whatever wasn't played flies to the discard pile.
+// Cards you don't play stay in your hand. Each round ends with a draw: 1 card, or back up to the limit after a PASS,
+// or a clean reload (an empty hand refilled for free), which deals the new hand in gold.
 //
 // The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
 // moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
@@ -66,6 +67,8 @@ export interface HandHost {
   skip(): void;
   /** What to say in the strip when there's nothing to plan (spectating, out). */
   idleText(): string;
+  /** How my last end-of-round draw went: a clean reload deals in gold. */
+  lastDraw(): "clean" | "pass" | "one" | null;
   inspectSelf(): void;
 }
 
@@ -87,6 +90,8 @@ interface VCard {
   launched: boolean;
   /** A white flash when it lands in a slot. */
   flash: number;
+  /** A clean reload's gold edge, fading. */
+  gold?: number;
   landed: boolean;
 }
 
@@ -245,11 +250,10 @@ export class HandUI {
       this.discardShown = p?.discard ?? 0;
     }
     const rep = h.replay();
-    // a replay began: whatever is still in hand wasn't played, so it goes
+    // a replay began: put down whatever was being aimed; unplayed cards stay in hand for next round
     if (rep && rep.seq !== this.seenSeq) {
       this.seenSeq = rep.seq;
       this.drop();
-      this.discardAll(["hand"]);
     }
     if (rep) return;
     if (h.planning()) {
@@ -264,15 +268,29 @@ export class HandUI {
     }
   }
 
-  /** A new round: the played cards go to the discard pile, a reshuffle if the deck ran dry, then a fresh hand. */
+  /** A new round: the played cards go to the discard pile, the rest stay, a reshuffle if the deck ran dry, then the draw. */
   private deal(): void {
     const h = this.host;
     this.shownRound = h.round();
     this.drop();
-    const leaving = this.discardAll(["hand", "slot"]);
+    const leaving = this.discardAll(["slot"]);
     const hand = h.hand();
+    // cards still in hand keep their place; anything the new hand no longer holds goes to the discard pile
+    const want = new Map<CardId, number>();
+    for (const c of hand) want.set(c, (want.get(c) ?? 0) + 1);
+    const staying = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
+    let gone = 0;
+    for (const c of staying) {
+      const n = want.get(c.id) ?? 0;
+      if (n > 0) want.set(c.id, n - 1);
+      else {
+        c.zone = "discard";
+        c.delay = leaving * 0.06 + gone++ * 0.06;
+        c.launched = false;
+      }
+    }
     const piles = h.piles();
-    let t = leaving ? 0.25 + leaving * 0.06 : 0.05;
+    let t = leaving + gone ? 0.25 + (leaving + gone) * 0.06 : 0.05;
     if (piles) {
       const willShow = this.discardShown + this.cards.filter((c) => c.zone === "discard").length;
       const moved = willShow - piles.discard;
@@ -284,7 +302,14 @@ export class HandUI {
         t += 0.5 + ghosts * 0.04;
       }
     }
-    hand.forEach((id, i) => this.spawn(id, i, this.drawPile(), t + i * 0.09));
+    const gold = h.lastDraw() === "clean";
+    let order = Math.max(-1, ...this.cards.filter((c) => c.zone === "hand").map((c) => c.order));
+    let k = 0;
+    for (const [id, n] of want)
+      for (let i = 0; i < n; i++) {
+        const c = this.spawn(id, ++order, this.drawPile(), t + k++ * (gold ? 0.12 : 0.09));
+        if (gold) c.gold = 1;
+      }
   }
 
   /** Cards that only count, not fly (a big reshuffle moves more cards than we draw). */
@@ -537,6 +562,7 @@ export class HandUI {
       const wantFace = c.zone === "shuffle" ? 0 : c.zone === "discard" ? 0.999 : 1;
       c.face += Math.sign(wantFace - c.face) * Math.min(Math.abs(wantFace - c.face), dt * 4.5);
       c.flash = Math.max(0, c.flash - dt * 5);
+      if (c.gold !== undefined && c.launched) c.gold = Math.max(0, c.gold - dt * 0.6);
       if (c.zone === "slot") {
         if (!c.landed && Math.hypot(tx - c.x, ty - c.y) < 2 && c.s < ts + 0.05) {
           c.landed = true;
@@ -604,6 +630,14 @@ export class HandUI {
       ctx.globalAlpha = c.flash * 0.8;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x, y, dw, dh);
+      ctx.globalAlpha = 1;
+    }
+    if (c.gold && f >= 0.5) {
+      // a clean reload: the fresh hand arrives edged in gold
+      ctx.globalAlpha = Math.min(1, c.gold * 1.5);
+      ctx.strokeStyle = "#ffd23d";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - 1, y - 1, dw + 2, dh + 2);
       ctx.globalAlpha = 1;
     }
   }
@@ -820,8 +854,12 @@ export class HandUI {
     else if (!planning) hint = h.idleText();
     else if (h.locked()) hint = "LOCKED IN. WAITING FOR THE OTHER PILOTS.";
     else if (held) hint = this.needsTarget(held.id) ? h.aimHint() || "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
-    else if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
-    else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR PASS`;
+    else {
+      const left = this.cards.filter((c) => c.zone === "hand").length;
+      if (first < 0) hint = left === 0 ? "HAND EMPTY: A FREE CLEAN RELOAD THIS ROUND. LOCK IN." : "BOTH SLOTS SET. LOCK IN WHEN READY.";
+      else if (left === 0) hint = "HAND EMPTY: LOCK IN FOR A FREE CLEAN RELOAD";
+      else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR PASS TO DRAW BACK UP`;
+    }
     if (this.portrait) {
       const lx = this.slotRect(1).x + MW + 6, rx = this.passRect().x - 6;
       wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, C.dim, { font: "mini", align: "center" }));

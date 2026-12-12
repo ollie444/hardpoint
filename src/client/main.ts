@@ -613,6 +613,10 @@ class App {
         return "";
       },
       inspectSelf: () => (this.inspect = this.you),
+      lastDraw: () => {
+        const ev = this.room?.resolution?.events.find((e) => e.t === "draw");
+        return ev && ev.t === "draw" ? ev.draws.find((d) => d.id === this.you)?.kind ?? null : null;
+      },
     });
   }
 
@@ -1517,11 +1521,11 @@ class App {
           "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
         ]
       : [
-          "1 EACH ROUND YOU DRAW 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT, OR PASS.",
+          "1 YOU START WITH 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT, OR PASS.",
           "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          "5 UNPLAYED CARDS ARE DISCARDED. DECKS RESHUFFLE WHEN EMPTY. CLICK ANY MECH TO SEE ITS DECK.",
+          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND; PASS DRAWS BACK UP TO 4. EMPTY YOUR HAND FOR A FREE CLEAN RELOAD.",
           "6 RIGHT-CLICK OR ESC PUTS A CARD BACK. CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
         ];
     for (const s of steps)

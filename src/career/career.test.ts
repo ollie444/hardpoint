@@ -255,6 +255,16 @@ describe("fights and rewards", () => {
     expect(c.board.some((f) => f.id === duel.id)).toBe(false);
     takeSalvage(c, r.salvage[0]);
   });
+  it("each clean reload adds 10% fame, up to 30%", () => {
+    for (const [reloads, bonus] of [[2, 0.2], [5, 0.3]] as const) {
+      const c = newCareer(1, "T", 0, 5);
+      const duel = c.board.find((f) => f.kind === "duel") ?? c.board[0];
+      startFight(c, duel.id, 9);
+      const r = finishFight(c, 1, tally({ reloads }))!;
+      expect(r.reloadBonus).toBeCloseTo(bonus);
+      expect(r.fame).toBe(Math.round(30 * (1 + bonus)));
+    }
+  });
   it("a loss in the Undercard costs fame but the pit crew patches you up free", () => {
     const c = newCareer(1, "T", 0, 5);
     c.fame = 12;

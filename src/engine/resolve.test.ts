@@ -360,30 +360,58 @@ describe("decks", () => {
     expect(r.plans.a[1].kind).toBe("swipe");
   });
 
-  it("discards the whole hand, draws 4, and reshuffles the discard pile when the draw pile runs out", () => {
+  it("keeps the hand between rounds and draws 1 a round, up to the limit", () => {
     let s = newMatch(["a", "b"], 3);
-    const idlePlans = { a: plan(idle, idle), b: plan(idle, idle) };
-    s = resolveRound(s, idlePlans).after;
-    let c = mech(s, "a").cards!;
-    expect(c.hand.length).toBe(4);
-    expect(c.discard.length).toBe(4);
-    expect(c.draw.length).toBe(0);
-    s = resolveRound(s, idlePlans).after;
-    c = mech(s, "a").cards!;
-    // the draw pile was empty, so the 4 discards became the new draw pile and were all drawn
-    expect(c.hand.length).toBe(4);
-    expect(c.draw.length + c.discard.length).toBe(4);
-    for (let i = 0; i < 5; i++) s = resolveRound(s, idlePlans).after;
-    expect(total(s, "a")).toBe(BASIC_DECK.length);
+    expect(mech(s, "a").cards!.hand.length).toBe(4);
+    // a full hand that plays nothing draws nothing: PASS refills, but there is nothing to refill
+    s = resolveRound(s, { a: plan(idle, idle), b: plan(idle, idle) }).after;
+    expect(mech(s, "a").cards!.hand.length).toBe(4);
+    expect(mech(s, "a").cards!.discard.length).toBe(0);
   });
 
-  it("played cards go to the discard pile, which is public", () => {
+  it("played cards go to the discard pile, the rest stay in hand, and 1 card is drawn", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
-    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "swipe", "missile", "missile"], discard: [] };
+    mech(s, "a").cards = { draw: ["guard", "brace", "brace", "brace"], hand: ["dash", "swipe", "missile", "missile"], discard: [] };
     const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
     const c = mech(r.after, "a").cards!;
-    expect([...c.discard].sort()).toEqual(["dash", "missile", "missile", "swipe"]);
-    expect(c.hand).toEqual(["brace", "brace", "brace", "brace"]);
+    expect([...c.discard].sort()).toEqual(["dash", "missile"]);
+    expect([...c.hand].sort()).toEqual(["brace", "missile", "swipe"]);
+    const d = ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")!;
+    expect(d).toMatchObject({ kind: "one", n: 1, hand: 3 });
+  });
+
+  it("an empty hand at the end of the round reloads for free (a clean reload)", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace", "brace"], hand: ["dash", "missile"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
+    const a = mech(r.after, "a");
+    expect(a.cards!.hand.length).toBe(4);
+    expect(a.st.reloads).toBe(1);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "clean", n: 4 });
+  });
+
+  it("PASS (an empty slot) draws back up to the limit", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "missile", "swipe"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), idle) });
+    const a = mech(r.after, "a");
+    expect(a.cards!.hand.length).toBe(4);
+    expect(a.st.passes).toBe(1);
+    expect(a.st.reloads).toBe(0);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 2 });
+  });
+
+  it("reshuffles the discard pile when the draw pile runs out, and never loses a card", () => {
+    let s = newMatch(["a", "b"], 3);
+    for (let i = 0; i < 8; i++) {
+      const a = mech(s, "a");
+      const hand = a.cards!.hand.filter((c) => c === "brace");
+      // play Braces when there are any, else pass: cards keep cycling through the piles
+      const p = hand.length >= 2 ? plan(brace, brace) : hand.length ? plan(brace, idle) : plan(idle, idle);
+      s = resolveRound(s, { a: p, b: plan(idle, idle) }).after;
+      if (s.over) break;
+      expect(total(s, "a")).toBe(BASIC_DECK.length);
+    }
   });
 
   it("hides rivals' hands and every draw order from a viewer", () => {

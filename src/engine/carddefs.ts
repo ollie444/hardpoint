@@ -332,10 +332,10 @@ export const CARDS: Record<CardId, CardDef> = {
     face: ["NEW HAND", "1 AP"], flavour: "Clear the cache. Again.",
   }),
   stash: C({
-    id: "stash", name: "STASH", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
+    id: "stash", name: "QUICK DRAW", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
     aim: same(none),
-    rules: ["Instant. Keep up to 2 unplayed cards in hand into next round.", "Instant. Keep up to 3 unplayed cards."],
-    face: ["KEEP 2", "CARDS"], flavour: "Cache module. Save it for later.",
+    rules: ["Instant. Draw 2 cards now.", "Instant. Draw 3 cards now."],
+    face: ["DRAW 2", "CARDS"], flavour: "Cache module. Never run dry.",
   }),
   recalibrate: C({
     id: "recalibrate", name: "RECALIBRATE", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",

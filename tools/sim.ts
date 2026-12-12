@@ -19,7 +19,7 @@ import {
   type Loadout,
   type Prebuilt,
 } from "../src/engine";
-import { choosePlan, chooseInstants, PERSONALITIES, type Difficulty, type Personality } from "../src/ai/ai";
+import { choosePlan, playInstants, PERSONALITIES, type Difficulty, type Personality } from "../src/ai/ai";
 import { FRAMES, type CardId } from "../src/engine";
 
 // Balance experiments without editing the catalogue: TWEAK='{"frames":{"rampart":{"structure":5}},"decks":{"gatehouse":[["fortify",2],["swipe",3]]}}'
@@ -84,8 +84,7 @@ for (let g = 0; g < matches; g++) {
     for (const m of s.mechs)
       if (m.alive) {
         const t0 = performance.now();
-        const moves = chooseInstants(s, m.id);
-        for (const mv of moves) if (!applyPlanning(s, m.id, mv)) freeCards++;
+        freeCards += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
         maxInstants = Math.max(maxInstants, m.priv.instants.length);
         maxHand = Math.max(maxHand, m.cards?.hand.length ?? 0);
         plans[m.id] = choosePlan(s, m.id, { difficulty, personality: persona[m.id], seed: g * 1000 + s.round * 10 + Number(m.id.slice(1)) });

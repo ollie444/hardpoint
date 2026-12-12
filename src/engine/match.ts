@@ -6,7 +6,7 @@ import { hashString } from "./rng";
 import { BASIC_DECK, allowedCards, deckProblem, fixDeck, kitOf, kitStructure, stockKit } from "./kit";
 import type { Loadout } from "./catalogue";
 import { VENUES, PILLAR_HP } from "./venues";
-import { dealRound, freshPrivate, freshStatus } from "./resolve";
+import { dealOpening, freshPrivate, freshStatus, startRound } from "./resolve";
 
 export const MAX_PILOTS = 6;
 
@@ -92,7 +92,8 @@ export function newMatch(
     objectSeq: 0,
     mechs,
   };
-  dealRound(s);
+  dealOpening(s);
+  startRound(s);
   return s;
 }
 

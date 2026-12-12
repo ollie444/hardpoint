@@ -341,6 +341,7 @@ export class CareerUI {
         if (me) {
           t.minHp = Math.min(t.minHp, Math.max(0, me.hp));
           t.played = me.played.map((x) => x.card);
+          t.reloads = me.st.reloads ?? 0;
         }
         if (r.after.over) {
           p.outcome = { winner: r.after.winner, draw: r.after.draw };
@@ -1919,7 +1920,8 @@ export class CareerUI {
       y += 9;
     };
     line("PURSE", `+${r.credits} CR`, C.gold);
-    line(`FAME${r.hype ? ` (CROWD +${Math.round(r.hype * 100)}%)` : ""}`, `${r.fame >= 0 ? "+" : ""}${r.fame}`, r.fame >= 0 ? "#e8b8ff" : C.hazard);
+    const extras = [r.hype ? `CROWD +${Math.round(r.hype * 100)}%` : "", r.reloadBonus ? `CLEAN RELOAD x${r.reloads} +${Math.round(r.reloadBonus * 100)}%` : ""].filter(Boolean);
+    line(`FAME${extras.length ? ` (${extras.join(", ")})` : ""}`, `${r.fame >= 0 ? "+" : ""}${r.fame}`, r.fame >= 0 ? "#e8b8ff" : C.hazard);
     for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
     if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);
     if (r.contract) line("CONTRACT", r.contract.done ? `DONE: +${r.contract.credits} CR` : "MISSED", r.contract.done ? "#5bff8a" : C.hazard);

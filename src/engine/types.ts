@@ -52,7 +52,7 @@ export interface Kit {
   /** Passive id to level. */
   passives: Record<string, number>;
   trait: string | null;
-  /** Cards drawn each round. */
+  /** Hand limit: the opening hand, and what PASS or an empty hand draws back up to. */
   hand: number;
   modules: { id: string; mk: number }[];
   energy: number;
@@ -102,6 +102,10 @@ export interface Status {
   returnCard: CardId | null;
   /** The card that resolved in the last slot, for Echo. */
   last: CardId | null;
+  /** Clean reloads this match: rounds ended with an empty hand, which draws back up to the limit for free. */
+  reloads: number;
+  /** Rounds that ended with a PASS (an empty slot), which also draws back up to the limit. */
+  passes: number;
 }
 
 /** Planning-time choices that only the pilot sees until the reveal. */
@@ -112,10 +116,6 @@ export interface Private {
   instants: CardId[];
   /** Overclock self-damage, taken when the round starts to resolve. */
   selfDamage: number;
-  /** Stash: how many unplayed cards may be kept into next round. */
-  keep: number;
-  /** Stash: which cards to keep (null: the best ones automatically). */
-  kept: CardId[] | null;
   /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
   spent: CardId[];
   /** Recalibrate: the top of the draw pile, top card first, face up for the owner. */
@@ -140,6 +140,8 @@ export interface Mech {
   played: PlayedCard[];
   /** Frame and modules. Absent means the stock Journeyman with no modules. */
   kit?: Kit;
+  /** AI belief states only: how many cards a rival holds, when their hand itself is unknown. */
+  handSize?: number;
   st: Status;
   priv: Private;
 }
@@ -269,7 +271,12 @@ export type GameEvent =
   | { t: "elim"; elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] }
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }
-  | { t: "end"; winner: string | null; draw: boolean; decision?: boolean };
+  | { t: "end"; winner: string | null; draw: boolean; decision?: boolean }
+  /**
+   * End of round draws. "clean": the hand was empty, so it refills to the limit for free. "pass": an empty slot,
+   * which refills to the limit. "one": the steady draw of 1 card.
+   */
+  | { t: "draw"; draws: { id: string; kind: "clean" | "pass" | "one"; n: number; hand: number }[] };
 
 export interface Resolution {
   before: MatchState;

@@ -175,6 +175,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
       startHp: st.startHp[you] ?? 1,
       rounds: st.rounds,
       played,
+      reloads: st.reloads[you] ?? 0,
     };
     if (fight.kind === "title") log.titleTries[fight.league] = (log.titleTries[fight.league] ?? 0) + 1;
     const place = placeOf(p);

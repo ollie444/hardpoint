@@ -76,6 +76,8 @@ interface Result {
   played: Record<string, Record<string, number>>;
   idle: Record<string, number>;
   landed: Record<string, Record<string, { hits: number; dmg: number }>>;
+  reloads: Record<string, number>;
+  passes: Record<string, number>;
 }
 
 if (shardArg) {
@@ -99,6 +101,8 @@ if (shardArg) {
       played: Object.fromEntries(Object.entries(r.played).map(([k, v]) => [strip(k), v])),
       idle: Object.fromEntries(Object.entries(r.idle).map(([k, v]) => [strip(k), v])),
       landed: Object.fromEntries(Object.entries(r.landed).map(([k, v]) => [strip(k), v])),
+      reloads: Object.fromEntries(Object.entries(r.reloads).map(([k, v]) => [strip(k), v])),
+      passes: Object.fromEntries(Object.entries(r.passes).map(([k, v]) => [strip(k), v])),
     });
   });
   process.stdout.write(JSON.stringify(out));
@@ -124,6 +128,7 @@ function report(results: Result[], secs: number): void {
   const rounds: Record<string, number[]> = {};
   const usage: Record<string, Record<string, number>> = {};
   const idle: Record<string, number> = {};
+  const reloads: Record<string, number> = {}, passes: Record<string, number> = {};
   let ring = 0, dest = 0, draws = 0;
   for (const r of results) {
     ring += r.ringouts;
@@ -133,6 +138,8 @@ function report(results: Result[], secs: number): void {
       seats[b] = (seats[b] ?? 0) + 1;
       (rounds[b] ??= []).push(r.rounds);
       idle[b] = (idle[b] ?? 0) + (r.idle[b] ?? 0);
+      reloads[b] = (reloads[b] ?? 0) + (r.reloads?.[b] ?? 0);
+      passes[b] = (passes[b] ?? 0) + (r.passes?.[b] ?? 0);
       for (const [k, v] of Object.entries(r.played[b] ?? {})) (usage[b] ??= {})[k] = ((usage[b] ??= {})[k] ?? 0) + v;
     }
     if (r.winner) wins[r.winner] = (wins[r.winner] ?? 0) + 1;
@@ -154,7 +161,8 @@ function report(results: Result[], secs: number): void {
     const tot = Object.values(u).reduce((x, y) => x + y, 0) || 1;
     const top = Object.entries(u).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, v]) => `${k} ${Math.round((100 * v) / tot)}%`).join(", ");
     const flag = Math.abs(wr - par) > (mode === "duel" ? 8 : 6) ? (wr > par ? "  HIGH" : "  LOW") : "";
-    console.log(`  ${b.padEnd(10)} ${wr.toFixed(0).padStart(3)}%  (${wins[b] ?? 0}/${seats[b]})  ${avg.toFixed(1)} rds  idle ${((100 * idle[b]) / rounds[b].reduce((x, y) => x + y, 0)).toFixed(0)}%  ${top}${flag}`);
+    const per = (n: number) => (n / seats[b]).toFixed(1);
+    console.log(`  ${b.padEnd(10)} ${wr.toFixed(0).padStart(3)}%  (${wins[b] ?? 0}/${seats[b]})  ${avg.toFixed(1)} rds  clean ${per(reloads[b] ?? 0)} pass ${per(passes[b] ?? 0)}  ${top}${flag}`);
   }
   if (mode === "duel") {
     const keys = rows;

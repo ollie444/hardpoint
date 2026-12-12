@@ -24,6 +24,7 @@ import {
   mineBuf,
 } from "./gfx/sprites";
 import { Buf, toCss } from "./gfx/pix";
+import { drawText } from "./gfx/font";
 import { type Look, STOCK_LOOK, fitsOf, lookKey } from "./gfx/mechart";
 import { Particles } from "./particles";
 import { FxLayer } from "./fxlayer";
@@ -75,9 +76,13 @@ export interface MechStatus {
   anchored: boolean;
   /** A charging card's name, or null. */
   charge: CardId | null;
+  /** Cards in hand (public), or -1 when the mode has no cards. */
+  cards: number;
+  /** A clean reload's gold glow, 1 fading to 0. */
+  reload: number;
 }
 
-export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, anchored: false, charge: null };
+export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, anchored: false, charge: null, cards: -1, reload: 0 };
 
 export function statusOf(m: Mech, round: number): MechStatus {
   return {
@@ -86,6 +91,8 @@ export function statusOf(m: Mech, round: number): MechStatus {
     jammed: m.st.jammed,
     anchored: m.st.anchorUntil >= round,
     charge: m.st.charge ? m.st.charge.action.kind : null,
+    cards: m.cards ? m.cards.hand.length : -1,
+    reload: 0,
   };
 }
 
@@ -358,6 +365,7 @@ export class Scene {
     }
     for (const m of this.mechs.values()) {
       if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 6);
+      if (m.status.reload > 0) m.status.reload = Math.max(0, m.status.reload - dt * 0.7);
       if (m.jitter > 0) m.jitter = Math.max(0, m.jitter - dt);
       if (m.poseHold > 0) {
         m.poseHold -= dt;
@@ -610,6 +618,29 @@ export class Scene {
       if (m.status.marked) icons.push([ICON_MARK, "#ff3b30"]);
       if (m.status.jammed) icons.push([ICON_JAM, "#ffd23d"]);
       if (m.status.anchored) icons.push([ICON_ANCHOR, "#b9c8d8"]);
+      // hand size: one small card per card held, under the Structure bar (public, so passes can be read)
+      if (m.status.cards >= 0) {
+        const n = m.status.cards;
+        const cw = 4, gap = 1, cx0 = Math.round(m.x - (Math.max(1, n) * (cw + gap) - gap) / 2), cy = y + 6;
+        if (n === 0) drawText(ctx, "0", m.x, cy, "#ff8a6a", { font: "mini", align: "center" });
+        for (let i = 0; i < n; i++) {
+          ctx.fillStyle = "#07060d";
+          ctx.fillRect(cx0 + i * (cw + gap) - 1, cy - 1, cw + 2, 7);
+          ctx.fillStyle = m.status.reload > 0 && Math.floor(this.time * 10) % 2 ? "#ffd23d" : n <= 1 ? "#ff8a6a" : "#d8d0f0";
+          ctx.fillRect(cx0 + i * (cw + gap), cy, cw, 5);
+        }
+      }
+      if (m.status.reload > 0) {
+        // the clean reload's gold ring
+        const r = 10 + (1 - m.status.reload) * 18;
+        ctx.globalAlpha = Math.max(0, m.status.reload);
+        ctx.strokeStyle = "#ffd23d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(m.x, m.y - m.z, r, r * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
       const iy = Math.round(m.y - 40 - m.z);
       icons.forEach(([rows, col], i) => {
         const ix = Math.round(m.x - (icons.length * 7) / 2 + i * 7);

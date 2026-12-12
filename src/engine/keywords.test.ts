@@ -151,11 +151,11 @@ describe("multi-AP cards", () => {
     expect(mech(r2.after, "b").hp).toBe(0);
   });
 
-  it("you can't start a card while another is charging, and a charging pilot still draws a full hand", () => {
+  it("you can't start a card while another is charging, and a charging pilot still draws", () => {
     const s = arena({ a: { at: H(0, 0), ...lw, hand: ["mortar", "mortar", "dash", "spot"] }, b: { at: H(0, 3) } });
     const r1 = run(s, { a: plan(A("dash", { dir: 0, dist: 1 }), mortar([H(0, 3)])) });
     const a1 = mech(r1.after, "a");
-    expect(a1.cards!.hand.length).toBe(4);
+    expect(a1.cards!.hand.length).toBe(3);
     a1.cards!.hand = ["mortar", "dash", "dash", "spot"];
     const p = sanitizePlan(r1.after, a1, [mortar([H(0, 2)]), mortar([H(0, 2)])]);
     expect(p.map((x) => x.kind)).toEqual(["wind", "mortar"]);
@@ -312,7 +312,7 @@ describe("keywords", () => {
     expect(r2.after.objects.length).toBe(0);
   });
 
-  it("Instant cards: Stash keeps cards, Recalibrate reorders the draw, Reboot redraws and takes a slot", () => {
+  it("Instant cards: Quick Draw draws 2, Recalibrate reorders the draw, Reboot redraws and takes a slot", () => {
     const s = arena({
       a: { at: H(0, 0), frame: "oracle", modules: ["cache", "uplink", ["epu", 2]], hand: ["stash", "recalibrate", "missile", "dash", "reboot"], draw: ["swipe", "brace", "dash", "missile", "brace", "swipe"] },
       b: { at: H(0, 3) },
@@ -322,13 +322,10 @@ describe("keywords", () => {
     expect(applyPlanning(s, "a", { kind: "order", order: [2, 0, 1] })).toBeNull();
     expect(mech(s, "a").priv.top).toEqual(["missile", "swipe", "brace"]);
     expect(applyPlanning(s, "a", { kind: "instant", card: "stash" })).toBeNull();
-    // a third 0 AP card is one too many
-    expect(applyPlanning(s, "a", { kind: "keep", cards: ["missile"] })).toBeNull();
-    const r = run(s, { a: plan(A("dash", { dir: 0, dist: 1 })) });
-    const hand = mech(r.after, "a").cards!.hand;
-    expect(hand[0]).toBe("missile");
-    // kept missile, then the top cards in the order picked
-    expect(hand.slice(1, 3)).toEqual(["missile", "swipe"]);
+    // Quick Draw took the top two cards, in the order Recalibrate set
+    const hand = mech(s, "a").cards!.hand;
+    expect(hand.slice(-2)).toEqual(["missile", "swipe"]);
+    expect(hand.length).toBe(5);
 
     const s2 = arena({ a: { at: H(0, 0), frame: "oracle", modules: [["epu", 2]], hand: ["reboot", "brace", "brace", "brace"], draw: ["missile", "missile", "swipe"] }, b: { at: H(0, 3) } });
     expect(applyPlanning(s2, "a", { kind: "instant", card: "reboot" })).toBeNull();

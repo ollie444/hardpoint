@@ -164,7 +164,12 @@ export interface Tally {
   rounds: number;
   /** Cards you played. */
   played: CardId[];
+  /** Clean reloads: rounds you ended with an empty hand. Each adds 10% fame, up to 30%. */
+  reloads?: number;
 }
+
+/** The fame bonus for clean reloads: +10% each, up to +30%. */
+export const reloadBonusOf = (t: Tally): number => Math.min(0.3, 0.1 * (t.reloads ?? 0));
 
 export interface PendingFight {
   fight: Fight;
@@ -878,6 +883,9 @@ export interface Rewards {
   credits: number;
   fame: number;
   hype: number;
+  /** Clean reloads in the fight, and the fame bonus they paid (0.1 each, up to 0.3). */
+  reloads: number;
+  reloadBonus: number;
   rep: Record<string, number>;
   bill: number;
   stipend: number;
@@ -924,11 +932,13 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   const pilots = f.rivals.length + 1;
   const won = place === 1;
   const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
-  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
+  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: 0, reloads: 0, reloadBonus: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
   const rand = rng(c);
   r.credits = Math.round(L.pay[Math.min(2, place - 1)] * (f.scrap ? 0.5 : 1));
   c.credits += r.credits;
   r.hype = hypeOf(tally, won);
+  r.reloads = tally.reloads ?? 0;
+  r.reloadBonus = reloadBonusOf(tally);
   if (lost) {
     c.streak++;
     const loss = L.fameLoss * Math.min(3, c.streak);
@@ -945,7 +955,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   } else {
     if (won) c.streak = 0;
     const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
-    r.fame = Math.round(L.fame * share * (1 + r.hype));
+    r.fame = Math.round(L.fame * share * (1 + r.hype + r.reloadBonus));
     c.fame += r.fame;
   }
   // reputation: every module you fought with

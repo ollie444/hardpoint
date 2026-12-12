@@ -236,6 +236,9 @@ export class ResolutionPlayer {
         case "cull":
           this.cullBeat(e);
           break;
+        case "draw":
+          this.drawBeat(e);
+          break;
         case "flag":
           this.beats.push({
             dur: 0.9,
@@ -397,6 +400,32 @@ export class ResolutionPlayer {
       draw: (ctx) => {
         if (t > 0.9 && Math.floor(t * 30) % 2) return;
         drawText(ctx, text, x, y - ease.outCubic(Math.min(1, t / 0.3)) * 10 - t * 4, color, { font: "mini", align: "center", outline: "#07060d" });
+      },
+    });
+  }
+
+  /** End-of-round draws: hand counts update, and a clean reload gets its moment. */
+  private drawBeat(e: Extract<GameEvent, { t: "draw" }>): void {
+    const clean = e.draws.filter((d) => d.kind === "clean");
+    this.beats.push({
+      dur: clean.length ? 0.9 : 0.05,
+      start: () => {
+        for (const d of e.draws) {
+          const m = this.mech(d.id);
+          if (m) m.status.cards = d.hand;
+        }
+        if (!clean.length) return;
+        sfx.reload();
+        clean.forEach((d, i) => {
+          const m = this.mech(d.id);
+          if (!m) return;
+          m.status.reload = 1;
+          m.flash = 0.8;
+          this.scene.particles.ring(m.x, m.y - 10, "#ffd23d", 80, 0.35, 3);
+          this.scene.particles.sparks(m.x, m.y - 20, 18, "#ffd23d", 120, -Math.PI / 2, 2);
+          this.label(m.x, m.y - 46 - (i % 2) * 9, "CLEAN RELOAD", "#ffd23d");
+        });
+        this.setBanner(clean.length === 1 ? `${this.name(clean[0].id)}: CLEAN RELOAD` : "CLEAN RELOAD", "#ffd23d");
       },
     });
   }

@@ -25,7 +25,7 @@ import {
   type PlanningMove,
   type Resolution,
 } from "../engine";
-import { choosePlan, chooseInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
+import { choosePlan, playInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
 import type { ClientMsg, RoomPhase, RoomView, Seat, ServerMsg, Settings } from "./protocol";
 import { PILOT_COLORS } from "./protocol";
 
@@ -399,7 +399,7 @@ export class Room {
     const seat = this.seat(id);
     const difficulty = seat?.kind === "human" ? "veteran" : this.botDifficulty.get(id) ?? this.settings.difficulty;
     // Instants first: they change the hand the plan is built from
-    for (const mv of chooseInstants(this.match!, id)) applyPlanning(this.match!, id, mv);
+    playInstants(this.match!, id, (mv) => applyPlanning(this.match!, id, mv));
     return choosePlan(this.match!, id, {
       difficulty,
       personality: this.personas.get(id),

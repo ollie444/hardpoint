@@ -37,10 +37,13 @@ There are three ways in: **CAREER** (solo, with saves), **SOLO VS AI** and onlin
 Discord Activity). Matches come in two modes; the host picks one in the lobby.
 
 - **Cards** (default): every pilot brings a mech and a **deck** of 8 to 20 cards (at most 3 copies of a card).
-  Each round you draw 4 and have **2 AP**, one per action slot. Most cards cost 1 AP; a 2 or 3 AP card fills
-  that many slots, resolves in the last one and can run on into the next round, where everyone sees it charging.
-  PASS costs 1 AP and is always there. 0 AP Instants resolve at once, during planning. Unplayed cards are
-  discarded. Your hand is secret; your deck list, discard pile and every card you have played are public.
+  You start with a hand of 4 and have **2 AP** a round, one per action slot. Most cards cost 1 AP; a 2 or 3 AP
+  card fills that many slots, resolves in the last one and can run on into the next round, where everyone sees it
+  charging. 0 AP Instants resolve at once, during planning. Cards you don't play **stay in your hand**. At the end
+  of each round you draw 1 card; a **PASS** (an empty slot) draws back up to your hand limit instead, and ending a
+  round with an **empty hand** is a **clean reload**: back up to the limit for free (in a career fight, each one
+  adds 10% fame, up to 30%). Your hand is secret but its size is public; your deck list, discard pile and every
+  card you have played are public.
 - **Classic**: no decks and no kit. Every basic move is available every round from a panel of buttons, but the
   missile fires only once per round.
 

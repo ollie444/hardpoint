@@ -116,11 +116,13 @@ export function freshStatus(hp: number): Status {
     off: [],
     returnCard: null,
     last: null,
+    reloads: 0,
+    passes: 0,
   };
 }
 
 export function freshPrivate(): Private {
-  return { discount: 0, instants: [], selfDamage: 0, keep: 0, kept: null, spent: [], top: [], peek: {} };
+  return { discount: 0, instants: [], selfDamage: 0, spent: [], top: [], peek: {} };
 }
 
 function cloneMech(m: Mech): Mech {
@@ -142,7 +144,6 @@ function cloneMech(m: Mech): Mech {
       instants: [...m.priv.instants],
       spent: [...m.priv.spent],
       top: [...m.priv.top],
-      kept: m.priv.kept && [...m.priv.kept],
       peek: { ...m.priv.peek },
     },
   };
@@ -1519,10 +1520,11 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     const p = sane[m.id];
     if (p) p.forEach((a, i) => a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && m.played.push({ round: before.round, slot: i, card: a.kind }));
   }
-  // ---- cards: played and unkept cards go to the discard pile, then everyone still fighting draws
-  const bonus = new Map<string, number>();
+  // ---- cards: played cards go to the discard pile; the rest of the hand carries over. Then the end-of-round draw:
+  // an empty hand refills for free (a clean reload), a PASS refills too, and otherwise everyone draws 1.
+  const draws: { id: string; kind: "clean" | "pass" | "one"; n: number; hand: number }[] = [];
   for (const m of s.mechs) {
-    if (passive(m, "momentum") >= 2 && m.st.moved[0] && m.st.moved[1]) bonus.set(m.id, 1);
+    const momentum = passive(m, "momentum") >= 2 && m.st.moved[0] && m.st.moved[1] ? 1 : 0;
     m.st.lastMoved = m.st.moved[1];
     m.st.moved = [false, false];
     m.st.furnace = false;
@@ -1534,40 +1536,40 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     const p = sane[m.id];
     if (p) for (const a of p) if (a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && takeFromHand(d, a.kind)) d.discard.push(a.kind);
     d.discard.push(...m.priv.instants, ...m.priv.spent);
-    const keep = m.alive && !s.over ? keptCards(m) : [];
-    const kept: CardId[] = [];
-    for (const k of keep) if (takeFromHand(d, k)) kept.push(k);
-    for (const x of d.hand) if (x !== HIDDEN) d.discard.push(x);
-    d.hand = kept;
+    if (!m.alive || s.over) continue;
+    const limit = handLimit(m);
+    const passed = !!p && p.some((a) => a.kind === "idle");
+    const kind: "clean" | "pass" | "one" = d.hand.length === 0 ? "clean" : passed ? "pass" : "one";
+    const want = kind === "one" ? Math.min(1 + momentum, Math.max(0, limit - d.hand.length)) : Math.max(0, limit - d.hand.length);
+    const before = d.hand.length;
+    s.rng = drawCards(d, want, s.rng);
+    if (kind === "clean") m.st.reloads++;
+    if (kind === "pass") m.st.passes++;
+    draws.push({ id: m.id, kind, n: d.hand.length - before, hand: d.hand.length });
   }
+  if (draws.length) events.push({ t: "draw", draws });
   s.round++;
-  if (!s.over) dealRound(s, bonus);
+  if (!s.over) startRound(s);
   else for (const m of s.mechs) m.priv = freshPrivate();
   return { before, after: s, plans: sane, events };
 }
 
-/** Stash: the cards a pilot keeps. Their pick if they made one, else the costliest unplayed cards. */
-function keptCards(m: Mech): CardId[] {
-  const n = m.priv.keep;
-  if (!n || !m.cards) return [];
-  const hand = m.cards.hand.filter((x): x is CardId => x !== HIDDEN);
-  if (m.priv.kept) {
-    const left = [...hand];
-    return m.priv.kept.filter((k) => {
-      const i = left.indexOf(k);
-      if (i < 0) return false;
-      left.splice(i, 1);
-      return true;
-    }).slice(0, n);
-  }
-  return [...hand].sort((a, b) => costOf(m, b) - costOf(m, a)).slice(0, n);
+/** The most cards a pilot draws up to: the frame's hand, less one while a faulty Expanded Processing Unit is off. */
+export function handLimit(m: Mech): number {
+  return (m.kit?.hand ?? 4) - (m.kit && m.st.off.includes("epu") ? 1 : 0);
+}
+
+/** The opening hand: every pilot draws up to their hand limit. */
+export function dealOpening(s: MatchState): void {
+  for (const m of s.mechs) if (m.alive && m.cards) s.rng = drawCards(m.cards, handLimit(m), s.rng);
 }
 
 /**
- * The start of a round for every pilot still fighting: faulty passives roll, hands are drawn (Fault Tolerance Mk II
- * hands back a lost charge first), and Predictive Suites take their peek.
+ * The start of a round for every pilot still fighting: faulty passives roll, Fault Tolerance Mk II hands back a lost
+ * charge, and Predictive Suites take their peek. Cards are drawn at the end of the round before (and at the start of
+ * the match), not here.
  */
-export function dealRound(s: MatchState, bonus: Map<string, number> = new Map()): void {
+export function startRound(s: MatchState): void {
   for (const m of s.mechs) {
     m.priv = freshPrivate();
     m.st.off = [];
@@ -1587,8 +1589,6 @@ export function dealRound(s: MatchState, bonus: Map<string, number> = new Map())
       }
       m.st.returnCard = null;
     }
-    const n = (m.kit?.hand ?? 4) - (m.kit && m.st.off.includes("epu") ? 1 : 0) + (bonus.get(m.id) ?? 0);
-    s.rng = drawCards(m.cards, n, s.rng);
   }
   for (const m of s.mechs) {
     if (!m.alive || !passive(m, "predictive")) continue;

@@ -52,9 +52,13 @@ interface Weights {
   proximity: number;
   /** Rivals standing on the rim. */
   edge: number;
+  /** Each of the first 2 cards in hand after the round: what next round can play without passing. */
+  hand: number;
+  /** Each card in hand beyond 2. */
+  handExtra: number;
 }
 
-const BASE: Weights = { myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4 };
+const BASE: Weights = { myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4, hand: 12, handExtra: 4 };
 const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 20, proximity: 5 },
   sniper: { proximity: -2, theirHp: 18 },
@@ -158,6 +162,12 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     const prev = a1.kind === "idle" ? null : playedCard(a1);
     for (const a2 of optionsAt(mid, moved, prev, left)) plans.push([a1, a2]);
   }
+  // a rival whose hand is hidden can still only play as many cards as it holds
+  if (!m.cards && m.handSize !== undefined && s.mode === "cards") {
+    const n = m.handSize;
+    const fits = plans.filter((p) => p.filter((a) => a.kind !== "idle" && a.kind !== "wind").length <= n);
+    if (fits.length) plans.splice(0, plans.length, ...fits);
+  }
   if (plans.length <= MAX_PLANS) return plans;
   // too many: keep every plan built only from non-aimed cards and a seeded sample of the rest
   const rand = mulberry32(seed);
@@ -171,7 +181,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
 export function beliefState(s: MatchState, me: string): MatchState {
   return {
     ...s,
-    mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined, priv: freshPrivate() })),
+    mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate() })),
   };
 }
 
@@ -184,6 +194,11 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   }
   if (!self.alive) return -10000 + self.hp;
   let score = w.myHp * self.hp;
+  // cards in hand: two fill next round's slots without a PASS; more give choice
+  if (self.cards && after.mode === "cards") {
+    const h = self.cards.hand.length;
+    score += w.hand * Math.min(h, 2) + w.handExtra * Math.max(0, Math.min(h, 6) - 2);
+  }
   // armour still on, and a big card already winding up, are worth something
   for (const p of self.st.plating) score += 12 * p.n;
   if (self.st.charge) score += 10 * Math.max(1, costOf(self, playedCard(self.st.charge.action)));
@@ -322,21 +337,61 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   return clonePlan(top[0].p);
 }
 
+/** How much the AI wants a card on top of its draw pile, for Recalibrate. */
+function topValue(m: Mech, card: CardId, hand: CardId[]): number {
+  const def = CARDS[card];
+  if (!def) return 0;
+  let v = def.phase === "strike" ? 3 : def.phase === "instant" ? 0 : 1;
+  if (movesYou(m, { kind: card }) && !hand.some((c) => movesYou(m, { kind: c }))) v += 4;
+  if (def.phase === "strike" && !hand.some((c) => CARDS[c]?.phase === "strike")) v += 3;
+  v += Math.min(2, costOf(m, card) - 1) * 0.5;
+  return v;
+}
+
+/** The next Instant worth playing right now, or null. */
+function nextInstant(s: MatchState, m: Mech): PlanningMove | null {
+  const hand = m.cards!.hand.filter((c): c is CardId => c !== HIDDEN);
+  const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
+  // Recalibrate first: it sets up the draws that follow
+  if (can("recalibrate")) return { kind: "instant", card: "recalibrate" };
+  // Quick Draw: when the hand is running low and a PASS is coming
+  if (can("stash") && hand.length - 1 <= 2) return { kind: "instant", card: "stash" };
+  const big = hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant");
+  if (can("overclock") && m.hp >= 3 && (big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
+    return { kind: "instant", card: "overclock" };
+  if (can("reboot") && !hand.some((c) => CARDS[c]?.phase === "strike")) return { kind: "instant", card: "reboot" };
+  return null;
+}
+
 /**
- * Instant cards the AI plays before it plans, simplest first: Recalibrate and Stash are free value, Overclock when a
- * big card is in hand and Structure can spare it, Reboot when the hand has nothing to hit with.
+ * Instant cards the AI plays before it plans, one at a time against the live state: Recalibrate (then the best card
+ * on top), Quick Draw when the hand runs low, Overclock when a big card is in hand and Structure can spare it,
+ * Reboot when the hand has nothing to hit with. `apply` plays a move and returns an error or null.
  */
+export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null): PlanningMove[] {
+  const m = s.mechs.find((x) => x.id === id);
+  if (!m?.cards || s.mode !== "cards" || !m.alive) return [];
+  const done: PlanningMove[] = [];
+  for (let i = 0; i < 4; i++) {
+    const mv = nextInstant(s, m);
+    if (!mv || apply(mv)) break;
+    done.push(mv);
+    if (mv.kind === "instant" && mv.card === "recalibrate" && m.priv.top.length > 1) {
+      const hand = m.cards.hand.filter((c): c is CardId => c !== HIDDEN);
+      const order = m.priv.top.map((c, k) => ({ k, v: topValue(m, c, hand) })).sort((a, b) => b.v - a.v).map((x) => x.k);
+      const ord: PlanningMove = { kind: "order", order };
+      if (!apply(ord)) done.push(ord);
+    }
+  }
+  return done;
+}
+
+/** Kept for older callers: the Instants the AI would open with, without playing them. */
 export function chooseInstants(s: MatchState, id: string): PlanningMove[] {
   const m = s.mechs.find((x) => x.id === id);
   if (!m?.cards || s.mode !== "cards") return [];
-  const hand = m.cards.hand.filter((c): c is CardId => c !== HIDDEN);
-  const out: PlanningMove[] = [];
-  const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
-  if (can("recalibrate")) out.push({ kind: "instant", card: "recalibrate" });
-  if (can("stash") && hand.length >= 4) out.push({ kind: "instant", card: "stash" });
-  if (can("overclock") && m.hp >= 3 && hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant")) out.push({ kind: "instant", card: "overclock" });
-  if (can("reboot") && !hand.some((c) => CARDS[c]?.phase === "strike")) out.push({ kind: "instant", card: "reboot" });
-  return out.slice(0, 2);
+  const mv = nextInstant(s, m);
+  return mv ? [mv] : [];
 }
 
 function pick<T>(xs: T[], rand: () => number): T {

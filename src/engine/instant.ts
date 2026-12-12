@@ -1,4 +1,4 @@
-// Instant cards resolve during planning, as they are played: Overclock, Stash, Recalibrate and Reboot. They change
+// Instant cards resolve during planning, as they are played: Overclock, Quick Draw, Recalibrate and Reboot. They change
 // the pilot's hand and private state right away, so the server (or the solo room) applies them and sends the pilot
 // their updated view. Rivals see only that the hand got smaller.
 
@@ -12,9 +12,7 @@ export type PlanningMove =
   /** Play an Instant card from the hand. */
   | { kind: "instant"; card: CardId }
   /** Recalibrate: the new order of the cards it showed, as indexes into priv.top (top card first). */
-  | { kind: "order"; order: number[] }
-  /** Stash: which cards to keep (at most priv.keep). */
-  | { kind: "keep"; cards: CardId[] };
+  | { kind: "order"; order: number[] };
 
 /** Free slots left this round for cards that cost AP. */
 export function freeSlots(s: MatchState, m: Mech): number {
@@ -51,12 +49,6 @@ export function applyPlanning(s: MatchState, id: string, mv: PlanningMove): stri
     m.priv.top = next;
     return null;
   }
-  if (mv.kind === "keep") {
-    if (!m.priv.keep) return "play Stash first";
-    const cards = Array.isArray(mv.cards) ? mv.cards.filter((c) => typeof c === "string" && CARDS[c]).slice(0, m.priv.keep) : [];
-    m.priv.kept = cards;
-    return null;
-  }
   const card = mv.card;
   const why = instantProblem(s, m, card);
   if (why) return why;
@@ -71,8 +63,9 @@ export function applyPlanning(s: MatchState, id: string, mv: PlanningMove): stri
       if (lv >= 2) draw(1);
       break;
     case "stash":
+      // Quick Draw (the card id is still "stash", so old decks and saves keep working)
       m.priv.instants.push(card);
-      m.priv.keep = lv >= 2 ? 3 : 2;
+      draw(lv >= 2 ? 3 : 2);
       break;
     case "recalibrate": {
       m.priv.instants.push(card);

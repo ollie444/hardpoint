@@ -178,6 +178,12 @@ export const sfx = {
     noise("bandpass", 900, 2600, { a: 0.003, d: 0.08, v: 0.16 }, 1.5);
     tone("square", jit(700), 440, { d: 0.05, v: 0.08 });
   },
+  /** A clean reload: a rising chime and the riffle of a fresh hand. */
+  reload() {
+    [523, 659, 784, 1046].forEach((f, i) => tone("triangle", f, f * 1.01, { d: 0.12, v: 0.16 }, i * 0.07));
+    tone("square", 1568, 1568, { d: 0.25, v: 0.07 }, 0.3);
+    for (let i = 0; i < 4; i++) noise("bandpass", jit(3200, 0.2), 5200, { a: 0.003, d: 0.03, v: 0.08 }, 2, 0.05 + i * 0.05);
+  },
   shuffle() {
     for (let i = 0; i < 5; i++) noise("bandpass", jit(2800, 0.2), 4400, { a: 0.003, d: 0.04, v: 0.12 }, 2, i * 0.045);
   },
