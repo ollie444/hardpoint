@@ -1,0 +1,6 @@
+pro vs noInstants (2 pilots): 300 games in 55s
+  pro 51.2% [46-57]  wins 146-139, 15 draws: no clear difference
+  by build (pro's share): engine 63 clockwork 55 standard 50 bonfire 50 redliner 50 snare 50 puppeteer 50 gatehouse 50 fortress 50 longwatch 50 gunline 50 ram 50 wrecker 50 skylark 50 hitrun 50
+  by personality: cautious 54% of 100  brawler 50% of 80  edgehunter 50% of 40  sniper 50% of 80
+  rounds 5.91; place 1.48 vs 1.52; culled 0.17 vs 0.19; shoved off 0.12 vs 0.13; dealt 2.08 vs 2.06; instants 0.28 vs 0.00
+ALLDONE

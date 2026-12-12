@@ -498,6 +498,19 @@ early stop) went the other way: pro 53.2%. Pooled, infer24 wins 51% of 568 decid
 evidence doesn't narrow a 4-card hand enough to matter; the rival's plays are explained by many hands. Left in the
 lab (`infer`, `inferT`); the game doesn't pass `prev`.
 
+## Round 33: are the AI's Instants worth playing? (seed 40, 300 games, no early stop)
+
+`noInstants`: pro that never plays Instants (Recalibrate, Overclock, Quick Draw, Reboot...).
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs noInstants | 300 | 51.2% |
+
+Only two lab builds carry Instants, so the overall number is diluted (every other build plays identically on
+both sides: exactly 50%). In those two, the Instant-playing ace won: engine (Recalibrate, Reboot, Quick Draw)
+63%, clockwork (Quick Draw) 55%, about 20 games each. Not significant on its own, but the AI's Instant play helps
+rather than hurts. A deck-heavy Instant build would test it properly.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
