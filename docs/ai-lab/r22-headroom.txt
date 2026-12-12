@@ -1,0 +1,6 @@
+pro vs cheat (2 pilots): 300 games in 54s
+  pro 41.5% [36-47]  wins 110-161, 29 draws: cheat better
+  by build (pro's share): snare 60 standard 55 hitrun 55 clockwork 43 bonfire 43 fortress 43 longwatch 43 skylark 43 redliner 40 wrecker 38 gatehouse 35 puppeteer 35 gunline 33 engine 30 ram 30
+  by personality: cautious 41% of 100  brawler 38% of 80  edgehunter 48% of 40  sniper 43% of 80
+  rounds 5.94; place 1.58 vs 1.42; culled 0.17 vs 0.13; shoved off 0.10 vs 0.08; dealt 2.35 vs 2.73; instants 0.32 vs 0.30
+ALLDONE

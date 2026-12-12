@@ -402,6 +402,18 @@ round 6 saw 12 cost 4 points once, so the ace keeps 22. If the ace is ever too s
 
 dealDeep leans the variant's way (53.5%, not clear); round 23 re-checks it. dealSafe: nothing, as before.
 
+## Round 22: headroom left (seed 26, 300 games, no early stop)
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro (dealt hands) vs cheat (sees rival hands) | 300 | 41.5% (clear) |
+
+Before dealt hands the cheat won 64.7%; now 58.5%. Dealing hands closed about 6 of the 15 points; about 8 are
+still there, and they are all in what the ace believes a rival holds. Next step, if the ace should get stronger:
+weigh the dealt hands by how well each explains what the rival actually did last round (a hand holding a card
+that would have scored far better than the rival's actual plan is less likely). It needs a rival's-eye
+evaluation of last round per dealt hand: maybe twice the thinking time. Search and scoring changes are spent.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
