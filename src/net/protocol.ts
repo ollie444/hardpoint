@@ -38,6 +38,8 @@ export interface Settings {
   energyCap: number;
   /** Open Garage: the highest part and frame tier (0: the stock Journeyman and no parts). */
   tierCap?: number;
+  /** Online rooms: shown in the public room list (true) or joined by code only. */
+  listed?: boolean;
 }
 
 export interface RoomView {
@@ -74,6 +76,20 @@ export type ClientMsg =
   | { type: "animDone"; seq: number }
   | { type: "rematch" }
   | { type: "ping"; t: number };
+
+/** What the public room list shows about an online room. */
+export interface RoomSummary {
+  phase: RoomPhase;
+  /** People connected: pilots and spectators. */
+  people: number;
+  /** Seats taken, bots included. */
+  seats: number;
+  hostName: string;
+  mode: GameMode;
+  venue: string;
+  garage: "standard" | "open";
+  listed: boolean;
+}
 
 export type ServerMsg =
   | { type: "state"; you: string; room: RoomView }

@@ -3,7 +3,8 @@
 A simultaneous-turn mech arena brawler in pixel art. Two to six pilots plan their moves in secret, then every
 order plays out at once on a hex arena that drops away ring by ring. Last mech standing takes the crowd.
 
-Play solo against AI in the browser, online with a room link, or with friends as a Discord Activity.
+Play solo against AI in the browser, online in public or private rooms of up to six (no game server needed), or
+with friends as a Discord Activity.
 
 ## Run it
 
@@ -18,7 +19,7 @@ npm run dev
 ```
 
 This starts the game server on port 8787 and the Vite client on <http://localhost:5173>. **SOLO VS AI** runs
-entirely in the browser. **CREATE ROOM** makes a room on the server; share the invite link (`?room=CODE`).
+entirely in the browser. **PLAY ONLINE** lists the public rooms and opens or joins one (see Online rooms below).
 
 Other scripts:
 
@@ -28,14 +29,26 @@ Other scripts:
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Client to `dist/`, server bundle to `dist-server/` |
 | `npm start` | Production server: serves `dist/` and the WebSocket rooms on `$PORT` |
-| `npm run build:static` | Solo-only build (no server) to `dist-static/`, for static hosting |
+| `npm run build:static` | Browser-only build (no server) to `dist-static/`, for static hosting: solo, career and online rooms |
 | `npm run sim -- 336 2 veteran cards prebuilt` | AI-vs-AI balance simulation: matches, pilots, difficulty, mode, and `prebuilt` to seat the prebuilt mechs |
 | `npm run ailab -- match pro old` | The AI lab: two AI variants (`tools/ailab/variants.ts`) play mirror duels on every core, seeds paired with sides swapped, stopping once the result is clear. `gauntlet pro a,b,c` plays several; add `4` for brawls. Runs are logged to `docs/ai-lab/runs.jsonl` |
 
 ## How to play
 
-There are three ways in: **CAREER** (solo, with saves), **SOLO VS AI** and online rooms (a room link, or the
-Discord Activity). Matches come in two modes; the host picks one in the lobby.
+There are three ways in: **CAREER** (solo, with saves), **SOLO VS AI** and online rooms (**PLAY ONLINE**, an
+invite link, or the Discord Activity). Matches come in two modes; the host picks one in the lobby.
+
+**Online rooms.** **PLAY ONLINE** shows every public room, with its code, what it is playing and how many people
+are in it, and lets you open a **public room** (listed for anyone to join), a **private room** (joined only with its
+code or invite link) or **join by code**. A room holds up to **6 people**; the host can fill empty seats with AI
+pilots, switch the room between public and private in the lobby, and copy an invite link (`?room=CODE`). Someone who
+joins mid-match watches and takes a seat when the match ends. If a pilot drops, the AI flies their mech until they
+come back to the same seat.
+
+Online rooms need no game server: the room runs in the host's browser and the other players connect straight to
+it over WebRTC. PeerJS's free public service introduces the browsers to each other (and relays the traffic when two
+networks can't connect directly), and the public room list is kept by one of the open copies of the game, handing
+over to another if that one closes. So the host should keep their tab open: when the host leaves, the room closes.
 
 - **Cards** (default): every pilot brings a mech and a **deck** of 8 to 20 cards (at most 3 copies of a card).
   You start with a hand of 4 and have **2 AP** a round, one per action slot. Most cards cost 1 AP; a 2 or 3 AP
@@ -125,25 +138,20 @@ outside closes it.
 
 ### Free browser hosting
 
-Two free pieces, each set up once; after that every push to `main` updates them.
+**GitHub Pages (free, always on):** in the repo open **Settings → Pages** and set **Source** to **GitHub
+Actions**. The Pages workflow then publishes the game to `https://<owner>.github.io/hardpoint/` on every push
+(re-run it from the Actions tab the first time). That copy is the whole browser game: solo, career (saves in the
+player's browser) and online rooms, which run peer to peer and need no server.
 
-1. **GitHub Pages (always on, loads instantly):** in the repo open **Settings → Pages** and set **Source** to
-   **GitHub Actions**. The Pages workflow then publishes the game to `https://<owner>.github.io/hardpoint/` on every
-   push (re-run it from the Actions tab the first time). On its own it is solo play and career mode, with saves
-   in the player's browser.
-2. **Online rooms on Render's free plan (optional):**
-   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ollie444/hardpoint)
-   Sign in with GitHub and confirm; `render.yaml` sets up the rest. Render gives the server an address such as
-   `https://hardpoint.onrender.com`, which is a whole copy of the game too. To add online rooms to the Pages copy,
-   put that address in a repo variable named `GAME_SERVER_URL` (**Settings → Secrets and variables → Actions →
-   Variables**) and re-run the Pages workflow. A free Render server sleeps after about 15 idle minutes: the first
-   room after that waits up to a minute while it wakes, and rooms from before it slept are gone. Saves are not
-   affected; they live in the browser.
+To use your own signalling server instead of PeerJS's free one (`npx peerjs --port 9000`, from the `peer`
+package), build with `VITE_PEER_HOST`, and if needed `VITE_PEER_PORT`, `VITE_PEER_PATH`, `VITE_PEER_SECURE=0` and
+`VITE_PEER_KEY`.
 
 ### Paid hosting and Discord
 
-The server is one Node process: it serves the built client, the Discord token exchange, the WebSocket rooms and
-the career saves of Discord players. Those saves are files under `DATA_DIR` (default `./data`), one per save slot,
+The server is only needed for Discord. It is one Node process: it serves the built client, the Discord token
+exchange, the WebSocket rooms of the Discord Activity and the career saves of Discord players. (Outside Discord,
+its copy of the game uses the same peer-to-peer online rooms as the Pages copy.) Those saves are files under `DATA_DIR` (default `./data`), one per save slot,
 so give it persistent storage.
 
 - **Fly.io:** `fly launch --copy-config` then `fly deploy` (see `fly.toml`, which mounts a volume at `/data`).
@@ -157,7 +165,7 @@ For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md):
 src/engine    rules: hex maths, cards and keywords, frames, modules and builds, venues, the resolver (pure, deterministic, tested)
 src/ai        AI pilots: plan search scored with the real resolver
 src/career    career mode rules: leagues, shop and cart, hangar, fight board, rivals, rewards, saves (pure, tested)
-src/net       protocol and the authoritative Room (used by the server, solo play and career fights)
+src/net       protocol, message framing and the authoritative Room (used by the server, online hosts, solo play and career fights)
 src/server    Node HTTP + WebSocket server, Discord OAuth exchange, career saves for Discord players
 src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio
 src/vendor    vendored pixelfx effects (MIT)

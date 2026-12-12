@@ -26,7 +26,7 @@ import {
   type Resolution,
 } from "../engine";
 import { choosePlan, playInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
-import type { ClientMsg, RoomPhase, RoomView, Seat, ServerMsg, Settings } from "./protocol";
+import type { ClientMsg, RoomPhase, RoomSummary, RoomView, Seat, ServerMsg, Settings } from "./protocol";
 import { PILOT_COLORS } from "./protocol";
 
 export interface Conn {
@@ -93,6 +93,26 @@ export class Room {
     return this.conns.size === 0;
   }
 
+  /** The player ids connected right now (a pilot or spectator on two tabs counts once). */
+  people(): Set<string> {
+    return new Set([...this.conns.values()].map((c) => c.playerId).filter((id): id is string => !!id));
+  }
+
+  /** A line for the public room list. */
+  summary(): RoomSummary {
+    const host = this.seat(this.hostId() ?? "");
+    return {
+      phase: this.phase,
+      people: this.people().size,
+      seats: this.seats.length,
+      hostName: host?.name ?? "PILOT",
+      mode: this.settings.mode,
+      venue: this.settings.venue,
+      garage: this.settings.garage,
+      listed: !!this.settings.listed,
+    };
+  }
+
   // ---------------------------------------------------------------- connections
 
   connect(conn: Conn): void {
@@ -128,6 +148,7 @@ export class Room {
       case "settings":
         if (isHost && this.phase === "lobby") {
           const s = msg.settings ?? {};
+          if (typeof s.listed === "boolean") this.settings.listed = s.listed;
           if (typeof s.planSeconds === "number") this.settings.planSeconds = Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
           if (s.mode === "cards" || s.mode === "classic") this.settings.mode = s.mode;
