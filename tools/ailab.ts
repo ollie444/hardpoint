@@ -68,7 +68,7 @@ function play(g: Game): Result {
     s.mechs.forEach((m, i) => {
       if (!m.alive) return;
       const v = VARIANTS[g.sides[i]];
-      instants[i] += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
+      if (!v.noInstants) instants[i] += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
       const persona: Personality | undefined = v.plain ? undefined : BUILDS[g.builds[i]].personality;
       const weights = { ...v.weights, ...(persona ? v.persona?.[persona] : undefined) };
       plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights, profile: v.profile, prev });
