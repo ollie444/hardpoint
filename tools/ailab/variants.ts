@@ -102,6 +102,8 @@ export const VARIANTS: Record<string, Variant> = {
   // round 12: most cull deaths start on the outer ring with no move card; walk in while there are move cards
   centre6: { note: "Pro pulling harder to the middle (centre 6, was 3).", difficulty: "ace", weights: { center: 6 } },
   centre10: { note: "Pro pulling much harder to the middle (centre 10).", difficulty: "ace", weights: { center: 10 } },
+  // round 13: brawls, where closing in on one rival can expose you to the others
+  calm: { note: "Pro without the lab's pull towards rivals (proximity 2).", difficulty: "ace", weights: { proximity: 2 }, persona: { brawler: { proximity: 3 }, sniper: { proximity: 1 } } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
