@@ -23,10 +23,11 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
   only the three stock Steps go that way more often, but neither a fourth Step in every deck (42 against 35 in
   the same 160 duels) nor a cull starting a round later (37) reduced cull deaths. It's how a close duel ends on a
   shrinking arena more than an AI that's stuck.
-- About fifteen other ideas didn't beat the shipped ace (rounds 8-14 and 19-21). They are listed with their
+- About twenty other ideas didn't beat the shipped ace (rounds 8-14, 19-21 and 30-32). They are listed with their
   numbers below, and stay in the code at 0 or as lab variants only.
 - **Headroom left: about 8 points**, all in guessing rival hands (round 22: the hand-seeing cheat still wins
-  58.5%). The next step would weigh the dealt hands by what each rival actually did last round.
+  58.5%). Weighing dealt hands by the rival's last round didn't find it (rounds 30-32); longer memory of each
+  rival might.
 
 ## Setup
 
@@ -415,10 +416,10 @@ dealDeep leans the variant's way (53.5%, not clear); round 23 re-checks it. deal
 | pro (dealt hands) vs cheat (sees rival hands) | 300 | 41.5% (clear) |
 
 Before dealt hands the cheat won 64.7%; now 58.5%. Dealing hands closed about 6 of the 15 points; about 8 are
-still there, and they are all in what the ace believes a rival holds. Next step, if the ace should get stronger:
-weigh the dealt hands by how well each explains what the rival actually did last round (a hand holding a card
-that would have scored far better than the rival's actual plan is less likely). It needs a rival's-eye
-evaluation of last round per dealt hand: maybe twice the thinking time. Search and scoring changes are spent.
+still there, and they are all in what the ace believes a rival holds. Rounds 30-32 tried the obvious next step
+(weigh dealt hands by how well each explains the rival's last round) and found nothing. What's left would need
+longer memory of each rival (several rounds of plays and passes) and is a bigger piece of work; search and
+scoring changes are spent.
 
 ## Round 23: dealDeep re-checked (seed 27, 300 games, no early stop)
 
@@ -492,7 +493,10 @@ for now (`AiOptions.prev`).
 | infer24 | 24 candidates | 44.5% (not clear) |
 | inferSharp | 12 candidates, weighted more sharply (temperature 12, was 30) | 49.5% |
 
-infer12 pools to 51%: nothing. infer24 leans its way (55.5%); round 32 re-checks it.
+infer12 pools to 51%: nothing. infer24 leaned its way (55.5%), but its re-check (round 32, seed 39, 300 games, no
+early stop) went the other way: pro 53.2%. Pooled, infer24 wins 51% of 568 decided duels: nothing. One round of
+evidence doesn't narrow a 4-card hand enough to matter; the rival's plays are explained by many hands. Left in the
+lab (`infer`, `inferT`); the game doesn't pass `prev`.
 
 ## What shipped
 
