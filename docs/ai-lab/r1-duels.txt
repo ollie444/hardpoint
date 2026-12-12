@@ -1,3 +1,6 @@
 pro vs wide (2 pilots): 200 games in 64s
   pro 51.7% [45-59]  wins 98-91, 11 draws: no clear difference
   rounds 6.66; place 1.49 vs 1.51; culled 0.16 vs 0.16; shoved off 0.13 vs 0.14; dealt 2.13 vs 2.13; instants 0.35 vs 0.33
+pro vs narrow (2 pilots): 200 games in 31s
+  pro 51.7% [45-59]  wins 99-92, 9 draws: no clear difference
+  rounds 6.59; place 1.49 vs 1.51; culled 0.15 vs 0.14; shoved off 0.12 vs 0.16; dealt 2.32 vs 2.29; instants 0.38 vs 0.33
