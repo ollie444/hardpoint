@@ -7,3 +7,5 @@ dist-server/
 shots/
 dist-static
 data/
+.wrangler/
+.dev.vars

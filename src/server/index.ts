@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Room } from "../net/room";
 import type { ClientMsg } from "../net/protocol";
 import { SaveStore, DiscordAuth, MAX_SAVE_BYTES, bearer } from "./saves";
+import { exchangeCode } from "./discord";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const STATIC_DIR = resolve(process.env.STATIC_DIR ?? "dist");
@@ -61,19 +62,9 @@ async function exchangeToken(req: IncomingMessage, res: ServerResponse): Promise
     return json(res, 400, { error: "bad request" });
   }
   if (!code) return json(res, 400, { error: "missing code" });
-  const r = await fetch("https://discord.com/api/oauth2/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: DISCORD_CLIENT_ID,
-      client_secret: DISCORD_CLIENT_SECRET,
-      grant_type: "authorization_code",
-      code,
-    }),
-  });
-  if (!r.ok) return json(res, 502, { error: "token exchange failed" });
-  const data = (await r.json()) as { access_token?: string };
-  json(res, 200, { access_token: data.access_token });
+  const token = await exchangeCode(DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, code);
+  if (!token) return json(res, 502, { error: "token exchange failed" });
+  json(res, 200, { access_token: token });
 }
 
 /** Career saves for Discord players: GET every slot, PUT one (an empty body clears it). */

@@ -62,6 +62,8 @@ export class WsConnection implements Connection {
   private closed = false;
   private retry = 0;
   private queue: ClientMsg[] = [];
+  // a quiet socket can be cut by proxies on the way (Discord's, Cloudflare's): say something now and then
+  private beat = setInterval(() => this.send({ type: "ping", t: Date.now() }), 25_000);
 
   constructor(private url: string, private hello: Extract<ClientMsg, { type: "hello" }>) {
     this.open();
@@ -99,6 +101,7 @@ export class WsConnection implements Connection {
 
   close(): void {
     this.closed = true;
+    clearInterval(this.beat);
     this.ws?.close();
   }
 }

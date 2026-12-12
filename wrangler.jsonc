@@ -1,0 +1,25 @@
+// Cloudflare Workers config: the Discord Activity's game server on Cloudflare's free plan.
+// Cloudflare builds and deploys it from GitHub on every push to main (docs/DISCORD_SETUP.md has the steps).
+// The Discord keys are set in the Cloudflare dashboard as secrets, never here.
+{
+  "name": "hardpoint",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2025-11-01",
+  // builds the game client into dist/ before each deploy, so the Cloudflare dashboard needs no build command
+  "build": { "command": "npx vite build" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws", "/healthz", "/.proxy/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomObject" },
+      { "name": "SAVES", "class_name": "SavesObject" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "SavesObject"] }],
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
