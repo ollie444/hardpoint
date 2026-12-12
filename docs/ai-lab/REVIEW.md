@@ -272,7 +272,16 @@ Shipped as the veteran: rookie < veteran < ace again, about 60-40 at each step.
 Weight `brink`: a rival within 2 could shove the pilot, straight away from it, onto a plate about to drop or off
 the arena. A first version, counting any flagged neighbour, raised cull deaths (41 against 35), because the safe
 inner ring always borders the flagged one. The shove-line version: 40 against 35 in the cull diagnostic (within
-noise). Win rates: see the table below.
+noise). Win rates (300 games each):
+
+| Variant | pro's share |
+| --- | --- |
+| brink10 | 50.5% |
+| brink25 | 50.7% |
+| brink50 | 50.8% |
+
+Nothing. The one-round lookahead already sees most shoves that matter (it plays the rivals' likely pushes), and
+the rest are guesses about which way a rival will push. Left at 0.
 
 ## What shipped
 
@@ -294,7 +303,8 @@ From the lab, in `src/ai/ai.ts`:
 ## Questions for you
 
 1. **Cull deaths and move cards.** Ten of the fifteen lab builds carry only the three stock Steps (3 move cards in
-   9-14), and a 4-card hand has no move card about a third of the time. On a radius-4 arena the outer ring is
+   9-14), and a 4-card hand has no move card about a third of the time. Three is also the most a deck can hold
+   without a move module: Step is a basic card, and basic cards are capped at 3 copies (`MAX_COPIES`). On a radius-4 arena the outer ring is
    flagged at the end of round 2, so those builds get stuck on the rim. The AI can't walk without a move card.
    Options: a fourth stock Step; let a PASS also step one plate; start the cull a round later on small arenas;
    or keep it as the price of a slow deck (the workshop could warn about decks with few move cards).

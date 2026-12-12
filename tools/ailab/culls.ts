@@ -1,8 +1,9 @@
 // Why do AIs go out to the cull? Plays duels (one variant on both seats) and, for every pilot the cull takes,
 // prints what it had going into that round: where it stood, how far the safe plates were, its move cards and the
 // plan it chose. Usage: npx tsx tools/ailab/culls.ts [variant=pro] [games=120] [seed=1]
+// EXTRA=step (or any card ids, comma-separated) adds those cards to every deck: a design experiment.
 
-import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, type Plan, type MatchState, type Loadout } from "../../src/engine";
+import { newMatch, resolveRound, applyPlanning, mulberry32, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, type CardId, type Plan, type MatchState, type Loadout } from "../../src/engine";
 import { choosePlan, playInstants } from "../../src/ai/ai";
 import { CARDS } from "../../src/engine/carddefs";
 import { movesYou } from "../../src/engine/targets";
@@ -15,6 +16,7 @@ const v = VARIANTS[vid];
 if (!v) throw new Error(`no variant ${vid}`);
 const games = Number(gamesArg);
 const base = Number(seedArg) * 100000;
+const EXTRA = (process.env.EXTRA ?? "").split(",").filter(Boolean);
 
 interface Case {
   build: string;
@@ -42,6 +44,23 @@ for (let k = 0; k < games; k++) {
   const ids = ["s0", "s1"];
   const loadouts: Record<string, Loadout> = { s0: b.loadout, s1: b.loadout };
   let s: MatchState = newMatch(ids, base + k, {}, "cards", { loadouts, venue: VENUE_ORDER[k % VENUE_ORDER.length], radius: undefined });
+  // the deck rules cap a basic card at 3 copies, so extra cards go straight into the shuffled draw pile
+  if (EXTRA.length) {
+    const rand = mulberry32(base + k);
+    for (const m of s.mechs) {
+      // reshuffle the opening hand back in with the extra cards, and deal it again
+      const cards = m.cards!;
+      const pile = [...cards.hand, ...cards.draw, ...(EXTRA as CardId[])];
+      for (let i = pile.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [pile[i], pile[j]] = [pile[j], pile[i]];
+      }
+      const n = cards.hand.length;
+      cards.hand = pile.slice(pile.length - n);
+      cards.draw = pile.slice(0, pile.length - n);
+      m.deckList = [...(m.deckList ?? []), ...(EXTRA as CardId[])].sort();
+    }
+  }
   total++;
   const hist: Record<string, string[]> = { s0: [], s1: [] };
   while (!s.over && s.round <= 20) {
@@ -96,7 +115,7 @@ for (let k = 0; k < games; k++) {
   }
 }
 
-console.log(`${vid}: ${culls} pilots culled in ${total} duels`);
+console.log(`${vid}${EXTRA.length ? ` (decks + ${EXTRA.join(" ")})` : ""}: ${culls} pilots culled in ${total} duels`);
 const tally = (f: (c: Case) => string) => {
   const t: Record<string, number> = {};
   for (const c of cases) t[f(c)] = (t[f(c)] ?? 0) + 1;

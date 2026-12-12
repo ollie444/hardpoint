@@ -1,0 +1,16 @@
+pro vs brink10 (2 pilots): 300 games in 63s
+  pro 50.5% [45-56]  wins 145-142, 13 draws: no clear difference
+  by build (pro's share): standard 55 snare 55 gatehouse 55 longwatch 55 skylark 55 clockwork 50 redliner 50 puppeteer 50 fortress 50 gunline 50 ram 50 wrecker 50 hitrun 50 bonfire 45 engine 38
+  by personality: cautious 50% of 100  brawler 49% of 80  edgehunter 53% of 40  sniper 53% of 80
+  rounds 6.12; place 1.50 vs 1.50; culled 0.17 vs 0.16; shoved off 0.09 vs 0.11; dealt 2.43 vs 2.38; instants 0.25 vs 0.27
+pro vs brink25 (2 pilots): 300 games in 51s
+  pro 50.7% [45-56]  wins 145-141, 14 draws: no clear difference
+  by build (pro's share): skylark 60 standard 55 snare 55 puppeteer 55 gatehouse 55 longwatch 55 clockwork 50 redliner 50 fortress 50 gunline 50 wrecker 50 ram 50 bonfire 45 engine 40 hitrun 40
+  by personality: cautious 50% of 100  brawler 49% of 80  edgehunter 55% of 40  sniper 51% of 80
+  rounds 6.09; place 1.50 vs 1.50; culled 0.16 vs 0.17; shoved off 0.10 vs 0.10; dealt 2.44 vs 2.42; instants 0.24 vs 0.24
+pro vs brink50 (2 pilots): 300 games in 55s
+  pro 50.8% [45-56]  wins 146-141, 13 draws: no clear difference
+  by build (pro's share): skylark 63 gatehouse 60 standard 55 snare 55 puppeteer 55 longwatch 55 clockwork 53 redliner 50 fortress 50 gunline 50 ram 50 bonfire 45 wrecker 45 hitrun 43 engine 35
+  by personality: cautious 51% of 100  brawler 48% of 80  edgehunter 55% of 40  sniper 53% of 80
+  rounds 6.07; place 1.50 vs 1.50; culled 0.16 vs 0.17; shoved off 0.09 vs 0.10; dealt 2.45 vs 2.41; instants 0.24 vs 0.23
+ALLDONE
