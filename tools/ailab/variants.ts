@@ -30,12 +30,13 @@ const ACE1: Pick<Variant, "weights" | "persona" | "profile"> = {
     cautious: { myHp: 55, center: 5 },
     edgehunter: { kill: 130, edge: 10 },
   },
-  profile: { samples: 22, pickTop: 3, temp: 0.25 },
+  profile: { samples: 22, pickTop: 3, temp: 0.25, deals: 0, brawlSamples: 22, brawlDeals: 0 },
 };
 
 export const VARIANTS: Record<string, Variant> = {
   pro: { note: "The shipped ace AI (since round 17: dealt rival hands). Variants before round 17 were measured against ace2.", difficulty: "ace" },
   ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
+  ace0: { note: "Roughly the ace before the AI pass: ace1 without the cull terms (the Overclock and draw-order fixes can't be undone).", difficulty: "ace", weights: { ...ACE1.weights, ...OLD_TERMS }, persona: ACE1.persona, profile: ACE1.profile },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
   veteran: { note: "The shipped veteran AI, for scale (since round 10: vetSoft's settings).", difficulty: "veteran" },
   veteran1: { note: "The veteran before round 10 (10 samples, top 5 at temperature 0.5).", difficulty: "veteran", profile: { samples: 10, pickTop: 5, temp: 0.5 } },
