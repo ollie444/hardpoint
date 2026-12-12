@@ -1,0 +1,30 @@
+pro vs ace1 (2 pilots): 300 games in 51s
+  pro 46.2% [41-52]  wins 130-153, 17 draws: no clear difference
+  by build (pro's share): redliner 63 fortress 58 hitrun 58 bonfire 55 engine 53 gatehouse 53 longwatch 53 gunline 50 ram 45 clockwork 40 standard 38 snare 38 wrecker 38 puppeteer 30 skylark 25
+  by personality: cautious 48% of 100  brawler 50% of 80  edgehunter 34% of 40  sniper 46% of 80
+  rounds 6.24; place 1.54 vs 1.46; culled 0.15 vs 0.17; shoved off 0.15 vs 0.11; dealt 2.25 vs 2.26; instants 0.36 vs 0.31
+pro vs ace1 (4 pilots): 160 games in 117s
+  pro 49.1% [41-57]  wins 76-79, 5 draws: no clear difference
+  rounds 6.83; place 2.50 vs 2.50; culled 0.20 vs 0.29; shoved off 0.11 vs 0.12; dealt 2.80 vs 2.91; instants 0.35 vs 0.29
+pro vs veteran (2 pilots): 200 games in 30s
+  pro 46.8% [40-54]  wins 87-100, 13 draws: no clear difference
+  by build (pro's share): clockwork 68 wrecker 54 hitrun 54 standard 50 engine 50 longwatch 50 ram 50 bonfire 46 puppeteer 43 gatehouse 43 fortress 43 gunline 42 skylark 38 redliner 36 snare 36
+  by personality: cautious 51% of 70  brawler 46% of 52  edgehunter 39% of 28  sniper 46% of 50
+  rounds 5.98; place 1.52 vs 1.48; culled 0.16 vs 0.10; shoved off 0.17 vs 0.11; dealt 2.33 vs 2.27; instants 0.28 vs 0.27
+ALLDONE
+ace1 vs pro2full (2 pilots): 300 games in 61s
+  ace1 48.0% [42-54]  wins 139-151, 10 draws: no clear difference
+  by build (ace1's share): snare 65 standard 60 wrecker 58 puppeteer 55 gunline 55 gatehouse 53 clockwork 50 ram 50 hitrun 50 skylark 43 engine 40 bonfire 38 redliner 38 longwatch 35 fortress 33
+  by personality: cautious 47% of 100  brawler 46% of 80  edgehunter 60% of 40  sniper 46% of 80
+  rounds 6.19; place 1.51 vs 1.49; culled 0.17 vs 0.16; shoved off 0.14 vs 0.12; dealt 2.14 vs 2.14; instants 0.23 vs 0.26
+ace1 vs pro22 (2 pilots): 300 games in 57s
+  ace1 49.8% [44-55]  wins 141-142, 17 draws: no clear difference
+  by build (ace1's share): skylark 68 standard 63 bonfire 60 snare 58 puppeteer 55 ram 55 redliner 50 gunline 48 wrecker 48 clockwork 45 hitrun 45 gatehouse 43 engine 40 longwatch 40 fortress 33
+  by personality: cautious 45% of 100  brawler 53% of 80  edgehunter 56% of 40  sniper 50% of 80
+  rounds 6.39; place 1.50 vs 1.50; culled 0.17 vs 0.13; shoved off 0.14 vs 0.12; dealt 2.28 vs 2.20; instants 0.30 vs 0.34
+ace1 vs proEdge (2 pilots): 300 games in 47s
+  ace1 53.0% [47-59]  wins 150-132, 18 draws: no clear difference
+  by build (ace1's share): skylark 75 standard 63 puppeteer 63 wrecker 63 clockwork 60 snare 58 ram 55 gunline 50 engine 48 gatehouse 48 longwatch 48 bonfire 45 fortress 43 hitrun 43 redliner 38
+  by personality: cautious 52% of 100  brawler 50% of 80  edgehunter 60% of 40  sniper 54% of 80
+  rounds 6.25; place 1.47 vs 1.53; culled 0.16 vs 0.15; shoved off 0.12 vs 0.16; dealt 2.21 vs 2.26; instants 0.31 vs 0.36
+ALLDONE2
