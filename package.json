@@ -19,7 +19,8 @@
     "typecheck": "tsc --noEmit",
     "sim": "tsx tools/sim.ts",
     "balance": "tsx tools/balance.ts",
-    "playtest": "tsx tools/playtest.ts"
+    "playtest": "tsx tools/playtest.ts",
+    "ailab": "tsx tools/ailab.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",

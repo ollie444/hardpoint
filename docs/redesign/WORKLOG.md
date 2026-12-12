@@ -97,3 +97,36 @@ Spec: `docs/redesign/design.md` (snapshot of the design doc's main tab). To-do: 
 - Open Garage: one tier cap (stock / T1 / T2 / any) caps frames and parts; frame Mk cap is now 1-2.
 - Art: entry frames draw cross-bracing, flagships a pauldron and gold rivets.
 - Not done from the design doc: "prebuilts get a league tag".
+
+### Extras (done)
+- Opponent viewer: hovering the frame, a module, a deck card or a played card shows its full rules (the workshop's
+  tooltips).
+- Workshop: a DECK panel under the hardpoints shows every card and count, blinks EDIT DECK when the deck breaks a
+  rule or a fitted part's card isn't in it, and opens the deck editor (whole panel is clickable). The shelf entry
+  is now "EDIT DECK".
+- Smaller arenas: radius 4 (61 plates) for up to 4 pilots (was 5 / 91), radius 5 for 5-6 (was 6 / 127). Venues
+  keep what lies inside the rim. A smaller arena starts its cull one round later per ring short of 5, so the
+  last 7 plates arrive at about the same round. Sims (veteran, prebuilts, random venues): duels 5.3 rounds
+  (25 destroyed / 19 ring-outs, was 9 / 36 at radius 5); 4-pilot brawls 6.8 rounds (41 / 32, was 21 / 52).
+  I tried radius 3 duels too (37 plates, 4.6 rounds): too cramped for the venues' terrain, so duels match
+  the small brawls. `newMatch(..., { radius })` and `setRadiusRule` let the lab try other sizes.
+
+### AI pass (done)
+- Overclock now works for the AI: plans account for its -1 AP discount (before, the AI paid the Structure and
+  still planned the 2 AP card as taking both slots).
+- The AI no longer sees its own draw order (it planned with the real pile, so it knew its next draw). The
+  cards a Recalibrate showed on top stay known.
+- New evaluation terms for the cull: `escape` (plates inward still needed to clear the next ring to drop),
+  `strand` (those plates beyond the move cards in hand), `doom` (on a flagged plate with no move card), `cycle`
+  (stranded: playing cards to dig for a move card beats sitting on a full hand) and `chargeAim` (a winding charge
+  whose landing plate is on or next to a rival).
+- The diagnosis behind it: a mech with a full hand and no move card can't draw (draws only top up to the hand
+  limit), so it sat on the rim passing until the cull took it. That's most of "waiting on the edge to die".
+- First try rewarded keeping a move card in hand; the old AI beat it 27-11, because it wouldn't spend its last
+  move card. Reworked so walking inward never scores worse. Pro vs old over 240 paired mirror duels: 54% (not
+  significant), cull deaths 0.13 vs 0.22 a game.
+- `AiOptions.weights` / `.profile` let the lab override any weight or search setting; Weights, Profile, BASE,
+  PERSONA and PROFILE are exported.
+- The AI lab (`npm run ailab`): variants in tools/ailab/variants.ts, worker threads on every core, paired seeds
+  with sides swapped, mirror builds, early stop on a 95% Wilson interval. About 4.5 ace duels a second on 4 cores
+  (the old balance runs were single-threaded).

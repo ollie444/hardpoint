@@ -50,8 +50,11 @@ import type {
   Strike,
 } from "./types";
 
-/** The first round whose end flags the outer ring. With 1, ring R drops at the end of round 2. */
+/** The first round whose end flags the outer ring, in a radius 5 arena. With 1, ring 5 drops at the end of round 2. */
 export const FIRST_FLAG_ROUND = 1;
+/** Smaller arenas start their cull later, one round per ring short of 5, so every arena reaches its last 7 plates
+ *  at about the same round and a duel isn't over before it starts. */
+export const firstFlagRound = (radius: number): number => FIRST_FLAG_ROUND + Math.max(0, 5 - radius);
 /** The arena never shrinks past this ring: the centre plus ring 1 is 7 plates. */
 export const MIN_RING = 1;
 /** The ring just outside the minimum drops in two alternating halves over two rounds. */
@@ -1516,7 +1519,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
       events.push({ t: "cull", ring: r, tiles, fell: fellMechs.map((m) => m.id) });
       eliminate(c, hpBefore, fellMechs.map((m) => m.id));
     }
-    if (!s.over && (dropped || s.round >= FIRST_FLAG_ROUND)) {
+    if (!s.over && (dropped || s.round >= firstFlagRound(s.radius))) {
       const next = nextCull(s);
       if (next) {
         s.flagged = next.tiles;

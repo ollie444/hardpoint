@@ -1,0 +1,45 @@
+// AI variants for the lab: each is an AI setting (difficulty, weight and search overrides) that plays on top of
+// the build's own personality. Add a variant here, then pit it against "pro" with `npm run ailab -- match pro <id>`.
+
+import type { Difficulty, Profile, Weights } from "../../src/ai/ai";
+
+export interface Variant {
+  /** One line on what it tries. */
+  note: string;
+  difficulty: Difficulty;
+  weights?: Partial<Weights>;
+  profile?: Partial<Profile>;
+  /** Ignore the build's personality and play with the base weights. */
+  plain?: boolean;
+}
+
+/** The new cull, hand and charge terms all switched off: how the AI weighed a round before the AI pass. */
+const OLD_TERMS: Partial<Weights> = { doom: 0, escape: 0, strand: 0, keepMove: 0, keepStrike: 0, chargeAim: 0, cycle: 0 };
+
+export const VARIANTS: Record<string, Variant> = {
+  pro: { note: "The shipped ace AI.", difficulty: "ace" },
+  old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
+  veteran: { note: "The shipped veteran AI, for scale.", difficulty: "veteran" },
+  plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
+  // search
+  wide: { note: "Ace scoring a longer shortlist against more rival samples.", difficulty: "ace", profile: { samples: 32, shortlist: 200 } },
+  narrow: { note: "Ace with half the rival samples.", difficulty: "ace", profile: { samples: 11 } },
+  paranoid: { note: "Rival models are all greedy (no random plans).", difficulty: "ace", profile: { greedyShare: 1, stillShare: 0 } },
+  loose: { note: "Picks among its top 6 plans more freely.", difficulty: "ace", profile: { pickTop: 6, temp: 0.6 } },
+  sharp: { note: "Always takes its best plan.", difficulty: "ace", profile: { pickTop: 1 } },
+  // weights
+  aggro: { note: "Values rival damage and kills more.", difficulty: "ace", weights: { theirHp: 26, kill: 130 } },
+  turtle: { note: "Values its own Structure more.", difficulty: "ace", weights: { myHp: 60 } },
+  centre: { note: "Pulls hard to the middle.", difficulty: "ace", weights: { center: 8 } },
+  hoarder: { note: "Values cards in hand more.", difficulty: "ace", weights: { hand: 20, handExtra: 8 } },
+  spender: { note: "Values cards in hand less.", difficulty: "ace", weights: { hand: 6, handExtra: 1 } },
+  pusher: { note: "Values rivals on the rim and ring-outs more.", difficulty: "ace", weights: { edge: 12, kill: 120 } },
+  closer: { note: "Closes distance.", difficulty: "ace", weights: { proximity: 6 } },
+  // the AI pass's terms, one at a time on top of "old"
+  escOnly: { note: "Old plus the escape term only.", difficulty: "ace", weights: { ...OLD_TERMS, escape: 10 } },
+  strandOnly: { note: "Old plus escape and strand.", difficulty: "ace", weights: { ...OLD_TERMS, escape: 10, strand: 20 } },
+  doomOnly: { note: "Old plus doom only.", difficulty: "ace", weights: { ...OLD_TERMS, doom: 160 } },
+  cycleOnly: { note: "Old plus escape, strand and cycle.", difficulty: "ace", weights: { ...OLD_TERMS, escape: 10, strand: 20, cycle: 6 } },
+  aimOnly: { note: "Old plus aimed charges only.", difficulty: "ace", weights: { ...OLD_TERMS, chargeAim: 14 } },
+  keeper: { note: "Pro plus kept move and strike cards.", difficulty: "ace", weights: { keepMove: 8, keepStrike: 6 } },
+};

@@ -78,7 +78,7 @@ for (let g = 0; g < matches; g++) {
   const loadouts: Record<string, Loadout> = {};
   for (const id of ids) if (builds[id]) loadouts[id] = builds[id]!.loadout;
   for (const id of ids) seats[label(id)] = (seats[label(id)] ?? 0) + 1;
-  let s: MatchState = newMatch(ids, 1000 + g, {}, mode, { loadouts, venue });
+  let s: MatchState = newMatch(ids, 1000 + g, {}, mode, { loadouts, venue, radius: process.env.RADIUS ? Number(process.env.RADIUS) : undefined });
   while (!s.over && s.round < 20) {
     const plans: Record<string, Plan> = {};
     for (const m of s.mechs)

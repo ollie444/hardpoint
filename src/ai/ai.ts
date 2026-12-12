@@ -44,7 +44,7 @@ export type Personality = "brawler" | "sniper" | "cautious" | "edgehunter";
 export const DIFFICULTIES: Difficulty[] = ["rookie", "veteran", "ace"];
 export const PERSONALITIES: Personality[] = ["brawler", "sniper", "cautious", "edgehunter"];
 
-interface Weights {
+export interface Weights {
   myHp: number;
   theirHp: number;
   kill: number;
@@ -57,20 +57,51 @@ interface Weights {
   hand: number;
   /** Each card in hand beyond 2. */
   handExtra: number;
+  /** Standing on a plate that drops at the end of next round with no move card in hand to step off it. */
+  doom: number;
+  /** Each plate inward still needed to clear the next ring to drop. */
+  escape: number;
+  /** Each of those plates beyond the move cards in hand: how stranded the pilot is. */
+  strand: number;
+  /** A move card kept in hand while the cull is on: next round can still get away. */
+  keepMove: number;
+  /** A strike card kept in hand: next round can still hit something. */
+  keepStrike: number;
+  /** A charge already winding whose landing plate is on or next to a rival. */
+  chargeAim: number;
+  /** Stranded (the cull is coming and no move card in hand): each card in the discard pile, so playing cards to
+   *  dig for a move card beats sitting on a full hand. */
+  cycle: number;
 }
 
-const BASE: Weights = { myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4, hand: 12, handExtra: 4 };
-const PERSONA: Record<Personality, Partial<Weights>> = {
+export const BASE: Weights = {
+  myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4, hand: 12, handExtra: 4,
+  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6,
+};
+export const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 20, proximity: 5 },
   sniper: { proximity: -2, theirHp: 18 },
   cautious: { myHp: 55, center: 5 },
   edgehunter: { kill: 130, edge: 10 },
 };
 
-const PROFILE: Record<Difficulty, { samples: number; greedyShare: number; greedyTop: number; pickTop: number; temp: number }> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0 },
-  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5 },
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25 },
+/** How hard the AI looks: rival samples, how many of them are greedy guesses, the shortlist scored against every
+ *  sample, and how loosely it picks among its best plans. */
+export interface Profile {
+  samples: number;
+  greedyShare: number;
+  greedyTop: number;
+  pickTop: number;
+  temp: number;
+  shortlist: number;
+  /** Share of samples where a rival just braces. */
+  stillShare: number;
+}
+
+export const PROFILE: Record<Difficulty, Profile> = {
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1 },
+  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1 },
+  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25, shortlist: 120, stillShare: 0.1 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
@@ -152,8 +183,14 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     for (const a of optionsAt(origin0, locked === 1 && moved0, locked === 1 ? prev0 : null, counts)) plans.push([fixed[0], a]);
     return plans;
   }
+  // Overclock's discount makes the first 2+ AP card cheaper (min 1), as sanitizePlan does
+  const disc = m.priv.discount;
+  const cost1 = (card: CardId) => {
+    const c = costOf(m, card);
+    return disc > 0 && c >= 2 ? Math.max(1, c - disc) : c;
+  };
   for (const a1 of optionsAt(origin0, moved0, prev0, counts)) {
-    if (a1.kind !== "idle" && costOf(m, a1.kind) > 1 && s.mode !== "classic") {
+    if (a1.kind !== "idle" && cost1(a1.kind) > 1 && s.mode !== "classic") {
       plans.push([a1, WIND]);
       continue;
     }
@@ -178,12 +215,26 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   return out;
 }
 
-/** The match as `me` knows it: its own hand and choices, and rivals whose hands and choices are unknown. */
-export function beliefState(s: MatchState, me: string): MatchState {
+/** The match as `me` knows it: its own hand and choices, its draw pile in an order it can't know (bar the cards a
+ *  Recalibrate showed it on top), and rivals whose hands and choices are unknown. */
+export function beliefState(s: MatchState, me: string, seed = s.round): MatchState {
   return {
     ...s,
-    mechs: s.mechs.map((m) => (m.id === me ? m : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate() })),
+    mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed) : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate() })),
   };
+}
+
+function hideDraw(m: Mech, seed: number): Mech {
+  if (!m.cards || m.cards.draw.length < 2) return m;
+  const draw = [...m.cards.draw];
+  // the top of the pile is the end of the array; cards a Recalibrate showed stay where it put them
+  const cut = draw.length - Math.min(draw.length, m.priv.top.length);
+  const rand = mulberry32(seed ^ 0x2c1b3c6d);
+  for (let i = cut - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [draw[i], draw[j]] = [draw[j], draw[i]];
+  }
+  return { ...m, cards: { ...m.cards, draw } };
 }
 
 /** How good a finished round looks from `me`'s seat. */
@@ -196,15 +247,25 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   if (!self.alive) return -10000 + self.hp;
   let score = w.myHp * self.hp;
   // cards in hand: two fill next round's slots without a PASS; more give choice
+  const rivals = after.mechs.filter((m) => m.id !== me);
+  const cullOn = after.flagged.length > 0 || after.maxRing < after.radius;
+  let moveCards = 2; // a pilot whose hand we can't see is assumed to have a way to move
   if (self.cards && after.mode === "cards") {
+    const hand = self.cards.hand.filter((c): c is CardId => c !== HIDDEN);
     const h = self.cards.hand.length;
     score += w.hand * Math.min(h, 2) + w.handExtra * Math.max(0, Math.min(h, 6) - 2);
-  }
+    moveCards = hand.filter((c) => CARDS[c]?.phase === "move" || movesYou(self, { kind: c })).length;
+    if (cullOn && moveCards > 0) score += w.keepMove;
+    if (hand.some((c) => CARDS[c]?.phase === "strike")) score += w.keepStrike;
+  } else if (after.mode === "classic") moveCards = 2;
   // armour still on, and a big card already winding up, are worth something
   for (const p of self.st.plating) score += 12 * p.n;
-  if (self.st.charge) score += 10 * Math.max(1, costOf(self, playedCard(self.st.charge.action)));
+  if (self.st.charge) {
+    score += 10 * Math.max(1, costOf(self, playedCard(self.st.charge.action)));
+    const at = self.st.charge.action.target;
+    if (at && rivals.some((r) => r.alive && distance(r.pos, at) <= 1)) score += w.chargeAim;
+  }
   if (self.st.jammed) score -= 15;
-  const rivals = after.mechs.filter((m) => m.id !== me);
   for (const r of rivals) {
     if (!r.alive) score += w.kill;
     else {
@@ -223,7 +284,16 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   }
   const ring = ringOf(self.pos);
   score -= w.center * ring;
-  if (after.flagged.some((h) => h.q === self.pos.q && h.r === self.pos.r)) score -= w.danger;
+  const onFlag = after.flagged.some((h) => h.q === self.pos.q && h.r === self.pos.r);
+  if (onFlag) score -= w.danger + (moveCards === 0 ? w.doom : 0);
+  // the cull takes a ring a round: plates still to walk to be clear of the next one, harder with fewer move cards
+  if (cullOn) {
+    // with a ring flagged, the one inside it is flagged next: be clear of both
+    const safe = Math.max(1, after.maxRing - (after.flagged.length ? 2 : 1));
+    const need = Math.max(0, ring - safe);
+    score -= w.escape * need + w.strand * Math.max(0, need - moveCards);
+    if (need > 0 && moveCards === 0 && self.cards) score += w.cycle * self.cards.discard.length;
+  }
   // edge plates: one shove from a ring-out
   const ex = existsIn(after);
   if (ring === after.maxRing) score -= 10;
@@ -279,15 +349,18 @@ export interface AiOptions {
   difficulty: Difficulty;
   personality?: Personality;
   seed: number;
+  /** Lab overrides: weights on top of the personality's, and search settings on top of the difficulty's. */
+  weights?: Partial<Weights>;
+  profile?: Partial<Profile>;
 }
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
-  const s = beliefState(real, id);
+  const s = beliefState(real, id, opt.seed);
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
-  const prof = PROFILE[opt.difficulty];
+  const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
   const rand = mulberry32(opt.seed);
-  const w = weightsFor(opt.personality);
+  const w = { ...weightsFor(opt.personality), ...opt.weights };
   const rivals = s.mechs.filter((m) => m.alive && m.id !== id);
 
   // rival models: their greedy picks, random plans, and plain standing still
@@ -305,7 +378,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
       const roll = rand();
       if (opt.difficulty === "rookie") joint[r.id] = k === 0 ? IDLE_PLAN : pick(pool.all, rand);
       else if (roll < prof.greedyShare && pool.greedy.length) joint[r.id] = pick(pool.greedy, rand);
-      else if (roll < prof.greedyShare + 0.1) joint[r.id] = STILL;
+      else if (roll < prof.greedyShare + prof.stillShare) joint[r.id] = STILL;
       else joint[r.id] = pick(pool.all, rand);
     }
     samples.push(joint);
@@ -316,7 +389,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   if (!mine.length) return IDLE_PLAN;
   const first = mine.map((p) => ({ p, v: evaluate(resolveRound(s, { ...samples[0], [id]: p }).after, id, w) }));
   first.sort((a, b) => b.v - a.v);
-  const shortlist = first.slice(0, opt.difficulty === "rookie" ? 40 : 120);
+  const shortlist = first.slice(0, prof.shortlist);
   const scored = shortlist.map(({ p }) => {
     let total = 0;
     for (const joint of samples) total += evaluate(resolveRound(s, { ...joint, [id]: p }).after, id, w);

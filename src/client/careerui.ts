@@ -1052,14 +1052,16 @@ export class CareerUI {
     this.hoverNext = null;
     const lw = portrait ? A.w : 190;
     const P1: Rect = { x: A.x, y: A.y, w: lw, h: 92 };
-    const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + def.hardpoints.length * 15 + (deckIssue(c) ? 8 : 0) };
+    const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + def.hardpoints.length * 15 };
     const cart = cartOf(c);
-    const y3 = P2.y + P2.h + 4;
+    const PD: Rect = { x: A.x, y: P2.y + P2.h + 4, w: lw, h: 36 };
+    const y3 = PD.y + PD.h + 4;
     const P3: Rect = portrait ? { x: A.x, y: y3, w: lw, h: cart.length ? 52 + Math.min(4, cart.length) * 11 : 22 } : { x: A.x, y: y3, w: lw, h: A.y + A.h - y3 };
     const R: Rect = portrait ? { x: A.x, y: P3.y + P3.h + 4, w: A.w, h: A.y + A.h - (P3.y + P3.h + 4) } : { x: A.x + lw + 6, y: A.y, w: A.w - lw - 6, h: A.h };
     this.mechArea = portrait ? { x: A.x, y: A.y, w: A.w, h: P3.y + P3.h - A.y } : { x: A.x, y: A.y, w: lw, h: A.h };
     this.drawMechPanel(P1, f);
     this.drawHardpoints(P2, f);
+    this.drawDeckPanel(PD, f);
     this.drawReceipt(P3);
     this.drawShop(R);
   }
@@ -1246,8 +1248,52 @@ export class CareerUI {
       else drawText(ctx, "EMPTY", nx, r.y + 4, C.faint, { font: "mini" });
       y += 15;
     });
-    const why = deckIssue(c);
-    if (why) drawText(ctx, clip(why.toUpperCase(), P.w - 12), P.x + 6, y + 1, C.hazard, { font: "mini" });
+  }
+
+  /** The deck at a glance under the hardpoints, with the button that opens the deck editor. It blinks when the
+   *  deck breaks a rule or a fitted part's card isn't in it yet. */
+  private drawDeckPanel(P: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    const kit = kitOf(loadoutOf(c, f.uid));
+    const why = deckIssue(c, f.uid);
+    const on = this.shelf === "deck" && this.fitting === null;
+    const unused = [...allowedFor(c, f.uid)].filter((id) => CARDS[id].maker !== "basic" && !f.deck.includes(id));
+    const open = () => {
+      this.shelf = "deck";
+      this.fitting = null;
+      this.shopFor = null;
+    };
+    this.ui.panel(P, why ? C.hazard : on ? C.gold : undefined, "#100e1e");
+    drawIcon(ctx, "cards", P.x + 5, P.y + 3, C.gold);
+    drawText(ctx, "DECK", P.x + 17, P.y + 5, C.gold, { font: "mini" });
+    drawText(ctx, `${f.deck.length}/${MAX_DECK} CARDS`, P.x + 39, P.y + 5, why ? C.hazard : C.dim, { font: "mini" });
+    const br = { x: P.x + P.w - 62, y: P.y + 3, w: 58, h: 11 };
+    const blink = !on && (why !== null || unused.length > 0) && Math.floor(this.h.time() * 2) % 2 === 0;
+    if (this.ui.button(br, on ? "EDITING" : "EDIT DECK", { font: "mini", color: C.gold, selected: on || blink })) open();
+    // one icon and count per card, in deck order
+    const counts = new Map<CardId, number>();
+    for (const id of f.deck) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const ids = [...counts.keys()];
+    const step = 22, fit = Math.floor((P.w - 12) / step);
+    const shown = ids.length > fit ? ids.slice(0, fit - 1) : ids;
+    shown.forEach((id, i) => {
+      const x = P.x + 6 + i * step, y = P.y + 16;
+      const t = TYPE_COLORS[typeOf(id)];
+      drawIcon(ctx, iconOf(id), x, y, t.light);
+      drawText(ctx, `${counts.get(id)}`, x + 11, y + 3, "#ffffff", { font: "mini" });
+      this.hint({ x, y, w: step - 2, h: 10 }, () => cardTip(id, cardLevel(kit, id), `${counts.get(id)} IN YOUR DECK.`));
+    });
+    if (shown.length < ids.length) drawText(ctx, `+${ids.length - shown.length}`, P.x + 6 + shown.length * step + 2, P.y + 19, C.dim, { font: "mini" });
+    const note = why ? why.toUpperCase() : unused.length ? `NOT IN YOUR DECK YET: ${unused.map((id) => CARDS[id].name).join(", ")}` : "";
+    if (note) drawText(ctx, clip(note, P.w - 12), P.x + 6, P.y + 28, why ? C.hazard : C.gold, { font: "mini" });
+    else drawText(ctx, "CLICK TO SWAP CARDS IN AND OUT", P.x + 6, P.y + 28, C.faint, { font: "mini" });
+    const p = this.h.view.pointer;
+    if (!on && inRect(P, p.x, p.y) && !inRect(br, p.x, p.y) && !this.drag?.live) {
+      ctx.strokeStyle = C.gold;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(P.x + 0.5, P.y + 0.5, P.w - 1, P.h - 1);
+      if (p.released && !this.ui.muted) open();
+    }
   }
 
   /** The cart: what you'd buy, and the button that buys it. */
@@ -1540,7 +1586,7 @@ export class CareerUI {
     const byMaker: Shelf[] = MAKER_ORDER.map((m): Shelf => ({ id: m, label: MAKERS[m].short, color: makerColor(m), maker: m }));
     const yours: Shelf[] = [
       { id: "parts", label: "YOUR PARTS", color: C.gold, icon: "plate", count: c.modules.length },
-      { id: "deck", label: "DECK", color: C.gold, icon: "cards", count: deckIssue(c) ? "!" : f.deck.length },
+      { id: "deck", label: "EDIT DECK", color: C.gold, icon: "cards", count: deckIssue(c) ? "!" : f.deck.length },
       { id: "frames", label: "FRAMES", color: C.gold, icon: "step" },
     ];
     const pick = (id: string) => {

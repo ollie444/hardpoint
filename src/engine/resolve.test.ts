@@ -27,7 +27,7 @@ import {
   deckProblem,
 
 } from "./index";
-import { allPlans } from "../ai/ai";
+import { allPlans, beliefState } from "../ai/ai";
 
 const H = (q: number, r: number): Hex => ({ q, r });
 /** A stock kit that may also play the four Circuit cards these tests were written with. */
@@ -252,8 +252,8 @@ describe("strike phase", () => {
 });
 
 describe("cull protocol", () => {
-  it("flags the outer ring after round 1 and drops it after round 2", () => {
-    let s = newMatch(["a", "b"]);
+  it("flags the outer ring after round 1 and drops it after round 2 (radius 5)", () => {
+    let s = newMatch(["a", "b"], undefined, {}, "cards", { radius: 5 });
     let r = resolveRound(s, {});
     expect(r.after.flagged.length).toBe(30);
     expect(ofType(r.events, "flag")[0].ring).toBe(5);
@@ -263,6 +263,16 @@ describe("cull protocol", () => {
     expect(r.after.flagged.every((h) => ringOf(h) === 4)).toBe(true);
     s = r.after;
     expect(s.round).toBe(3);
+  });
+
+  it("starts the cull a round later per ring a smaller arena is short of 5", () => {
+    let s = newMatch(["a", "b"], undefined, {}, "cards", { radius: 3 });
+    expect(s.maxRing).toBe(3);
+    s = resolveRound(s, {}).after;
+    s = resolveRound(s, {}).after;
+    expect(s.flagged.length).toBe(0);
+    const r = resolveRound(s, {});
+    expect(ofType(r.events, "flag")[0].ring).toBe(3);
   });
 
   it("rings out a mech standing on a dropping plate", () => {
@@ -477,5 +487,34 @@ describe("classic mode", () => {
     const plans = allPlans(s, mech(s, "a"));
     expect(plans.some((p) => p[0].kind === "missile" && p[1].kind === "missile")).toBe(false);
     expect(plans.some((p) => p[0].kind === "missile" && p[1].kind === "swipe")).toBe(true);
+  });
+});
+
+describe("AI planning", () => {
+  it("plans a 2 AP card in one slot once Overclock's discount is paid", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.kit!.levels.patch = 1;
+    a.cards = { draw: [], hand: ["patch", "step", "jab"], discard: [] };
+    expect(allPlans(s, a).some((p) => p[0].kind === "patch" && p[1].kind !== "wind")).toBe(false);
+    a.priv.discount = 1;
+    expect(allPlans(s, a).some((p) => p[0].kind === "patch" && p[1].kind === "step")).toBe(true);
+  });
+
+  it("can't see its own draw order, bar the cards a Recalibrate put on top", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    const draw = ["step", "jab", "potshot", "guard", "step", "jab", "potshot", "guard", "swipe", "brace"] as Action["kind"][];
+    a.cards = { draw: [...draw], hand: [], discard: [] };
+    a.priv.top = ["brace", "swipe"];
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 6; seed++) {
+      const d = beliefState(s, "a", seed).mechs.find((m) => m.id === "a")!.cards!.draw;
+      expect(d.slice(-2)).toEqual(["swipe", "brace"]);
+      expect([...d].sort()).toEqual([...draw].sort());
+      seen.add(d.join());
+    }
+    expect(seen.size).toBeGreaterThan(1);
+    expect(a.cards.draw).toEqual(draw);
   });
 });

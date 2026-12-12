@@ -1,4 +1,5 @@
-// Venues: the arena shapes. Each is laid out at radius 5; brawls of 5-6 pilots add a ring of plain plates.
+// Venues: the arena shapes. Each is laid out at radius 5; smaller arenas (radius 4 for up to 4 pilots) keep
+// what lies inside their rim.
 
 import { hexesWithin, type Hex } from "./hex";
 import type { TerrainKind } from "./types";

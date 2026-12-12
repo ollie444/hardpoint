@@ -1,0 +1,295 @@
+// The AI lab: AI variants (tools/ailab/variants.ts) play each other in parallel, on worker threads, until the
+// result is clear or the game budget runs out. Every seed is played twice with the sides swapped, so builds,
+// seats and spawns cancel out. Results are appended to docs/ai-lab/runs.jsonl.
+//
+// Usage: npm run ailab -- match <A> <B> [pilots=2] [games=200]     A against B
+//        npm run ailab -- gauntlet <A> <B,C,...> [pilots=2] [games=120] A against each of the others
+//        npm run ailab -- list                                    the variants
+// Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 40), SEED=n, BUILDS=mirror|mixed,
+//        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1.
+//
+// Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
+// pilots on each side, in four different builds, and score first place.
+
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { availableParallelism } from "node:os";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, type Plan, type MatchState, type Loadout } from "../src/engine";
+import { choosePlan, playInstants, type Personality } from "../src/ai/ai";
+import { VARIANTS } from "./ailab/variants";
+
+const BUILDS = [...PREBUILTS, ...EXAMPLE_BUILDS];
+
+interface Game {
+  seed: number;
+  pilots: number;
+  /** Variant per seat. */
+  sides: string[];
+  /** Build index per seat. */
+  builds: number[];
+  venue: string;
+  radius?: number;
+}
+
+interface Result {
+  seed: number;
+  sides: string[];
+  /** First place's seat, or -1 for a draw. */
+  winner: number;
+  /** Finishing place per seat (1 = won). */
+  place: number[];
+  rounds: number;
+  /** Per seat: went out to the cull, shoved off, destroyed. */
+  culled: boolean[];
+  shoved: boolean[];
+  destroyed: boolean[];
+  /** Per seat: Instants played, damage dealt to rivals. */
+  instants: number[];
+  dealt: number[];
+  ms: number;
+}
+
+function play(g: Game): Result {
+  const t0 = performance.now();
+  const ids = g.sides.map((_, i) => `s${i}`);
+  const loadouts: Record<string, Loadout> = {};
+  ids.forEach((id, i) => (loadouts[id] = BUILDS[g.builds[i]].loadout));
+  let s: MatchState = newMatch(ids, g.seed, {}, "cards", { loadouts, venue: g.venue, radius: g.radius });
+  const culled = ids.map(() => false), shoved = ids.map(() => false), destroyed = ids.map(() => false);
+  const instants = ids.map(() => 0), dealt = ids.map(() => 0);
+  const outRound: number[] = ids.map(() => Infinity);
+  while (!s.over && s.round <= 20) {
+    const plans: Record<string, Plan> = {};
+    s.mechs.forEach((m, i) => {
+      if (!m.alive) return;
+      const v = VARIANTS[g.sides[i]];
+      instants[i] += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
+      const persona: Personality | undefined = v.plain ? undefined : BUILDS[g.builds[i]].personality;
+      plans[m.id] = choosePlan(s, m.id, { difficulty: v.difficulty, personality: persona, seed: g.seed * 131 + s.round * 7 + i, weights: v.weights, profile: v.profile });
+    });
+    const r = resolveRound(s, plans);
+    for (const e of r.events) {
+      if (e.t === "cull") for (const id of e.fell) culled[ids.indexOf(id)] = true;
+      if (e.t === "elim")
+        for (const x of e.elims) {
+          const i = ids.indexOf(x.id);
+          outRound[i] = s.round;
+          if (x.cause === "destroyed") destroyed[i] = true;
+          else if (!culled[i]) shoved[i] = true;
+        }
+    }
+    for (const m of r.after.mechs) {
+      const before = s.mechs.find((x) => x.id === m.id)!;
+      const lost = Math.max(0, before.hp - m.hp);
+      if (!lost) continue;
+      // credit damage to the rivals: shared out, as a hit's source isn't tracked here
+      const others = ids.filter((id) => id !== m.id && s.mechs.find((x) => x.id === id)!.alive);
+      for (const o of others) dealt[ids.indexOf(o)] += lost / others.length;
+    }
+    s = r.after;
+  }
+  const winner = s.winner ? ids.indexOf(s.winner) : -1;
+  // places: the winner first, then by how late they went out, then Structure
+  const order = ids
+    .map((id, i) => ({ i, alive: s.mechs[i].alive, out: outRound[i], hp: s.mechs[i].hp }))
+    .sort((a, b) => (a.i === winner ? -1 : b.i === winner ? 1 : 0) || Number(b.alive) - Number(a.alive) || b.out - a.out || b.hp - a.hp);
+  const place = ids.map(() => 0);
+  order.forEach((o, k) => (place[o.i] = k + 1));
+  return { seed: g.seed, sides: g.sides, winner, place, rounds: s.round - 1, culled, shoved, destroyed, instants, dealt, ms: performance.now() - t0 };
+}
+
+// ------------------------------------------------------------------------------------------------ worker
+
+// (started at the bottom of the file, once every class is defined)
+
+// ------------------------------------------------------------------------------------------------ main
+
+function wilson(p: number, n: number): [number, number] {
+  if (!n) return [0, 1];
+  const z = 1.96, d = 1 + (z * z) / n, c = p + (z * z) / (2 * n), m = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  return [(c - m) / d, (c + m) / d];
+}
+
+function gamesFor(a: string, b: string, pilots: number, pairs: number, seed0: number): Game[] {
+  const out: Game[] = [];
+  const mirror = (process.env.BUILDS ?? (pilots === 2 ? "mirror" : "mixed")) === "mirror";
+  const radius = process.env.RADIUS ? Number(process.env.RADIUS) : undefined;
+  for (let k = 0; k < pairs; k++) {
+    const seed = seed0 + k;
+    const venue = !process.env.VENUE || process.env.VENUE === "random" ? VENUE_ORDER[k % VENUE_ORDER.length] : process.env.VENUE;
+    const b0 = (k * 7) % BUILDS.length;
+    const builds = Array.from({ length: pilots }, (_, i) => (mirror ? b0 : (b0 + i * 3) % BUILDS.length));
+    const sides = Array.from({ length: pilots }, (_, i) => (i % 2 === 0 ? a : b));
+    const swapped = sides.map((x) => (x === a ? b : a));
+    out.push({ seed, pilots, sides, builds, venue, radius }, { seed, pilots, sides: swapped, builds, venue, radius });
+  }
+  return out;
+}
+
+interface Tally {
+  a: string;
+  b: string;
+  pilots: number;
+  games: number;
+  aWins: number;
+  bWins: number;
+  draws: number;
+  rounds: number;
+  aPlace: number;
+  bPlace: number;
+  aCulled: number;
+  bCulled: number;
+  aShoved: number;
+  bShoved: number;
+  aDealt: number;
+  bDealt: number;
+  aInstants: number;
+  bInstants: number;
+  ms: number;
+}
+
+async function runMatch(a: string, b: string, pilots: number, budget: number, pool: Pool): Promise<Tally> {
+  const min = Number(process.env.MIN ?? 40);
+  const seed0 = Number(process.env.SEED ?? 1) * 100000;
+  const games = gamesFor(a, b, pilots, Math.ceil(budget / 2), seed0);
+  const t: Tally = { a, b, pilots, games: 0, aWins: 0, bWins: 0, draws: 0, rounds: 0, aPlace: 0, bPlace: 0, aCulled: 0, bCulled: 0, aShoved: 0, bShoved: 0, aDealt: 0, bDealt: 0, aInstants: 0, bInstants: 0, ms: 0 };
+  const share = () => (t.aWins + t.draws / 2) / Math.max(1, t.aWins + t.bWins + t.draws);
+  const t0 = performance.now();
+  // a pair's two games both finish before the result is checked, so stopping never splits a pair
+  const pending = new Map<number, Result[]>();
+  let stop = false;
+  await pool.run(games, (r) => {
+    const list = pending.get(r.seed) ?? [];
+    list.push(r);
+    pending.set(r.seed, list);
+    if (list.length < 2) return stop;
+    pending.delete(r.seed);
+    for (const x of list) {
+      t.games++;
+      t.rounds += x.rounds;
+      if (x.winner < 0) t.draws++;
+      else if (x.sides[x.winner] === a) t.aWins++;
+      else t.bWins++;
+      const tt = t as unknown as Record<string, number>;
+      x.sides.forEach((v, i) => {
+        const side = v === a ? "a" : "b";
+        const per = 1 / (pilots / 2);
+        tt[`${side}Place`] += x.place[i] * per;
+        tt[`${side}Culled`] += x.culled[i] ? per : 0;
+        tt[`${side}Shoved`] += x.shoved[i] ? per : 0;
+        tt[`${side}Dealt`] += x.dealt[i] * per;
+        tt[`${side}Instants`] += x.instants[i] * per;
+      });
+    }
+    const n = t.aWins + t.bWins + t.draws;
+    const [lo, hi] = wilson(share(), n);
+    if (n >= min && (lo > 0.5 || hi < 0.5)) stop = true;
+    if (!process.env.QUIET && t.games % 20 === 0) process.stdout.write(`  ${a} vs ${b}: ${t.games} games, ${a} ${(share() * 100).toFixed(0)}%\r`);
+    return stop;
+  });
+  t.ms = performance.now() - t0;
+  return t;
+}
+
+function report(t: Tally): string {
+  const n = Math.max(1, t.aWins + t.bWins + t.draws);
+  const p = (t.aWins + t.draws / 2) / n;
+  const [lo, hi] = wilson(p, n);
+  const g = Math.max(1, t.games);
+  const verdict = lo > 0.5 ? `${t.a} better` : hi < 0.5 ? `${t.b} better` : "no clear difference";
+  const f = (x: number) => (x / g).toFixed(2);
+  return [
+    `${t.a} vs ${t.b} (${t.pilots} pilots): ${t.games} games in ${(t.ms / 1000).toFixed(0)}s`,
+    `  ${t.a} ${(p * 100).toFixed(1)}% [${(lo * 100).toFixed(0)}-${(hi * 100).toFixed(0)}]  wins ${t.aWins}-${t.bWins}, ${t.draws} draws: ${verdict}`,
+    `  rounds ${(t.rounds / g).toFixed(2)}; place ${f(t.aPlace)} vs ${f(t.bPlace)}; culled ${f(t.aCulled)} vs ${f(t.bCulled)}; shoved off ${f(t.aShoved)} vs ${f(t.bShoved)}; dealt ${f(t.aDealt)} vs ${f(t.bDealt)}; instants ${f(t.aInstants)} vs ${f(t.bInstants)}`,
+  ].join("\n");
+}
+
+function store(t: Tally): void {
+  const dir = fileURLToPath(new URL("../docs/ai-lab/", import.meta.url));
+  mkdirSync(dir, { recursive: true });
+  const n = Math.max(1, t.aWins + t.bWins + t.draws);
+  const p = (t.aWins + t.draws / 2) / n;
+  const [lo, hi] = wilson(p, n);
+  const row = {
+    at: new Date().toISOString(),
+    tag: process.env.TAG ?? "",
+    seed: Number(process.env.SEED ?? 1),
+    builds: process.env.BUILDS ?? (t.pilots === 2 ? "mirror" : "mixed"),
+    radius: process.env.RADIUS ? Number(process.env.RADIUS) : "default",
+    ...t,
+    share: Number(p.toFixed(4)),
+    lo: Number(lo.toFixed(4)),
+    hi: Number(hi.toFixed(4)),
+    variantA: VARIANTS[t.a],
+    variantB: VARIANTS[t.b],
+  };
+  appendFileSync(dir + "runs.jsonl", JSON.stringify(row) + "\n");
+}
+
+class Pool {
+  workers: Worker[] = [];
+  constructor(n: number) {
+    for (let i = 0; i < n; i++) this.workers.push(new Worker(fileURLToPath(import.meta.url), { workerData: { i } }));
+  }
+  /** Plays games on free workers, one each at a time; `done` returns true to stop handing out more. */
+  run(games: Game[], done: (r: Result) => boolean): Promise<void> {
+    return new Promise((resolve) => {
+      let next = 0, busy = 0, stopped = false;
+      const feed = (w: Worker) => {
+        if (stopped || next >= games.length) {
+          if (busy === 0) resolve();
+          return;
+        }
+        busy++;
+        w.postMessage(games[next++]);
+      };
+      for (const w of this.workers) {
+        w.removeAllListeners("message");
+        w.on("message", (r: Result) => {
+          busy--;
+          if (done(r)) stopped = true;
+          feed(w);
+        });
+      }
+      for (const w of this.workers) feed(w);
+    });
+  }
+  close(): void {
+    for (const w of this.workers) w.postMessage(null);
+  }
+}
+
+async function main(): Promise<void> {
+  void workerData;
+  const [cmd, a, b, pilotsArg, gamesArg] = process.argv.slice(2);
+  if (!cmd || cmd === "list") {
+    for (const [id, v] of Object.entries(VARIANTS)) console.log(`${id.padEnd(10)} ${v.difficulty.padEnd(8)} ${v.note}`);
+    return;
+  }
+  const pilots = Number(pilotsArg ?? 2);
+  const budget = Number(gamesArg ?? (cmd === "gauntlet" ? 120 : 200));
+  const names = cmd === "gauntlet" ? b.split(",") : [b];
+  for (const id of [a, ...names]) if (!VARIANTS[id]) throw new Error(`no variant "${id}" (npm run ailab -- list)`);
+  const pool = new Pool(Number(process.env.WORKERS ?? availableParallelism()));
+  try {
+    for (const other of names) {
+      const t = await runMatch(a, other, pilots, budget, pool);
+      if (!process.env.QUIET) process.stdout.write(" ".repeat(60) + "\r");
+      console.log(report(t));
+      store(t);
+    }
+  } finally {
+    pool.close();
+  }
+}
+
+if (!isMainThread) {
+  parentPort!.on("message", (g: Game | null) => {
+    if (!g) process.exit(0);
+    parentPort!.postMessage(play(g));
+  });
+} else {
+  await main();
+}

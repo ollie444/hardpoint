@@ -11,6 +11,7 @@ import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite, lookOf, scorchFor } from "./scene";
 import { TYPE_COLORS, typeOf, cardMini, MW, MH, iconOf, drawLogo } from "./cardart";
+import { type Tip, drawTip, cardTip, moduleTip, frameTip } from "./careerwidgets";
 
 export interface InspectHost {
   view: View;
@@ -39,6 +40,11 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   ui.panel(P, col, "#100e1e");
   const x0 = P.x + 8;
   let y = P.y + 6;
+  // what's under the pointer: a card, part or frame gets its full rules in a tip, drawn last
+  let tip: Tip | null = null;
+  const hoverTip = (rect: Rect, make: () => Tip) => {
+    if (!tip && ui.hover(rect)) tip = make();
+  };
 
   // header: portrait, name, structure
   const spr = mechSprite(seat.color, Math.floor(h.time * 2) % 2 ? "idle1" : "idle0", lookOf(mech.kit, scorchFor(mech.hp, mech.maxHp)));
@@ -119,6 +125,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     row("FRAME", "STOCK FRAME");
     row("MODULES", "NONE FITTED", C.dim);
   } else {
+    hoverTip({ x: x0, y: y - 1, w: P.w - 16, h: 8 }, () => frameTip(frame.id));
     row("FRAME", `${frame.name.toUpperCase()} ${MK_NAMES[kit.mk]}${seat.mechName ? `  "${seat.mechName}"` : ""}`);
     drawLogo(ctx, frame.maker, P.x + P.w - 14, y - 8);
     const trait = wrap(`${frame.traitName}: ${frame.traitText.toUpperCase()}`, P.w - 68, "mini");
@@ -136,6 +143,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
       drawText(ctx, `${def.name.toUpperCase()}${mod.mk >= 2 ? " II" : ""}`, x0 + 52, y, off ? C.live : C.text, { font: "mini" });
       const sub = wrap((off ? "SWITCHED OFF THIS ROUND. " : "") + what.toUpperCase(), P.w - 68, "mini");
       sub.forEach((l, j) => drawText(ctx, l, x0 + 52, y + 7 + j * 7, C.dim, { font: "mini" }));
+      hoverTip({ x: x0 + 44, y: y - 1, w: P.w - 60, h: 8 + sub.length * 7 }, () => moduleTip(mod.id, mod.mk));
       y += 8 + sub.length * 7;
     });
     if (kit.faulty > 0) row("DAMAGED", `PARTS FAIL ${Math.round(kit.faulty * 100)}% OF THE TIME`, C.live);
@@ -172,6 +180,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
       drawText(ctx, `x${n}`, cx + MW - 5, cy, "#ffffff", { font: "mini", align: "center" });
       const note = showHand && inHand ? `${inHand} HELD` : inDiscard ? `${inDiscard} USED` : "";
       if (note) drawText(ctx, note, cx + MW / 2, cy + MH + 2, showHand && inHand ? C.gold : C.dim, { font: "mini", align: "center" });
+      hoverTip({ x: cx, y: cy, w: MW, h: MH + 8 }, () => cardTip(c, kit?.levels[c] ?? 1, `${n} IN THE DECK${inDiscard ? `, ${inDiscard} USED` : ""}.`));
     });
     y += Math.ceil(ids.length / perRow) * (MH + 12) + 2;
   } else {
@@ -184,7 +193,13 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   }
 
   section("PLAYED THIS MATCH");
-  drawPlayed(ctx, mech, m, x0, y, P.w - 16, P.y + P.h - 6 - y);
+  const hit = drawPlayed(ctx, mech, m, x0, y, P.w - 16, P.y + P.h - 6 - y, h.view.pointer);
+  if (hit) hoverTip({ x: h.view.pointer.x, y: h.view.pointer.y, w: 1, h: 1 }, () => cardTip(hit, kit?.levels[hit] ?? 1));
+
+  if (tip) {
+    ui.hot = true;
+    drawTip(ctx, tip, h.view.pointer.x, h.view.pointer.y, W, H);
+  }
 
   // click outside closes
   const p = h.view.pointer;
@@ -192,11 +207,13 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   return next;
 }
 
-/** Played cards, newest round first: one row per round, with the slot each card went in. */
-function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x: number, y: number, w: number, h: number): void {
+/** Played cards, newest round first: one row per round, with the slot each card went in. Returns the card under
+ *  the pointer, if any. */
+function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x: number, y: number, w: number, h: number, ptr: { x: number; y: number }): CardId | null {
+  let hit: CardId | null = null;
   if (!mech.played.length) {
     drawText(ctx, "NOTHING YET", x, y, C.faint, { font: "mini" });
-    return;
+    return null;
   }
   const byRound = new Map<number, (CardId | null)[]>();
   for (const p of mech.played) {
@@ -225,7 +242,9 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
       const t = TYPE_COLORS[typeOf(c)];
       drawIcon(ctx, iconOf(c), bx, cy, t.light);
       drawText(ctx, (CARDS[c]?.name ?? c.toUpperCase()).slice(0, 8), bx + 12, cy + 2, C.text, { font: "mini" });
+      if (inRect({ x: bx, y: cy, w: 44, h: rowH - 1 }, ptr.x, ptr.y) && CARDS[c]) hit = c;
     });
   });
   if (rounds.length > fit) drawText(ctx, `+${rounds.length - fit} EARLIER`, x + w, y + h - 6, C.faint, { font: "mini", align: "right" });
+  return hit;
 }

@@ -1,4 +1,4 @@
-import { ring, eq, key, type Hex } from "./hex";
+import { ring, ringOf, eq, key, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
 import type { CardId, GameMode, MatchState, Mech } from "./types";
 import { newDeck } from "./cards";
@@ -10,8 +10,13 @@ import { dealOpening, freshPrivate, freshStatus, startRound } from "./resolve";
 
 export const MAX_PILOTS = 6;
 
-/** Radius 5 (91 plates) for up to 4 pilots, radius 6 (127 plates) for 5-6. */
-export const radiusFor = (pilots: number): number => (pilots <= 4 ? 5 : 6);
+/** Arena size by head count: radius 4 (61 plates) for up to 4 pilots, radius 5 (91) for 5-6. Smaller arenas
+ *  start their cull later (see firstFlagRound), so matches last about as long but meet sooner. */
+export let radiusFor = (pilots: number): number => (pilots <= 4 ? 4 : 5);
+/** For experiments (the AI lab, the balance tool): swap the size rule. */
+export function setRadiusRule(rule: (pilots: number) => number): void {
+  radiusFor = rule;
+}
 
 /** Evenly spaced spawn plates on the ring just inside the edge, skipping walls, pillars and holes. */
 export function spawnPoints(count: number, radius: number, blocked: (h: Hex) => boolean = () => false): Hex[] {
@@ -25,6 +30,8 @@ export interface MatchExtras {
   loadouts?: Record<string, Loadout>;
   /** Venue id (see venues.ts). Default: The Pit. */
   venue?: string;
+  /** Arena radius; default by head count (radiusFor). */
+  radius?: number;
 }
 
 /**
@@ -39,10 +46,12 @@ export function newMatch(
   extras: MatchExtras = {},
 ): MatchState {
   if (ids.length < 2 || ids.length > MAX_PILOTS) throw new Error(`a match needs 2-${MAX_PILOTS} pilots`);
-  const radius = radiusFor(ids.length);
+  const radius = extras.radius ?? radiusFor(ids.length);
   const venue = VENUES[extras.venue ?? "pit"] ?? VENUES.pit;
-  const terrain = venue.terrain.map((t) => ({ at: { ...t.at }, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
-  const voids = venue.voids.map((h) => ({ ...h }));
+  // venues are laid out at radius 5: a smaller arena keeps what's inside its rim
+  const inside = (h: Hex) => ringOf(h) <= radius;
+  const terrain = venue.terrain.filter((t) => inside(t.at)).map((t) => ({ at: { ...t.at }, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
+  const voids = venue.voids.filter(inside).map((h) => ({ ...h }));
   const blockedKeys = new Set([...terrain.map((t) => key(t.at)), ...voids.map(key)]);
   const spawns = spawnPoints(ids.length, radius, (h) => blockedKeys.has(key(h)));
   let rng = seed >>> 0;

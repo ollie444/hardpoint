@@ -30,6 +30,7 @@ Other scripts:
 | `npm start` | Production server: serves `dist/` and the WebSocket rooms on `$PORT` |
 | `npm run build:static` | Solo-only build (no server) to `dist-static/`, for static hosting |
 | `npm run sim -- 336 2 veteran cards prebuilt` | AI-vs-AI balance simulation: matches, pilots, difficulty, mode, and `prebuilt` to seat the prebuilt mechs |
+| `npm run ailab -- match pro old` | The AI lab: two AI variants (`tools/ailab/variants.ts`) play mirror duels on every core, seeds paired with sides swapped, stopping once the result is clear. `gauntlet pro a,b,c` plays several; add `4` for brawls. Runs are logged to `docs/ai-lab/runs.jsonl` |
 
 ## How to play
 
@@ -82,8 +83,10 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.
-- The outer ring glows red at the end of round 1 and drops at the end of round 2, then one more ring each round.
-  The last ring to go drops in two halves over two rounds, and the arena never shrinks below 7 plates.
+- The arena is radius 4 (61 plates) for up to 4 pilots and radius 5 (91 plates) for 5 or 6. In a radius 5 arena
+  the outer ring glows red at the end of round 1 and drops at the end of round 2, then one more ring each round; a
+  radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
+  never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
   you back.
@@ -94,7 +97,8 @@ credits and fame. The board also keeps one fight from the league below: its pay,
 takes you to the title bout. A fight in a damaged mech asks first: repair and fight, or fight damaged. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
 the hangar and the shop on one screen: drag a part from the shop (or your spares) onto the mech to try it on,
 and its cards join your deck at once; parts sit on a receipt until you pay for them, and leaving the workshop
-asks you to pay or hand them back. Earn standing with the makers (and a sponsor), repair damage, and take
+asks you to pay or hand them back. The deck sits under the hardpoints: each card and its count, a warning when
+the deck breaks a rule or a fitted part's card isn't in it yet, and EDIT DECK to swap cards in and out. Earn standing with the makers (and a sponsor), repair damage, and take
 salvage after wins. A fight saves at the start of every round, so
 you can quit and carry on later. Three save slots; saves export and import as a code. Outside Discord, saves
 live in the browser; in the Discord Activity they live on the game server, tied to your Discord account.
@@ -114,7 +118,8 @@ switches slot and `Backspace` clears it.
 
 **Pilot info.** Click any mech, or its row in the pilot list, for its info panel: Structure, frame, modules and
 passives, its whole deck list, hand, draw and discard sizes, and every card it has played this
-match. `←`/`→` step through the pilots; `Esc` or a click outside closes it.
+match. Hover the frame, a module or a card for its full rules. `←`/`→` step through the pilots; `Esc` or a click
+outside closes it.
 
 ## Deploy
 
