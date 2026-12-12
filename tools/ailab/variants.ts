@@ -130,6 +130,8 @@ export const VARIANTS: Record<string, Variant> = {
   // round 30: weigh dealt hands by how well each explains what the rival played last round (the lab passes last
   // round's state; the game doesn't yet)
   infer12: { note: "Pro keeping 4 of 12 dealt hands per rival, weighted by how well each explains its last round.", difficulty: "ace", profile: { infer: 12 } },
+  infer24: { note: "infer12 with 24 candidate hands per rival.", difficulty: "ace", profile: { infer: 24 } },
+  inferSharp: { note: "infer12 weighing hands more sharply (temperature 12, was 30).", difficulty: "ace", profile: { infer: 12, inferT: 12 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

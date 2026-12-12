@@ -127,6 +127,8 @@ export interface Profile {
   /** Lab: with `AiOptions.prev`, deal this many candidate hands per rival and keep `deals` of them, weighted by how
    *  well each explains what the rival played last round. */
   infer?: number;
+  /** How sharply `infer` weighs a hand by the score its best plan beat the played one by (default 30). */
+  inferT?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -306,7 +308,7 @@ function shuffleIn<T>(a: T[], rand: () => number): void {
 
 /** How much the rival's last round fits it having held `hand` (this round's hand) then: the cards it kept plus the
  *  cards it played. A hand that held a much better plan than the one it played is less likely. Public info only. */
-function handFit(prev: MatchState, r: Mech, hand: CardId[], rand: () => number): number {
+function handFit(prev: MatchState, r: Mech, hand: CardId[], rand: () => number, temp = 30): number {
   const pm = prev.mechs.find((x) => x.id === r.id);
   if (!pm?.alive || !pm.cards) return 1;
   const played = r.played.filter((p) => p.round === prev.round && p.slot >= 0).map((p) => p.card);
@@ -335,12 +337,12 @@ function handFit(prev: MatchState, r: Mech, hand: CardId[], rand: () => number):
     if (p.filter((a) => a.kind !== "idle" && a.kind !== "wind").map((a) => a.kind).sort().join() === want) act = Math.max(act, v);
   }
   if (act === -Infinity) return best === -Infinity ? 1 : 0.2;
-  return Math.exp(-Math.max(0, best - act) / 30);
+  return Math.exp(-Math.max(0, best - act) / temp);
 }
 
 /** Lab: `keep` worlds, each rival's hand drawn from `cands` dealt hands weighted by how well each explains its
  *  last round. */
-function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => number, prev: MatchState, cands: number, keep: number): MatchState[] {
+function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => number, prev: MatchState, cands: number, keep: number, temp?: number): MatchState[] {
   const per = new Map<string, { hands: { hand: CardId[]; draw: CardId[] }[]; w: number[] }>();
   for (const m of s.mechs) {
     const r = real.mechs.find((x) => x.id === m.id)!;
@@ -349,7 +351,7 @@ function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => nu
     for (let c = 0; c < cands; c++) {
       const h = dealOne(real, me, r, rand);
       hands.push(h);
-      w.push(handFit(prev, r, h.hand, rand));
+      w.push(handFit(prev, r, h.hand, rand, temp));
     }
     per.set(m.id, { hands, w });
   }
@@ -569,7 +571,7 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const dealt: MatchState[] = [];
   if ((prof.deals ?? 0) > 0 && s.mode === "cards") {
     const drand = mulberry32(opt.seed ^ 0x1d872b41);
-    if (prof.infer && opt.prev && opt.prev.round === real.round - 1) dealt.push(...inferRivals(real, s, id, drand, opt.prev, prof.infer, prof.deals ?? 4));
+    if (prof.infer && opt.prev && opt.prev.round === real.round - 1) dealt.push(...inferRivals(real, s, id, drand, opt.prev, prof.infer, prof.deals ?? 4, prof.inferT));
     else for (let d = 0; d < (prof.deals ?? 0); d++) dealt.push(dealRivals(real, s, id, drand));
   }
   const nWorlds = Math.max(1, dealt.length);

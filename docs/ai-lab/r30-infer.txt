@@ -1,0 +1,6 @@
+pro vs infer12 (2 pilots): 300 games in 66s
+  pro 47.8% [42-53]  wins 134-147, 19 draws: no clear difference
+  by build (pro's share): fortress 65 clockwork 55 skylark 55 bonfire 50 redliner 50 snare 50 ram 50 hitrun 48 standard 45 gatehouse 45 longwatch 45 engine 43 gunline 43 puppeteer 40 wrecker 35
+  by personality: cautious 51% of 100  brawler 46% of 80  edgehunter 45% of 40  sniper 48% of 80
+  rounds 5.98; place 1.52 vs 1.48; culled 0.17 vs 0.13; shoved off 0.11 vs 0.09; dealt 2.35 vs 2.42; instants 0.24 vs 0.26
+ALLDONE
