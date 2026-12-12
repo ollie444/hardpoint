@@ -37,6 +37,7 @@ import {
   instantProblem,
   HIDDEN,
   aimOf,
+  roughDir,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -75,7 +76,7 @@ export interface Weights {
   cycle: number;
   /** Each rival a strike card in hand can reach from where the pilot stands: set up next round's hit. */
   reach: number;
-  /** Next to a flagged plate: one shove from going down with it. Doubled with a rival within 2. */
+  /** A rival within 2 could shove the pilot, straight away from it, onto a plate about to drop or off the arena. */
   brink: number;
 }
 
@@ -332,11 +333,17 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
         score -= 10;
         break;
       }
-  if (w.brink && after.flagged.length) {
+  if (w.brink) {
+    // a rival within 2 whose shove, straight away from it, lands on a plate about to drop or off the arena
     const flags = new Set(after.flagged.map(key));
-    let near = false;
-    for (let d = 0; d < 6 && !near; d++) near = flags.has(key(step(self.pos, d)));
-    if (near) score -= w.brink * (rivals.some((r) => r.alive && distance(r.pos, self.pos) <= 2) ? 2 : 1);
+    for (const r of rivals) {
+      if (!r.alive || distance(r.pos, self.pos) > 2) continue;
+      const beyond = step(self.pos, roughDir(r.pos, self.pos));
+      if (flags.has(key(beyond)) || !ex(beyond)) {
+        score -= w.brink;
+        break;
+      }
+    }
   }
   for (const o of after.objects) {
     if (o.kind !== "mine") continue;

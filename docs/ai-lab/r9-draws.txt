@@ -1,0 +1,10 @@
+pro vs drawMix (2 pilots): 300 games in 79s
+  pro 50.5% [45-56]  wins 143-140, 17 draws: no clear difference
+  by build (pro's share): gatehouse 63 puppeteer 55 fortress 55 gunline 55 engine 53 clockwork 50 bonfire 50 redliner 50 longwatch 50 wrecker 50 standard 48 snare 45 ram 45 skylark 45 hitrun 45
+  by personality: cautious 54% of 100  brawler 49% of 80  edgehunter 50% of 40  sniper 49% of 80
+  rounds 6.18; place 1.49 vs 1.51; culled 0.13 vs 0.14; shoved off 0.13 vs 0.15; dealt 2.31 vs 2.31; instants 0.28 vs 0.28
+pro vs drawMixStrand (2 pilots): 300 games in 67s
+  pro 51.7% [46-57]  wins 146-136, 18 draws: no clear difference
+  by build (pro's share): gatehouse 60 gunline 60 engine 55 redliner 55 puppeteer 55 fortress 55 hitrun 55 standard 53 clockwork 50 bonfire 50 longwatch 50 wrecker 50 snare 45 ram 45 skylark 38
+  by personality: cautious 55% of 100  brawler 50% of 80  edgehunter 50% of 40  sniper 51% of 80
+  rounds 6.23; place 1.48 vs 1.52; culled 0.13 vs 0.14; shoved off 0.13 vs 0.15; dealt 2.34 vs 2.30; instants 0.28 vs 0.29
