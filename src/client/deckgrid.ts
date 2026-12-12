@@ -71,7 +71,8 @@ function sizeBar(ctx: CanvasRenderingContext2D, x: number, y: number, n: number)
   return MAX_DECK * 4;
 }
 
-export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { off: number }): void {
+/** Draws the grid; returns the y just below the last row drawn. */
+export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { off: number }): number {
   const { ctx, ui } = h;
   const deck = o.deck;
   const ids = deckOrder(new Set(o.allowed));
@@ -152,4 +153,5 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
     const more = (rows - rowsFit - scroll.off) * cols;
     if (scroll.off < maxOff) drawText(ctx, `SCROLL FOR ${Math.max(0, Math.min(ids.length - (scroll.off + rowsFit) * cols, more))} MORE`, G.x + G.w - 4, G.y + G.h - 6, C.faint, { font: "mini", align: "right" });
   }
+  return G.y + Math.min(rowsFit, rows - scroll.off) * S.ch;
 }

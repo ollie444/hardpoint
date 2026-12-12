@@ -108,9 +108,10 @@ import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite } from "./scene";
 import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
-import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem } from "./cardart";
+import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem, cardMini, MW, MH } from "./cardart";
+import { drawDeckGrid, deckOrder } from "./deckgrid";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
-import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
 import { sfx } from "./audio";
 
 export interface CareerHost {
@@ -164,6 +165,16 @@ export class CareerUI {
   private fitting: number | null = null;
   /** Shop: which shelf. */
   private shelf: string = "all";
+  /** The shop shelf to go back to from the deck, your parts or frames. */
+  private shopShelf = "all";
+  /** The right side's tab last frame: leaving the deck marks its new cards as seen. */
+  private lastTab = "shop";
+  /** Parts' cards you've looked at on the deck tab: the rest are new, and glow. */
+  private seenCards = new Set<CardId>();
+  private deckScroll = { off: 0 };
+  /** The deck as it was last frame, to notice cards a part put in it. */
+  private deckWas = "";
+  private deckPulse = { at: -9, text: "", ids: new Set<CardId>() };
   /** Fight board: the fight being scouted. */
   private scout: number | null = null;
   private rewards: Rewards | null = null;
@@ -1039,7 +1050,8 @@ export class CareerUI {
     const P1: Rect = { x: A.x, y: A.y, w: lw, h: 92 };
     const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + def.hardpoints.length * 15 };
     const cart = cartOf(c);
-    const PD: Rect = { x: A.x, y: P2.y + P2.h + 4, w: lw, h: 36 };
+    // the deck shows its cards; with parts in the cart it folds to a line so the receipt has room
+    const PD: Rect = { x: A.x, y: P2.y + P2.h + 4, w: lw, h: cart.length && !portrait ? 18 : 48 };
     const y3 = PD.y + PD.h + 4;
     const P3: Rect = portrait ? { x: A.x, y: y3, w: lw, h: cart.length ? 52 + Math.min(4, cart.length) * 11 : 22 } : { x: A.x, y: y3, w: lw, h: A.y + A.h - y3 };
     const R: Rect = portrait ? { x: A.x, y: P3.y + P3.h + 4, w: A.w, h: A.y + A.h - (P3.y + P3.h + 4) } : { x: A.x + lw + 6, y: A.y, w: A.w - lw - 6, h: A.h };
@@ -1235,49 +1247,95 @@ export class CareerUI {
     });
   }
 
-  /** The deck at a glance under the hardpoints, with the button that opens the deck editor. It blinks when the
-   *  deck breaks a rule or a fitted part's card isn't in it yet. */
+  /** Parts' cards that aren't in the deck and that you haven't looked at on the deck tab yet. */
+  private newCards(f: ReturnType<typeof frameOf> & object): CardId[] {
+    return deckOrder([...allowedFor(this.career!, f.uid)].filter((id) => CARDS[id].maker !== "basic" && !f.deck.includes(id) && !this.seenCards.has(id)));
+  }
+
+  /** The deck at a glance under the hardpoints: its cards side by side, each with its count. Click it to open the
+   *  deck tab. It glows when the deck breaks a rule or a part has brought cards you haven't seen. */
   private drawDeckPanel(P: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
     const kit = kitOf(loadoutOf(c, f.uid));
     const why = deckIssue(c, f.uid);
     const on = this.shelf === "deck" && this.fitting === null;
-    const unused = [...allowedFor(c, f.uid)].filter((id) => CARDS[id].maker !== "basic" && !f.deck.includes(id));
+    const fresh = this.newCards(f);
     const open = () => {
       this.shelf = "deck";
       this.fitting = null;
       this.shopFor = null;
     };
-    this.ui.panel(P, why ? C.hazard : on ? C.gold : undefined, "#100e1e");
+    // a part just put cards in the deck (or took them out): say so here for a few seconds
+    const sig = `${f.uid}:${f.deck.join(",")}`;
+    if (this.deckWas && sig !== this.deckWas && this.deckWas.startsWith(`${f.uid}:`) && !on) {
+      const before = this.deckWas.slice(this.deckWas.indexOf(":") + 1).split(",").filter(Boolean);
+      const added = f.deck.filter((id) => !before.includes(id));
+      const gone = before.filter((id) => !f.deck.includes(id));
+      const names = (ids: string[]) => [...new Set(ids)].map((id) => `${ids.filter((x) => x === id).length} ${CARDS[id as CardId].name}`).join(", ");
+      if (added.length || gone.length)
+        this.deckPulse = { at: this.h.time(), text: added.length ? `+${names(added)}` : `-${names(gone)}`, ids: new Set(added as CardId[]) };
+    }
+    this.deckWas = sig;
+    const pulse = this.h.time() - this.deckPulse.at < 3;
+    const p = this.h.view.pointer;
+    const hover = !on && inRect(P, p.x, p.y) && !this.drag?.live && !this.ui.muted;
+    const blink = !on && (why !== null || fresh.length > 0) && Math.floor(this.h.time() * 2) % 2 === 0;
+    this.ui.panel(P, why ? C.hazard : on || hover || blink || pulse ? C.gold : undefined, pulse && Math.floor(this.h.time() * 4) % 2 === 0 ? "#2a2440" : "#100e1e");
     drawIcon(ctx, "cards", P.x + 5, P.y + 3, C.gold);
     drawText(ctx, "DECK", P.x + 17, P.y + 5, C.gold, { font: "mini" });
-    drawText(ctx, `${f.deck.length}/${MAX_DECK} CARDS`, P.x + 39, P.y + 5, why ? C.hazard : C.dim, { font: "mini" });
-    const br = { x: P.x + P.w - 62, y: P.y + 3, w: 58, h: 11 };
-    const blink = !on && (why !== null || unused.length > 0) && Math.floor(this.h.time() * 2) % 2 === 0;
-    if (this.ui.button(br, on ? "EDITING" : "EDIT DECK", { font: "mini", color: C.gold, selected: on || blink })) open();
-    // one icon and count per card, in deck order
-    const counts = new Map<CardId, number>();
-    for (const id of f.deck) counts.set(id, (counts.get(id) ?? 0) + 1);
-    const ids = [...counts.keys()];
-    const step = 22, fit = Math.floor((P.w - 12) / step);
-    const shown = ids.length > fit ? ids.slice(0, fit - 1) : ids;
-    shown.forEach((id, i) => {
-      const x = P.x + 6 + i * step, y = P.y + 16;
-      const t = TYPE_COLORS[typeOf(id)];
-      drawIcon(ctx, iconOf(id), x, y, t.light);
-      drawText(ctx, `${counts.get(id)}`, x + 11, y + 3, "#ffffff", { font: "mini" });
-      this.hint({ x, y, w: step - 2, h: 10 }, () => cardTip(id, cardLevel(kit, id), `${counts.get(id)} IN YOUR DECK.`));
-    });
-    if (shown.length < ids.length) drawText(ctx, `+${ids.length - shown.length}`, P.x + 6 + shown.length * step + 2, P.y + 19, C.dim, { font: "mini" });
-    const note = why ? why.toUpperCase() : unused.length ? `NOT IN YOUR DECK YET: ${unused.map((id) => CARDS[id].name).join(", ")}` : "";
-    if (note) drawText(ctx, clip(note, P.w - 12), P.x + 6, P.y + 28, why ? C.hazard : C.gold, { font: "mini" });
-    else drawText(ctx, "CLICK TO SWAP CARDS IN AND OUT", P.x + 6, P.y + 28, C.faint, { font: "mini" });
-    const p = this.h.view.pointer;
-    if (!on && inRect(P, p.x, p.y) && !inRect(br, p.x, p.y) && !this.drag?.live) {
-      ctx.strokeStyle = C.gold;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(P.x + 0.5, P.y + 0.5, P.w - 1, P.h - 1);
-      if (p.released && !this.ui.muted) open();
+    const count = `${f.deck.length}/${MAX_DECK}`;
+    drawText(ctx, count, P.x + 39, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
+    const br = { x: P.x + P.w - 48, y: P.y + 3, w: 44, h: 11 };
+    if (this.ui.button(br, on ? "EDITING" : "EDIT >", { font: "mini", color: C.gold, selected: on || blink })) open();
+    // beside the count: what's wrong, what's new, or the mix by type
+    let mx = P.x + 45 + measure(count, "mini");
+    const room = br.x - 4 - mx;
+    if (why) drawText(ctx, clip(why.toUpperCase(), room), mx, P.y + 5, C.hazard, { font: "mini" });
+    else if (pulse) drawText(ctx, clip(this.deckPulse.text, room), mx, P.y + 5, "#5bff8a", { font: "mini" });
+    else if (fresh.length) drawText(ctx, clip(`+${fresh.length} NEW CARD${fresh.length > 1 ? "S" : ""}`, room), mx, P.y + 5, blink ? "#ffffff" : C.gold, { font: "mini" });
+    else
+      for (const t of ["MOVE", "ATTACK", "DEFEND", "EFFECT", "INSTANT"] as const) {
+        const n = f.deck.filter((id) => typeOf(id) === t).length;
+        if (!n || mx > br.x - 16) continue;
+        ctx.fillStyle = TYPE_COLORS[t].light;
+        ctx.fillRect(mx, P.y + 6, 3, 3);
+        mx += 5 + drawText(ctx, `${n}`, mx + 5, P.y + 5, TYPE_COLORS[t].light, { font: "mini" }) + 4;
+      }
+    // the cards: the top of each (name and art), overlapping when there are many
+    const th = Math.min(MH, P.h - 20);
+    if (th >= 16) {
+      const ids = deckOrder(new Set(f.deck));
+      const counts = new Map<CardId, number>();
+      for (const id of f.deck) counts.set(id, (counts.get(id) ?? 0) + 1);
+      const y = P.y + 16;
+      const step = ids.length > 1 ? Math.min(MW + 2, Math.floor((P.w - 10 - MW) / (ids.length - 1))) : 0;
+      ids.forEach((id, i) => {
+        const x = P.x + 5 + i * step;
+        ctx.drawImage(cardMini(id, cardLevel(kit, id)), 0, 0, MW, th, x, y, MW, th);
+        if (pulse && this.deckPulse.ids.has(id)) {
+          ctx.strokeStyle = Math.floor(this.h.time() * 4) % 2 ? "#5bff8a" : "#ffffff";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x - 0.5, y - 0.5, MW + 1, th + 1);
+        }
+      });
+      ids.forEach((id, i) => {
+        const x = P.x + 5 + i * step;
+        const vis = i === ids.length - 1 ? MW : Math.min(step, MW);
+        const label = `x${counts.get(id)}`;
+        const bw = measure(label, "mini") + 4;
+        const bx = x + vis - bw;
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(bx - 1, y + th - 9, bw + 1, 9);
+        ctx.fillStyle = TYPE_COLORS[typeOf(id)].light;
+        ctx.fillRect(bx, y + th - 8, bw - 1, 7);
+        drawText(ctx, label, bx + 1, y + th - 7, C.ink, { font: "mini" });
+        this.hint({ x, y, w: vis, h: th }, () => cardTip(id, cardLevel(kit, id), `${counts.get(id)} IN YOUR DECK. CLICK TO EDIT THE DECK.`));
+      });
+      if (!ids.length) drawText(ctx, "NO CARDS", P.x + 6, y + 6, C.hazard, { font: "mini" });
+    }
+    if (hover) {
+      this.ui.hot = true;
+      if (p.released) open();
     }
   }
 
@@ -1313,17 +1371,13 @@ export class CareerUI {
       this.toast("parts handed back");
       return;
     }
-    const foot = 34;
-    const top = P.y + 17;
-    this.list("cart", { x: P.x + 5, y: top, w: P.w - 10, h: P.y + P.h - foot - top }, cart, 11, (m, r) => this.receiptLine(r, m, true));
+    const foot = 21;
+    const top = P.y + 16;
+    this.list("cart", { x: P.x + 5, y: top, w: P.w - 10, h: Math.max(11, P.y + P.h - foot - top - 1) }, cart, 11, (m, r) => this.receiptLine(r, m, true));
+    // the total rides on the button
     const total = cartTotal(c), short = total - c.credits;
-    const y = P.y + P.h - foot + 1;
-    ctx.fillStyle = C.edge;
-    ctx.fillRect(P.x + 6, y, P.w - 12, 1);
-    drawText(ctx, "TOTAL", P.x + 6, y + 4, "#ffffff", { font: "mini" });
-    if (short > 0) drawText(ctx, `${short} CR SHORT`, P.x + P.w / 2, y + 4, C.hazard, { font: "mini", align: "center" });
-    drawText(ctx, `${total} CR`, P.x + P.w - 6, y + 4, C.gold, { font: "mini", align: "right" });
-    if (this.ui.button({ x: P.x + 4, y: P.y + P.h - 20, w: P.w - 8, h: 16 }, "COMPLETE PURCHASE", { color: C.gold, selected: short <= 0, disabled: short > 0 })) this.pay();
+    const label = short > 0 ? `${short} CR SHORT` : `PAY ${total} CR`;
+    if (this.ui.button({ x: P.x + 4, y: P.y + P.h - 20, w: P.w - 8, h: 16 }, label, { color: short > 0 ? C.hazard : C.gold, selected: short <= 0, disabled: short > 0 })) this.pay();
   }
 
   /** One line of the receipt: the part, where it's fitted, its price, and (in the cart) a button to drop it. */
@@ -1529,35 +1583,77 @@ export class CareerUI {
     });
   }
 
+  /** The deck tab: every card this mech may use, as cards, with the copies in the deck. */
   private drawDeck(P: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
     const kit = kitOf(loadoutOf(c, f.uid));
-    const allowed = [...allowedFor(c, f.uid)].sort((a, b) => (CARDS[a].maker === "basic" ? 0 : 1) - (CARDS[b].maker === "basic" ? 0 : 1) || a.localeCompare(b));
     const why = deckIssue(c, f.uid);
-    drawText(ctx, `DECK ${f.deck.length}/${MAX_DECK}`, P.x + 6, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
-    drawText(ctx, why ? clip(why.toUpperCase(), P.w - 60) : "8-20 CARDS, UP TO 3 OF EACH (1 OF A TIER III)", P.x + P.w - 6, P.y + 5, why ? C.hazard : C.faint, { font: "mini", align: "right" });
-    const rh = 15;
-    const top = P.y + 16;
-    const foot = allowed.length <= 4 ? 12 : 0;
-    this.list(`deck${f.uid}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top - foot }, allowed, rh, (id, r) => {
-      const n = f.deck.filter((x) => x === id).length;
-      const lv = cardLevel(kit, id);
-      const t = TYPE_COLORS[typeOf(id)];
-      this.row(r, false, t.frame);
-      this.hint(r, () => cardTip(id, lv));
-      drawIcon(ctx, iconOf(id), r.x + 5, r.y + 2, t.light);
-      drawText(ctx, CARDS[id].name + (lv >= 2 ? "+" : ""), r.x + 17, r.y + 5, n ? "#ffffff" : C.dim, { font: "mini" });
-      gem(ctx, cardAp(id, lv), r.x + r.w - 76, r.y + 2);
-      const most = copiesAllowed(id);
-      this.pips(r.x + r.w - 52, r.y + 6, n, most, C.gold);
-      if (this.ui.button({ x: r.x + r.w - 36, y: r.y + 1, w: 14, h: rh - 4 }, "-", { font: "mini", disabled: n === 0 })) this.act(() => setCopies(c, f.uid, id, n - 1));
-      if (this.ui.button({ x: r.x + r.w - 18, y: r.y + 1, w: 14, h: rh - 4 }, "+", { font: "mini", disabled: n >= most || f.deck.length >= MAX_DECK })) this.act(() => setCopies(c, f.uid, id, n + 1));
+    const fresh = this.newCards(f);
+    const foot = 18;
+    const W = P.w - 8;
+    const note = why
+      ? { text: clip(why.toUpperCase(), W - 8), color: C.hazard }
+      : fresh.length
+        ? { text: clip(`NEW FROM YOUR PARTS: ${fresh.map((id) => CARDS[id].name).join(", ")}. CLICK ONE TO ADD IT.`, W - 8), color: C.gold }
+        : undefined;
+    const bottom = drawDeckGrid(
+      { ctx, ui: this.ui, pointer: this.h.view.pointer, time: () => this.h.time(), hint: (r, t) => this.hint(r, t) },
+      { x: P.x + 4, y: P.y + 5, w: W, h: P.h - 9 - foot },
+      { deck: f.deck, allowed: allowedFor(c, f.uid), level: (id) => cardLevel(kit, id), fresh: new Set(fresh), note, set: (id, n) => void this.act(() => setCopies(c, f.uid, id, n)) },
+      this.deckScroll,
+    );
+    // where more cards come from
+    const fy = P.y + P.h - foot;
+    if (fy - 6 - bottom >= MH + 26) this.drawMoreCards({ x: P.x + 8, y: bottom + 4, w: P.w - 16, h: fy - 6 - bottom - 4 }, f);
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(P.x + 6, fy, P.w - 12, 1);
+    const sb = { x: P.x + P.w - 70, y: fy + 3, w: 66, h: 12 };
+    drawText(ctx, clip("EVERY PART BRINGS ITS OWN CARDS: FIT ONE AND THEY JOIN THIS LIST.", sb.x - P.x - 12), P.x + 6, fy + 6, C.faint, { font: "mini" });
+    if (this.ui.button(sb, "SHOP PARTS >", { font: "mini", color: C.gold })) this.shelf = this.shopShelf;
+  }
+
+  /** Under the deck: cards this mech could have, from the parts that fit it, each with its price. Click one to find
+   *  its part in the shop. */
+  private drawMoreCards(R: Rect, f: ReturnType<typeof frameOf> & object): void {
+    const c = this.career!, ctx = this.ctx;
+    const allowed = allowedFor(c, f.uid);
+    const hps = FRAMES[f.frame].hardpoints;
+    const parts = shopModules(c)
+      .filter((i) => hps.some((h) => fits(MODULES[i.id], h)))
+      .sort((a, b) => (a.locked ? 1 : 0) - (b.locked ? 1 : 0) || a.price - b.price);
+    const more = new Map<CardId, { part: string; price: number; locked: boolean }>();
+    for (const it of parts) for (const card of moduleCards(MODULES[it.id], 1)) if (!allowed.has(card) && !more.has(card)) more.set(card, { part: it.id, price: it.price, locked: !!it.locked });
+    if (!more.size) return;
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(R.x, R.y, R.w, 1);
+    drawText(ctx, "MORE CARDS COME WITH PARTS", R.x, R.y + 6, C.gold, { font: "mini" });
+    drawText(ctx, `${more.size} FOR THIS FRAME. CLICK ONE TO FIND ITS PART.`, R.x + R.w, R.y + 6, C.faint, { font: "mini", align: "right" });
+    const top = R.y + 16, cw = MW + 6, ch = MH + 11;
+    const cols = Math.max(1, Math.floor((R.w + 6) / cw));
+    const rows = Math.max(1, Math.floor((R.y + R.h - top) / ch));
+    [...more].slice(0, cols * rows).forEach(([card, s], i) => {
+      const r = { x: R.x + (i % cols) * cw, y: top + Math.floor(i / cols) * ch, w: MW, h: MH };
+      const hover = this.ui.hover(r);
+      ctx.globalAlpha = hover ? 1 : s.locked ? 0.3 : 0.6;
+      ctx.drawImage(cardMini(card, 1), r.x, r.y - (hover ? 1 : 0));
+      ctx.globalAlpha = 1;
+      if (s.locked) drawIcon(ctx, "lock", r.x + MW - 10, r.y + 2, C.faint);
+      drawText(ctx, s.locked ? "LOCKED" : `${s.price} CR`, r.x + MW / 2, r.y + MH + 2, s.locked ? C.faint : C.gold, { font: "mini", align: "center" });
+      const md = MODULES[s.part];
+      this.hint(r, () => cardTip(card, 1, `COMES WITH ${md.name.toUpperCase()}, ${MAKERS[md.maker].short}, ${s.locked ? `AT ${STANDING_NAMES[md.standing]}` : `${s.price} CR`}.`));
+      if (hover) this.ui.hot = true;
+      if (this.ui.clicked(r)) {
+        this.shelf = md.maker;
+        this.slotFilter = md.slot;
+        this.fitting = null;
+        this.shopFor = null;
+      }
     });
-    if (foot) drawText(ctx, "FIT PARTS TO UNLOCK THEIR CARDS.", P.x + 6, P.y + P.h - 12, C.faint, { font: "mini" });
   }
 
   /** The right side of the workshop: the shop's shelves, your parts, your deck and frames. */
-  private drawShop(A: Rect): void {
+  private drawShop(A0: Rect): void {
+    let A = A0;
     const c = this.career!, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
     const f = frameOf(c)!;
@@ -1569,19 +1665,47 @@ export class CareerUI {
       ...ROLE_ORDER.map((r): Shelf => ({ id: r, label: ROLE_NAMES[r], color: ROLE_COLOR[r].light, icon: ROLE_ICON[r], count: avail((id) => moduleRole(id) === r) })),
     ];
     const byMaker: Shelf[] = MAKER_ORDER.map((m): Shelf => ({ id: m, label: MAKERS[m].short, color: makerColor(m), maker: m }));
-    const yours: Shelf[] = [
-      { id: "parts", label: "YOUR PARTS", color: C.gold, icon: "plate", count: c.modules.length },
-      { id: "deck", label: "EDIT DECK", color: C.gold, icon: "cards", count: deckIssue(c) ? "!" : f.deck.length },
-      { id: "frames", label: "FRAMES", color: C.gold, icon: "step" },
-    ];
     const pick = (id: string) => {
       this.shelf = id;
       this.fitting = null;
       this.shopFor = null;
     };
+    // tabs: the shop, the deck, your parts, frames. The deck sits beside the shop, not inside it.
+    const isShop = (id: string) => id === "all" || (ROLE_ORDER as string[]).includes(id) || (MAKER_ORDER as string[]).includes(id);
+    if (isShop(this.shelf)) this.shopShelf = this.shelf;
+    const tab = this.fitting !== null || isShop(this.shelf) ? "shop" : this.shelf;
+    if (this.lastTab === "deck" && tab !== "deck") for (const id of this.newCards(f)) this.seenCards.add(id);
+    this.lastTab = tab;
+    const why = deckIssue(c, f.uid);
+    const fresh = this.newCards(f).length;
+    const blink = Math.floor(this.h.time() * 2) % 2 === 0;
+    const tabs: { id: string; label: string; icon: string; alert?: string }[] = [
+      { id: "shop", label: "SHOP", icon: "crate" },
+      { id: "deck", label: `DECK ${f.deck.length}/${MAX_DECK}`, icon: "cards", alert: why ? "!" : fresh ? `+${fresh}` : undefined },
+      { id: "parts", label: `PARTS ${c.modules.length}`, icon: "plate" },
+      { id: "frames", label: "FRAMES", icon: "step" },
+    ];
+    const tw = Math.floor((A.w - 3 * 4) / 4);
+    tabs.forEach((t, i) => {
+      const r = { x: A.x + i * (tw + 4), y: A.y, w: i === 3 ? A.w - 3 * (tw + 4) : tw, h: 17 };
+      const on = tab === t.id;
+      const color = t.id === "deck" && why ? C.hazard : C.gold;
+      if (this.ui.button(r, t.label, { icon: t.icon, selected: on || (!!t.alert && blink), color })) pick(t.id === "shop" ? this.shopShelf : t.id);
+      if (t.alert && !on) {
+        const aw = measure(t.alert, "mini") + 4;
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(r.x + r.w - aw - 1, r.y - 4, aw + 2, 9);
+        ctx.fillStyle = why ? C.hazard : "#5bff8a";
+        ctx.fillRect(r.x + r.w - aw, r.y - 3, aw, 7);
+        drawText(ctx, t.alert, r.x + r.w - aw + 2, r.y - 2, C.ink, { font: "mini" });
+      }
+      if (t.id === "deck") this.hint(r, () => textTip("YOUR DECK", [why ? why.toUpperCase() : fresh ? `${fresh} NEW CARD${fresh > 1 ? "S" : ""} FROM YOUR PARTS, NOT IN THE DECK YET.` : "THE CARDS YOU DRAW IN A FIGHT. PARTS BRING THEIR OWN: PICK WHICH TO TAKE, AND HOW MANY."], C.gold));
+    });
+    A = { x: A.x, y: A.y + 21, w: A.w, h: A.h - 21 };
     let main: Rect;
-    if (portrait) {
-      const all = [...byType, ...byMaker, ...yours];
+    if (tab !== "shop") main = A;
+    else if (portrait) {
+      const all = [...byType, ...byMaker];
       const w = Math.floor(A.w / 4);
       all.forEach((s, i) => {
         const r = { x: A.x + (i % 4) * w, y: A.y + Math.floor(i / 4) * 15, w: w - 3, h: 13 };
@@ -1613,7 +1737,6 @@ export class CareerUI {
       };
       section("SHOP BY TYPE", byType);
       section("BY MAKER", byMaker);
-      section("YOURS", yours);
       main = { x: A.x + nw + 6, y: A.y, w: A.w - nw - 6, h: A.h };
     }
     this.ui.panel(main, undefined, "#100e1e");
@@ -1688,7 +1811,8 @@ export class CareerUI {
       drawText(ctx, md.name.toUpperCase(), r.x + 18, r.y + 3, lockedCol("#ffffff"), { font: "mini" });
       drawLogo(ctx, md.maker, r.x + 18, r.y + 10);
       drawText(ctx, MAKERS[md.maker].short, r.x + 28, r.y + 12, lockedCol(makerColor(md.maker)), { font: "mini" });
-      tag(ctx, r.x + 32 + measure(MAKERS[md.maker].short, "mini"), r.y + 10, `T${md.tier}`, lockedCol(TIER_COLOR[md.tier]), md.tier >= 3 && !it.locked);
+      const tx = r.x + 32 + measure(MAKERS[md.maker].short, "mini");
+      const tierW = tag(ctx, tx, r.y + 10, `T${md.tier}`, lockedCol(TIER_COLOR[md.tier]), md.tier >= 3 && !it.locked);
       // where it fits and what it draws
       let cx = r.x + Math.floor(r.w * (wide ? 0.38 : 0.5));
       cx += tag(ctx, cx, r.y + 6, SLOT_NAMES[md.slot], lockedCol("#c9c3e0")) + 4;
@@ -1701,6 +1825,16 @@ export class CareerUI {
           gem(ctx, cardAp(card, 1), cx + 10, r.y + 5);
           cx += 26;
         }
+      else {
+        // narrow rows: the cards go on the second line, after the tier
+        let kx = tx + tierW + 5;
+        const end = r.x + Math.floor(r.w * 0.5) - 4;
+        for (const card of moduleCards(md, 1)) {
+          if (kx + 10 > end) break;
+          drawIcon(ctx, iconOf(card), kx, r.y + 10, lockedCol(TYPE_COLORS[typeOf(card)].light));
+          kx += 11;
+        }
+      }
       if (inCart) drawText(ctx, "IN CART", r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
       else if (owned) drawText(ctx, `x${owned}`, r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
       const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
