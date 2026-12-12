@@ -297,6 +297,18 @@ Most cull deaths start on the outer ring, so: pull harder to the middle, before 
 No change in wins. The centre variants did go out to the cull a little less (0.16-0.17 a game against pro's
 0.20) but dealt a little less damage: walking in spends move cards and turns that would otherwise go on hits.
 
+## Round 13: brawls (seed 15, 4 pilots, 160 games each)
+
+Does closing in hurt with three rivals around?
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| calm | proximity back to 2 (brawler 3, sniper 1) | 46.9% |
+| turtle | own Structure 60 (was 40) | 52.8% |
+
+Neither is clear. With round 3 (pro2 54.7% against the old ace in brawls) and round 6 (49.1%), brawls look
+insensitive to the pull towards rivals either way, so one set of weights for duels and brawls is fine.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

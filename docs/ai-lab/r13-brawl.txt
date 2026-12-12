@@ -1,0 +1,7 @@
+pro vs calm (4 pilots): 160 games in 172s
+  pro 46.9% [39-55]  wins 73-83, 4 draws: no clear difference
+  rounds 6.89; place 2.53 vs 2.47; culled 0.24 vs 0.28; shoved off 0.14 vs 0.15; dealt 2.65 vs 2.72; instants 0.31 vs 0.27
+pro vs turtle (4 pilots): 160 games in 131s
+  pro 52.8% [45-60]  wins 83-74, 3 draws: no clear difference
+  rounds 6.96; place 2.46 vs 2.54; culled 0.21 vs 0.28; shoved off 0.14 vs 0.17; dealt 2.83 vs 2.69; instants 0.32 vs 0.30
+ALLDONE
