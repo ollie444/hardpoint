@@ -147,7 +147,13 @@ To use your own signalling server instead of PeerJS's free one (`npx peerjs --po
 package), build with `VITE_PEER_HOST`, and if needed `VITE_PEER_PORT`, `VITE_PEER_PATH`, `VITE_PEER_SECURE=0` and
 `VITE_PEER_KEY`.
 
-### Paid hosting and Discord
+### Discord Activity
+
+Discord Activities need a small game server (Discord doesn't allow the browser-to-browser rooms). The free route is
+Cloudflare Workers: `wrangler.jsonc` and `src/worker/` run the server there, and Cloudflare deploys it from GitHub on
+every push. Step by step: [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md).
+
+### Paid hosting
 
 The server is only needed for Discord. It is one Node process: it serves the built client, the Discord token
 exchange, the WebSocket rooms of the Discord Activity and the career saves of Discord players. (Outside Discord,
@@ -157,7 +163,7 @@ so give it persistent storage.
 - **Fly.io:** `fly launch --copy-config` then `fly deploy` (see `fly.toml`, which mounts a volume at `/data`).
 - **Any Docker host:** `docker build -t hardpoint .` and run it with `PORT` set and a volume mounted at `/data`.
 
-For the Discord Activity, follow [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md): add three values in the repo settings and the Deploy workflow hosts it on Fly.io, then redeploys on every push to main.
+To host the Discord Activity on Fly.io instead of Cloudflare, see the paid alternative in [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md).
 
 ## Project layout
 
@@ -167,6 +173,7 @@ src/ai        AI pilots: plan search scored with the real resolver
 src/career    career mode rules: leagues, shop and cart, hangar, fight board, rivals, rewards, saves (pure, tested)
 src/net       protocol, message framing and the authoritative Room (used by the server, online hosts, solo play and career fights)
 src/server    Node HTTP + WebSocket server, Discord OAuth exchange, career saves for Discord players
+src/worker    the same game server for Cloudflare Workers (Durable Objects for rooms and saves)
 src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio
 src/vendor    vendored pixelfx effects (MIT)
 tools         balance sim, sprite preview, Playwright scripts
