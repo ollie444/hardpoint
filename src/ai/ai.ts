@@ -74,15 +74,18 @@ export interface Weights {
   cycle: number;
 }
 
+// Tuned in the AI lab (docs/ai-lab/REVIEW.md): rival damage 26 (was 16), kill 130 (90) and proximity 6 (2) beat
+// the old weights about 54-46 over 786 mirror duels, and personalities that kept their distance backed onto the
+// rim of the smaller arenas, so every personality now closes in.
 export const BASE: Weights = {
-  myHp: 40, theirHp: 16, kill: 90, center: 3, danger: 70, proximity: 2, edge: 4, hand: 12, handExtra: 4,
+  myHp: 40, theirHp: 26, kill: 130, center: 3, danger: 70, proximity: 6, edge: 4, hand: 12, handExtra: 4,
   doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6,
 };
 export const PERSONA: Record<Personality, Partial<Weights>> = {
-  brawler: { theirHp: 20, proximity: 5 },
-  sniper: { proximity: -2, theirHp: 18 },
+  brawler: { theirHp: 28, proximity: 7 },
+  sniper: { proximity: 5 },
   cautious: { myHp: 55, center: 5 },
-  edgehunter: { kill: 130, edge: 10 },
+  edgehunter: { edge: 10 },
 };
 
 /** How hard the AI looks: rival samples, how many of them are greedy guesses, the shortlist scored against every
@@ -106,7 +109,9 @@ export interface Profile {
 export const PROFILE: Record<Difficulty, Profile> = {
   rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0 },
   veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 3, temp: 0.25, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
+  // the lab found half the samples cost nothing, and that a near-greedy pick (top 2, low temperature) plays as well
+  // as always taking the best plan while staying a little harder to read
+  ace: { samples: 12, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */

@@ -1,0 +1,21 @@
+pro vs sniperFix (2 pilots): 300 games in 65s
+  pro 48.7% [43-54]  wins 136-144, 20 draws: no clear difference
+  by build (pro's share): gunline 55 skylark 53 clockwork 50 standard 50 bonfire 50 engine 50 redliner 50 snare 50 gatehouse 50 puppeteer 50 fortress 50 wrecker 50 ram 50 hitrun 38 longwatch 35
+  by personality: cautious 50% of 100  brawler 50% of 80  edgehunter 50% of 40  sniper 45% of 80
+  rounds 6.59; place 1.52 vs 1.48; culled 0.16 vs 0.16; shoved off 0.13 vs 0.11; dealt 2.42 vs 2.37; instants 0.35 vs 0.35
+pro vs sniperHunt (2 pilots): 300 games in 56s
+  pro 50.5% [45-56]  wins 142-139, 19 draws: no clear difference
+  by build (pro's share): hitrun 60 skylark 58 gunline 55 standard 50 clockwork 50 bonfire 50 redliner 50 engine 50 snare 50 puppeteer 50 gatehouse 50 fortress 50 wrecker 50 ram 50 longwatch 35
+  by personality: cautious 50% of 100  brawler 50% of 80  edgehunter 50% of 40  sniper 52% of 80
+  rounds 6.57; place 1.49 vs 1.51; culled 0.17 vs 0.16; shoved off 0.11 vs 0.12; dealt 2.39 vs 2.34; instants 0.35 vs 0.35
+pro vs huntNotEdge (2 pilots): 300 games in 57s
+  pro 46.5% [41-52]  wins 129-150, 21 draws: no clear difference
+  by build (pro's share): standard 63 skylark 60 hitrun 58 clockwork 53 bonfire 53 snare 50 fortress 48 gatehouse 45 wrecker 45 puppeteer 43 engine 40 ram 40 redliner 35 longwatch 35 gunline 33
+  by personality: cautious 50% of 100  brawler 43% of 80  edgehunter 46% of 40  sniper 46% of 80
+  rounds 6.30; place 1.54 vs 1.46; culled 0.18 vs 0.11; shoved off 0.11 vs 0.14; dealt 2.37 vs 2.40; instants 0.27 vs 0.30
+pro vs pro2 (2 pilots): 300 games in 60s
+  pro 47.5% [42-53]  wins 132-147, 21 draws: no clear difference
+  by build (pro's share): standard 63 skylark 60 hitrun 58 snare 55 clockwork 53 bonfire 53 puppeteer 53 fortress 48 gatehouse 45 wrecker 45 engine 40 ram 40 redliner 35 longwatch 35 gunline 33
+  by personality: cautious 50% of 100  brawler 43% of 80  edgehunter 54% of 40  sniper 46% of 80
+  rounds 6.32; place 1.53 vs 1.47; culled 0.17 vs 0.11; shoved off 0.11 vs 0.14; dealt 2.36 vs 2.40; instants 0.27 vs 0.30
+ALLDONE

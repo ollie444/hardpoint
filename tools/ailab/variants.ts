@@ -21,8 +21,21 @@ const OLD_TERMS: Partial<Weights> = { doom: 0, escape: 0, strand: 0, keepMove: 0
 /** Round 3's lead: more weight on rival damage and kills, and on closing distance. */
 const HUNT: Partial<Weights> = { theirHp: 26, kill: 130, proximity: 6 };
 
+/** The ace as shipped before the lab (weights and search), to measure the lab's changes against. */
+const ACE1: Pick<Variant, "weights" | "persona" | "profile"> = {
+  weights: { theirHp: 16, kill: 90, proximity: 2 },
+  persona: {
+    brawler: { theirHp: 20, proximity: 5 },
+    sniper: { proximity: -2, theirHp: 18 },
+    cautious: { myHp: 55, center: 5 },
+    edgehunter: { kill: 130, edge: 10 },
+  },
+  profile: { samples: 22, pickTop: 3, temp: 0.25 },
+};
+
 export const VARIANTS: Record<string, Variant> = {
   pro: { note: "The shipped ace AI.", difficulty: "ace" },
+  ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
   old: { note: "Ace without the AI pass's new terms (cull escape, kept move and strike cards, aimed charges).", difficulty: "ace", weights: OLD_TERMS },
   veteran: { note: "The shipped veteran AI, for scale.", difficulty: "veteran" },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
