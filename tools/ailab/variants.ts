@@ -1,7 +1,7 @@
 // AI variants for the lab: each is an AI setting (difficulty, weight and search overrides) that plays on top of
 // the build's own personality. Add a variant here, then pit it against "pro" with `npm run ailab -- match pro <id>`.
 
-import type { Difficulty, Personality, Profile, Weights } from "../../src/ai/ai";
+import type { Difficulty, InstantPolicy, Personality, Profile, Weights } from "../../src/ai/ai";
 
 export interface Variant {
   /** One line on what it tries. */
@@ -13,6 +13,8 @@ export interface Variant {
   plain?: boolean;
   /** Never plays Instants (Recalibrate, Overclock, Quick Draw...). */
   noInstants?: boolean;
+  /** When to play Instants (lab). */
+  instants?: InstantPolicy;
   /** Weights for one personality only, on top of `weights`. */
   persona?: Partial<Record<Personality, Partial<Weights>>>;
 }
@@ -136,6 +138,9 @@ export const VARIANTS: Record<string, Variant> = {
   inferSharp: { note: "infer12 weighing hands more sharply (temperature 12, was 30).", difficulty: "ace", profile: { infer: 12, inferT: 12 } },
   // round 33: are the AI's Instants worth playing?
   noInstants: { note: "Pro that never plays Instants.", difficulty: "ace", noInstants: true },
+  // round 35: Quick Draw timing (test with ONLY=engine,clockwork)
+  drawAlways: { note: "Pro playing Quick Draw as soon as it's held.", difficulty: "ace", instants: { stash: "always" } },
+  drawStranded: { note: "Pro playing Quick Draw when the hand is low or has no move card.", difficulty: "ace", instants: { stash: "stranded" } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

@@ -659,13 +659,21 @@ function topValue(m: Mech, card: CardId, hand: CardId[]): number {
 }
 
 /** The next Instant worth playing right now, or null. */
-function nextInstant(s: MatchState, m: Mech): PlanningMove | null {
+/** Lab: when to play Quick Draw. "low" (shipped): once the hand is down to 3; "stranded": also with no move card
+ *  in hand; "always": as soon as it's held. */
+export interface InstantPolicy {
+  stash?: "low" | "stranded" | "always";
+}
+
+function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
   const hand = m.cards!.hand.filter((c): c is CardId => c !== HIDDEN);
   const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
   // Recalibrate first: it sets up the draws that follow
   if (can("recalibrate")) return { kind: "instant", card: "recalibrate" };
   // Quick Draw: when the hand is running low and a PASS is coming
-  if (can("stash") && hand.length - 1 <= 2) return { kind: "instant", card: "stash" };
+  const when = policy.stash ?? "low";
+  const noMove = !hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
+  if (can("stash") && (when === "always" || hand.length - 1 <= 2 || (when === "stranded" && noMove))) return { kind: "instant", card: "stash" };
   const big = hand.some((c) => costOf(m, c) >= 2 && CARDS[c]?.phase !== "instant");
   if (can("overclock") && m.hp >= 3 && (big || (cardLevel(m.kit, "overclock") >= 2 && m.hp >= 4 && hand.length <= 2)))
     return { kind: "instant", card: "overclock" };
@@ -678,12 +686,12 @@ function nextInstant(s: MatchState, m: Mech): PlanningMove | null {
  * on top), Quick Draw when the hand runs low, Overclock when a big card is in hand and Structure can spare it,
  * Reboot when the hand has nothing to hit with. `apply` plays a move and returns an error or null.
  */
-export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null): PlanningMove[] {
+export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null, policy?: InstantPolicy): PlanningMove[] {
   const m = s.mechs.find((x) => x.id === id);
   if (!m?.cards || s.mode !== "cards" || !m.alive) return [];
   const done: PlanningMove[] = [];
   for (let i = 0; i < 4; i++) {
-    const mv = nextInstant(s, m);
+    const mv = nextInstant(s, m, policy);
     if (!mv || apply(mv)) break;
     done.push(mv);
     if (mv.kind === "instant" && mv.card === "recalibrate" && m.priv.top.length > 1) {
