@@ -182,6 +182,22 @@ lab's weights went to every difficulty, and the veteran picks among its top 5 at
 scores spread as they are, is nearly always its best plan anyway. So the gap between them was never the search (the
 samples matter a few points at most); it was the weights, and those are now shared. See round 7b for the fix.
 
+## Round 7b: softening the veteran (seeds 7-9)
+
+| Matchup | Games | Share of the first |
+| --- | --- | --- |
+| veteran vs rookie | 90 | 65.0% (clear) |
+| pro vs vetSoft (6 samples, top 6 at temperature 1) | 82 | 62.8% (clear) |
+| pro vs vetLoose (top 6 at temperature 1) | 300 | 51.7% |
+| pro vs vetBlunt (rivals half random, short list) | 300 | 56.5% (clear) |
+| pro vs veteran, 4-pilot brawls | 160 | 51.6% |
+| vetSoft vs rookie | 160 | 60.3% (clear) |
+
+- A looser pick alone does nothing: the veteran's top plans score close enough that picking among them freely
+  costs little. What weakens it is a thinner model of its rivals (fewer samples, or more random guesses).
+- `vetSoft` sits where the veteran used to: about 37% against the ace (the old veteran: 36% against ace1) and
+  still a clear step above the rookie (60%).
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

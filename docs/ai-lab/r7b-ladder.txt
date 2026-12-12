@@ -1,0 +1,24 @@
+veteran vs rookie (2 pilots): 90 games in 9s
+  veteran 65.0% [55-74]  wins 57-30, 3 draws: veteran better
+  by build (veteran's share): clockwork 83 redliner 83 snare 83 ram 83 skylark 83 hitrun 83 bonfire 75 gatehouse 67 fortress 67 engine 58 gunline 50 wrecker 50 standard 42 puppeteer 33 longwatch 33
+  by personality: cautious 63% of 30  brawler 73% of 24  edgehunter 58% of 12  sniper 63% of 24
+  rounds 5.54; place 1.34 vs 1.66; culled 0.14 vs 0.22; shoved off 0.08 vs 0.13; dealt 2.60 vs 2.07; instants 0.22 vs 0.24
+pro vs vetSoft (2 pilots): 82 games in 16s
+  pro 62.8% [52-72]  wins 50-29, 3 draws: pro better
+  by build (pro's share): gatehouse 100 standard 92 clockwork 83 engine 83 fortress 83 puppeteer 67 gunline 67 bonfire 58 snare 58 redliner 50 skylark 50 wrecker 50 hitrun 50 longwatch 17 ram 0
+  by personality: cautious 88% of 30  brawler 43% of 20  edgehunter 63% of 12  sniper 45% of 20
+  rounds 5.96; place 1.35 vs 1.65; culled 0.06 vs 0.17; shoved off 0.09 vs 0.15; dealt 2.55 vs 2.28; instants 0.37 vs 0.35
+pro vs vetLoose (2 pilots): 300 games in 47s
+  pro 51.7% [46-57]  wins 147-137, 16 draws: no clear difference
+  by build (pro's share): hitrun 70 standard 63 puppeteer 63 gatehouse 60 snare 55 wrecker 55 clockwork 53 redliner 53 engine 48 skylark 48 bonfire 45 fortress 45 longwatch 43 ram 43 gunline 35
+  by personality: cautious 54% of 100  brawler 49% of 80  edgehunter 59% of 40  sniper 49% of 80
+  rounds 6.01; place 1.49 vs 1.51; culled 0.17 vs 0.20; shoved off 0.09 vs 0.10; dealt 2.29 vs 2.26; instants 0.27 vs 0.28
+pro vs vetBlunt (2 pilots): 300 games in 48s
+  pro 56.5% [51-62]  wins 162-123, 15 draws: pro better
+  by build (pro's share): skylark 75 gatehouse 70 snare 65 ram 65 redliner 58 longwatch 58 clockwork 55 standard 55 engine 55 bonfire 53 wrecker 53 puppeteer 50 hitrun 50 fortress 48 gunline 40
+  by personality: cautious 57% of 100  brawler 57% of 80  edgehunter 58% of 40  sniper 56% of 80
+  rounds 6.02; place 1.43 vs 1.57; culled 0.15 vs 0.17; shoved off 0.12 vs 0.10; dealt 2.43 vs 2.11; instants 0.29 vs 0.24
+pro vs veteran (4 pilots): 160 games in 125s
+  pro 51.6% [44-59]  wins 78-73, 9 draws: no clear difference
+  rounds 6.95; place 2.47 vs 2.53; culled 0.22 vs 0.22; shoved off 0.12 vs 0.13; dealt 3.03 vs 2.92; instants 0.30 vs 0.30
+ALLDONE

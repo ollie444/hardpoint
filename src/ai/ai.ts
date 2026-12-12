@@ -107,15 +107,18 @@ export interface Profile {
   /** Share of samples where a rival plays its best answer to what this AI would greedily do (thinking one level
    *  deeper than "what would they do if I stood still"). */
   level2: number;
+  /** 1: each rival sample also guesses a different order for the pilot's own draw pile, so a plan is scored over
+   *  many possible draws instead of one (0: one guessed order for every sample). */
+  mixDraws: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0 },
-  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
+  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 5, temp: 0.5, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
   // the lab found a near-greedy pick (top 2, low temperature) plays as well as always taking the best plan while
   // staying a little harder to read; halving the samples looked free in three tests but cost about 4 points in a
   // fourth, so the ace keeps 22
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0 },
+  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0 },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
@@ -418,6 +421,8 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
     const mine0 = greedyPlans(s, id, 1, opt.seed ^ 0x77)[0];
     if (mine0) for (const r of rivals) answers.set(r.id, greedyPlans(s, r.id, prof.greedyTop, opt.seed, { [id]: mine0 }));
   }
+  // the pilot's own draw pile, guessed afresh per sample (or one guess for all)
+  const worlds = Array.from({ length: prof.samples }, (_, k) => (prof.mixDraws && k > 0 ? beliefState(real, id, opt.seed + 7919 * k) : s));
   const samples: Record<string, Plan>[] = [];
   for (let k = 0; k < prof.samples; k++) {
     const joint: Record<string, Plan> = {};
@@ -445,8 +450,8 @@ export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const shortlist = first.slice(0, prof.shortlist);
   const scored = shortlist.map(({ p }) => {
     let total = 0, worst = Infinity;
-    for (const joint of samples) {
-      const v = evaluate(resolveRound(s, { ...joint, [id]: p }).after, id, w);
+    for (let k = 0; k < samples.length; k++) {
+      const v = evaluate(resolveRound(worlds[k], { ...samples[k], [id]: p }).after, id, w);
       total += v;
       worst = Math.min(worst, v);
     }

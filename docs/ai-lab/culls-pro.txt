@@ -1,0 +1,42 @@
+pro: 35 pilots culled in 160 duels
+  move cards in hand: 0 29, 1 4, 2 2
+  stood on a flagged plate: yes 26, no 9
+  plan moved it: no 30, yes 5
+  pushed that round: no 27, yes 8
+  rings from the edge at the start: 0 28, 1 6, 2 1
+  builds: redliner 5, gunline 5, snare 4, puppeteer 4, skylark 3, fortress 3, longwatch 3, ram 2, engine 2, standard 1, wrecker 1, gatehouse 1, hitrun 1
+  r6 snare      ring 2/2 flagged 6 ON hp 4 hand [harpoon jab harpoon guard] moves 0 -> idle+harpoon end ring 2
+  r5 skylark    ring 2/2 flagged 6 hp 3 hand [flutter flutter step] moves 1 -> step+idle end ring 2 (pushed)
+  r4 redliner   ring 3/3 flagged 18 ON hp 6 hand [potshot guard jab potshot] moves 0 -> idle+idle end ring 3
+  r5 fortress   ring 2/2 flagged 6 ON hp 5 hand [fortify fortify anchor anchor] moves 0 -> idle+fortify end ring 2
+  r4 skylark    ring 2/3 flagged 18 hp 3 hand [potshot step flutter guard] moves 1 -> potshot+step end ring 3 (pushed)
+  r5 standard   ring 2/2 flagged 6 ON hp 4 hand [guard potshot jab] moves 0 -> guard+jab end ring 2
+  r5 redliner   ring 2/2 flagged 6 ON hp 6 hand [potshot potshot bite jab] moves 0 -> idle+potshot end ring 2
+  r4 ram        ring 2/3 flagged 18 hp 3 hand [guard haymaker haymaker] moves 0 -> idle+haymaker end ring 3 (pushed)
+  r5 redliner   ring 2/2 flagged 6 hp 6 hand [jab scrapburst step] moves 1 -> step+jab end ring 2 (pushed)
+  r4 puppeteer  ring 1/3 flagged 12 hp 5 hand [guard potshot mine] moves 0 -> guard+idle end ring 3 (pushed)
+  r6 longwatch  ring 1/2 flagged 6 hp 2 hand [jab mortar mortar railshot] moves 0 -> mortar+mortar end ring 2 (pushed)
+  r5 gunline    ring 2/2 flagged 6 ON hp 2 hand [mortar jab salvo] moves 0 -> idle+mortar end ring 2
+  r6 wrecker    ring 1/2 flagged 6 hp 3 hand [ram step haymaker] moves 2 -> ram+haymaker end ring 2
+  r4 ram        ring 3/3 flagged 18 ON hp 2 hand [guard haymaker potshot jab] moves 0 -> potshot+haymaker end ring 3
+  r5 redliner   ring 2/2 flagged 6 ON hp 6 hand [guard jab jab] moves 0 -> idle+idle end ring 2
+  r4 snare      ring 3/3 flagged 12 ON hp 4 hand [potshot harpoon guard] moves 0 -> idle+idle end ring 3
+  r5 longwatch  ring 1/2 flagged 6 hp 2 hand [potshot railshot mortar jab] moves 0 -> mortar+railshot end ring 2 (pushed)
+  r4 gunline    ring 3/3 flagged 18 ON hp 2 hand [railshot jab mortar] moves 0 -> idle+idle end ring 3
+  r3 skylark    ring 4/4 flagged 24 ON hp 3 hand [flutter guard] moves 0 -> idle+flutter end ring 4
+  r4 puppeteer  ring 3/3 flagged 18 ON hp 5 hand [potshot potshot guard jab] moves 0 -> idle+guard end ring 3
+  r6 gatehouse  ring 2/2 flagged 6 ON hp 4 hand [guard fortify jab] moves 0 -> idle+guard end ring 2
+  r5 gunline    ring 2/2 flagged 6 ON hp 2 hand [jab guard] moves 0 -> idle+guard end ring 2
+  r5 hitrun     ring 2/2 flagged 3 ON hp 4 hand [potshot sprint sprint] moves 2 -> idle+idle end ring 2
+  r5 snare      ring 2/2 flagged 3 ON hp 4 hand [jab guard mine harpoon] moves 0 -> idle+jab end ring 2
+  r5 puppeteer  ring 2/2 flagged 6 ON hp 5 hand [jab jam harpoon jab] moves 0 -> idle+idle end ring 2
+  r4 fortress   ring 3/3 flagged 18 ON hp 5 hand [potshot potshot anchor swipe] moves 0 -> idle+anchor end ring 3
+  r5 longwatch  ring 2/2 flagged 6 ON hp 3 hand [jab guard potshot] moves 0 -> idle+potshot end ring 2
+  r6 engine     ring 2/2 flagged 3 ON hp 4 hand [reboot stash jab jab potshot] moves 0 -> idle+idle end ring 2
+  r5 redliner   ring 2/2 flagged 6 ON hp 4 hand [scrapburst bite] moves 0 -> idle+bite end ring 2
+  r5 snare      ring 2/2 flagged 6 ON hp 4 hand [potshot potshot guard] moves 0 -> idle+idle end ring 2
+  r6 puppeteer  ring 2/2 flagged 6 ON hp 5 hand [jam guard potshot] moves 0 -> idle+idle end ring 2
+  r5 fortress   ring 2/2 flagged 3 ON hp 5 hand [jab anchor jab guard] moves 0 -> idle+jab end ring 2
+  r4 gunline    ring 3/3 flagged 18 ON hp 1 hand [jab salvo jab] moves 0 -> idle+idle end ring 3
+  r5 engine     ring 1/2 flagged 6 hp 4 hand [reboot potshot stash step] moves 1 -> step+idle end ring 2 (pushed)
+  r6 gunline    ring 2/2 flagged 6 ON hp 3 hand [jab mortar] moves 0 -> jab+mortar end ring 2

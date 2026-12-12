@@ -86,6 +86,11 @@ export const VARIANTS: Record<string, Variant> = {
   reach8: { note: "Pro valuing each rival in reach of a strike card in hand (8).", difficulty: "ace", weights: { reach: 8 } },
   reach20: { note: "Pro valuing each rival in reach of a strike card in hand (20).", difficulty: "ace", weights: { reach: 20 } },
   reachNoProx: { note: "Pro trading closing distance for reach: proximity 2, reach 20.", difficulty: "ace", weights: { reach: 20, proximity: 2 } },
+  // round 9: the cull diagnostic found most cull deaths come with no move card in hand; the AI judged each turn
+  // against one guessed order of its own draw pile, so it could count on drawing a move card it then didn't get
+  drawMix: { note: "Pro guessing its own draw order afresh for every rival sample.", difficulty: "ace", profile: { mixDraws: 1 } },
+  drawMixStrand: { note: "drawMix, and twice the weight on being stranded (strand 40).", difficulty: "ace", profile: { mixDraws: 1 }, weights: { strand: 40 } },
+  strand60: { note: "Pro with strand 60 (one draw guess).", difficulty: "ace", weights: { strand: 60 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
