@@ -536,6 +536,21 @@ against 2.2) and goes out to the cull a little less. Cards in hand now are worth
 **Shipped**: the ace (and every difficulty) plays Quick Draw as soon as it's held (`stash: "always"`, the simpler
 of the two). The old timing stays as the lab variant `drawLow`.
 
+## Rounds 37-38: when to play Reboot (seeds 45 and 47, engine only, 300 games each, no early stop)
+
+The ace plays Reboot (1 AP: discard the hand, draw as many) when its hand has no strike card. Two other timings:
+`rebootNever`, and `rebootStuck` (only with neither a strike nor a move card in hand).
+
+| Matchup | Round | pro's share |
+| --- | --- | --- |
+| pro vs rebootNever | 37 | 46.2% (134-157) |
+| pro vs rebootStuck | 37 (same seed) | 46.8% (136-155) |
+| pro vs rebootNever | 38 (fresh seed) | 49.0% (137-143) |
+
+No clear difference: about 0.3 Reboots a game, and pooled the ace wins 47.5% of 571 decided duels against never
+rebooting. It leans slightly towards never rebooting (it spends one of the round's two slots), but not clearly.
+Left as shipped.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
