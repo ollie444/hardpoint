@@ -17,6 +17,8 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
   and finishing rivals, closing in) added a couple of points (52.6% of 1,386 duels against the pre-lab ace).
 - **Search settings barely matter** above the veteran's level: more samples, deeper rival models, risk-averse
   scoring and always taking the best plan were all within a few points. A slightly random pick is free.
+- **The AI's Instant play pays**: on builds that carry Instants, the ace that plays them beats one that doesn't
+  58.7-41.3 and goes out to the cull half as often (round 34).
 - **The difficulty ladder needed fixing**: the shared weights made the veteran as strong as the ace. A thinner
   rival model brings it back to about 60-40 at each step (rookie, veteran, ace).
 - **One duel in five still ends in the cull**, usually a pilot on the outer ring with no move card. Decks with
@@ -508,8 +510,12 @@ lab (`infer`, `inferT`); the game doesn't pass `prev`.
 
 Only two lab builds carry Instants, so the overall number is diluted (every other build plays identically on
 both sides: exactly 50%). In those two, the Instant-playing ace won: engine (Recalibrate, Reboot, Quick Draw)
-63%, clockwork (Quick Draw) 55%, about 20 games each. Not significant on its own, but the AI's Instant play helps
-rather than hurts. A deck-heavy Instant build would test it properly.
+63%, clockwork (Quick Draw) 55%, about 20 games each.
+
+**Round 34** re-ran it on those two builds only (`ONLY=engine,clockwork`, seed 41, 300 games, no early stop):
+**pro 58.7% (168-116, clear)**, both builds alike (engine 58%, clockwork 59%). The Instant-playing ace went out to
+the cull half as often (0.06 against 0.13 a game) and was shoved off half as often: Quick Draw and Recalibrate
+dig out move cards when the rim closes in. The AI pass's Instant play (Recalibrate, Overclock, Quick Draw) works.
 
 ## What shipped
 

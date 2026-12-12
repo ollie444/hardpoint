@@ -1,0 +1,6 @@
+pro vs noInstants (2 pilots): 300 games in 51s
+  pro 58.7% [53-64]  wins 168-116, 16 draws: pro better
+  by build (pro's share): clockwork 59 engine 58
+  by personality: cautious 59% of 300
+  rounds 5.87; place 1.42 vs 1.58; culled 0.06 vs 0.13; shoved off 0.06 vs 0.12; dealt 2.34 vs 2.17; instants 2.09 vs 0.00
+ALLDONE
