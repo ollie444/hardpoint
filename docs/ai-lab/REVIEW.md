@@ -6,7 +6,8 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 ## In short
 
 - **The ace is clearly stronger in duels**: about 56% of decided duels against the ace from before the lab
-  (563 decided, rounds 26-27), and 61% against roughly the ace from before the AI pass. Brawls (4-6 pilots)
+  (563 decided, rounds 26-27), and 61% against roughly the ace from before the AI pass, going out to the cull
+  about half as often as that one (0.14 against 0.26 a duel: the "waiting on the edge to die" complaint). Brawls (4-6 pilots)
   came out level against every change, this one included.
 - The big gain came late (rounds 15-17): a lab-only ace that could see rival hands won 65-35, which showed the
   weak spot was guessing what an unseen rival holds. The ace used to let such a rival play any card left in its
@@ -463,7 +464,7 @@ lean). brawlMid is level and has the shortest worst turn. **Shipped brawlMid's s
 | ace0 (roughly before the AI pass: ace1 without the cull terms), duels | 300 | 60.7% (173-109, clear) |
 
 - **Against the ace from before the lab: about 56% of 563 decided duels** (both runs; 95% interval about
-  52-60%). Against roughly the ace from before the AI pass: 61%.
+  52-60%). Against roughly the ace from before the AI pass: 61%, culled 0.14 against 0.26 a duel.
 - The gains don't simply add up. Dealt hands beat the same ace without them 58%, and the weights beat ace1 a
   couple of points, but the final ace beats ace1 about 56%. AI matchups aren't transitive, and each number carries
   about 4 points of noise either way.
