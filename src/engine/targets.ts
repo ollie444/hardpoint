@@ -266,10 +266,10 @@ function dedupe(hs: Hex[]): Hex[] {
 // ------------------------------------------------------------------------------------------------ paths
 
 /** True for cards that move you under your own power. */
-export function movesYou(p: Pilot, a: Action): boolean {
+export function movesYou(_p: Pilot, a: Action): boolean {
   const card = playedCard(a);
-  if (card === "flutter") return playedLevel(p, a) >= 2;
-  return CARDS[card]?.phase === "move";
+  // Flutter Dodge is a guard card that also steps
+  return card === "flutter" || CARDS[card]?.phase === "move";
 }
 
 /** Zipline: where the reel ends from `from`, and the mech it reached (if any). */
@@ -357,7 +357,7 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
     case "cleave":
       return [0, -1, 1, -2, 2].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 2 : 1, shove: { dir: dirIndex(dir + o), n: 1 } }));
     case "grab":
-      return [{ at: adj(dir), dmg: 1 }];
+      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
     case "quake":
       return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 1, shove: { dir: d, n: mk2 ? 2 : 1 } }));
     case "scrapburst":
@@ -372,22 +372,24 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
       return [{ at: a.target, dmg: 4, shove: { dir: away, n: 2 } }, ...[0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: 1 }))];
     }
     case "bite":
-      return [{ at: adj(dir), dmg: mk2 ? 2 : 1 }];
+      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
     case "allin": {
       const x = isInt(a.x) ? a.x : 1;
       return [{ at: adj(dir), dmg: 2 * x, shove: { dir, n: x } }];
     }
-    case "jam":
-    case "disrupt":
     case "spot":
-      return a.target ? [{ at: a.target, dmg: 0 }] : [];
+      return a.target ? [{ at: a.target, dmg: 1 }] : [];
+    case "jam":
+      return a.target ? [{ at: a.target, dmg: mk2 ? 2 : 1 }] : [];
+    case "disrupt":
+      return a.target ? [{ at: a.target, dmg: mk2 ? 3 : 2 }] : [];
     case "barrier":
     case "mine":
       return (a.targets ?? (a.target ? [a.target] : [])).map((at) => ({ at, dmg: 0 }));
     case "harpoon":
       return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 2 : 1, shove: { dir: opposite(dir), n: 2 } }));
     case "repulse":
-      return around().map((at, d) => ({ at, dmg: 0, shove: { dir: d, n: mk2 ? 2 : 1 } }));
+      return around().map((at, d) => ({ at, dmg: 0, shove: { dir: d, n: mk2 ? 3 : 2 } }));
     case "singularity": {
       if (!a.target) return [];
       const c = a.target;

@@ -100,7 +100,7 @@ export const FRAMES: Record<string, Frame> = {
   juggernaut: F("juggernaut", { name: "Juggernaut", maker: "brannock", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "juggernaut", traitText: "Your collisions deal +2 to the other mech. Built-in Retaliation Plate: melee strikes on you cost the striker 1.", passives: { retaliation: 1 }, size: "heavy" }),
   longsight: F("longsight", { name: "Longsight", maker: "lumen", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "back", "armR", "generic"], trait: "rangefinder", traitText: "Ranged cards get +1 maximum range. Built-in Stabiliser Legs Mk II: hold still for +1 more, and your first ranged hit each round deals +1.", passives: { stabiliser: 2 }, size: "medium" }),
   citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "citadel", traitText: "The first bump each round deals you no damage, and Guard also stops shoves.", size: "heavy" }),
-  spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore the first Jam on you each round.", passives: { faulttol: 1 }, size: "medium" }),
+  spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore each round's first shove, pull, throw or status. +1 hand.", passives: { faulttol: 1 }, size: "medium" }),
   kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1. Built-in Redline Governor: in Redline, your strikes' first hit deals +1.", passives: { redline: 1 }, size: "medium" }),
   sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "sibyl", traitName: "FORESIGHT+", traitText: "Hand limit 6. Built-in Predictive Suite: each round, see 1 random card in each rival's hand.", passives: { predictive: 1 }, size: "light" }),
 };
@@ -184,7 +184,7 @@ export const MODULES: Record<string, ModuleDef> = {
   siegecannon: M({ id: "siegecannon", name: "Siege Cannon", maker: "lumen", slot: "back", tier: 3, cards: ["siege"] }),
   // Bastion
   ablative: M({ id: "ablative", name: "Ablative Plates", maker: "bastion", slot: "chassis", tier: 1, cards: ["fortify"] }),
-  anchorspikes: M({ id: "anchorspikes", name: "Anchor Spikes", maker: "bastion", slot: "legs", tier: 2, cards: ["anchor"] }),
+  anchorspikes: M({ id: "anchorspikes", name: "Anchor Spikes", maker: "bastion", slot: "legs", tier: 1, cards: ["anchor"] }),
   towershield: M({ id: "towershield", name: "Tower Shield", maker: "bastion", slot: "arm", tier: 2, cards: ["shieldwall"] }),
   emitter: M({ id: "emitter", name: "Barrier Emitter", maker: "bastion", slot: "back", tier: 2, cards: ["barrier"] }),
   repairrig: M({ id: "repairrig", name: "Repair Rig", maker: "bastion", slot: "chassis", tier: 3, cards: ["fieldrepair"] }),
@@ -193,7 +193,7 @@ export const MODULES: Record<string, ModuleDef> = {
   // Kestrel
   minelayer: M({ id: "minelayer", name: "Mine Layer", maker: "kestrel", slot: "back", tier: 1, cards: ["mine"] }),
   harpoon: M({ id: "harpoon", name: "Tether Harpoon", maker: "kestrel", slot: "arm", tier: 2, cards: ["harpoon"] }),
-  emp: M({ id: "emp", name: "EMP Emitter", maker: "kestrel", slot: "head", tier: 2, cards: ["jam"] }),
+  emp: M({ id: "emp", name: "EMP Emitter", maker: "kestrel", slot: "head", tier: 1, cards: ["jam"] }),
   repulsor: M({ id: "repulsor", name: "Repulsor Field", maker: "kestrel", slot: "chassis", tier: 2, cards: ["repulse"] }),
   interdictor: M({ id: "interdictor", name: "Interdictor", maker: "kestrel", slot: "generic", tier: 3, cards: ["disrupt"] }),
   gravitywell: M({ id: "gravitywell", name: "Gravity Well", maker: "kestrel", slot: "back", tier: 3, cards: ["singularity"] }),
@@ -210,8 +210,8 @@ export const MODULES: Record<string, ModuleDef> = {
   cache: M({ id: "cache", name: "Cache Module", maker: "meridian", slot: "generic", tier: 1, cards: ["stash"] }),
   predictive: M({ id: "predictive", name: "Predictive Suite", maker: "meridian", slot: "head", tier: 2, cards: [], passive: "predictive", text: ["Each round, see 1 random card in each rival's hand.", "Each round, see 2 random cards in each rival's hand."] }),
   uplink: M({ id: "uplink", name: "Tactical Uplink", maker: "meridian", slot: "back", tier: 2, cards: ["recalibrate"] }),
-  faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first Jam on you each round.", "As Mk I, and a charging card you lose comes back to your hand next round."] }),
-  echo: M({ id: "echo", name: "Echo Processor", maker: "meridian", slot: "chassis", tier: 3, cards: ["echo"] }),
+  faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1.", "As Mk I, and draw 1 extra card each round."] }),
+  echo: M({ id: "echo", name: "Echo Processor", maker: "meridian", slot: "chassis", tier: 2, cards: ["echo"] }),
 };
 
 /** Energy a part takes: its tier, at any Mk (Mk II costs credits and standing, not energy). */
@@ -284,38 +284,45 @@ export function buildLoadout(frame: string, mk: number, modules: (string | [stri
   return { frame, mk, slots, deck };
 }
 
+/** A deck from how many copies it holds of each card. */
+const deckOf = (counts: Record<CardId, number>): CardId[] => Object.entries(counts).flatMap(([card, n]) => Array<CardId>(n).fill(card));
+
+/**
+ * The multiplayer prebuilts. Their decks are tuned by hand: the cards average Tier 1 or better (stock cards count 0,
+ * a Mk II part's cards one more than its tier), stock cards are at most half the deck, and every deck can move.
+ */
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["missilepod", "jumpjets"]),
+    loadout: buildLoadout("journeyman", 1, ["missilepod", ["jumpjets", 2]], deckOf({ dash: 3, missile: 3, step: 2, guard: 1 })),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"]),
+    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"], deckOf({ blink: 2, flutter: 3, step: 1, jab: 3 })),
   },
   {
     id: "ram", name: "BATTERING RAM", blurb: "Closes fast and shoves you out.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs"]),
+    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs"], deckOf({ ram: 2, haymaker: 2, sidestep: 3, guard: 2 })),
   },
   {
     id: "longwatch", name: "LONG WATCH", blurb: "Lines up the long shot, then shells the plate.", personality: "sniper",
-    loadout: buildLoadout("spotter", 1, ["visor", "artillery", "rail"]),
+    loadout: buildLoadout("spotter", 1, ["drone", "artillery", "rail"], deckOf({ spot: 2, mortar: 3, railshot: 3, step: 2 })),
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", 1, ["ablative", "anchorspikes"]),
+    loadout: buildLoadout("rampart", 1, ["ablative", ["armblade", 2]], deckOf({ fortify: 2, swipe: 3, step: 2, guard: 1 })),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "visor"]),
+    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "drone"], deckOf({ harpoon: 3, mine: 2, spot: 2, step: 3 })),
   },
   {
     id: "bonfire", name: "BONFIRE", blurb: "Burns its own Structure for huge hits.", personality: "brawler",
-    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon"]),
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon"], deckOf({ scrapburst: 1, furnace: 3, step: 3, guard: 1 })),
   },
   {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
-    loadout: buildLoadout("oracle", 1, ["epu", "cache", "predictive"]),
+    loadout: buildLoadout("oracle", 1, [["missilepod", 2], "cache", "epu"], deckOf({ missile: 3, stash: 2, step: 3 })),
   },
 ];
 

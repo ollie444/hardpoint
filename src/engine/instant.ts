@@ -60,7 +60,9 @@ export function applyPlanning(s: MatchState, id: string, mv: PlanningMove): stri
       m.priv.instants.push(card);
       m.priv.discount = 1;
       m.priv.selfDamage += 1;
-      if (lv >= 2) draw(1);
+      m.priv.strikeUp = lv >= 2 ? 2 : 1;
+      m.priv.siphon = true;
+      draw(1);
       break;
     case "stash":
       // Quick Draw (the card id is still "stash", so old decks and saves keep working)
