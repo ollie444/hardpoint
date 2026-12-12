@@ -1,0 +1,6 @@
+pro vs dealDeep (2 pilots): 300 games in 66s
+  pro 51.7% [46-57]  wins 143-133, 24 draws: no clear difference
+  by build (pro's share): ram 70 bonfire 68 fortress 65 redliner 55 snare 55 gunline 55 hitrun 53 standard 48 puppeteer 48 longwatch 48 wrecker 48 skylark 48 engine 45 gatehouse 45 clockwork 28
+  by personality: cautious 46% of 100  brawler 60% of 80  edgehunter 51% of 40  sniper 51% of 80
+  rounds 5.90; place 1.47 vs 1.53; culled 0.12 vs 0.14; shoved off 0.11 vs 0.10; dealt 2.50 vs 2.41; instants 0.24 vs 0.23
+ALLDONE

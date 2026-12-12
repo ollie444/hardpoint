@@ -416,6 +416,14 @@ weigh the dealt hands by how well each explains what the rival actually did last
 that would have scored far better than the rival's actual plan is less likely). It needs a rival's-eye
 evaluation of last round per dealt hand: maybe twice the thinking time. Search and scoring changes are spent.
 
+## Round 23: dealDeep re-checked (seed 27, 300 games, no early stop)
+
+| Matchup | Games | pro's share |
+| --- | --- | --- |
+| pro vs dealDeep | 300 | 51.7% |
+
+The round-21 lean was noise: pooled over both seed sets, 50.9% for dealDeep. Left at 0.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -453,6 +461,7 @@ From the lab, in `src/ai/ai.ts`:
    `PROFILE.veteran`).
 3. **Edgehunter builds** (Kestrel's personality) did a little worse with the new weights in four of six seed sets
    (34-46% in round 6, about 44% pooled). Not significant; worth watching in real play.
-4. **Compute.** The ace scores about 120 plans against 22 rival samples, which takes about 0.05-0.06 s a turn on
-   one core of the lab machine (from the lab's throughput). If the Discord client feels slow on phones, 12 samples
-   cost nothing measurable with dealt hands (round 20), though 4 points once before them (round 6).
+4. **Compute.** Measured on one core of the lab machine (duels, 12 games each): the ace takes 76 ms a turn on
+   average (95th percentile 172 ms, worst 201 ms), the veteran 29 ms, the rookie 9 ms. A 6-pilot match with five
+   ace bots on the solo client is about 0.4 s of thinking a round here, more on a phone. If that feels slow,
+   12 samples cost nothing measurable with dealt hands (round 20), though 4 points once before them (round 6).
