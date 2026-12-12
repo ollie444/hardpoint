@@ -122,6 +122,8 @@ export const VARIANTS: Record<string, Variant> = {
   // round 21: ideas that failed before dealt hands, retried now that rival guesses are realistic
   dealDeep: { note: "Pro where 30% of rival samples answer what it would greedily do (level 2).", difficulty: "ace", profile: { level2: 0.3 } },
   dealSafe: { note: "Pro scoring plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
+  // round 24: brawls cost 4-5 times a duel's thinking a turn and react to nothing: a lighter ace there?
+  brawlLite: { note: "Pro with 12 samples and no dealt hands against 3+ rivals (duels unchanged).", difficulty: "ace", profile: { brawlSamples: 12, brawlDeals: 0 } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },

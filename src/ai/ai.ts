@@ -120,6 +120,10 @@ export interface Profile {
   /** Deal each rival this many plausible hands (from the cards not in its discard pile) and guess its plans from
    *  each, instead of letting it play anything in its deck. 0: the old way. */
   deals?: number;
+  /** With 3 or more rivals: rival samples and dealt hands to use instead (brawls cost far more a turn, and the
+   *  lab found them insensitive to both). Unset: the same as duels. */
+  brawlSamples?: number;
+  brawlDeals?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
@@ -466,6 +470,10 @@ export interface AiOptions {
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
+  if (real.mechs.filter((m) => m.alive && m.id !== id).length >= 3) {
+    if (prof.brawlSamples !== undefined) prof.samples = prof.brawlSamples;
+    if (prof.brawlDeals !== undefined) prof.deals = prof.brawlDeals;
+  }
   const s = beliefState(real, id, opt.seed, !!prof.countCards, !!prof.cheat);
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
