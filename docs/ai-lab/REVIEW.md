@@ -438,6 +438,18 @@ turn (worst 0.7 s), 0.7 s a round.
 
 Free in 4-pilot brawls, maybe not in 6-pilot ones. Round 25 re-checks, with a middle setting.
 
+## Round 25: brawl search re-checked (seed 30, 6 pilots, 120 games each)
+
+| Variant | Against 3+ rivals | pro's share | Thinking time a turn (mean / worst) |
+| --- | --- | --- | --- |
+| pro | 22 samples, 4 dealt hands | | 355 / 1165 ms |
+| brawlLite | 12 samples, no dealt hands | 52.5% | 171 / 689 ms |
+| brawlMid | 16 samples, 2 dealt hands | 51.7% | 190 / 471 ms |
+
+brawlLite pooled over rounds 24-25: pro wins about 56% of decided 6-pilot games (240 games, not clear but a
+lean). brawlMid is level and has the shortest worst turn. **Shipped brawlMid's settings for 3+ rivals**
+(`brawlSamples: 16, brawlDeals: 2`); duels are unchanged. The ace before this is the variant `ace3`.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -452,6 +464,7 @@ From the lab, in `src/ai/ai.ts`:
   Restores the ladder: the ace beats it about 60-40 and it beats the rookie about 60-40.
 - Ace rival model (round 17): 4 dealt hands per rival (`deals: 4`) instead of a rival that may play any card
   left in its deck. About 58% of decided duels against the ace without it: the largest single gain in the lab.
+- Ace against 3+ rivals (round 25): 16 samples and 2 dealt hands, halving its thinking time in big brawls.
 - Ace search: 22 rival samples (unchanged), pick between its top 2 plans at temperature 0.15 (was top 3 at 0.25;
   plays like always taking the best plan, a little harder to read).
 - Lab variants for comparison: `ace1` is the ace before the lab (`pro` in rounds 1-5, and what the older
@@ -475,7 +488,9 @@ From the lab, in `src/ai/ai.ts`:
    `PROFILE.veteran`).
 3. **Edgehunter builds** (Kestrel's personality) did a little worse with the new weights in four of six seed sets
    (34-46% in round 6, about 44% pooled). Not significant; worth watching in real play.
-4. **Compute.** Measured on one core of the lab machine (duels, 12 games each): the ace takes 76 ms a turn on
-   average (95th percentile 172 ms, worst 201 ms), the veteran 29 ms, the rookie 9 ms. A 6-pilot match with five
-   ace bots on the solo client is about 0.4 s of thinking a round here, more on a phone. If that feels slow,
-   12 samples cost nothing measurable with dealt hands (round 20), though 4 points once before them (round 6).
+4. **Compute.** Measured on one core of the lab machine: in duels the ace takes 76 ms a turn on average (worst
+   201 ms), the veteran 29 ms, the rookie 9 ms. In a 6-pilot match the ace now takes 190 ms a turn (worst 471
+   ms; it was 355 / 1165 ms before round 25), and the room's bots plan back to back on the solo client's main
+   thread, so the screen can stall for about 0.8 s at the start of a planning phase here (worst about 2 s),
+   longer on a phone. A web worker for the AI would remove the stall entirely; worth doing before the Discord
+   launch if phones feel it.

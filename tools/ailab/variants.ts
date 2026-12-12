@@ -40,7 +40,8 @@ export const VARIANTS: Record<string, Variant> = {
   veteran: { note: "The shipped veteran AI, for scale (since round 10: vetSoft's settings).", difficulty: "veteran" },
   veteran1: { note: "The veteran before round 10 (10 samples, top 5 at temperature 0.5).", difficulty: "veteran", profile: { samples: 10, pickTop: 5, temp: 0.5 } },
   rookie: { note: "The shipped rookie AI, for scale.", difficulty: "rookie" },
-  ace2: { note: "The ace before round 17 (rival plans from anything left in its deck, no dealt hands).", difficulty: "ace", profile: { deals: 0 } },
+  ace2: { note: "The ace before round 17 (rival plans from anything left in its deck, no dealt hands).", difficulty: "ace", profile: { deals: 0, brawlSamples: 22, brawlDeals: 0 } },
+  ace3: { note: "The ace before round 26 (full search in brawls too).", difficulty: "ace", profile: { brawlSamples: 22, brawlDeals: 4 } },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
   // search
   wide: { note: "Ace scoring a longer shortlist against more rival samples.", difficulty: "ace", profile: { samples: 32, shortlist: 200 } },

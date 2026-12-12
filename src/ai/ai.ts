@@ -136,7 +136,12 @@ export const PROFILE: Record<Difficulty, Profile> = {
   // fourth, so the ace keeps 22
   // and it guesses rival plans from 4 hands dealt from what the table can see (each rival's deck less its discard
   // pile), not from a rival that may play any card left in its deck: 56-61% against the ace without it
-  ace: { samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 4 },
+  // against 3+ rivals a turn costs 4-5 times a duel's: 16 samples and 2 dealt hands there halve it (worst turn in a
+  // 6-pilot match 1.2 s -> 0.5 s on the lab machine) at no measurable cost in brawls
+  ace: {
+    samples: 22, greedyShare: 0.75, greedyTop: 5, pickTop: 2, temp: 0.15, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 4,
+    brawlSamples: 16, brawlDeals: 2,
+  },
 };
 
 /** Most plans scored in the cheap first pass. Bigger hands are sampled down to this. */
