@@ -72,6 +72,10 @@ export const VARIANTS: Record<string, Variant> = {
   sniperFix: { note: "Pro with sniper builds closing in (proximity +4, rival damage 22).", difficulty: "ace", persona: { sniper: { proximity: 4, theirHp: 22 } } },
   sniperHunt: { note: "Pro with sniper builds playing hunter's weights.", difficulty: "ace", persona: { sniper: HUNT } },
   huntNotEdge: { note: "Hunter's weights for every personality but edgehunter, always its best plan.", difficulty: "ace", weights: HUNT, persona: { edgehunter: { theirHp: 16, kill: 130, proximity: 2 } }, profile: { pickTop: 1 } },
+  // round 6: which part of the shipped change costs on seed 6?
+  pro2full: { note: "pro2 exactly as tested in rounds 2-5 (22 samples, always its best plan).", difficulty: "ace", weights: HUNT, profile: { samples: 22, pickTop: 1 } },
+  pro22: { note: "The shipped ace on 22 samples.", difficulty: "ace", profile: { samples: 22 } },
+  proEdge: { note: "The shipped ace with edgehunters on their old weights (rival damage 16, proximity 2).", difficulty: "ace", persona: { edgehunter: { theirHp: 16, proximity: 2 } } },
   // risk: weigh each plan's worst sample as well as its average
   safe: { note: "Scores plans 25% on their worst sample.", difficulty: "ace", profile: { risk: 0.25 } },
   safer: { note: "Scores plans 50% on their worst sample.", difficulty: "ace", profile: { risk: 0.5 } },
