@@ -58,6 +58,7 @@ import { clip } from "./careerwidgets";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic } from "./cinematic";
+import { Stage } from "./stage/stage";
 import { load, save } from "./store";
 import { HandUI } from "./hand";
 import { drawInspect } from "./inspect";
@@ -114,6 +115,8 @@ class App {
   last = performance.now();
   input: HTMLInputElement | null = null;
   cine = new Cinematic();
+  /** The 3D stage for the cinematic: made the first time it's needed; null where WebGL2 can't run it. */
+  stage: Stage | null | undefined = undefined;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -212,6 +215,26 @@ class App {
     if (!this.player || this.player.done) this.scene.relayout(this.room?.match ?? (this.screen === "room" ? null : this.demo), (id) => this.colorOf(id));
     this.juice.focusX = this.view.W / 2;
     this.juice.focusY = this.view.H / 2;
+    if (this.stage) this.sizeStage(this.stage);
+  }
+
+  /** The cinematic stage, made on first use and laid exactly under the game canvas. */
+  getStage(): Stage | null {
+    if (this.stage !== undefined) return this.stage;
+    const st = (this.stage = Stage.create());
+    this.cine.gl = !!st;
+    if (st) {
+      st.canvas.id = "cine";
+      this.view.canvas.parentElement?.insertBefore(st.canvas, this.view.canvas);
+      this.sizeStage(st);
+    }
+    return st;
+  }
+
+  sizeStage(st: Stage): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 4);
+    const v = this.view;
+    st.resize((v.W * v.scale) / dpr, (v.H * v.scale) / dpr, v.W * v.scale, v.H * v.scale);
   }
 
   // ------------------------------------------------------------------------------------------ network
@@ -422,8 +445,11 @@ class App {
     }
     this.ui.begin();
     const gdt = this.juice.step(dt);
+    if (this.cine.active && this.stage === undefined) this.getStage();
     this.updateCinematic(dt);
     const cine = this.cine.blend > 0;
+    const stage = cine ? this.stage ?? null : null;
+    const glA = stage ? this.cine.glAlpha : 0;
     if (this.player && !this.player.done) {
       this.player.update(gdt);
       this.hype = Math.max(this.hype, this.player.hype);
@@ -435,21 +461,30 @@ class App {
 
     if (this.handActive()) this.handUI.update(dt, !cine && !this.inspect && !this.showHelp);
     const L = this.view.layout, ctx = this.view.ctx;
-    this.scene.drawBackground(this.sctx, L.W, L.H);
     this.scene.marks.clear();
-    const overlays: ((c: CanvasRenderingContext2D) => void)[] = [];
-    if (!cine) this.boardMarks(overlays);
-    this.scene.draw(this.sctx, (c) => {
-      for (const o of overlays) o(c);
-      if (!cine) this.scene.drawHud(c);
-    });
-    this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine ? (...a) => this.cine.blit(...a) : undefined);
+    if (glA < 1) {
+      this.scene.drawBackground(this.sctx, L.W, L.H);
+      const overlays: ((c: CanvasRenderingContext2D) => void)[] = [];
+      if (!cine) this.boardMarks(overlays);
+      this.scene.draw(this.sctx, (c) => {
+        for (const o of overlays) o(c);
+        if (!cine) this.scene.drawHud(c);
+      });
+    }
+    if (stage && glA > 0) {
+      stage.canvas.style.display = "block";
+      stage.render({ scene: this.scene, cam: this.cine.cam, W: L.W, H: L.H, shake: this.juice.offset(), punch: this.juice.zoom, impact: this.juice.impact, impactColor: this.juice.impactColor, time: this.scene.time, autofocus: this.cine.autofocus });
+      this.juice.present(ctx, this.sceneCanvas, L.W, L.H, undefined, { alpha: 1 - glA });
+    } else {
+      if (this.stage) this.stage.canvas.style.display = "none";
+      this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine && !stage ? (...a) => this.cine.blit(...a) : undefined);
+    }
     this.planClock();
     if (cine) this.cine.drawOverlay(ctx, L.W, L.H);
     else this.drawScreen();
     this.juice.drawSlams(ctx, L.W, L.H);
     this.drawDevLog(ctx, L.W);
-    this.drawCrt(ctx, L.W, L.H);
+    if (glA < 0.5) this.drawCrt(ctx, L.W, L.H);
     this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
     this.view.endFrame();
     requestAnimationFrame((t) => this.frame(t));

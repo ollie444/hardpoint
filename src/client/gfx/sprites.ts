@@ -228,8 +228,8 @@ function prism(width: number, rise: number, ramp: RGBA[], seam: (x: number, y: n
   return selout(b, ramp[5], INK);
 }
 
-const WALL_RAMP = hueRamp(6, { hue: 222, sat: 0.14, light: [0.12, 0.62], shift: 20 });
-const PILLAR_RAMP = hueRamp(6, { hue: 30, sat: 0.18, light: [0.12, 0.6], shift: 20 });
+export const WALL_RAMP = hueRamp(6, { hue: 222, sat: 0.14, light: [0.12, 0.62], shift: 20 });
+export const PILLAR_RAMP = hueRamp(6, { hue: 30, sat: 0.18, light: [0.12, 0.6], shift: 20 });
 
 /** A wall: a tall, riveted armour block. */
 export function wallBuf(): Buf {

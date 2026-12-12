@@ -109,17 +109,26 @@ export class Juice {
     w: number,
     h: number,
     blit?: (ctx: CanvasRenderingContext2D, scene: HTMLCanvasElement, w: number, h: number, ox: number, oy: number, zoom: number) => void,
+    /** Set while the cinematic stage shows underneath: the scene fades to `alpha` over it, and the stage draws
+     *  the impact frame itself. */
+    over?: { alpha: number },
   ): void {
     const o = this.offset();
-    ctx.fillStyle = "#05040a";
-    ctx.fillRect(0, 0, w, h);
-    if (blit) blit(ctx, scene, w, h, o.x, o.y, this.zoom);
-    else if (this.zoom !== 1) {
-      const z = this.zoom;
-      const sx = this.focusX - this.focusX / z, sy = this.focusY - this.focusY / z;
-      ctx.drawImage(scene, sx - o.x / z, sy - o.y / z, w / z, h / z, 0, 0, w, h);
-    } else ctx.drawImage(scene, o.x, o.y);
-    if (this.impact > 0) this.drawImpact(ctx, w, h);
+    if (over) ctx.clearRect(0, 0, w, h);
+    const a = over ? over.alpha : 1;
+    if (a > 0) {
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "#05040a";
+      ctx.fillRect(0, 0, w, h);
+      if (blit) blit(ctx, scene, w, h, o.x, o.y, this.zoom);
+      else if (this.zoom !== 1) {
+        const z = this.zoom;
+        const sx = this.focusX - this.focusX / z, sy = this.focusY - this.focusY / z;
+        ctx.drawImage(scene, sx - o.x / z, sy - o.y / z, w / z, h / z, 0, 0, w, h);
+      } else ctx.drawImage(scene, o.x, o.y);
+      ctx.globalAlpha = 1;
+    }
+    if (this.impact > 0 && !over) this.drawImpact(ctx, w, h);
     if (this.flashA > 0) {
       ctx.globalAlpha = Math.min(1, this.flashA);
       ctx.fillStyle = this.flashColor;

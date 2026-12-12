@@ -23,7 +23,7 @@ import {
   pillarBuf,
   mineBuf,
 } from "./gfx/sprites";
-import { Buf, toCss } from "./gfx/pix";
+import { Buf, toCss, fromHex } from "./gfx/pix";
 import { drawText } from "./gfx/font";
 import { type Look, STOCK_LOOK, fitsOf, lookKey } from "./gfx/mechart";
 import { Particles } from "./particles";
@@ -136,6 +136,9 @@ type SpriteSet = {
   wf: HTMLCanvasElement;
   dn: HTMLCanvasElement;
   df: HTMLCanvasElement;
+  /** Dark silhouettes, for cast shadows. */
+  sn: HTMLCanvasElement;
+  sf: HTMLCanvasElement;
   buf: Buf;
   /** The opaque part of the sprite, for portraits. */
   box: { x: number; y: number; w: number; h: number };
@@ -181,6 +184,15 @@ function mineSprite(color: string): HTMLCanvasElement {
   if (!c) terrainCache.set(k, (c = mineBuf(color).toCanvas()));
   return c;
 }
+
+const SHADOW_INK = fromHex("#05040c");
+/** The 2D view's cast shadow: a sprite's height laid back and to the right across the deck, away from the key light. */
+const SHADOW_SKEW = -0.5;
+const SHADOW_SQUASH = 0.38;
+
+/** Which plate art a tile uses. */
+export const plateKind = (t: TileVis): "deck" | "deck2" | "core" | "flagged" =>
+  t.state === "flagged" ? "flagged" : t.h.q === 0 && t.h.r === 0 ? "core" : (t.h.q + t.h.r) & 1 ? "deck" : "deck2";
 
 const mechCache = new Map<string, SpriteSet>();
 /** A mech's look from its kit: frame, fitted parts, and scorch from damage. */
@@ -228,6 +240,8 @@ export function mechSprite(colorIndex: number, pose: Pose, look?: Look | string)
       wf: silhouette(fl, 0xffffffff).toCanvas(),
       dn: wreck(b).toCanvas(),
       df: wreck(fl).toCanvas(),
+      sn: silhouette(b, SHADOW_INK).toCanvas(),
+      sf: silhouette(fl, SHADOW_INK).toCanvas(),
     };
     mechCache.set(k, s);
   }
@@ -437,7 +451,7 @@ export class Scene {
       list.push({
         y: p.y,
         draw: () => {
-          const kind = t.state === "flagged" ? "flagged" : t.h.q === 0 && t.h.r === 0 ? "core" : (t.h.q + t.h.r) & 1 ? "deck" : "deck2";
+          const kind = plateKind(t);
           const x = p.x - HEX_W / 2, y = p.y - 9 + Math.round(drop);
           if (falling) ctx.globalAlpha = Math.max(0, 1 - t.fall / 1.4);
           ctx.drawImage(plate(kind, t.seed), x, y);
@@ -466,16 +480,7 @@ export class Scene {
             ctx.globalAlpha = 1;
           }
           const ob = this.objects.get(k);
-          if (ob?.kind === "mine" && ob.fall < 0) {
-            const pop = Math.min(1, ob.age / 0.2);
-            ctx.globalAlpha = pop;
-            ctx.drawImage(mineSprite(ob.color), Math.round(p.x - 5), Math.round(p.y - 4 - (1 - pop) * 6));
-            if (Math.floor(this.time * 3 + t.seed) % 2) {
-              ctx.fillStyle = "#ff3b30";
-              ctx.fillRect(Math.round(p.x), Math.round(p.y - 4 - (1 - pop) * 6), 1, 1);
-            }
-            ctx.globalAlpha = 1;
-          }
+          if (ob?.kind === "mine" && ob.fall < 0) this.drawMine(ctx, ob, p.x, p.y, t.seed);
           const m = standing.get(k);
           if (m && !falling) {
             // team colour ring on the plate under each mech
@@ -535,6 +540,29 @@ export class Scene {
     overlay(ctx);
   }
 
+  /** Only what flies through the air (shots, sparks, explosions, numbers), on a clear layer: the cinematic stage
+   *  hangs this in the world through the mechs. */
+  drawAir(ctx: CanvasRenderingContext2D): void {
+    const sorted = this.transients.filter((t) => t.sortY !== undefined).sort((a, b) => a.sortY! - b.sortY!);
+    for (const t of sorted) t.draw(ctx);
+    for (const t of this.transients) if (t.sortY === undefined) t.draw(ctx);
+    this.particles.draw(ctx);
+    this.fx.draw(ctx);
+  }
+
+  /** A mine on the plate centred at (x, y), popping in when laid, its lamp blinking. */
+  drawMine(ctx: CanvasRenderingContext2D, ob: ObjectVis, x: number, y: number, seed = 0): void {
+    const pop = Math.min(1, ob.age / 0.2);
+    const top = Math.round(y - 4 - (1 - pop) * 6);
+    ctx.globalAlpha = pop;
+    ctx.drawImage(mineSprite(ob.color), Math.round(x - 5), top);
+    if (Math.floor(this.time * 3 + seed) % 2) {
+      ctx.fillStyle = "#ff3b30";
+      ctx.fillRect(Math.round(x), top, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   /** A barrier: a shimmering hex wall of light in the owner's colour. */
   drawBarrier(ctx: CanvasRenderingContext2D, ob: ObjectVis, x: number, y: number): void {
     const grow = Math.min(1, ob.age / 0.25);
@@ -554,13 +582,23 @@ export class Scene {
     ctx.globalAlpha = 1;
   }
 
-  drawMech(ctx: CanvasRenderingContext2D, m: MechVis): void {
+  /** `shadow` false leaves the deck alone: the cinematic stage casts its own. */
+  drawMech(ctx: CanvasRenderingContext2D, m: MechVis, shadow = true): void {
     const set = mechSprite(m.colorIndex, m.pose, visLook(m));
     const img = m.wreck ? (m.flip ? set.df : set.dn) : m.flip ? set.f : set.n;
     const ox = m.flip ? set.buf.w - MECH_OX : MECH_OX;
     let x = Math.round(m.x - ox), y = Math.round(m.y - MECH_OY - m.z);
     if (m.jitter > 0) x += Math.random() < 0.5 ? -1 : 1;
-    if (!m.falling && m.z >= 0) {
+    if (shadow && !m.falling && m.z >= 0) {
+      // the cast shadow: the mech's own outline laid back across the deck, shorter as it leaves the ground
+      const fx = Math.round(m.x), fy = Math.round(m.y + 2);
+      ctx.save();
+      ctx.globalAlpha = 0.5 * m.alpha * Math.max(0.3, 1 - m.z / 40);
+      ctx.transform(1, 0, SHADOW_SKEW, SHADOW_SQUASH, fx - m.z * SHADOW_SKEW * 0.6, fy - m.z * SHADOW_SQUASH * 0.6);
+      ctx.drawImage(m.flip ? set.sf : set.sn, x - fx, y + m.z - fy);
+      ctx.restore();
+    }
+    if (shadow && !m.falling && m.z >= 0) {
       // contact shadow on the deck
       ctx.fillStyle = "rgba(4,3,10,0.55)";
       const sw = Math.max(6, 14 - Math.round(m.z / 3));

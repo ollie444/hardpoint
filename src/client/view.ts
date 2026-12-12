@@ -50,7 +50,8 @@ export class View {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d", { alpha: false })!;
+    // alpha: the cinematic stage shows through from underneath
+    this.ctx = canvas.getContext("2d", { alpha: true })!;
     this.resize();
     window.addEventListener("resize", () => this.resize());
     const pos = (e: PointerEvent) => {

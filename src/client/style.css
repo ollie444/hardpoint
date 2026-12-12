@@ -12,9 +12,20 @@ html, body {
 }
 #game {
   position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   outline: none;
+}
+#cine {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  display: none;
+  pointer-events: none;
 }
 .overlay-input {
   box-sizing: border-box;
