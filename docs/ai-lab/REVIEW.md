@@ -88,8 +88,8 @@ What round 2 says:
 The 60-40 on seed 2 was mostly luck. pro2 is a real but small gain: a few points, a steady drop in shove-offs,
 and no loss in brawls.
 
-**Where it helps: sniper builds.** Splitting every aggression-type run by the build's personality (pro's share
-of the mirror, lower is better for the variant):
+**Where it helps: sniper builds.** Splitting every aggression-type run by the build's personality (the
+variant's share of the mirror; above 50% favours the variant):
 
 | Run | cautious | brawler | edgehunter | sniper |
 | --- | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ of the mirror, lower is better for the variant):
 | hunterSharp, seed 2 | 66% | 58% | 50% | 58%* |
 | pro2, seed 3 | 48% | 53% | 39% | 60%* |
 
-(These are the variant's shares, i.e. 100 minus pro's; * marks the sniper column.) The sniper column is above 50% in all seven runs, about
+The sniper column is above 50% in all seven runs, about
 58% pooled over roughly 420 games; edgehunters (Kestrel's Snare and Puppeteer) are at or below 50% in five of
 seven. The shipped sniper personality has proximity -2 (keeps its distance), which on radius 4 arenas means
 backing onto the rim. Round 5 tests fixing that one personality.
