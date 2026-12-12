@@ -1,0 +1,11 @@
+pro vs dealDeep (2 pilots): 300 games in 66s
+  pro 46.5% [41-52]  wins 130-151, 19 draws: no clear difference
+  by build (pro's share): standard 58 longwatch 58 skylark 58 fortress 55 clockwork 53 gatehouse 50 hitrun 48 snare 45 bonfire 43 puppeteer 43 gunline 43 engine 40 wrecker 40 redliner 35 ram 33
+  by personality: cautious 51% of 100  brawler 38% of 80  edgehunter 44% of 40  sniper 51% of 80
+  rounds 6.13; place 1.54 vs 1.46; culled 0.17 vs 0.14; shoved off 0.11 vs 0.13; dealt 2.32 vs 2.44; instants 0.29 vs 0.30
+pro vs dealSafe (2 pilots): 300 games in 54s
+  pro 52.0% [46-58]  wins 142-130, 28 draws: no clear difference
+  by build (pro's share): skylark 65 standard 63 fortress 60 ram 60 gatehouse 58 hitrun 58 engine 55 gunline 55 longwatch 53 bonfire 50 clockwork 48 redliner 45 snare 45 puppeteer 43 wrecker 25
+  by personality: cautious 57% of 100  brawler 45% of 80  edgehunter 44% of 40  sniper 58% of 80
+  rounds 6.03; place 1.48 vs 1.52; culled 0.15 vs 0.17; shoved off 0.06 vs 0.11; dealt 2.31 vs 2.45; instants 0.24 vs 0.24
+ALLDONE

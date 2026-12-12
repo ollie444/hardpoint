@@ -393,6 +393,15 @@ All level: the shipped mix is fine.
 Level both ways. 12 samples would halve the ace's thinking time at no measurable cost on this seed set, but
 round 6 saw 12 cost 4 points once, so the ace keeps 22. If the ace is ever too slow on a phone, this is the knob.
 
+## Round 21: old ideas retried with dealt hands (seed 25, 300 games each)
+
+| Variant | Change | pro's share |
+| --- | --- | --- |
+| dealDeep | 30% of rival samples answer what pro would greedily do | 46.5% |
+| dealSafe | scores plans 25% on their worst sample | 52.0% |
+
+dealDeep leans the variant's way (53.5%, not clear); round 23 re-checks it. dealSafe: nothing, as before.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
