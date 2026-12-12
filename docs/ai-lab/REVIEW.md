@@ -5,10 +5,13 @@ are in `runs.jsonl` and the `r*.txt` logs; how a run works is in `README.md`.
 
 ## In short
 
-- **The ace is clearly stronger.** The big gain came late (rounds 15-17): a lab-only ace that could see rival
-  hands won 65-35, which showed the weak spot was guessing what an unseen rival holds. The ace used to let such
-  a rival play any card left in its deck at once; now it deals each rival 4 plausible hands from what a player
-  can see and plans against those. That wins about 58% of decided duels against the previous ace.
+- **The ace is clearly stronger in duels**: about 56% of decided duels against the ace from before the lab
+  (563 decided, rounds 26-27), and 61% against roughly the ace from before the AI pass. Brawls (4-6 pilots)
+  came out level against every change, this one included.
+- The big gain came late (rounds 15-17): a lab-only ace that could see rival hands won 65-35, which showed the
+  weak spot was guessing what an unseen rival holds. The ace used to let such a rival play any card left in its
+  deck at once; now it deals each rival 4 plausible hands from what a player can see and plans against those
+  (58% of decided duels against the same ace without it).
 - Before that: the AI pass's cull terms cut cull deaths by about 40%, and the lab's weights (more on hurting
   and finishing rivals, closing in) added a couple of points (52.6% of 1,386 duels against the pre-lab ace).
 - **Search settings barely matter** above the veteran's level: more samples, deeper rival models, risk-averse
@@ -449,6 +452,23 @@ Free in 4-pilot brawls, maybe not in 6-pilot ones. Round 25 re-checks, with a mi
 brawlLite pooled over rounds 24-25: pro wins about 56% of decided 6-pilot games (240 games, not clear but a
 lean). brawlMid is level and has the shortest worst turn. **Shipped brawlMid's settings for 3+ rivals**
 (`brawlSamples: 16, brawlDeals: 2`); duels are unchanged. The ace before this is the variant `ace3`.
+
+## Rounds 26-28: before and after (seeds 31-35, no early stop)
+
+| Shipped ace against | Games | pro's share |
+| --- | --- | --- |
+| ace1 (before the lab), duels | 300 | 55.2% (155-124) |
+| ace1, duels, a run where ace1 wrongly had dealt hands too (round 26) | 300 | 55.7% (159-125) |
+| ace1, 4-pilot brawls | 160 | 49.4% |
+| ace0 (roughly before the AI pass: ace1 without the cull terms), duels | 300 | 60.7% (173-109, clear) |
+
+- **Against the ace from before the lab: about 56% of 563 decided duels** (both runs; 95% interval about
+  52-60%). Against roughly the ace from before the AI pass: 61%.
+- The gains don't simply add up. Dealt hands beat the same ace without them 58%, and the weights beat ace1 a
+  couple of points, but the final ace beats ace1 about 56%. AI matchups aren't transitive, and each number carries
+  about 4 points of noise either way.
+- Brawls: level again. No change in the whole lab moved brawl results clearly: with three or more rivals, who
+  wins depends more on who the others go after than on any one pilot's planning.
 
 ## What shipped
 

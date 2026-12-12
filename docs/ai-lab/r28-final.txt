@@ -1,0 +1,6 @@
+pro vs ace0 (2 pilots): 300 games in 55s
+  pro 60.7% [55-66]  wins 173-109, 18 draws: pro better
+  by build (pro's share): gunline 75 standard 73 fortress 70 snare 65 puppeteer 65 bonfire 63 longwatch 63 gatehouse 60 wrecker 58 skylark 58 clockwork 55 hitrun 55 redliner 53 engine 50 ram 50
+  by personality: cautious 62% of 100  brawler 56% of 80  edgehunter 65% of 40  sniper 63% of 80
+  rounds 5.71; place 1.39 vs 1.61; culled 0.14 vs 0.26; shoved off 0.06 vs 0.10; dealt 2.08 vs 1.98; instants 0.24 vs 0.22
+ALLDONE
