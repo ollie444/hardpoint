@@ -105,11 +105,13 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 - The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag (or Q/E, or the arrow buttons) to
   turn up to 15 degrees, after which the camera springs back. R recentres; V (or the 3D button) switches to the
   flat pixel board.
-- Every knockout gets a slow-motion action replay, and the match ends with a highlights reel of its knockouts
-  and biggest hits. LAST TURN plays the round before again. Replays are skipped by holding the skip bar or
-  Space, so a stray click can't skip one.
-- Leave the game alone for 5 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
-  you back.
+- Every knockout gets a quick slow-motion action replay of just the action that did it (the shot, the shove, the
+  crash), called in by the announcer, with the interface cleared away. The match ends with a highlights reel of
+  its knockouts and biggest hits. LAST TURN plays the round before again. Replays are skipped by holding the skip
+  bar or Space, so a stray click can't skip one.
+- Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras; the interface stays up,
+  and any tap or key brings the camera back (and still does what it says). The camera button by the board turns
+  this off (saved per browser). H, or the eye button, hides the interface for a clean view of the board.
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay

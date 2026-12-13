@@ -64,13 +64,18 @@ import { Hangar } from "./hangar";
 import { clip } from "./careerwidgets";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
-import { Cinematic } from "./cinematic";
+import { Cinematic, IDLE_SECONDS } from "./cinematic";
 import { Stage } from "./stage/stage";
 import { type Cam3, regularCam, lerpCam3, pickGround, projectTo, toWorld } from "./stage/camera";
 import { ViewCam } from "./viewcam";
 import { type Clip, knockouts, highlights } from "./replays";
 import { load, save } from "./store";
 import { HandUI } from "./hand";
+
+/** Action replays play at this speed: slow enough to see the blow, quick enough to keep the show moving. */
+const REPLAY_SPEED = 0.75;
+/** What the announcer shouts before a knockout replay, in turn. */
+const ANNOUNCER = ["LET'S GET A REPLAY OF THAT!", "ROLL THE TAPE!", "WE HAVE GOT TO SEE THAT AGAIN!", "ONE MORE TIME, FOLKS!", "OH, YOU NEED TO SEE THIS!"];
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import { runDev, type DevHost } from "./dev";
@@ -147,6 +152,12 @@ class App {
   stage: Stage | null | undefined = undefined;
   /** Play in 3D (the stage draws the board) or on the flat pixel board. Saved per browser. */
   view3d = load("hp.view3d") !== "0";
+  /** The idle cinematic: after a while with no input the broadcast cameras take over (kept between visits). */
+  cineOn = load("hp.cine") !== "0";
+  /** The player hid the interface (H, or the eye button): just the board. Action replays always hide it. */
+  uiHidden = false;
+  /** When the pointer last moved, for the "show UI" button that fades out while the interface is hidden. */
+  private stirred = 0;
   /** 0 = flat, 1 = 3D: eases across when the view is switched. */
   m3 = 0;
   /** The player's camera in the 3D view. */
@@ -159,7 +170,14 @@ class App {
   history: (Resolution & { seq: number })[] = [];
   /** Action replays playing: the list, which one, how long since its moment, and whether the round they follow
    *  still has to be reported as watched. */
-  clips: { list: Clip[]; at: number; hold: number; reel: boolean; seq: number | null } | null = null;
+  /**
+   * Action replays playing: the clips, the one on now, how long it has held on the aftermath, whether it's the end-of
+   * match reel, and the round it follows. `intro`: seconds the board holds still while the cameras get into place
+   * (and the announcer calls it); `line` is the announcer's call, `lineT` how long it has been up.
+   */
+  clips: { list: Clip[]; at: number; hold: number; reel: boolean; seq: number | null; intro: number; line: string | null; sub: string; lineT: number } | null = null;
+  /** Announcer calls this match, so the lines take turns. */
+  private calls = 0;
   /** Hold-to-skip: how far the hold has got (0..1), and whether it must be let go before it can fill again. */
   skipHold = 0;
   skipLatch = false;
@@ -430,6 +448,8 @@ class App {
       this.history = [];
       this.stopClips();
       this.replayKind = "live";
+      this.uiHidden = false;
+      this.calls = 0;
       this.vcam.reset();
       this.scene.tiles.clear();
       this.scene.particles.clear();
@@ -511,11 +531,15 @@ class App {
     const gdt = this.juice.step(dt);
     this.updateCinematic(dt);
     const cine = this.cine.blend > 0;
+    // no interface: the player hid it, or an action replay is on
+    const bare = this.bare;
     const stage = cine || this.m3 > 0 ? this.stage ?? null : null;
     const glA = stage ? Math.max(this.cine.glAlpha, Math.min(1, this.m3 / 0.12)) : 0;
     if (this.player && !this.player.done) {
       // action replays run in slow motion
-      this.player.update(this.clips ? gdt * 0.6 : gdt);
+      // action replays: the board holds while the announcer calls it, then plays in slow motion
+      if (!this.clips) this.player.update(gdt);
+      else if (this.clips.intro <= 0) this.player.update(gdt * REPLAY_SPEED);
       this.hype = Math.max(this.hype, this.player.hype);
       if (!this.clips && this.player.done) this.onReplayDone();
     }
@@ -524,22 +548,22 @@ class App {
     this.scene.update(gdt);
     this.idleAnim();
 
-    if (this.handActive()) this.handUI.update(dt, !cine && !this.inspect && !this.showHelp);
+    if (this.handActive()) this.handUI.update(dt, !bare && !this.inspect && !this.showHelp);
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
     const ov: Overlays = { flat: [], ground: [], air: [] };
-    if (!cine) this.boardMarks(ov);
+    if (!bare) this.boardMarks(ov);
     if (glA < 1) {
       this.scene.drawBackground(this.sctx, L.W, L.H);
       this.scene.draw(this.sctx, (c) => {
         for (const o of ov.flat) o(c);
-        if (!cine) this.scene.drawHud(c);
+        if (!bare) this.scene.drawHud(c);
       });
     }
     if (stage && glA > 0) {
       stage.canvas.style.display = "block";
       // the 3D view: marks and paths painted on the deck, ghosts, badges and health bars standing in the air
-      const play = this.m3 > 0;
+      const play = this.m3 > 0 || cine;
       stage.render({
         scene: this.scene,
         cam: this.cine.cam,
@@ -557,7 +581,7 @@ class App {
               for (const o of ov.ground) o(c);
             }
           : undefined,
-        air: play && !cine
+        air: play && !bare
           ? (c) => {
               for (const o of ov.air) o(c);
             }
@@ -566,15 +590,22 @@ class App {
       });
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, undefined, { alpha: 1 - glA });
       // health and statuses stay crisp pixel art, pinned over each mech on screen
-      if (play && !cine && glA >= 1) this.scene.drawHud(ctx, (m) => this.hudAt(m));
+      if (!bare && glA >= 1) this.scene.drawHud(ctx, (m) => this.hudAt(m));
     } else {
       if (this.stage) this.stage.canvas.style.display = "none";
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine && !stage ? (...a) => this.cine.blit(...a) : undefined);
     }
     this.planClock();
-    if (cine) this.cine.drawOverlay(ctx, L.W, L.H);
-    else this.drawScreen();
-    if (this.screen === "room" && (!cine || this.clips)) this.drawReplayBar(dt);
+    if (bare && this.screen === "room") {
+      this.cine.drawOverlay(ctx, L.W, L.H);
+      if (!this.clips) this.drawShowUi();
+      else this.drawAnnouncer();
+    } else {
+      this.drawScreen();
+      // the idle cameras keep the interface: just a small camera bug says which one is live
+      if (cine && !this.cine.directing && this.screen === "room") this.cine.drawBug(ctx, L.arena.x + 6, L.arena.y + 24);
+    }
+    if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
     this.drawDevLog(ctx, L.W);
     if (glA < 0.5) this.drawCrt(ctx, L.W, L.H);
@@ -599,7 +630,10 @@ class App {
 
   /** Any real input: ends the cinematic (and is swallowed if that's all it did). */
   onInput(kind: "pointer" | "key" | "move"): void {
+    if (kind !== "key") this.stirred = performance.now();
     if (!this.cine.poke()) return;
+    // with the interface up, the cameras just come home and the input does what it says
+    if (!this.bare) return;
     if (kind === "pointer") this.swallowPointer = true;
     if (kind === "key") this.swallowKeys = true;
   }
@@ -615,7 +649,7 @@ class App {
     }
     // not while you're mid-aim or holding the camera: the broadcast waits for you to let go
     const busy = this.vcam.dragging || this.plan.move !== null || (this.handActive() && this.handUI.holding);
-    const allowed = !this.input && !busy && (this.screen === "title" || this.screen === "room");
+    const allowed = this.cineOn && !this.input && !busy && (this.screen === "title" || this.screen === "room");
     const subjects = () => [...this.scene.mechs.values()].filter((m) => m.alive);
     this.cine.update(dt, allowed, this.view.W, this.view.H, centre, radius, subjects, this.baseCam());
   }
@@ -654,8 +688,9 @@ class App {
     const fit = Math.max(1, Math.min(2.2, (A.w * 0.9) / (2 * R), (A.h * 0.9) / (2 * R * 0.62 + 56)));
     this.fitZoom += (fit - this.fitZoom) * (1 - Math.exp(-dt * 1.5));
     const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && !this.input && !this.cine.directing && !(this.cine.blend > 0);
-    // V switches the view any time the board is up
+    // V switches the view any time the board is up; H hides the interface in a match
     if (!this.input && (this.screen === "room" || this.screen === "title") && this.view.keys.some((k) => k === "v" || k === "V")) this.toggle3d();
+    if (!this.input && this.screen === "room" && r?.match && this.view.keys.some((k) => k === "h" || k === "H")) this.toggleUi();
     if (!live) {
       this.vcam.relax(dt);
       return;
@@ -676,6 +711,15 @@ class App {
     let y = A.y + 6;
     if (this.ui.button({ x, y, w: 18, h: 12 }, this.view3d ? "3D" : "2D", { font: "mini", selected: this.view3d, color: C.gold })) this.toggle3d();
     if (this.ui.hover({ x, y, w: 18, h: 12 })) drawText(ctx, this.view3d ? "SWITCH TO THE FLAT VIEW (V)" : "SWITCH TO THE 3D VIEW (V)", x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+    y += 15;
+    const ur = { x, y, w: 18, h: 12 };
+    if (this.ui.button(ur, "", { font: "mini", quiet: true, icon: "eye" })) this.toggleUi();
+    if (this.ui.hover(ur)) drawText(ctx, "HIDE THE INTERFACE (H)", x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+    y += 15;
+    const cr = { x, y, w: 18, h: 12 };
+    if (this.ui.button(cr, "", { font: "mini", quiet: !this.cineOn, selected: this.cineOn, color: C.gold, icon: "cine" })) this.toggleCine();
+    if (this.ui.hover(cr))
+      drawText(ctx, `CINEMATIC CAMERAS AFTER ${IDLE_SECONDS}S IDLE: ${this.cineOn ? "ON" : "OFF"}`, x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
     if (!this.in3d) return;
     y += 18;
     const btn = (label: string, tip: string, icon?: string) => {
@@ -692,6 +736,42 @@ class App {
     if (this.vcam.panX || this.vcam.panY || this.vcam.zoom !== 1) {
       if (btn("", "RECENTRE (R). DRAG THE BOARD TO PAN", "recenter").hit) this.vcam.reset();
     }
+  }
+
+  /** True while there's no interface: the player hid it, or an action replay is playing. */
+  get bare(): boolean {
+    const r = this.room;
+    return this.screen === "room" && !!r?.match && r.phase !== "lobby" && (this.uiHidden || !!this.cine.directing);
+  }
+
+  toggleUi(): void {
+    this.uiHidden = !this.uiHidden;
+    this.stirred = performance.now();
+    if (this.uiHidden) {
+      this.handUI.cancel();
+      this.plan.move = null;
+      this.plan.partial = null;
+    }
+    sfx.click();
+  }
+
+  toggleCine(): void {
+    this.cineOn = !this.cineOn;
+    save("hp.cine", this.cineOn ? "1" : "0");
+    if (!this.cineOn) this.cine.poke();
+    sfx.click();
+  }
+
+  /** While the interface is hidden: a small button to bring it back, shown while the pointer moves. */
+  drawShowUi(): void {
+    const L = this.view.layout, ctx = this.view.ctx;
+    const quiet = (performance.now() - this.stirred) / 1000;
+    const a = this.cine.blend > 0 ? 0 : Math.max(0, Math.min(1, 3 - quiet));
+    const r = { x: L.W - 80, y: 6, w: 74, h: 13 };
+    if (a <= 0) return;
+    ctx.globalAlpha = a;
+    if (this.ui.button(r, "SHOW UI", { font: "mini", quiet: true, icon: "eye", hotkey: L.portrait ? undefined : "H" })) this.toggleUi();
+    ctx.globalAlpha = 1;
   }
 
   toggle3d(): void {
@@ -767,7 +847,7 @@ class App {
   }
 
   startClips(list: Clip[], reel: boolean, seq: number | null): void {
-    this.clips = { list, at: -1, hold: 0, reel, seq };
+    this.clips = { list, at: -1, hold: 0, reel, seq, intro: 0, line: null, sub: "", lineT: 0 };
     this.replayKind = "clips";
     this.nextClip();
   }
@@ -800,14 +880,69 @@ class App {
     const what = clip.kind === "hit" ? "BIG HIT" : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
     const by = clip.attacker ? ` BY ${name(clip.attacker)}` : "";
     const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${name(clip.victim)}${by}`;
+    // the announcer calls the first one; the rest just cut in
+    c.lineT = 0;
+    if (c.at === 0) {
+      c.line = c.reel ? "LET'S RELIVE THE BIG MOMENTS!" : ANNOUNCER[this.calls++ % ANNOUNCER.length];
+      c.sub = c.reel ? "THE HIGHLIGHTS" : clip.cause === "ringout" ? "RIGHT OFF THE EDGE!" : "WHAT A FINISH!";
+      c.intro = 1.5;
+      sfx.announce();
+      sfx.crowd(1);
+    } else {
+      c.line = null;
+      c.intro = 0.55;
+    }
     if (this.stage === undefined) this.getStage();
     this.cine.direct({ victim: track(clip.victim), attacker: clip.attacker ? track(clip.attacker) : null, label, ringout: clip.cause === "ringout" });
+  }
+
+  /** The announcer's call over the first replay: a slanted band slams across and the line is shouted out. */
+  drawAnnouncer(): void {
+    const c = this.clips;
+    if (!c?.line) return;
+    const D = 1.7, t = c.lineT;
+    if (t >= D) return;
+    const ctx = this.view.ctx, { W, H } = this.view.layout;
+    const ease = (k: number) => 1 - (1 - k) * (1 - k) * (1 - k);
+    const inK = ease(Math.min(1, t / 0.16));
+    const out = t > D - 0.25 ? (t - (D - 0.25)) / 0.25 : 0;
+    let scale = 3;
+    while (scale > 1 && measure(c.line, "big", scale) > W - 40) scale--;
+    const tw = measure(c.line, "big", scale);
+    const bandH = 7 * scale + 16;
+    const y = Math.round(H * 0.42 - bandH / 2 - (1 - inK) * 10);
+    const bw = Math.round((tw + 56) * inK * (1 - out));
+    // the band leans forward, in hazard red with gold edges, sliding in from the left
+    const lean = Math.round(bandH * 0.45);
+    const bx = Math.round(W / 2 - bw / 2 - (1 - inK) * 60 + out * 80);
+    ctx.globalAlpha = 0.92;
+    for (let r = 0; r < bandH; r++) {
+      const off = Math.round(((bandH - r) / bandH) * lean) - Math.round(lean / 2);
+      ctx.fillStyle = r < 2 || r >= bandH - 2 ? C.gold : r % 4 === 0 ? "#c2301c" : C.hazard;
+      ctx.fillRect(bx + off, y + r, bw, 1);
+    }
+    ctx.globalAlpha = 1;
+    if (out >= 1 || inK < 0.5) return;
+    // shouted out fast, word by word, flickering gold and white while it lands
+    const n = Math.min(c.line.length, Math.ceil(c.line.length * Math.min(1, (t - 0.08) / 0.3)));
+    const shown = c.line.slice(0, Math.max(0, n));
+    const shake = t < 0.5 ? Math.round((Math.random() - 0.5) * 3) : 0;
+    const col = t < 0.5 && Math.floor(t * 14) % 2 ? "#ffffff" : "#ffe08a";
+    drawText(ctx, shown, Math.round(W / 2 - tw / 2) + shake + Math.round(out * 30), y + 8 + shake, col, { scale, outline: "#07060d", shadow: "#000000" });
+    // a tag over the band, and the sub-line under it
+    drawText(ctx, "ACTION REPLAY", W / 2, y - 9, C.gold, { font: "mini", align: "center", outline: C.ink });
+    if (t > 0.45) drawText(ctx, c.sub, W / 2, y + bandH + 4, "#ffffff", { align: "center", outline: C.ink });
   }
 
   /** The clip playing has shown its moment: hold on the aftermath a moment, then the next one. */
   clipTick(dt: number): void {
     const c = this.clips, pl = this.player;
     if (!c || !pl) return;
+    c.lineT += dt;
+    if (c.intro > 0) {
+      c.intro -= dt;
+      return;
+    }
     const clip = c.list[c.at];
     const end = pl.eventBeat[clip.key + 1] ?? pl.length;
     if (pl.done || pl.beat >= end) {
@@ -855,7 +990,7 @@ class App {
     if (!playing) {
       this.skipHold = 0;
       this.skipLatch = false;
-      if (r.phase !== "planning" || !this.history.length || this.cine.blend > 0) return;
+      if (r.phase !== "planning" || !this.history.length || this.bare) return;
       const rr = { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
       if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
       if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
@@ -1361,7 +1496,7 @@ class App {
   /** Click a mech on the board to open its info panel. */
   inspectClicks(): void {
     const p = this.view.pointer;
-    if (this.inspect || this.showHelp || !this.room?.match || this.cine.blend > 0) return;
+    if (this.inspect || this.showHelp || !this.room?.match || this.bare) return;
     const aiming = this.view.cardMode ? this.handUI.consumed || this.plan.move !== null : this.plan.move !== null;
     if (aiming || !inRect(this.view.layout.arena, p.x, p.y) || inRect(this.view.layout.hand, p.x, p.y)) return;
     const id = this.mechAt(p.x, p.y);
@@ -2060,6 +2195,7 @@ class App {
       this.in3d
         ? "VIEW: V SWITCHES 2D/3D. DRAG THE BOARD (OR WASD) TO PAN, WHEEL OR PINCH TO ZOOM, RIGHT-DRAG OR Q/E TO TURN. R RECENTRES. LAST TURN REPLAYS THE ROUND."
         : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD SPACE TO SKIP A REPLAY.",
+      `H (OR THE EYE BUTTON) HIDES THE INTERFACE. THE CAMERA BUTTON TURNS THE CINEMATIC CAMERAS (AFTER ${IDLE_SECONDS}S IDLE) ON OR OFF.`,
     );
     for (const s of steps)
       for (const l of wrap(s, pw - 18, "mini")) {

@@ -32,7 +32,7 @@ export interface Directed {
   ringout?: boolean;
 }
 
-export const IDLE_SECONDS = 5;
+export const IDLE_SECONDS = 20;
 const ENTER_SECONDS = 1.6;
 const EXIT_SECONDS = 0.45;
 
@@ -374,6 +374,19 @@ export class Cinematic {
       ctx.fillRect(-pad, -pad, W + 2 * pad, H * 0.55 + pad);
     }
     ctx.restore();
+  }
+
+  /** The idle cameras over the interface: a small live-camera bug instead of the letterbox. */
+  drawBug(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    if (this.blend < 1) return;
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = "#07060d";
+    const label = this.shot ? `CAM ${this.camNo}  ${this.shot.name}` : `CAM ${this.camNo}`;
+    ctx.fillRect(x, y, 14 + label.length * 4, 11);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = Math.floor(this.time * 2) % 2 ? "#ff3b30" : "#5a1410";
+    ctx.fillRect(x + 3, y + 3, 5, 5);
+    drawText(ctx, label, x + 11, y + 3, "#ffffff", { font: "mini" });
   }
 
   /** Letterbox bars and the broadcast camera bug. */

@@ -166,6 +166,13 @@ export const sfx = {
     noise("highpass", 8000, 2000, { a: 0.001, d: 0.15, v: 0.6 });
     tone("sine", 160, 30, { a: 0.001, d: 0.6, v: 0.9 });
   },
+  /** The announcer's call into an action replay: a rising two-tone fanfare. */
+  announce() {
+    tone("sawtooth", 220, 440, { a: 0.02, d: 0.22, v: 0.12 });
+    tone("square", 440, 660, { a: 0.01, d: 0.12, v: 0.09 }, 0.16);
+    tone("square", 660, 990, { a: 0.01, d: 0.3, v: 0.1 }, 0.3);
+    noise("bandpass", 1400, 3200, { a: 0.05, d: 0.5, v: 0.12 }, 1.2);
+  },
   crowd(level: number) {
     noise("bandpass", 900, 700, { a: 0.25, d: 1.4 + level, v: 0.06 + 0.12 * level }, 0.6);
     noise("bandpass", 2400, 1800, { a: 0.3, d: 1.2 + level, v: 0.04 + 0.08 * level }, 0.8);

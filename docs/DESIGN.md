@@ -200,18 +200,23 @@ turns at most 15 degrees and springs back when let go, so the board always settl
 for. Plates and mechs are picked through the camera. V or the 3D button switches to the flat board (saved per
 browser); without WebGL2 the flat board is all there is.
 
-**Replays.** Every knockout gets an action replay before the next round: the board is set back to the start of
-the slot (or the cull) it came out of by fast-forwarding the round's replay silently, then the blow plays in slow
-motion with a directed camera side-on to the attacker and the victim, or looking down into the pit for a
-ring-out. The round that ends a match plays a highlights reel instead: its knockouts and, when there were few,
+**Replays.** Every knockout gets an action replay before the next round, of just the action that caused it: the
+volley that landed the killing blow (from its "strikes" event), the first step of the move that ended in a crash,
+a mine or a fall, or the cull. The board is set to the moment before by fast-forwarding the round's replay
+silently. The interface clears, the board holds while the cameras get into place and the announcer calls it in
+("LET'S GET A REPLAY OF THAT!", taking turns with a few other lines), then the action plays at 0.75 speed with a
+directed camera side-on to the attacker and the victim, or looking down into the pit for a ring-out. The round that ends a match plays a highlights reel instead: its knockouts and, when there were few,
 its heaviest hits, in match order (`src/client/replays.ts`). LAST TURN plays the round before again while the
 plan clock keeps running. Every replay is skipped by holding the skip bar (or Space) for about half a second;
 it never sits where LOCK IN does, and the release that ends the hold presses nothing.
 
-**Cinematic mode.** After 5 seconds with no tap, key, mouse movement or scroll (and nothing held or being
-aimed), the HUD fades out, letterbox bars slide in and the feed cycles roaming cameras: low sweep, orbit, skycam,
+**Cinematic mode.** After 20 seconds with no tap, key, mouse movement or scroll (and nothing held or being
+aimed), the feed cycles roaming cameras behind the interface, with a small camera bug naming the shot. The first
+input brings the player's camera back and also does what it says (a card click picks the card up). With the
+interface hidden (H or the eye button) it is the full broadcast look instead: letterbox bars, and the first input
+only returns control. The camera button by the board turns the idle cameras off (saved per browser). The roaming
+cameras: low sweep, orbit, skycam,
 crane, from the pit, pilot cam, hero and face off. The camera dollies out of the player's own view into each shot
 and back. Without WebGL2 the finished frame is re-projected as a tilted plane instead (Mode-7 style). Shots
 zoom to fit whatever is left of the arena. Rounds keep playing underneath, and the plan timer still sends your
-orders. The first input only returns control: it never presses a button or picks a plate
-(`src/client/cinematic.ts`).
+orders (`src/client/cinematic.ts`).

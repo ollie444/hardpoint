@@ -432,6 +432,11 @@ export class HandUI {
 
   // ------------------------------------------------------------------------------------------ input
 
+  /** Put down whatever is being aimed (the interface is going away). */
+  cancel(): void {
+    this.drop();
+  }
+
   /** A card is in hand being aimed. */
   get holding(): boolean {
     return this.held !== null;

@@ -10,7 +10,7 @@ const res = (seq: number, events: GameEvent[]): Resolution & { seq: number } => 
 const hit = (src: string, target: string, amount: number, braced = false) => ({ src, target, move: "jab" as const, amount, braced, hp: 0 });
 
 describe("action replays", () => {
-  it("starts a knockout at its slot and blames the last pilot to hit the victim", () => {
+  it("starts a knockout at the blow that did it and blames the last pilot to hit the victim", () => {
     const r = res(1, [
       { t: "slot", slot: 0 },
       { t: "hits", hits: [hit("a", "b", 1)] },
@@ -19,7 +19,36 @@ describe("action replays", () => {
       { t: "elim", elims: [{ id: "b", cause: "destroyed", at: { q: 0, r: 0 } }] },
     ]);
     const [ko] = knockouts(r);
-    expect(ko).toMatchObject({ from: 2, key: 4, victim: "b", attacker: "c", cause: "destroyed", kind: "ko" });
+    expect(ko).toMatchObject({ from: 3, slot: 2, key: 4, victim: "b", attacker: "c", cause: "destroyed", kind: "ko" });
+  });
+
+  const O = { q: 0, r: 0 }, E = { q: 4, r: 0 };
+
+  it("replays only the shove that put a mech off the edge, from the volley", () => {
+    const r = res(1, [
+      { t: "slot", slot: 0 },
+      { t: "guard", guards: [] },
+      { t: "move", tick: 0, moves: [{ id: "b", from: O, to: E }], blocked: [] },
+      { t: "move", tick: 1, moves: [{ id: "a", from: O, to: E }], blocked: [] },
+      { t: "strikes", strikes: [] },
+      { t: "hits", hits: [hit("a", "b", 1)] },
+      { t: "push", moves: [], fell: [{ id: "b", from: E, to: E }], blocked: [], pinned: [] },
+      { t: "elim", elims: [{ id: "b", cause: "ringout", at: E }] },
+    ]);
+    expect(knockouts(r)[0]).toMatchObject({ from: 4, slot: 0, key: 7, attacker: "a" });
+  });
+
+  it("replays a crash from the first step of the dash that led to it", () => {
+    const r = res(1, [
+      { t: "slot", slot: 1 },
+      { t: "guard", guards: [] },
+      { t: "move", tick: 0, moves: [{ id: "c", from: O, to: E }], blocked: [] },
+      { t: "move", tick: 1, moves: [{ id: "c", from: O, to: E }], blocked: [] },
+      { t: "bump", bumps: [{ ids: ["b", "c"], at: E }], damage: [] },
+      { t: "elim", elims: [{ id: "b", cause: "destroyed", at: E }] },
+      { t: "strikes", strikes: [] },
+    ]);
+    expect(knockouts(r)[0]).toMatchObject({ from: 2, key: 5 });
   });
 
   it("starts a ring-out from the cull at the cull, with nobody to blame", () => {
@@ -29,7 +58,7 @@ describe("action replays", () => {
       { t: "cull", ring: 3, tiles: [], fell: ["b"] },
       { t: "elim", elims: [{ id: "b", cause: "ringout", at: { q: 3, r: 0 } }] },
     ]);
-    expect(knockouts(r)[0]).toMatchObject({ from: 2, key: 3, attacker: null, cause: "ringout" });
+    expect(knockouts(r)[0]).toMatchObject({ from: 2, slot: 2, key: 3, attacker: null, cause: "ringout" });
   });
 
   it("only counts hits that got through as big", () => {
