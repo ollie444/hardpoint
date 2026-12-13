@@ -609,7 +609,9 @@ class App {
     if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
     this.drawDevLog(ctx, L.W);
-    if (glA < 0.5) this.drawCrt(ctx, L.W, L.H);
+    // the broadcast scanlines: over the flat board and the 3D play view; the cinematic cameras and replays have
+    // their own lens (grain, grade) instead
+    if (glA < 0.5 || this.cine.blend <= 0) this.drawCrt(ctx, L.W, L.H);
     this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
     this.view.endFrame();
     requestAnimationFrame((t) => this.frame(t));
