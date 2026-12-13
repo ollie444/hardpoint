@@ -199,7 +199,7 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
 }
 
 /**
- * Plans worth trying for a mech: every card it may play (and PASS) in each free slot, aimed at plates near rivals
+ * Plans worth trying for a mech: every card it may play (and RECALIBRATE) in each free slot, aimed at plates near rivals
  * for the cards that pick plates. Charges and Instants already paid for hold their slots.
  */
 export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
@@ -283,7 +283,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
 }
 
 /** The match as `me` knows it: its own hand and choices, its draw pile in an order it can't know (bar the cards a
- *  Recalibrate showed it on top), and rivals whose hands and choices are unknown. */
+ *  Forecast showed it on top), and rivals whose hands and choices are unknown. */
 export function beliefState(s: MatchState, me: string, seed = s.round, count = false, cheat = false): MatchState {
   if (cheat) return { ...s, mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed) : { ...m, priv: freshPrivate() })) };
   return {
@@ -407,7 +407,7 @@ function unplayed(m: Mech): CardId[] | undefined {
 function hideDraw(m: Mech, seed: number): Mech {
   if (!m.cards || m.cards.draw.length < 2) return m;
   const draw = [...m.cards.draw];
-  // the top of the pile is the end of the array; cards a Recalibrate showed stay where it put them
+  // the top of the pile is the end of the array; cards a Forecast showed stay where it put them
   const cut = draw.length - Math.min(draw.length, m.priv.top.length);
   const rand = mulberry32(seed ^ 0x2c1b3c6d);
   for (let i = cut - 1; i > 0; i--) {
@@ -426,7 +426,7 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
   }
   if (!self.alive) return -10000 + self.hp;
   let score = w.myHp * self.hp;
-  // cards in hand: two fill next round's slots without a PASS; more give choice
+  // cards in hand: two fill next round's slots without a RECALIBRATE; more give choice
   const rivals = after.mechs.filter((m) => m.id !== me);
   const cullOn = after.flagged.length > 0 || after.maxRing < after.radius;
   let moveCards = 2; // a pilot whose hand we can't see is assumed to have a way to move
@@ -581,6 +581,44 @@ export interface AiOptions {
 }
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
+  return chooseToss(real, id, planFor(real, id, opt));
+}
+
+/**
+ * RECALIBRATE: what the AI discards before it draws back up. A card goes when a fresh draw is likely better: it's
+ * worth clearly less than the deck's average card, or it's a spare copy of a below-average one; never the hand's last
+ * way to move or to hit.
+ */
+export function chooseToss(s: MatchState, id: string, plan: Plan): Plan {
+  const m = s.mechs.find((x) => x.id === id);
+  const k = plan.findIndex((a) => a.kind === "idle");
+  if (!m?.cards || s.mode !== "cards" || k < 0) return plan;
+  const left = m.cards.hand.filter((c): c is CardId => c !== HIDDEN);
+  for (const a of plan) {
+    const i = a.kind === "idle" || a.kind === "wind" ? -1 : left.indexOf(a.kind);
+    if (i >= 0) left.splice(i, 1);
+  }
+  if (!left.length) return plan;
+  const deck = m.deckList?.length ? m.deckList : left;
+  const avg = deck.reduce((t, c) => t + topValue(m, c, deck), 0) / deck.length;
+  const keep = [...left];
+  const toss: CardId[] = [];
+  for (const c of [...left].sort((a, b) => topValue(m, a, deck) - topValue(m, b, deck))) {
+    const i = keep.indexOf(c);
+    const rest = keep.filter((_, j) => j !== i);
+    // clearly below a fresh draw goes; so does a spare copy of a below-average card
+    const v = topValue(m, c, rest);
+    if (v >= avg - 0.75 && !(rest.includes(c) && v < avg)) continue;
+    keep.splice(i, 1);
+    toss.push(c);
+  }
+  if (!toss.length) return plan;
+  const out: Plan = [plan[0], plan[1]];
+  out[k] = { kind: "idle", toss };
+  return out;
+}
+
+function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
   const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
   if (real.mechs.filter((m) => m.alive && m.id !== id).length >= 3) {
     if (prof.brawlSamples !== undefined) prof.samples = prof.brawlSamples;
@@ -779,7 +817,7 @@ function nashPick(
   return mine[0];
 }
 
-/** How much the AI wants a card on top of its draw pile, for Recalibrate. */
+/** How much the AI wants a card: on top of its draw pile (Forecast), or kept through a RECALIBRATE. */
 function topValue(m: Mech, card: CardId, hand: CardId[]): number {
   const def = CARDS[card];
   if (!def) return 0;
@@ -806,7 +844,7 @@ export interface InstantPolicy {
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
   const hand = m.cards!.hand.filter((c): c is CardId => c !== HIDDEN);
   const can = (c: CardId) => hand.includes(c) && !instantProblem(s, m, c);
-  // Recalibrate first: it sets up the draws that follow
+  // Forecast first: it sets up the draws that follow
   if (can("recalibrate")) return { kind: "instant", card: "recalibrate" };
   // Quick Draw: as soon as it's held. Cards in hand now beat cards later: it beat holding it for a low hand
   // 59-41 on the builds that carry it (lab rounds 35-36)
@@ -824,7 +862,7 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
 }
 
 /**
- * Instant cards the AI plays before it plans, one at a time against the live state: Recalibrate (then the best card
+ * Instant cards the AI plays before it plans, one at a time against the live state: Forecast (then the best card
  * on top), Quick Draw when the hand runs low, Overclock when there is a strike to use it on and Structure can spare it,
  * Reboot when the hand has nothing to hit with. `apply` plays a move and returns an error or null.
  */

@@ -3,14 +3,15 @@ import type { Deck } from "./cards";
 
 /** A card names what it plays. The basic four are always available; modules add the rest. */
 export type CardId = string;
-/** Kept for older call sites: a card id, or "idle" for PASS. */
+/** Kept for older call sites: a card id, or "idle" for RECALIBRATE. */
 export type MoveId = CardId;
 
 /** "cards": every pilot fights from a deck. "classic": the four basic moves every round, missile once a round. */
 export type GameMode = "cards" | "classic";
 
 /**
- * One slot's order. `kind` is a card id, "idle" (PASS) or "wind" (a slot spent charging a multi-AP card; players
+ * One slot's order. `kind` is a card id, "idle" (RECALIBRATE: play nothing, discard any cards, then draw back up to
+ * the hand limit) or "wind" (a slot spent charging a multi-AP card; players
  * never choose it). The other fields are the card's aim, whichever it needs.
  */
 export interface Action {
@@ -29,6 +30,8 @@ export interface Action {
   x?: number;
   /** Echo: the card being repeated. */
   of?: CardId;
+  /** RECALIBRATE ("idle"): hand cards to discard before drawing back up. Only cards the plan doesn't play. */
+  toss?: CardId[];
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
 }
@@ -52,7 +55,7 @@ export interface Kit {
   /** Passive id to level. */
   passives: Record<string, number>;
   trait: string | null;
-  /** Hand limit: the opening hand, and what PASS or an empty hand draws back up to. */
+  /** Hand limit: the opening hand, and what RECALIBRATE or an empty hand draws back up to. */
   hand: number;
   modules: { id: string; mk: number }[];
   energy: number;
@@ -110,7 +113,7 @@ export interface Status {
   last: CardId | null;
   /** Clean reloads this match: rounds ended with an empty hand, which draws back up to the limit for free. */
   reloads: number;
-  /** Rounds that ended with a PASS (an empty slot), which also draws back up to the limit. */
+  /** Rounds that ended with a RECALIBRATE (an empty slot), which also draws back up to the limit. */
   passes: number;
 }
 
@@ -128,7 +131,7 @@ export interface Private {
   selfDamage: number;
   /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
   spent: CardId[];
-  /** Recalibrate: the top of the draw pile, top card first, face up for the owner. */
+  /** Forecast: the top of the draw pile, top card first, face up for the owner. */
   top: CardId[];
   /** Predictive Suite: cards seen in each rival's hand this round. */
   peek: Record<string, CardId[]>;
@@ -283,10 +286,22 @@ export type GameEvent =
   | { t: "flag"; ring: number; tiles: Hex[] }
   | { t: "end"; winner: string | null; draw: boolean; decision?: boolean }
   /**
-   * End of round draws. "clean": the hand was empty, so it refills to the limit for free. "pass": an empty slot,
-   * which refills to the limit. "one": the steady draw of 1 card.
+   * End of round draws. "clean": the hand was empty, so it refills to the limit for free. "pass": a RECALIBRATE (an
+   * empty slot), which discards the cards in `tossed` and refills to the limit. "one": the steady draw of 1 card.
+   * Discard piles are face up, so what was tossed is public.
    */
-  | { t: "draw"; draws: { id: string; kind: "clean" | "pass" | "one"; n: number; hand: number }[] };
+  | { t: "draw"; draws: DrawEntry[] };
+
+export interface DrawEntry {
+  id: string;
+  kind: "clean" | "pass" | "one";
+  /** Cards drawn. */
+  n: number;
+  /** Hand size after the draw. */
+  hand: number;
+  /** RECALIBRATE: the cards discarded before the draw. */
+  tossed?: CardId[];
+}
 
 export interface Resolution {
   before: MatchState;

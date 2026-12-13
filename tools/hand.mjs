@@ -150,10 +150,10 @@ await wait(500);
 s = await state();
 check(!s.slots[1], "clicking a played card takes it back");
 check(s.cards.filter((c) => c.zone === "hand").length === 3, "and it returns to the hand");
-await page.keyboard.press("p");
+await page.keyboard.press("c");
 await wait(300);
 s = await state();
-check(s.slots[1] === "idle", "P passes the open slot");
+check(s.slots[1] === "idle", "C recalibrates the open slot");
 
 // lock in and watch the discard
 await page.keyboard.press("Enter");

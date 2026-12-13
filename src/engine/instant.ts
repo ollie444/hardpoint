@@ -1,4 +1,4 @@
-// Instant cards resolve during planning, as they are played: Overclock, Quick Draw, Recalibrate and Reboot. They change
+// Instant cards resolve during planning, as they are played: Overclock, Quick Draw, Forecast and Reboot. They change
 // the pilot's hand and private state right away, so the server (or the solo room) applies them and sends the pilot
 // their updated view. Rivals see only that the hand got smaller.
 
@@ -11,7 +11,7 @@ import { lockedSlots, MAX_FREE_INSTANTS } from "./resolve";
 export type PlanningMove =
   /** Play an Instant card from the hand. */
   | { kind: "instant"; card: CardId }
-  /** Recalibrate: the new order of the cards it showed, as indexes into priv.top (top card first). */
+  /** Forecast: the new order of the cards it showed, as indexes into priv.top (top card first). */
   | { kind: "order"; order: number[] };
 
 /** Free slots left this round for cards that cost AP. */
@@ -69,7 +69,7 @@ export function applyPlanning(s: MatchState, id: string, mv: PlanningMove): stri
       m.priv.instants.push(card);
       draw(lv >= 2 ? 3 : 2);
       break;
-    case "recalibrate": {
+    case "recalibrate": { // Forecast
       m.priv.instants.push(card);
       if (lv >= 2) draw(1);
       const n = Math.min(3, d.draw.length);

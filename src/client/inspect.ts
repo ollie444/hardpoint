@@ -222,7 +222,7 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
     row[p.slot] = p.card;
     byRound.set(p.round, row);
   }
-  // rounds they planned in but played nothing count as passes
+  // slots they played nothing in were RECALIBRATEs
   const last = Math.max(...byRound.keys());
   const rounds = Array.from({ length: last }, (_, i) => last - i).filter((r) => r <= m.round);
   const colW = 112, rowH = 11;
@@ -237,7 +237,7 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
     row.forEach((c, s) => {
       const bx = cx + 16 + s * 46;
       if (!c) {
-        drawText(ctx, "PASS", bx + 12, cy + 2, C.faint, { font: "mini" });
+        drawText(ctx, "RECAL", bx + 12, cy + 2, C.faint, { font: "mini" });
         return;
       }
       const t = TYPE_COLORS[typeOf(c)];

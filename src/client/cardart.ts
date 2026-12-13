@@ -47,7 +47,7 @@ export const CARD_ICON: Record<CardId, string> = {
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
 /** A name that fits the card's banner. */
-const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", recalibrate: "RECALIB", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN" };
+const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN" };
 export function shortName(id: CardId, max = CW - 12): string {
   const name = CARDS[id]?.name ?? id.toUpperCase();
   if (measure(name, "mini") <= max) return name;
@@ -192,7 +192,10 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
   return c;
 }
 
-/** The small card in an order slot. "idle" is PASS; "wind" a slot spent winding up; "lock" a slot a charge holds. */
+/**
+ * The small card in an order slot. "idle" is RECALIBRATE (`label`: what it discards); "wind" a slot spent winding up;
+ * "lock" a slot a charge holds (`label`: the card).
+ */
 export function cardMini(id: CardId | "idle" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
   const k = `mini:${id}:${level}:${label ?? ""}`;
   let c = cache.get(k);
@@ -200,9 +203,10 @@ export function cardMini(id: CardId | "idle" | "wind" | "lock", level = 1, label
   const [cv, ctx] = canvas(MW, MH);
   if (id === "idle" || id === "wind" || id === "lock") {
     frame(ctx, MW, MH, id === "idle" ? "#3a3456" : "#5a4a8a", "#141126");
-    icon(ctx, id, Math.round(MW / 2 - 5), 8, id === "idle" ? C.dim : "#ffffff", 1);
-    drawText(ctx, id === "idle" ? "PASS" : id === "wind" ? "WINDUP" : "CHARGE", MW / 2, 21, id === "idle" ? C.dim : "#ffffff", { font: "mini", align: "center" });
-    if (label) drawText(ctx, label, MW / 2, 29, C.gold, { font: "mini", align: "center" });
+    icon(ctx, id === "idle" ? "recal" : id, Math.round(MW / 2 - 5), 8, id === "idle" ? "#9fd8ff" : "#ffffff", 1);
+    drawText(ctx, id === "idle" ? "RECAL" : id === "wind" ? "WINDUP" : "CHARGE", MW / 2, 21, id === "idle" ? "#9fd8ff" : "#ffffff", { font: "mini", align: "center" });
+    if (id === "idle") drawText(ctx, label ?? "DRAW UP", MW / 2, 29, label ? "#ff8a6a" : C.dim, { font: "mini", align: "center" });
+    else if (label) drawText(ctx, label, MW / 2, 29, C.gold, { font: "mini", align: "center" });
   } else {
     const t = TYPE_COLORS[typeOf(id)];
     frame(ctx, MW, MH, t.frame, "#17142a");

@@ -31,7 +31,7 @@ export interface MatchStats {
   groups: string[][];
   /** Per pilot and card: hits that landed on a rival, and the damage they did. */
   landed: Record<string, Record<string, { hits: number; dmg: number }>>;
-  /** Per pilot: clean reloads (an empty hand refilled for free) and PASSes. */
+  /** Per pilot: clean reloads (an empty hand refilled for free) and RECALIBRATEs. */
   reloads: Record<string, number>;
   passes: Record<string, number>;
   state: MatchState;

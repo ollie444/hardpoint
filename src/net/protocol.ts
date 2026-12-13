@@ -68,7 +68,7 @@ export type ClientMsg =
   | { type: "color"; color: number }
   | { type: "start" }
   | { type: "plan"; plan: Plan }
-  /** Instants and their follow-ups (Recalibrate's order, Stash's picks), applied at once during planning. */
+  /** Instants and their follow-ups (Forecast's order, Stash's picks), applied at once during planning. */
   | { type: "planning"; move: PlanningMove }
   /** What to fly: "basic", a prebuilt id, or "frame:<id>" for a frame in stock trim. The host can set a bot's with `id`. */
   | { type: "build"; build: string; id?: string }

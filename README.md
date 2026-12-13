@@ -54,9 +54,11 @@ over to another if that one closes. So the host should keep their tab open: when
   You start with a hand of 4 and have **2 AP** a round, one per action slot. Most cards cost 1 AP; a 2 or 3 AP
   card fills that many slots, resolves in the last one and can run on into the next round, where everyone sees it
   charging. 0 AP Instants resolve at once, during planning. Cards you don't play **stay in your hand**. At the end
-  of each round you draw 1 card; a **PASS** (an empty slot) draws back up to your hand limit instead, and ending a
-  round with an **empty hand** is a **clean reload**: back up to the limit for free (in a career fight, each one
-  adds 10% fame, up to 30%). Your hand is secret but its size is public; your deck list, discard pile and every
+  of each round you draw 1 card. **RECALIBRATE** (an empty slot) instead discards any cards you mark (the X tab
+  on each card, or X over a card) and then draws back up to your hand limit. Ending a round with an **empty hand**
+  is a **clean reload**: back up to the limit for free (in a career fight, each one adds 10% fame, up to 30%).
+  Discarding your whole hand on a RECALIBRATE doesn't count. Cards you keep stay in your hand through the draw;
+  only the new ones are dealt. Your hand is secret but its size is public; your deck list, discard pile and every
   card you have played are public.
 - **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of
   buttons, but the missile fires only once per round.
@@ -129,7 +131,7 @@ and your two order slots beside it. Hover a card to lift it and read its full ru
 - Drag a card onto a glowing plate, or click the card and then the plate. A curved arrow shows where it will go.
 - Guard and Brace need no plate: drag one up out of your hand, or click it and then click above your hand.
 - Right-click or `Esc` puts a held card back. Click a card in a slot to take it back.
-- `1`–`4` pick up a card (Guard and Brace play at once), `P` passes, `Backspace` takes back the last card, `Enter` locks in.
+- `1`–`4` pick up a card (Guard and Brace play at once), `C` recalibrates (then `X` over a card, or its X tab, marks it to discard), `Backspace` takes back the last card, `Enter` locks in.
 
 **Classic.** Pick a move in the right-hand panel (`1`–`4`), tap a glowing plate, then `Enter` to lock in. `Tab`
 switches slot and `Backspace` clears it.

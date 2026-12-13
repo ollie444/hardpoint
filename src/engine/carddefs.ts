@@ -301,7 +301,7 @@ export const CARDS: Record<CardId, CardDef> = {
       "A mech within 3 takes 1 and is Jammed: it loses its charge, or else its next action. It's then safe from Jams until next round ends.",
       "As Mk I, but it takes 2.",
     ],
-    face: ["1 DMG", "NEXT=PASS"], flavour: "EMP crackle. Systems blank for a beat.",
+    face: ["1 DMG", "LOSE NEXT"], flavour: "EMP crackle. Systems blank for a beat.",
   }),
   repulse: C({
     id: "repulse", name: "REPULSE", maker: "kestrel", ap: [1, 1], phase: "effects", tags: ["area"], fx: "pulse",
@@ -370,8 +370,10 @@ export const CARDS: Record<CardId, CardDef> = {
     rules: ["Instant. Draw 2 cards now.", "Instant. Draw 3 cards now."],
     face: ["DRAW 2", "CARDS"], flavour: "Cache module. Never run dry.",
   }),
+  // FORECAST keeps the id from when it was called Recalibrate, so saved decks still load. RECALIBRATE is now the
+  // empty-slot order every pilot has (discard, then draw back up).
   recalibrate: C({
-    id: "recalibrate", name: "RECALIBRATE", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
+    id: "recalibrate", name: "FORECAST", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
     aim: same(none),
     rules: ["Instant. Look at the top 3 cards of your draw pile and put them back in any order.", "As Mk I, but draw 1 card first."],
     face: ["ORDER TOP", "3 CARDS"], flavour: "Uplink sync. Now you know.",

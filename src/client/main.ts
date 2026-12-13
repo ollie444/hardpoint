@@ -40,6 +40,9 @@ import {
   buildName,
   buildCost,
   COST_CAPS,
+  handLimit,
+  idleName,
+  type DrawEntry,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -116,7 +119,16 @@ class App {
    * spent Instants are worked out from the match (see draft()). `move` is the card being aimed, `partial` what has
    * been picked so far for a card that needs several plates.
    */
-  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; partial: Action | null; round: number; sent: string } = { slots: [null, null], sel: 0, move: null, partial: null, round: -1, sent: "" };
+  /** The round being planned. `toss`: the cards a RECALIBRATE slot discards before the draw. */
+  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; partial: Action | null; round: number; sent: string; toss: CardId[] } = {
+    slots: [null, null],
+    sel: 0,
+    move: null,
+    partial: null,
+    round: -1,
+    sent: "",
+    toss: [],
+  };
   planDeadline = 0;
   lastTick = -1;
   elims: string[] = [];
@@ -430,7 +442,7 @@ class App {
       this.planDeadline = performance.now() + r.planMsLeft;
       const round = r.match?.round ?? 0;
       if (round !== this.plan.round) {
-        this.plan = { slots: [null, null], sel: 0, move: null, partial: null, round, sent: "" };
+        this.plan = { slots: [null, null], sel: 0, move: null, partial: null, round, sent: "", toss: [] };
         if ((prev?.phase === "resolving" || prev?.phase === "planning") && this.myMech()?.alive && !this.replaying()) this.juice.slam(`ROUND ${round}`, "#ffffff", 0.9, undefined, 3);
       }
     }
@@ -1038,7 +1050,18 @@ class App {
       topCards: () => this.myMech()?.priv.top ?? [],
       reorder: (order) => this.planning({ kind: "order", order }),
       unplay: (s) => this.clearSlot(s),
-      pass: () => this.pass(),
+      recalibrate: () => this.recalibrate(),
+      recalibrating: () => this.recalibrating(),
+      setToss: (ids) => {
+        this.plan.toss = [...ids];
+        this.plan.sent = "";
+      },
+      limit: () => {
+        const me = this.myMech();
+        return me ? handLimit(me) : 4;
+      },
+      // still in this match and alive: between rounds (replays, waiting on the others) the hand stays on the table
+      inFight: () => (this.room?.phase === "planning" || this.room?.phase === "resolving") && !!this.myMech()?.alive,
       lock: () => this.sendPlan(),
       unlock: () => {
         this.conn?.send({ type: "unlock" });
@@ -1058,7 +1081,7 @@ class App {
       inspectSelf: () => (this.inspect = this.you),
       lastDraw: () => {
         const ev = this.room?.resolution?.events.find((e) => e.t === "draw");
-        return ev && ev.t === "draw" ? ev.draws.find((d) => d.id === this.you)?.kind ?? null : null;
+        return ev && ev.t === "draw" ? (ev.draws.find((d) => d.id === this.you) ?? null) : null;
       },
     });
   }
@@ -1069,7 +1092,7 @@ class App {
   draft(): Plan {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m) return [IDLE, IDLE];
-    return sanitizePlan(m, me, [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE]);
+    return sanitizePlan(m, me, this.outgoing());
   }
 
   frames(): [SlotFrame, SlotFrame] {
@@ -1090,6 +1113,7 @@ class App {
         if (!f[k].open || (a.kind !== "idle" && d[k].kind !== a.kind)) this.plan.slots[k] = null;
       }
     }
+    if (!this.recalibrating()) this.plan.toss = [];
   }
 
   /** The slot the next card goes into: the first open, empty one (card mode), or the selected one (classic). */
@@ -1195,7 +1219,7 @@ class App {
     this.setSlot(id === "echo" ? { kind: "echo", of: prev ?? undefined } : { kind: id });
   }
 
-  /** A planning move the room applies at once: Instants, Recalibrate's order, Stash's picks. */
+  /** A planning move the room applies at once: Instants, Forecast's order, Stash's picks. */
   planning(move: PlanningMove): void {
     this.conn?.send({ type: "planning", move });
     this.plan.sent = "";
@@ -1205,6 +1229,7 @@ class App {
   clearSlot(s: number): void {
     this.plan.slots[s] = null;
     this.prune();
+    if (!this.recalibrating()) this.plan.toss = [];
     this.plan.sel = this.view.cardMode ? Math.max(0, this.targetSlot()) : s;
     this.plan.move = null;
     this.plan.partial = null;
@@ -1262,10 +1287,23 @@ class App {
     return !!this.room?.locked.includes(this.you);
   }
 
+  /** The plan as it goes to the room: empty slots recalibrate, and the cards to discard ride on the one chosen. */
+  outgoing(): Plan {
+    const plan = [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE] as Plan;
+    const k = this.plan.slots.findIndex((a) => a?.kind === "idle");
+    if (k >= 0 && this.plan.toss.length) plan[k] = { kind: "idle", toss: [...this.plan.toss] };
+    return plan;
+  }
+
+  /** Is a slot set to RECALIBRATE (so cards can be marked to discard)? */
+  recalibrating(): boolean {
+    return this.view.cardMode && this.plan.slots.some((a) => a?.kind === "idle");
+  }
+
   sendPlan(): void {
     this.plan.move = null;
     this.plan.partial = null;
-    const plan = [this.plan.slots[0] ?? { kind: "idle" }, this.plan.slots[1] ?? { kind: "idle" }] as [Action, Action];
+    const plan = this.outgoing();
     this.conn?.send({ type: "plan", plan });
     this.plan.sent = JSON.stringify(plan);
     sfx.lock();
@@ -1740,7 +1778,7 @@ class App {
       const rect = portrait ? { x: P.x + pad + s * (slotW + pad), y, w: slotW, h: 20 } : { x: P.x + pad, y: y + s * 24, w: slotW, h: 20 };
       const a = this.plan.slots[s];
       const sel = this.plan.sel === s && !locked;
-      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : CARDS[a.kind]?.name ?? "PASS") : "EMPTY";
+      const label = a ? (a.kind === "dash" ? `DASH ${a.dist}` : CARDS[a.kind]?.name ?? idleName(this.room?.match?.mode)) : "EMPTY";
       if (this.ui.button(rect, "", { color, selected: false, disabled: locked, quiet: !sel })) {
         this.plan.sel = s;
         this.plan.move = null;
@@ -1809,9 +1847,10 @@ class App {
     }
   }
 
-  pass(): void {
+  /** RECALIBRATE: play nothing in the next slot; discard any cards marked, then draw back up to the hand limit. */
+  recalibrate(): void {
     this.plan.move = null;
-    this.setSlot(IDLE);
+    this.setSlot({ kind: "idle" });
   }
 
   pickMove(id: CardId): void {
@@ -2010,11 +2049,11 @@ class App {
           "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
         ]
       : [
-          "1 YOU START WITH 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT, OR PASS.",
+          "1 YOU START WITH 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT, OR RECALIBRATE.",
           "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND; PASS DRAWS BACK UP TO 4. EMPTY YOUR HAND FOR A FREE CLEAN RELOAD.",
+          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE: DISCARD ANY CARDS YOU MARK, THEN DRAW BACK UP TO 4. EMPTY YOUR HAND FOR A FREE CLEAN RELOAD.",
           "6 RIGHT-CLICK OR ESC PUTS A CARD BACK. CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
         ];
     steps.push(

@@ -57,7 +57,10 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 ## v2: cards, mechs and keywords
 
 - **AP.** 2 AP per round, one per slot. A card costing more fills that many slots, resolves in the last and can
-  carry into the next round, shown to everyone as charging. PASS costs 1 AP. 0 AP Instants resolve during
+  carry into the next round, shown to everyone as charging. RECALIBRATE costs 1 AP: it plays nothing, discards
+  any hand cards the pilot marked (not ones the plan plays), then draws back up to the hand limit. Throwing the
+  whole hand away this way is not a clean reload. The discards are public, like the discard pile. (The Uplink's
+  Instant that reorders the top of the draw pile was called Recalibrate; it is now FORECAST, same card id.) 0 AP Instants resolve during
   planning, once each per round and at most two per round in total.
 - **Phases per slot:** Guard, Move, Strike, Effects.
 - **Keywords:** Plating, Pull, Jam, Pin, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since

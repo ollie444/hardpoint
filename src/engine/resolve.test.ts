@@ -25,6 +25,7 @@ import {
   HIDDEN,
   redactState,
   deckProblem,
+  sanitizePlan,
 
 } from "./index";
 import { allPlans, beliefState, dealRivals } from "../ai/ai";
@@ -407,7 +408,7 @@ describe("decks", () => {
     expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "clean", n: 4 });
   });
 
-  it("PASS (an empty slot) draws back up to the limit", () => {
+  it("RECALIBRATE (an empty slot) draws back up to the limit", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "missile", "swipe"], discard: [] };
     const r = resolveRound(s, { a: plan(dash(3), idle) });
@@ -416,6 +417,45 @@ describe("decks", () => {
     expect(a.st.passes).toBe(1);
     expect(a.st.reloads).toBe(0);
     expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 2 });
+  });
+
+  it("RECALIBRATE discards the cards it chose first, then draws back up", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe", "brace"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), { kind: "idle", toss: ["swipe", "brace"] }) });
+    const c = mech(r.after, "a").cards!;
+    expect([...c.discard].sort()).toEqual(["brace", "dash", "swipe"]);
+    expect([...c.hand].sort()).toEqual(["guard", "guard", "guard", "missile"]);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 3, hand: 4, tossed: ["swipe", "brace"] });
+  });
+
+  it("RECALIBRATE can't discard what the plan plays or the hand doesn't hold", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe"], discard: [] };
+    const p = sanitizePlan(s, a, [dash(3), { kind: "idle", toss: ["dash", "swipe", "swipe", "jam", "nonsense"] }]);
+    expect(p[1]).toEqual({ kind: "idle", toss: ["swipe"] });
+    // no RECALIBRATE, no discards
+    expect(sanitizePlan(s, a, [dash(3), missile(0, 3)]).some((x) => x.kind === "idle")).toBe(false);
+  });
+
+  it("discarding the whole hand on a RECALIBRATE is not a clean reload", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "swipe"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), { kind: "idle", toss: ["swipe"] }) });
+    const a = mech(r.after, "a");
+    expect(a.st.reloads).toBe(0);
+    expect(a.st.passes).toBe(1);
+    expect(a.cards!.hand).toHaveLength(4);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", tossed: ["swipe"] });
+  });
+
+  it("discards ride on the first idle slot, from either slot's request", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard", "guard"], hand: ["dash", "swipe", "brace"], discard: [] };
+    const p = sanitizePlan(s, a, [idle, { kind: "idle", toss: ["brace"] }]);
+    expect(p).toEqual([{ kind: "idle", toss: ["brace"] }, { kind: "idle" }]);
   });
 
   it("reshuffles the discard pile when the draw pile runs out, and never loses a card", () => {

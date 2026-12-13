@@ -2,13 +2,14 @@
 // full rules. Click a card and then a glowing plate, or drag it onto the plate (a curved arrow follows the pointer).
 // Cards that need no target (Brace) play when clicked and then confirmed above the hand, or dragged up out of it.
 // Right-click or Esc puts a held card back. Played cards fly into the two order slots; click one to take it back.
-// Cards you don't play stay in your hand. Each round ends with a draw: 1 card, or back up to the limit after a PASS,
-// or a clean reload (an empty hand refilled for free), which deals the new hand in gold.
+// Cards you don't play stay in your hand. Each round ends with a draw: 1 card; or RECALIBRATE (an empty slot): discard
+// any cards marked with their tabs, then draw back up to the limit; or a clean reload (an empty hand refilled for
+// free), which deals the new hand in gold. Cards that stay in hand stay put: only the new cards fly in.
 //
 // The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
 // moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
 
-import { CARDS, cardRules, cardAp, isInstant, type Action, type CardId } from "../engine";
+import { CARDS, cardRules, cardAp, isInstant, type Action, type CardId, type DrawEntry } from "../engine";
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
@@ -32,7 +33,7 @@ export interface HandHost {
   planning(): boolean;
   locked(): boolean;
   /**
-   * What each order slot holds: a card's action, PASS ("idle"), or what holds it: "wind" (winding up a multi-AP
+   * What each order slot holds: a card's action, RECALIBRATE ("idle"), or what holds it: "wind" (winding up a multi-AP
    * card, `of` is the card), "lock" (a charge from last round, `of` is the card) or a spent Instant (Reboot).
    */
   slots(): (Action | null)[];
@@ -54,11 +55,20 @@ export interface HandHost {
   aimHint(): string;
   /** Play a card that needs no aim. */
   playFree(id: CardId): void;
-  /** Recalibrate: the top of my draw pile, and a new order for it. */
+  /** Forecast: the top of my draw pile, and a new order for it. */
   topCards(): CardId[];
   reorder(order: number[]): void;
   unplay(slot: number): void;
-  pass(): void;
+  /** Put RECALIBRATE in the next slot: discard what's marked, then draw back up to the limit. */
+  recalibrate(): void;
+  /** Is a slot set to RECALIBRATE? Then hand cards can be marked to discard. */
+  recalibrating(): boolean;
+  /** The cards marked to discard. */
+  setToss(ids: CardId[]): void;
+  /** My hand limit: what RECALIBRATE draws back up to. */
+  limit(): number;
+  /** Still in the match and alive, planning or between rounds: the hand stays on the table. */
+  inFight(): boolean;
   lock(): void;
   unlock(): void;
   color(): string;
@@ -66,8 +76,8 @@ export interface HandHost {
   replay(): { seq: number; slot: number | null; reveal: boolean } | null;
   /** What to say in the strip when there's nothing to plan (spectating, out). */
   idleText(): string;
-  /** How my last end-of-round draw went: a clean reload deals in gold. */
-  lastDraw(): "clean" | "pass" | "one" | null;
+  /** How my last end-of-round draw went: a clean reload deals in gold; a RECALIBRATE says what it discarded. */
+  lastDraw(): DrawEntry | null;
   inspectSelf(): void;
 }
 
@@ -91,10 +101,14 @@ interface VCard {
   flash: number;
   /** A clean reload's gold edge, fading. */
   gold?: number;
+  /** Marked to discard when this round's RECALIBRATE goes off. */
+  toss?: boolean;
   landed: boolean;
 }
 
 const LIFT = 14; // how far a hovered card rises
+const SINK = 12; // how far a card marked to discard drops
+const TOSS_RED = "#ff6a5a";
 const HOVER_SPREAD = 9; // how far its neighbours step aside
 
 export class HandUI {
@@ -154,7 +168,7 @@ export class HandUI {
     return { x: s0.x, y: S.y - 24, w: this.discardPile().x + PW - s0.x, h: 18 };
   }
 
-  passRect(): Rect {
+  recalRect(): Rect {
     const S = this.strip, L = this.host.view.layout;
     if (this.portrait) return { x: L.W - 78, y: S.y + 4, w: 72, h: 14 };
     const lr = this.lockRect();
@@ -184,7 +198,8 @@ export class HandUI {
       let x = band.cx - CW / 2 + off * step;
       let y = band.top + Math.round(off * off * 1.5);
       if (hi >= 0 && i !== hi) x += (i < hi ? -1 : 1) * Math.max(0, HOVER_SPREAD - Math.abs(i - hi) * 3);
-      if (i === hi) y = band.top - LIFT;
+      if (c.toss) y += SINK;
+      if (i === hi) y = band.top - LIFT + (c.toss ? SINK : 0);
       out.set(c.uid, { x: Math.round(x), y: Math.round(y) });
     });
     return out;
@@ -259,6 +274,8 @@ export class HandUI {
       this.retired = false;
       if (h.round() !== this.shownRound) this.deal();
       else this.reconcile();
+    } else if (h.inFight()) {
+      // between rounds (action replays, waiting for the others to finish watching): the hand stays where it is
     } else if (!this.retired) {
       // out, spectating or the match is over: clear the table
       this.retired = true;
@@ -272,7 +289,17 @@ export class HandUI {
     const h = this.host;
     this.shownRound = h.round();
     this.drop();
-    const leaving = this.discardAll(["slot"]);
+    let leaving = this.discardAll(["slot"]);
+    // RECALIBRATE: the cards it discarded follow the played ones, the marked ones first
+    const last = h.lastDraw();
+    for (const id of last?.kind === "pass" ? last.tossed ?? [] : []) {
+      const c = this.cards.filter((k) => k.zone === "hand" && k.id === id).sort((a, b) => Number(!!b.toss) - Number(!!a.toss) || a.order - b.order)[0];
+      if (!c) continue;
+      c.zone = "discard";
+      c.delay = leaving++ * 0.06;
+      c.launched = false;
+    }
+    for (const c of this.cards) c.toss = false;
     const hand = h.hand();
     // cards still in hand keep their place; anything the new hand no longer holds goes to the discard pile
     const want = new Map<CardId, number>();
@@ -301,7 +328,7 @@ export class HandUI {
         t += 0.5 + ghosts * 0.04;
       }
     }
-    const gold = h.lastDraw() === "clean";
+    const gold = last?.kind === "clean";
     let order = Math.max(-1, ...this.cards.filter((c) => c.zone === "hand").map((c) => c.order));
     let k = 0;
     for (const [id, n] of want)
@@ -316,6 +343,51 @@ export class HandUI {
 
   /** Make the pictures agree with the plan: each played card in its slot, everything else in hand. */
   private reconcile(): void {
+    this.reconcileCards();
+    // marks to discard: only while a slot recalibrates, only on cards still in hand; the plan hears of any change
+    const on = this.host.recalibrating();
+    for (const c of this.cards) if (c.toss && (!on || c.zone !== "hand")) c.toss = false;
+    const ids = this.tossed();
+    const key = ids.join(",");
+    if (key !== this.tossKey) {
+      this.tossKey = key;
+      this.host.setToss(ids);
+    }
+  }
+
+  private tossKey = "";
+
+  /** The cards marked to discard, in hand order. */
+  private tossed(): CardId[] {
+    return this.cards.filter((c) => c.zone === "hand" && c.toss).sort((a, b) => a.order - b.order).map((c) => c.id);
+  }
+
+  private toggleToss(c: VCard): void {
+    c.toss = !c.toss;
+    if (c.uid === this.held) this.drop();
+    if (c.toss) sfx.unplay();
+    else sfx.select();
+    this.consumed = true;
+  }
+
+  /** May cards be marked to discard right now? */
+  private tossing(): boolean {
+    return this.live() && this.host.recalibrating();
+  }
+
+  /** The tab above a hand card that marks it to discard (drawn over every card, so it's never hidden). */
+  private tabRect(c: VCard): Rect {
+    return { x: Math.round(c.x) + 1, y: Math.round(c.y) - 9, w: 13, h: 10 };
+  }
+
+  /** The discard tab under the pointer, if any. */
+  private tabAt(x: number, y: number): VCard | null {
+    if (!this.tossing()) return null;
+    const list = this.cards.filter((c) => c.zone === "hand" && c.launched && c.uid !== this.held).sort((a, b) => b.order - a.order);
+    return list.find((c) => inRect(this.tabRect(c), x, y)) ?? null;
+  }
+
+  private reconcileCards(): void {
     // the hand itself can change mid-round: Instants leave it, Reboot and Overclock draw into it
     const want = new Map<CardId, number>();
     for (const c of this.host.hand()) want.set(c, (want.get(c) ?? 0) + 1);
@@ -448,6 +520,13 @@ export class HandUI {
       return;
     }
     if (p.pressed) {
+      const tab = this.tabAt(p.x, p.y);
+      if (tab) {
+        this.toggleToss(tab);
+        return;
+      }
+    }
+    if (p.pressed) {
       const c = this.cardAt(p.x, p.y);
       if (c) {
         this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y };
@@ -472,7 +551,10 @@ export class HandUI {
         // a click on a card: pick it up (or put it back if it was the one in hand)
         const c = this.cards.find((k) => k.uid === this.press!.uid);
         if (c && this.held === c.uid) this.drop();
+        else if (c && c.toss) this.toggleToss(c);
         else if (c && canPlay(c.id)) this.pickUp(c, "click");
+        // nowhere to play it, but a slot recalibrates: a click marks it to discard
+        else if (c && this.tossing()) this.toggleToss(c);
         this.press = null;
         this.consumed = true;
       } else if (this.held !== null) {
@@ -481,11 +563,12 @@ export class HandUI {
         this.consumed = true;
       }
     }
-    if (p.inside && this.held === null && !p.down) {
+    if (p.inside && this.held === null && !p.down && !this.tabAt(p.x, p.y)) {
       const c = this.cardAt(p.x, p.y);
       if (c) this.hover = c.uid;
     }
-    // keyboard: 1-n pick up a card (cards that need no target play at once), P passes, Enter locks in
+    // keyboard: 1-n pick up a card (cards that need no target play at once), C recalibrates, X marks the card under
+    // the pointer to discard, Enter locks in
     for (const k of v.keys) {
       const n = Number(k);
       const list = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
@@ -507,7 +590,14 @@ export class HandUI {
         const s = slots[1] ? 1 : slots[0] ? 0 : -1;
         if (s >= 0) this.host.unplay(s);
       }
-      if ((k === "p" || k === "P") && slotFree) this.host.pass();
+      if ((k === "c" || k === "C") && slotFree) {
+        this.drop();
+        this.host.recalibrate();
+      }
+      if ((k === "x" || k === "X") && this.tossing()) {
+        const c = this.cardAt(p.x, p.y);
+        if (c) this.toggleToss(c);
+      }
     }
   }
 
@@ -640,6 +730,19 @@ export class HandUI {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x, y, dw, dh);
       ctx.globalAlpha = 1;
+    }
+    if (c.toss && c.zone === "hand" && f >= 0.5) {
+      // marked to discard: washed red, struck through, labelled
+      ctx.globalAlpha = 0.38;
+      ctx.fillStyle = TOSS_RED;
+      ctx.fillRect(x, y, dw, dh);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = TOSS_RED;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, dw - 1, dh - 1);
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(x + 2, y + 26, dw - 4, 9);
+      drawText(ctx, "DISCARD", x + dw / 2, y + 28, TOSS_RED, { font: "mini", align: "center" });
     }
     if (c.gold && f >= 0.5) {
       // a clean reload: the fresh hand arrives edged in gold
@@ -782,7 +885,11 @@ export class HandUI {
       }
       const a = slots[s];
       const filled = this.cards.some((c) => c.zone === "slot" && c.slot === s);
-      if (a && (a.kind === "idle" || a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
+      if (a && a.kind === "idle") {
+        // RECALIBRATE: the first one carries the discards
+        const n = slots.findIndex((x) => x?.kind === "idle") === s ? this.cards.filter((c) => c.zone === "hand" && c.toss).length : 0;
+        ctx.drawImage(cardMini("idle", 1, n ? `TOSS ${n}` : undefined), r.x, r.y);
+      } else if (a && (a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
       else if (a && CARDS[a.kind] && !filled) ctx.drawImage(cardMini(a.kind, h.level(a.kind)), r.x, r.y);
       else if (!a || !filled) drawText(ctx, `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, next ? color : C.faint, { font: "big", align: "center" });
       if (this.slotFlash[s] > 0) {
@@ -813,6 +920,25 @@ export class HandUI {
       const playable = live && can && this.held === null && c.face >= 1;
       this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && ((!live && planning) || (live && !can)));
     }
+    // RECALIBRATE: a tab on each card marks it to discard
+    if (this.tossing()) {
+      for (const c of this.cards.filter((k) => k.zone === "hand" && k.launched && k.uid !== this.held && k.delay <= 0).sort((a, b) => a.order - b.order)) {
+        const r = this.tabRect(c), over = inRect(r, p.x, p.y) && p.inside;
+        if (over) ui.hot = true;
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 1);
+        ctx.fillStyle = c.toss ? TOSS_RED : over ? "#3a2a3a" : "#221d36";
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        const ink = c.toss ? C.ink : over ? TOSS_RED : C.dim;
+        // a small X
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = ink;
+          ctx.fillRect(r.x + 4 + i, r.y + 2 + i, 1, 1);
+          ctx.fillRect(r.x + 8 - i, r.y + 2 + i, 1, 1);
+        }
+        if (over) drawText(ctx, c.toss ? "KEEP" : "DISCARD", r.x + r.w + 3, r.y + 2, c.toss ? "#ffffff" : TOSS_RED, { font: "mini", outline: C.ink });
+      }
+    }
     // aiming
     const held = this.heldCard();
     if (held && live) {
@@ -832,7 +958,7 @@ export class HandUI {
     const tip = held ?? this.cards.find((c) => c.uid === this.hover);
     if (tip && (!held || this.heldMode === "click" || !this.aboveHand(p.y))) this.tooltip(ctx, tip);
 
-    // Recalibrate: the top of the draw pile, face up; click a card to put it on top
+    // Forecast: the top of the draw pile, face up; click a card to put it on top
     const top = live ? h.topCards() : [];
     if (top.length) {
       const dp = this.drawPile();
@@ -864,12 +990,17 @@ export class HandUI {
     else if (held) hint = this.needsTarget(held.id) ? h.aimHint() || "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
     else {
       const left = this.cards.filter((c) => c.zone === "hand").length;
-      if (first < 0) hint = left === 0 ? "HAND EMPTY: A FREE CLEAN RELOAD THIS ROUND. LOCK IN." : "BOTH SLOTS SET. LOCK IN WHEN READY.";
+      const toss = this.cards.filter((c) => c.zone === "hand" && c.toss).length;
+      if (h.recalibrating() && left > 0) {
+        const up = `DRAW BACK UP TO ${h.limit()}`;
+        hint = toss ? `RECALIBRATE: DISCARD ${toss}, THEN ${up}` : `RECALIBRATE: TAP X ON ANY CARDS TO DISCARD, THEN ${up}`;
+        if (first >= 0) hint += `. OR PLAY A CARD INTO SLOT ${first + 1}`;
+      } else if (first < 0) hint = left === 0 ? "HAND EMPTY: A FREE CLEAN RELOAD THIS ROUND. LOCK IN." : "BOTH SLOTS SET. LOCK IN WHEN READY.";
       else if (left === 0) hint = "HAND EMPTY: LOCK IN FOR A FREE CLEAN RELOAD";
-      else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR PASS TO DRAW BACK UP`;
+      else hint = `PLAY A CARD INTO SLOT ${first + 1}, OR RECALIBRATE: DISCARD ANY, DRAW BACK UP`;
     }
     if (this.portrait) {
-      const lx = this.slotRect(1).x + MW + 6, rx = this.passRect().x - 6;
+      const lx = this.slotRect(1).x + MW + 6, rx = this.recalRect().x - 6;
       wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, C.dim, { font: "mini", align: "center" }));
     } else drawText(ctx, hint, this.handBand().cx, this.handBand().top - LIFT - 20 - (held ? 12 : 0), "#ffffff", { font: "mini", align: "center", outline: C.ink });
 
@@ -877,9 +1008,9 @@ export class HandUI {
       if (h.locked()) {
         if (ui.button(this.lockRect(), "UNLOCK", { color: C.dim, font: "mini" })) h.unlock();
       } else {
-        if (ui.button(this.passRect(), "PASS", { color: C.dim, font: "mini", disabled: first < 0, hotkey: "P" })) {
+        if (ui.button(this.recalRect(), "RECALIBRATE", { color: "#9fd8ff", font: "mini", disabled: first < 0, hotkey: this.portrait ? undefined : "C" })) {
           this.drop();
-          h.pass();
+          h.recalibrate();
         }
         if (ui.button(this.lockRect(), "LOCK IN", { color, selected: true, font: this.portrait ? "big" : "mini" })) {
           this.drop();

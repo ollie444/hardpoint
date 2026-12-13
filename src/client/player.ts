@@ -462,10 +462,13 @@ export class ResolutionPlayer {
     this.beats.push({
       dur: clean.length ? 0.9 : 0.05,
       start: () => {
-        for (const d of e.draws) {
+        e.draws.forEach((d, i) => {
           const m = this.mech(d.id);
-          if (m) m.status.cards = d.hand;
-        }
+          if (!m) return;
+          m.status.cards = d.hand;
+          // RECALIBRATE: what went (discards are public) and what came back
+          if (d.kind === "pass" && d.n > 0) this.label(m.x, m.y - 46 - (i % 2) * 9, d.tossed?.length ? `RECAL -${d.tossed.length} +${d.n}` : `RECAL +${d.n}`, "#9fd8ff");
+        });
         if (!clean.length) return;
         sfx.reload();
         clean.forEach((d, i) => {

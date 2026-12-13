@@ -1,4 +1,4 @@
-// Small shared rules: the basic moves, PASS, and how an action reads in a log. Cards themselves are in carddefs.ts.
+// Small shared rules: the basic moves, RECALIBRATE (an idle slot), and how an action reads in a log. Cards themselves are in carddefs.ts.
 
 import type { Action, CardId, GameMode } from "./types";
 import { CARDS, CLASSIC_CARDS, cardAp } from "./carddefs";
@@ -26,11 +26,14 @@ export function cardRules(id: CardId, level = 1, mode: GameMode = "cards"): stri
 /** Kept for older call sites. */
 export const moveRules = (id: CardId, mode: GameMode = "cards"): string => cardRules(id, 1, mode);
 
-export function actionLabel(a: Action): string {
-  if (a.kind === "idle") return "PASS";
+/** What an idle slot is called: in card mode it recalibrates (discard, draw back up); classic has no deck. */
+export const idleName = (mode: GameMode = "cards"): string => (mode === "classic" ? "HOLD" : "RECALIBRATE");
+
+export function actionLabel(a: Action, mode: GameMode = "cards"): string {
+  if (a.kind === "idle") return idleName(mode);
   if (a.kind === "wind") return "WINDUP";
   const def = CARDS[a.kind];
-  if (!def) return "PASS";
+  if (!def) return idleName(mode);
   if (a.kind === "echo" && a.of) return `ECHO ${CARDS[a.of]?.name ?? ""}`.trim();
   if ((a.kind === "dash" || a.kind === "sprint") && a.dist) return `${def.name} ${a.dist}`;
   return def.name;
