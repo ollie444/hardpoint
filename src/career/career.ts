@@ -4,6 +4,7 @@
 
 import {
   type CardId,
+  type HypeTally,
   type Loadout,
   type MatchState,
   type MakerId,
@@ -43,6 +44,7 @@ import {
   mulberry32,
   hashString,
   isInstant,
+  freshHype,
 } from "../engine";
 import type { Difficulty, Personality } from "../ai/ai";
 
@@ -171,6 +173,8 @@ export interface Tally {
   played: CardId[];
   /** Clean reloads: rounds you ended with an empty hand. Each adds 10% fame, up to 30%. */
   reloads?: number;
+  /** Hype you earned in the match: hits, reads and knockouts. */
+  hype?: HypeTally;
 }
 
 /** The fame bonus for clean reloads: +10% each, up to +30%. */
@@ -922,7 +926,7 @@ export interface Rewards {
   lost: boolean;
   credits: number;
   fame: number;
-  hype: number;
+  hype: HypePay;
   /** Clean reloads in the fight, and the fame bonus they paid (0.1 each, up to 0.3). */
   reloads: number;
   reloadBonus: number;
@@ -936,12 +940,35 @@ export interface Rewards {
   lines: string[];
 }
 
-/** The crowd's bonus: ring-outs, comebacks and flawless wins pay in fame (up to +50%). */
-export function hypeOf(t: Tally, won: boolean): number {
-  let h = Math.min(0.3, 0.1 * t.ringouts);
-  if (won && t.minHp >= t.startHp) h += 0.2;
-  if (won && t.minHp <= 1) h += 0.2;
-  return Math.min(0.5, h);
+/** What a fight's hype paid, for the results screen. */
+export interface HypePay {
+  /** The match's points, plus any for a flawless win or a comeback. */
+  points: number;
+  tally: HypeTally;
+  /** Points for winning without a scratch, or after falling to 1 Structure. Only if you knocked someone out. */
+  flawless: number;
+  comeback: number;
+  /** The share of the league's winning purse and fame the crowd adds (0 to HYPE_TOP_BONUS). */
+  bonus: number;
+  credits: number;
+  fame: number;
+}
+
+/** A flawless win or a comeback is worth this many points. */
+export const HYPE_FINISH = 50;
+/** Points for each 1% of bonus, and the most the crowd adds. */
+export const HYPE_PER_PERCENT = 5;
+export const HYPE_TOP_BONUS = 0.6;
+
+/** The crowd's bonus for a fight, before it is turned into credits and fame. */
+export function hypeOf(t: Tally, won: boolean): HypePay {
+  const tally = t.hype ?? freshHype();
+  // avoiding everyone and letting them finish each other is not a show: these need a knockout of your own
+  const show = won && tally.kos > 0;
+  const flawless = show && t.minHp >= t.startHp ? HYPE_FINISH : 0;
+  const comeback = show && t.minHp <= 1 && t.startHp > 1 ? HYPE_FINISH : 0;
+  const points = tally.points + flawless + comeback;
+  return { points, tally: { ...tally }, flawless, comeback, bonus: Math.min(HYPE_TOP_BONUS, Math.floor(points / HYPE_PER_PERCENT) / 100), credits: 0, fame: 0 };
 }
 
 function contractDone(k: Contract, t: Tally, won: boolean, pilots: number): boolean {
@@ -961,8 +988,9 @@ function contractDone(k: Contract, t: Tally, won: boolean, pilots: number): bool
 }
 
 /**
- * Settle a fight: payout, fame (with the crowd's bonus), reputation, repairs on a loss, the contract, a title. A
- * win also offers three salvage picks; take one with takeSalvage.
+ * Settle a fight: payout, fame, the crowd's bonus, reputation, repairs on a loss, the contract, a title. The crowd
+ * pays a share of the league's winning purse and fame for your hype, wherever you placed; on a loss it makes up some
+ * of the fame you lose. A win also offers three salvage picks; take one with takeSalvage.
  */
 export function finishFight(c: Career, place: number, tally: Tally): Rewards | null {
   const p = c.pending;
@@ -972,19 +1000,23 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   const pilots = f.rivals.length + 1;
   const won = place === 1;
   const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
-  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: 0, reloads: 0, reloadBonus: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
+  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: hypeOf(tally, won), reloads: 0, reloadBonus: 0, rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
   const rand = rng(c);
   r.credits = Math.round(L.pay[Math.min(2, place - 1)] * (f.scrap ? 0.5 : 1));
-  c.credits += r.credits;
-  r.hype = hypeOf(tally, won);
+  r.hype.credits = Math.round(L.pay[0] * r.hype.bonus * (f.scrap ? 0.5 : 1));
+  c.credits += r.credits + r.hype.credits;
+  const cheers = Math.round(L.fame * r.hype.bonus * (f.below ? 0.5 : 1));
   r.reloads = tally.reloads ?? 0;
   r.reloadBonus = reloadBonusOf(tally);
   if (lost) {
     c.streak++;
     const loss = L.fameLoss * Math.min(3, c.streak);
     const before = c.fame;
-    c.fame = Math.max(LEAGUES[c.league].floor, c.fame - loss);
+    const floor = LEAGUES[c.league].floor;
+    // a good show softens a loss, but losing never gains fame
+    c.fame = Math.max(floor, before - Math.max(0, loss - cheers));
     r.fame = c.fame - before;
+    r.hype.fame = c.fame - Math.max(floor, before - loss);
     const fr = frameOf(c)!;
     if (f.league === "undercard") r.lines.push("THE UNDERCARD PIT CREW PATCHED YOU UP FOR FREE.");
     else {
@@ -995,9 +1027,11 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   } else {
     if (won) c.streak = 0;
     const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
-    r.fame = Math.round(L.fame * share * (1 + r.hype + r.reloadBonus) * (f.below ? 0.5 : 1));
+    const base = Math.round(L.fame * share * (1 + r.reloadBonus) * (f.below ? 0.5 : 1));
     // a fight from the league below never calls your own title bout
-    if (f.below) r.fame = Math.min(r.fame, Math.max(0, LEAGUES[c.league].mark - 1 - c.fame));
+    const room = f.below ? Math.max(0, LEAGUES[c.league].mark - 1 - c.fame) : Infinity;
+    r.fame = Math.min(base + cheers, room);
+    r.hype.fame = r.fame - Math.min(base, room);
     c.fame += r.fame;
   }
   // reputation: every module you fought with
@@ -1059,7 +1093,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
     if (makers.length) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
   }
-  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${f.venue.toUpperCase()}. ${r.credits} CR, ${r.fame >= 0 ? "+" : ""}${r.fame} FAME.`);
+  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${f.venue.toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${r.fame} FAME, ${r.hype.points} HYPE.`);
   c.board = c.board.filter((x) => x.id !== f.id);
   c.pending = null;
   refreshBoard(c);
@@ -1079,7 +1113,8 @@ export function takeSalvage(c: Career, s: Salvage): void {
 export function forfeit(c: Career): Rewards | null {
   if (!c.pending) return null;
   const t = c.pending.tally ?? { ringouts: 0, destroyed: 0, minHp: 0, startHp: 1, rounds: 0, played: [] };
-  return finishFight(c, c.pending.fight.rivals.length + 1, t);
+  // the crowd doesn't pay for a walk-out
+  return finishFight(c, c.pending.fight.rivals.length + 1, { ...t, hype: undefined });
 }
 
 /** Where you finished: 1 for a win; mechs that went out at the same moment as you count as finishing ahead. */

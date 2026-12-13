@@ -502,8 +502,8 @@ export class HandUI {
     if (this.host.planning()) {
       for (const k of v.keys) {
         if (k === "Enter" && !this.host.locked()) {
-          this.drop();
           this.host.lock();
+          this.drop();
         } else if (k === "Escape" && this.host.locked() && this.held === null) this.host.unlock();
       }
     }
@@ -563,8 +563,8 @@ export class HandUI {
         this.press = null;
         this.consumed = true;
       } else if (this.held !== null) {
-        // a click elsewhere while aiming: play it there, or put it back
-        if (!this.release(p.x, p.y)) this.drop();
+        // a click elsewhere while aiming: play it there, or put it back (LOCK IN takes what's aimed so far with it)
+        if (!inRect(this.lockRect(), p.x, p.y) && !this.release(p.x, p.y)) this.drop();
         this.consumed = true;
       }
     }
@@ -1018,8 +1018,8 @@ export class HandUI {
           h.recalibrate();
         }
         if (ui.button(this.lockRect(), "LOCK IN", { color, selected: true, font: this.portrait ? "big" : "mini" })) {
-          this.drop();
           h.lock();
+          this.drop();
         }
       }
     }

@@ -317,7 +317,7 @@ export const PREBUILTS: Prebuilt[] = [
     loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "drone"], deckOf({ harpoon: 3, mine: 2, spot: 2, step: 3 })),
   },
   {
-    id: "bonfire", name: "BONFIRE", blurb: "Burns its own Structure for huge hits.", personality: "brawler",
+    id: "bonfire", name: "BONFIRE", blurb: "Huge hits, and it only burns when it misses.", personality: "brawler",
     loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon"], deckOf({ scrapburst: 1, furnace: 3, step: 3, guard: 1 })),
   },
   {

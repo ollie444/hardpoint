@@ -43,6 +43,7 @@ import {
   handLimit,
   idleName,
   type DrawEntry,
+  hypeLines,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -1316,7 +1317,7 @@ class App {
       return n ? `${n}/${aim.n} PICKED. PICK ANOTHER, OR CLICK A PICKED PLATE TO FIRE` : `PICK UP TO ${aim.n} PLATES`;
     }
     if (aim.type === "grab") return part ? "NOW PICK WHERE TO THROW THEM" : "PICK WHO TO GRAB";
-    if (aim.type === "allin") return part ? `NOW PICK HOW FAR: X PLATES OF SHOVE, 2X DAMAGE, ${cardLevel(me.kit, real) >= 2 ? "X-1" : "X"} TO YOU IF IT HITS` : "PICK WHO TO HIT";
+    if (aim.type === "allin") return part ? `NOW PICK HOW FAR: X PLATES OF SHOVE, 2X+2 DAMAGE, ${cardLevel(me.kit, real) >= 2 ? "X-1" : "X"} TO YOU IF IT HITS` : "PICK WHO TO HIT";
     return "";
   }
 
@@ -1436,6 +1437,9 @@ class App {
   }
 
   sendPlan(): void {
+    // a volley with a plate or more picked already fires as it stands: locking in or running out of time doesn't lose it
+    const part = this.plan.partial;
+    if (part?.targets?.length) this.setSlot(part, false);
     this.plan.move = null;
     this.plan.partial = null;
     const plan = this.outgoing();
@@ -1812,6 +1816,12 @@ class App {
     }
   }
 
+  /** A pilot's hype points: what the replay has counted so far, or the match's total. */
+  hypeOf(id: string): number {
+    if (this.replaying()) return this.player!.points.get(id) ?? 0;
+    return this.room?.match?.mechs.find((m) => m.id === id)?.hype?.points ?? 0;
+  }
+
   drawPilots(): void {
     const L = this.view.layout, ctx = this.view.ctx, r = this.room!;
     const seats = r.seats;
@@ -1852,6 +1862,9 @@ class App {
       if (me && !tag) tag = "YOU";
       if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
       if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
+      const pts = mech ? this.hypeOf(s.id) : 0;
+      if (pts > 0 && !portrait) drawText(ctx, `${pts}`, tx + (me ? 16 : 0), y + 21, C.gold, { font: "mini" });
+      else if (pts > 0 && measure(s.name, "mini") + measure(`${pts}`, "mini") + 12 < cw) drawText(ctx, `${pts}`, x + cw - 3, y + 3, C.gold, { font: "mini", align: "right" });
       // click a pilot for their info panel
       const row = { x, y, w: cw, h: ch };
       if (mech && !this.inspect && !this.showHelp) {
@@ -2223,30 +2236,52 @@ class App {
     const m = r.match!;
     this.ui.panel(P, undefined, "#100e1e");
     const winner = m.winner ? this.seat(m.winner) : undefined;
+    let left = P.x + 8;
     let y = P.y + 6;
     drawText(ctx, m.draw ? "DOUBLE KO" : "WINNER", P.x + P.w / 2, y, C.gold, { align: "center" });
     y += 12;
     if (winner) {
       const spr = mechSprite(winner.color, Math.floor(this.scene.time * 2) % 2 ? "idle1" : "idle0");
       const s = L.portrait ? 1 : 2;
-      ctx.drawImage(spr.n, Math.round(P.x + P.w / 2 - (spr.buf.w * s) / 2), y, spr.buf.w * s, spr.buf.h * s);
-      y += spr.buf.h * s + 2;
+      // a phone's panel is short and wide: the mech goes to the left, and what's below sits beside it
+      ctx.drawImage(spr.n, L.portrait ? P.x + 8 : Math.round(P.x + P.w / 2 - (spr.buf.w * s) / 2), y, spr.buf.w * s, spr.buf.h * s);
+      if (!L.portrait) y += spr.buf.h * s + 2;
+      else left += spr.buf.w + 8;
       drawText(ctx, winner.name, P.x + P.w / 2, y, PILOT_COLORS[winner.color], { align: "center" });
       y += 10;
-      if (!this.careerFight) drawText(ctx, "+100 RENOWN", P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
+      if (!this.careerFight) drawText(ctx, `+${100 + this.hypeOf(winner.id)} RENOWN`, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
       y += 12;
     }
     // standings: winner, then the last to fall first
     const order = [...(m.winner ? [m.winner] : []), ...[...this.elims].reverse().filter((id) => id !== m.winner)];
     for (const s of r.seats) if (!order.includes(s.id)) order.push(s.id);
-    if (!L.portrait)
+    // hype: every pilot's points, and what made yours
+    const best = Math.max(0, ...order.map((id) => this.hypeOf(id)));
+    if (!L.portrait) {
+      if (best > 0) drawText(ctx, "HYPE", P.x + P.w - 8, y - 8, C.dim, { font: "mini", align: "right" });
       order.forEach((id, i) => {
         const s = this.seat(id);
         if (!s) return;
+        const pts = this.hypeOf(id);
         drawText(ctx, `${i + 1}`, P.x + 8, y, i === 0 ? C.gold : C.dim, { font: "mini" });
         drawText(ctx, s.name, P.x + 18, y, PILOT_COLORS[s.color], { font: "mini" });
+        if (best > 0) drawText(ctx, `${pts}`, P.x + P.w - 8, y, pts === best ? C.gold : C.text, { font: "mini", align: "right" });
         y += 8;
       });
+    }
+    const stars = best > 0 ? order.filter((id) => this.hypeOf(id) === best).flatMap((id) => this.seat(id)?.name ?? []) : [];
+    const mine = m.mechs.find((x) => x.id === this.you)?.hype;
+    const notes: [string, string][] = [];
+    if (stars.length) notes.push([`CROWD FAVOURITE: ${stars.join(", ")}`, C.gold]);
+    if (mine) notes.push([mine.points ? `YOUR HYPE ${mine.points}: ${hypeLines(mine).map((l) => `${l.n} ${l.label} +${l.points}`).join(", ")}` : "YOUR HYPE 0: LAND A CARD TO SCORE", C.text]);
+    y += L.portrait ? 0 : 4;
+    const floor = P.y + P.h - 54;
+    for (const [text, col] of notes)
+      for (const l of wrap(text, P.x + P.w - 8 - left, "mini")) {
+        if (y > floor) break;
+        drawText(ctx, l, left, y, col, { font: "mini" });
+        y += 8;
+      }
     const by = P.y + P.h - 24;
     if (this.careerFight) {
       if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REWARDS", { color: C.gold, selected: true })) this.leaveCareerFight();

@@ -158,13 +158,13 @@ describe("move phase", () => {
 });
 
 describe("strike phase", () => {
-  it("swipe hits the 3-plate arc for 1 and shoves each plate straight away", () => {
+  it("swipe hits the 3-plate arc for 2 and shoves each plate straight away", () => {
     // a at centre swipes S (3): arc is SE (1,0), S (0,1), SW (-1,1)
     const r = resolveRound(state({ a: H(0, 0), b: H(1, 0), c: H(0, 1), d: H(-1, 1) }), { a: plan(swipe(3)) });
     expect(mech(r.after, "b").pos).toEqual(H(2, 0));
     expect(mech(r.after, "c").pos).toEqual(H(0, 2));
     expect(mech(r.after, "d").pos).toEqual(H(-2, 2));
-    for (const id of ["b", "c", "d"]) expect(mech(r.after, id).hp).toBe(MAX_HP - 1);
+    expect(["b", "c", "d"].map((id) => mech(r.after, id).hp)).toEqual([MAX_HP - 2, MAX_HP - 2, MAX_HP - 2]);
   });
 
   it("dash resolves before strikes, so dashing out dodges", () => {
@@ -197,7 +197,7 @@ describe("strike phase", () => {
       b: plan(brace),
     });
     expect(mech(r.after, "b").pos).toEqual(H(0, 1));
-    expect(mech(r.after, "b").hp).toBe(MAX_HP - 1); // swipe 1-1=0, missile 2-1=1
+    expect(mech(r.after, "b").hp).toBe(MAX_HP - 2); // swipe 2-1=1, missile 2-1=1
   });
 
   it("a shove off the edge is a ring-out whatever the Structure", () => {
@@ -210,15 +210,15 @@ describe("strike phase", () => {
   it("a shove into an occupied plate doesn't move it and bumps both", () => {
     const r = resolveRound(state({ a: H(0, 0), b: H(0, 1), c: H(0, 2) }), { a: plan(swipe(3)) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 1));
-    expect(mech(r.after, "b").hp).toBe(MAX_HP - 2); // swipe + bump
+    expect(mech(r.after, "b").hp).toBe(MAX_HP - 3); // swipe 2 + bump
     expect(mech(r.after, "c").hp).toBe(MAX_HP - 1);
   });
 
   it("shoves from two directions pin the mech for a bump", () => {
     // b at (0,0); a north of it at (0,-1) swipes S; c south at (0,1) swipes N
-    const r = resolveRound(state({ a: H(0, -1), b: H(0, 0), c: H(0, 1) }), { a: plan(swipe(3)), c: plan(swipe(0)) });
+    const r = resolveRound(state({ a: H(0, -1), b: [H(0, 0), 8], c: H(0, 1) }), { a: plan(swipe(3)), c: plan(swipe(0)) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 0));
-    expect(mech(r.after, "b").hp).toBe(MAX_HP - 3);
+    expect(mech(r.after, "b").hp).toBe(8 - 2 - 2 - 1);
     expect(ofType(r.events, "push")[0].pinned).toEqual(["b"]);
   });
 

@@ -36,8 +36,8 @@ from any existing tabletop game are used.
 | Move | v1 rule | Why |
 | --- | --- | --- |
 | DASH | 1–2 plates in a straight line | as designed |
-| SWIPE | 3 plates in front, 1 damage, shove 1 | the shove makes ring-outs a real plan |
-| MISSILE | 1 plate at range 1–2, 2 damage | in card mode a hand of 4 limits it; classic mode keeps the once-per-round limit |
+| SWIPE | 3 plates in front, 2 damage (was 1), shove 1 | the shove makes ring-outs a real plan |
+| MISSILE | 2 plates (was 1) at range 1–2, 2 damage each | in card mode a hand of 4 limits it; classic mode keeps the once-per-round limit |
 | BRACE | **new**: −1 damage from each hit and immune to shoves for that slot | a counter to edge shoving and missile spam |
 
 An empty slot is IDLE. Simulation with veteran AIs (20 matches, 4 pilots): about 5.4 rounds per match, and
@@ -151,11 +151,73 @@ averages Tier 1 or better with stock cards as at most half of it, inside the sam
 
 Watch first: Barrier Emitter, Hexweave Wings and Fault Tolerance, which turn up most in the model's strongest builds.
 
+### Rewarding aggression (December 2026)
+
+Hitting things was hard, so the best plan was to dodge everything until two pilots were left. Every attack got one
+buff, either another plate to aim at or more damage, and the crowd now pays for hits.
+
+| Card | Before | Now |
+| --- | --- | --- |
+| Jab | 1 damage | 2 |
+| Potshot | 1 plate | 2 plates |
+| Swipe | 1 each (Mk II 2 in front) | 2 each (Mk II 3 in front) |
+| Missile | 1 plate | 2 plates |
+| Salvo | 2 plates | 4 plates |
+| Mortar | 3 plates | 4 plates |
+| Ram | at least 1 damage | at least 2 |
+| Bite | 1 plate | the 3 in front: 2 (3) in the middle, 1 each side; feeds you once |
+| Mine | 2 damage | 3 |
+| Harpoon | 1 (2) | 2 (3) |
+| Jam, Spot, Disrupt | 1 plate | 2 plates |
+| Haymaker | 2 (3), 1 plate | 3 (4), and 2 to the plate beyond; both shoved |
+| Cleave | 1 each (Mk II 2 ahead) | 2 each (Mk II 3 ahead) |
+| Bulldoze | pushed mechs take 0 (1) | 1 (2) |
+| Repulse | no damage | 1 |
+| Furnace Shot | 1 plate, always costs you 1 | 2 plates, costs you 1 only if it misses |
+| All In | 2X | 2X+2 |
+| Railshot | 2 (3) | same, and Guard, Brace, Anchor, Flutter Dodge and cover take nothing off it |
+| Quake | 1 | 3 |
+| Cluster | 1 each | 2 in the middle |
+| Siege Shot | 4, neighbours take 1 | 5, neighbours take 3 |
+| Singularity | 1 | 2 |
+| Leap's landing | 0 (1) | 1 (2) |
+| Grab & Throw | 2 (3), thrown 2 (3) | 3 (4), thrown 3 (4) |
+| Scrap Burst | 2, always costs you 2 (1) | 4, costs you 2 (1) only if it misses |
+
+Jab doubling meant every melee part had to grow with it, which is why Swipe, Cleave and Quake moved most: at their old
+sizes the stock card crowded them out. Railshot was already the strongest weapon, so it got the smallest change.
+
+What the deck-strength model says (theory, not played matches): attacks are worth about 43% more damage over a match and
+mechs lose about a third more Structure, so fights are faster. The weapons that added almost nothing to a deck (Furnace
+Cannon, Scrap Charge, Harpoon, Piston Fist, All In) now add 1.4 to 2.5 points of win chance, close to the average part.
+The buffs help every deck, though, dodgers included: a deck with four attacks still scores about one point below one
+with two attacks and five moves, the same gap as before. Making attacks better shortens the dodging; what pays a pilot
+for attacking is hype.
+
+Locking in, or running out of time, with only some of a volley's plates picked fires the ones that were.
+
+The AI picks a volley's extra plates nearest the one it chose, likeliest first, so a short volley covers "it goes
+there" and "it stays put". A plan from an older client with a single plate still works; it just fires one shot.
+
+**Hype** (`src/engine/hype.ts`). The resolver scores it as it goes and sends `hype` events; the tally lives on each mech
+and is public.
+
+- A card that lands on a rival: 10, once per rival per card. Dodged and shield-walled hits score nothing; a hit that
+  Guard or Plating takes to 0 still counts. Mines score for whoever laid them.
+- A **read**: 25 in place of 10, when the rival had moved itself this round and isn't on the plate it started the
+  round on. Being shoved there doesn't count.
+- A knockout: 40, or 50 for a ring-out, to everyone who got to that mech in the last phase anyone did this round. A
+  shove onto a plate that drops at the end of the round counts; walking off alone pays nobody.
+
 ## Career
 
 Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. Four leagues, each with a fame mark that
 opens its title bout. The fight board offers duels, brawls, maker contracts, grudge matches with named rivals
-(whose builds counter the maker you use most) and title bouts. Rewards are credits, fame and maker reputation;
+(whose builds counter the maker you use most) and title bouts. Rewards are credits, fame and maker reputation, plus the
+crowd's bonus: 1% of the league's winning purse and fame for every 5 hype, up to 60%, wherever you placed. A flawless
+win or a comeback adds 50 hype, but only with a knockout of your own, so hiding earns neither. On a loss the bonus fame
+softens what you lose and never turns it into a gain; walking out pays none. This replaces the old crowd bonus for
+ring-outs, comebacks and flawless wins;
 losses past the Undercard bring repair bills and, unpaid, a damaged mech (the Undercard's pit crew patches you
 up free, so new pilots learn the loop before it can spiral). While you can't afford any fee on the board, one
 fight becomes a free scrap bout for half pay, so no save can strand itself. The Undercard and Regional champions

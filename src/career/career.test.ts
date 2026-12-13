@@ -258,7 +258,7 @@ describe("fights and rewards", () => {
     const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
     expect(r.won).toBe(true);
     expect(c.credits).toBe(before + LEAGUES.undercard.pay[0]);
-    expect(r.fame).toBe(Math.round(30 * 1.1));
+    expect(r.fame).toBe(30);
     expect(r.salvage.length).toBeGreaterThan(0);
     expect(c.pending).toBeNull();
     expect(c.board.length).toBe(BOARD_SIZE);
@@ -275,6 +275,37 @@ describe("fights and rewards", () => {
       expect(r.fame).toBe(Math.round(30 * (1 + bonus)));
     }
   });
+  it("hype pays a share of the winning purse and fame, up to 60%", () => {
+    const fight = (over: Partial<Tally>, place = 1) => {
+      const c = newCareer(1, "T", 0, 5);
+      c.fame = 60;
+      const f = c.board.find((x) => x.kind === "duel")!;
+      startFight(c, f.id);
+      const had = c.credits;
+      const r = finishFight(c, place, tally(over))!;
+      expect(c.credits - had).toBe(r.credits + r.hype.credits + (r.stipend ?? 0));
+      return r;
+    };
+    const hype = (points: number, kos = 1) => ({ points, hits: 0, reads: 0, kos, ringouts: 0 });
+    const L = LEAGUES.undercard;
+    const quiet = fight({});
+    expect([quiet.hype.points, quiet.hype.credits, quiet.hype.fame]).toEqual([0, 0, 0]);
+    const loud = fight({ hype: hype(100) });
+    expect([loud.hype.bonus, loud.hype.credits, loud.fame - quiet.fame]).toEqual([0.2, Math.round(L.pay[0] * 0.2), Math.round(L.fame * 0.2)]);
+    expect(fight({ hype: hype(5000) }).hype.bonus).toBe(0.6);
+    // a flawless win or a comeback is a show only if you knocked someone out
+    expect(fight({ minHp: 4, hype: hype(100) }).hype.points).toBe(150);
+    expect(fight({ minHp: 1, hype: hype(100) }).hype.points).toBe(150);
+    expect(fight({ minHp: 4, hype: hype(0, 0) }).hype.points).toBe(0);
+    // a loss: the crowd still pays, and softens the fame you lose without ever turning it into a gain
+    const flat = fight({ minHp: 0 }, 2), show = fight({ minHp: 0, hype: hype(100) }, 2), epic = fight({ minHp: 0, hype: hype(5000) }, 2);
+    expect(flat.lost).toBe(true);
+    expect(show.hype.credits).toBe(loud.hype.credits);
+    expect(show.fame).toBeGreaterThan(flat.fame);
+    expect(show.fame - flat.fame).toBe(show.hype.fame);
+    expect(epic.fame).toBeLessThanOrEqual(0);
+  });
+
   it("a loss in the Undercard costs fame but the pit crew patches you up free", () => {
     const c = newCareer(1, "T", 0, 5);
     c.fame = 12;
@@ -403,8 +434,10 @@ describe("fights and rewards", () => {
   it("walking out of a fight counts as a loss", () => {
     const c = newCareer(1, "T", 0, 5);
     startFight(c, c.board[0].id);
+    c.pending!.tally = tally({ hype: { points: 200, hits: 12, reads: 0, kos: 2, ringouts: 0 } });
     const r = forfeit(c)!;
     expect(r.won).toBe(false);
+    expect([r.hype.points, r.hype.credits, r.hype.fame]).toEqual([0, 0, 0]);
     expect(c.pending).toBeNull();
   });
 });

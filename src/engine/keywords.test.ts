@@ -21,6 +21,10 @@ import {
   allowedCards,
   applyPlanning,
   sanitizePlan,
+  distance,
+  footprint,
+  step,
+  hypeLines,
   lockedSlots,
   redactState,
   key,
@@ -149,8 +153,8 @@ describe("multi-AP cards", () => {
     expect(mech(r1.after, "a").st.charge).toMatchObject({ round: 4, slot: 0 });
     const r2 = run(r1.after, { a: plan(A("dash", { dir: 0, dist: 1 }), A("dash", { dir: 0, dist: 1 })) });
     expect(r2.plans.a[0].kind).toBe("wind");
-    // 4 damage, then shoved 2 away, straight south and over the edge
-    expect(mech(r2.after, "b").hp).toBe(2);
+    // 5 damage, then shoved 2 away, straight south and over the edge
+    expect(mech(r2.after, "b").hp).toBe(1);
     expect(ofType(r2.events, "elim")[0].elims).toMatchObject([{ id: "b", cause: "ringout" }]);
   });
 
@@ -226,7 +230,7 @@ describe("multi-AP cards", () => {
     });
     // a was shoved north one plate in slot 1, then punched north from there in slot 2
     expect(mech(r.after, "a").pos).toEqual(H(0, -1));
-    expect(mech(r.after, "b").hp).toBe(4 - 2);
+    expect(mech(r.after, "b").hp).toBe(0);
   });
 
   it("Overclock takes 1, draws 1, lifts strikes, gives 1 back on a hit and makes the first 2+ AP card cost 1 less", () => {
@@ -236,10 +240,10 @@ describe("multi-AP cards", () => {
     expect(applyPlanning(s, "a", { kind: "instant", card: "overclock" })).toMatch(/once per round|not in your hand/);
     const r = run(s, { a: plan(A("allin", { dir: 0, x: 1 }), A("swipe", { dir: 0 })) });
     expect(r.plans.a.map((x) => x.cost)).toEqual([1, 1]);
-    // overclock 1 + all in 1 = 2 self damage, and 1 back for the hit; b takes 2, +1 Overclock, +1 Furnace, and is
+    // overclock 1 + all in 1 = 2 self damage, and 1 back for the hit; b takes 4, +1 Overclock, +1 Furnace, and is
     // shoved out of the swipe
     expect(mech(r.after, "a").hp).toBe(5 - 2 + 1);
-    expect(mech(r.after, "b").hp).toBe(8 - 4);
+    expect(mech(r.after, "b").hp).toBe(8 - 6);
     expect(mech(r.after, "a").played.some((p) => p.card === "overclock" && p.slot === -1)).toBe(true);
   });
 });
@@ -298,11 +302,11 @@ describe("keywords", () => {
   });
 
   it("a Pinned mech can't move itself in the next slot, but can be shoved", () => {
-    const s = arena({ d: { at: H(0, 0), frame: "weaver", modules: ["interdictor"] }, b: { at: H(0, 1) } });
+    const s = arena({ d: { at: H(0, 0), frame: "weaver", modules: ["interdictor"] }, b: { at: H(0, 1), hp: 6 } });
     const r = run(s, { d: plan(A("disrupt", { target: H(0, 1) }), A("jab", { dir: 3 })), b: plan(idle, A("dash", { dir: 2, dist: 2 })) });
     expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "pinned" && n.id === "b"))).toBe(true);
-    // the dash failed, so the jab landed: 2 + 1 damage, and Leverage shoves 2
-    expect(mech(r.after, "b").hp).toBe(4 - 3);
+    // the dash failed, so the jab landed: 2 + 2 damage, and Leverage shoves 2
+    expect(mech(r.after, "b").hp).toBe(6 - 4);
     expect(mech(r.after, "b").pos).toEqual(H(0, 3));
   });
 
@@ -340,10 +344,10 @@ describe("keywords", () => {
     expect(mech(r2.after, "a").pos).toEqual(H(0, -2));
   });
 
-  it("mines go off for 2 under whoever steps on them, and a pilot keeps at most 3", () => {
+  it("mines go off for 3 under whoever steps on them, and a pilot keeps at most 3", () => {
     const s = arena({ k: { at: H(0, 0), frame: "weaver", modules: ["minelayer"] }, b: { at: H(2, 0) } });
     const r = run(s, { k: plan(A("mine", { target: H(1, 0) })), b: plan(idle, A("dash", { dir: 5, dist: 1 })) });
-    expect(mech(r.after, "b").hp).toBe(2);
+    expect(mech(r.after, "b").hp).toBe(4 - 3);
     expect(r.after.objects).toEqual([]);
     const lay = (st: MatchState, t: Hex) => run(st, { k: plan(A("mine", { target: t })) }).after;
     let st = s;
@@ -378,13 +382,14 @@ describe("keywords", () => {
     expect(run(s, { a: plan(A("barrier", at)) }).after.objects.length).toBe(1);
   });
 
-  it("Bite hits for 2 and restores 1; Repulse shoves 2 plates", () => {
+  it("Bite hits for 2 and restores 1; Repulse hits for 1 and shoves 2 plates", () => {
     const s = arena({ a: { at: H(0, 0), hp: 3, modules: ["jaws"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("bite", { dir: 0 })) });
     expect([mech(r.after, "a").hp, mech(r.after, "b").hp]).toEqual([4, 2]);
     const s2 = arena({ a: { at: H(0, 0), modules: ["repulsor"] }, b: { at: H(0, -1) }, c: { at: H(1, 0) } });
     const r2 = run(s2, { a: plan(A("repulse")) });
     expect([mech(r2.after, "b").pos, mech(r2.after, "c").pos]).toEqual([H(0, -3), H(3, 0)]);
+    expect([mech(r2.after, "b").hp, mech(r2.after, "c").hp]).toEqual([3, 3]);
   });
 
   it("All In only costs Structure when it hits, 1 less at Mk II", () => {
@@ -393,8 +398,8 @@ describe("keywords", () => {
       const r = run(s, { a: plan(A("allin", { dir: 0, x })), b: plan(guard) });
       return [mech(r.after, "a").hp, mech(r.after, "b").hp];
     };
-    expect(swing(1, 2, H(0, -1))).toEqual([4 - 2, 8 - 4]);
-    expect(swing(2, 3, H(0, -1))).toEqual([4 - 2, 8 - 6]);
+    expect(swing(1, 2, H(0, -1))).toEqual([4 - 2, 8 - 6]);
+    expect(swing(2, 3, H(0, -1))).toEqual([4 - 2, 0]);
     expect(swing(1, 3, H(0, -1))).toEqual([4, 8]); // X stops at 2 at Mk I: not a legal play
     expect(swing(1, 2, H(0, -3))).toEqual([4, 8]);
     // Flutter Dodge into the fist: a dodged hit is a miss
@@ -402,11 +407,11 @@ describe("keywords", () => {
   });
 
   it("Fault Tolerance shrugs off the first shove each round, holds 1 more card, and draws 1 more at Mk II", () => {
-    const s = arena({ a: { at: H(0, 0), modules: ["faulttol"] }, b: { at: H(0, -1) } });
+    const s = arena({ a: { at: H(0, 0), hp: 6, modules: ["faulttol"] }, b: { at: H(0, -1) } });
     const r = run(s, { b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
     expect(ofType(r.events, "status").some((e) => e.notes.some((n) => n.kind === "ward" && n.id === "a"))).toBe(true);
     expect(mech(r.after, "a").pos).toEqual(H(0, 1));
-    expect(mech(r.after, "a").hp).toBe(4 - 2);
+    expect(mech(r.after, "a").hp).toBe(6 - 4);
     expect(mech(r.after, "a").st.warded).toBe(false);
     expect(mech(s, "a").kit!.hand).toBe(5);
     const hold = (mk: number) => {
@@ -450,7 +455,7 @@ describe("keywords", () => {
     const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["towershield"] }, b: { at: H(0, -1) }, c: { at: H(0, 1) } });
     const r = run(s, { a: plan(A("shieldwall", { dir: 0 })), b: plan(A("swipe", { dir: 3 })), c: plan(A("swipe", { dir: 0 })) });
     // b is in front, c behind: only c's swipe lands; its shove bumps a into b, and Stubborn takes no bump damage
-    expect(mech(r.after, "a").hp).toBe(4 - 1);
+    expect(mech(r.after, "a").hp).toBe(4 - 2);
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
     expect(mech(r.after, "b").hp).toBe(3);
     const f = arena({ a: { at: H(0, 0), frame: "swiftlet", modules: ["wings"] }, b: { at: H(0, -1) } });
@@ -468,20 +473,20 @@ describe("keywords", () => {
   });
 
   it("Anchor holds you in place and takes 1 off each hit all round; at Mk II the next strike hits harder", () => {
-    const s = arena({ a: { at: H(0, 0), frame: "rampart", modules: ["anchorspikes"] }, b: { at: H(0, -1) } });
+    const s = arena({ a: { at: H(0, 0), hp: 5, frame: "rampart", modules: ["anchorspikes"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("anchor")), b: plan(A("swipe", { dir: 3 }), A("swipe", { dir: 3 })) });
     expect(mech(r.after, "a").pos).toEqual(H(0, 0));
-    expect(mech(r.after, "a").hp).toBe(4);
+    expect(mech(r.after, "a").hp).toBe(5 - 1 - 1);
     const s2 = arena({ a: { at: H(0, 0), frame: "rampart", modules: [["anchorspikes", 2]] }, b: { at: H(0, -1) } });
     const r2 = run(s2, { a: plan(A("anchor"), A("swipe", { dir: 0 })) });
-    expect(mech(r2.after, "b").hp).toBe(4 - 2);
+    expect(mech(r2.after, "b").hp).toBe(4 - 3);
   });
 
-  it("Grab & Throw lands its target 2 plates away, or bumps it into whoever is there", () => {
+  it("Grab & Throw lands its target 3 plates away, or bumps it into whoever is there", () => {
     const s = arena({ a: { at: H(0, 0), frame: "bullhorn", modules: ["clamps"] }, b: { at: H(0, -1) } });
     const r = run(s, { a: plan(A("grab", { dir: 0, dir2: 2 })) });
-    expect(mech(r.after, "b").pos).toEqual(H(2, -1));
-    expect(mech(r.after, "b").hp).toBe(4 - 2);
+    expect(mech(r.after, "b").pos).toEqual(H(3, -1));
+    expect(mech(r.after, "b").hp).toBe(4 - 3);
   });
 
   it("Martyr Engine keeps you in the fight once, and burns your neighbours", () => {
@@ -498,7 +503,7 @@ describe("terrain", () => {
     const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } }, { terrain: [{ at: H(0, 2), kind: "wall", hp: 0 }] });
     const r = run(s, { a: plan(A("swipe", { dir: 3 })), b: plan(idle, A("dash", { dir: 3, dist: 2 })) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 1));
-    expect(mech(r.after, "b").hp).toBe(4 - 1 - 1);
+    expect(mech(r.after, "b").hp).toBe(4 - 2 - 1);
   });
 
   it("pillars take damage from strikes and break into plain plates", () => {
@@ -619,25 +624,30 @@ describe("frames, modules and kits", () => {
     expect(loadoutProblems(buildLoadout("journeyman", 1, ["jumpjets", "missilepod", "armblade"])).join()).toMatch(/energy/);
   });
 
-  it("Step goes 1 plate any way; Jab hits the plate in front and shoves; Potshot hits exactly 2 away for 1", () => {
+  it("Step goes 1 plate any way; Jab hits the plate in front for 2 and shoves; Potshot hits 2 plates exactly 2 away for 1", () => {
     const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) }, c: { at: H(2, 0) } });
     const r = run(s, { a: plan(A("jab", { dir: 3 }), A("potshot", { target: H(2, 0) })), c: plan(A("step", { dir: 0, dist: 1 })) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 2));
-    expect(mech(r.after, "b").hp).toBe(4 - 1);
+    expect(mech(r.after, "b").hp).toBe(4 - 2);
     // c stepped out of the Potshot's plate before strikes
     expect(mech(r.after, "c").pos).toEqual(H(2, -1));
     expect(mech(r.after, "c").hp).toBe(4);
     const b = boardOf(s);
     const shots = aimActions(b, mech(s, "a"), "potshot", H(0, 0));
     expect(shots.length).toBe(12);
-    expect(shots.every((x) => Math.max(Math.abs(x.target!.q), Math.abs(x.target!.r), Math.abs(x.target!.q + x.target!.r)) === 2)).toBe(true);
+    expect(shots.every((x) => x.targets!.length === 2 && x.targets!.every((t) => distance(t, H(0, 0)) === 2))).toBe(true);
+    // the second shot covers the plate c steps to; a client from before Potshot had two still gets its one plate
+    const both = run(s, { a: plan(idle, A("potshot", { targets: [H(2, 0), H(2, -1)] })), c: plan(A("step", { dir: 0, dist: 1 })) });
+    expect(mech(both.after, "c").hp).toBe(4 - 1);
+    expect(sanitizePlan(s, mech(s, "a"), [A("potshot", { target: H(2, 0) })])[0].targets).toEqual([H(2, 0)]);
+    expect(sanitizePlan(s, mech(s, "a"), [A("potshot", { targets: [H(2, 0), H(2, 0)] })])[0].kind).toBe("idle");
     expect(aimActions(b, mech(s, "a"), "step", H(0, 0)).length).toBe(6);
   });
 
   it("Guard takes 1 off each hit but can be shoved; Brace Mk II also gives Plating 1", () => {
     const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } });
     const r = run(s, { a: plan(A("swipe", { dir: 3 })), b: plan(A("guard")) });
-    expect(mech(r.after, "b").hp).toBe(4);
+    expect(mech(r.after, "b").hp).toBe(4 - 1);
     expect(mech(r.after, "b").pos).toEqual(H(0, 2));
     const s2 = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2), modules: [["bracingstruts", 2]] } });
     const r2 = run(s2, { a: plan(A("missile", { target: H(0, 2) }), A("missile", { target: H(0, 2) })), b: plan(A("brace")) });
@@ -677,7 +687,7 @@ describe("frames, modules and kits", () => {
     };
     const reach = (fr: string, card: string) => {
       const { s, b } = b0(fr);
-      return Math.max(...aimActions(b, mech(s, "a"), card, H(0, 0)).map((x) => x.dist ?? Math.max(Math.abs(x.target!.q), Math.abs(x.target!.r), Math.abs(x.target!.q + x.target!.r))));
+      return Math.max(...aimActions(b, mech(s, "a"), card, H(0, 0)).map((x) => x.dist ?? Math.max(...x.targets!.map((t) => distance(t, H(0, 0))))));
     };
     expect([reach("kitehawk", "step"), reach("journeyman", "step")]).toEqual([2, 1]);
     expect([reach("lookout", "potshot"), reach("lookout", "missile")]).toEqual([3, 3]);
@@ -689,7 +699,7 @@ describe("frames, modules and kits", () => {
     const cit = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1), frame: "citadel" } });
     const rc = run(cit, { a: plan(A("swipe", { dir: 3 })), b: plan(A("guard")) });
     expect(mech(rc.after, "b").pos).toEqual(H(0, 1));
-    expect(mech(rc.after, "b").hp).toBe(7);
+    expect(mech(rc.after, "b").hp).toBe(7 - 1);
     // flagships carry a part's passive, and Sibyl holds 6
     expect(kitOf(bareLoadout("peregrine")).passives.momentum).toBe(1);
     expect(kitOf(bareLoadout("sibyl")).hand).toBe(6);
@@ -715,5 +725,174 @@ describe("frames, modules and kits", () => {
     const r3 = run(wall, { b: plan(A("dash", { dir: 0, dist: 2 })) });
     expect(mech(r3.after, "a").hp).toBe(4);
     expect(mech(r3.after, "b").hp).toBe(4 - 1);
+  });
+});
+
+describe("buffed attacks", () => {
+  const at = (hs: Hex[]) => ({ targets: hs });
+  const hp = (r: { after: MatchState }, id: string) => mech(r.after, id).hp;
+
+  it("Missile and Furnace Shot fire at 2 plates, full damage on each; Furnace only burns you when it misses", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 4, modules: ["furnacecannon"] }, b: { at: H(0, 2) }, c: { at: H(2, 0) } });
+    const r = run(s, { a: plan(A("missile", at([H(0, 2), H(2, 0)]))) });
+    expect([hp(r, "b"), hp(r, "c")]).toEqual([2, 2]);
+    const r2 = run(s, { a: plan(A("furnace", at([H(0, 2), H(2, 0)]))) });
+    expect([hp(r2, "a"), hp(r2, "b"), hp(r2, "c")]).toEqual([4, 1, 1]);
+    const r3 = run(s, { a: plan(A("furnace", at([H(0, 3), H(1, 1)]))) });
+    expect([hp(r3, "a"), hp(r3, "b"), hp(r3, "c")]).toEqual([3, 4, 4]);
+  });
+
+  it("Scrap Burst hits everyone around for 4, and costs you 2 only if nobody is there", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "kiln", modules: ["scrapcharge"] }, b: { at: H(0, -1), hp: 6 }, c: { at: H(1, 0), hp: 6 } });
+    const full = mech(s, "a").hp;
+    const r = run(s, { a: plan(A("scrapburst")) });
+    expect([hp(r, "a"), hp(r, "b"), hp(r, "c")]).toEqual([full, 2, 2]);
+    const alone = run(s, { a: plan(idle, A("scrapburst")), b: plan(A("step", { dir: 0, dist: 1 })), c: plan(A("step", { dir: 2, dist: 1 })) });
+    expect(hp(alone, "a")).toBe(full - 2);
+  });
+
+  it("Haymaker carries through to the plate beyond, shoving both, unless a wall is in the way", () => {
+    const specs = { a: { at: H(0, 0), frame: "bullhorn", modules: ["piston"] }, b: { at: H(0, -1), hp: 6 }, c: { at: H(0, -2), hp: 6 } };
+    const r = run(arena(specs), { a: plan(A("haymaker", { dir: 0 })) });
+    expect([hp(r, "b"), hp(r, "c")]).toEqual([3, 4]);
+    expect([mech(r.after, "b").pos, mech(r.after, "c").pos]).toEqual([H(0, -2), H(0, -3)]);
+    const walled = arena({ a: specs.a, c: specs.c }, { terrain: [{ at: H(0, -1), kind: "wall", hp: 0 }] });
+    expect(hp(run(walled, { a: plan(A("haymaker", { dir: 0 })) }), "c")).toBe(6);
+  });
+
+  it("Bite feeds you once, however many it hits", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 2, modules: ["jaws"] }, b: { at: H(0, -1) }, c: { at: H(1, -1) } });
+    mech(s, "a").st.healCap = 4;
+    expect(hp(run(s, { a: plan(A("bite", { dir: 0 })) }), "a")).toBe(3);
+  });
+
+  it("Railshot goes through Guard, Brace and cover, but not Plating", () => {
+    const shot = (guard: string, card = "railshot") => {
+      const s = arena({ a: { at: H(0, 0), modules: ["rail"] }, b: { at: H(0, 2), frame: "rampart", modules: ["ablative"], hp: 6 } });
+      const a = card === "railshot" ? A("railshot", { dir: 3 }) : A("missile", at([H(0, 2)]));
+      return 6 - hp(run(s, { a: plan(a), b: plan(A(guard)) }), "b");
+    };
+    expect([shot("idle"), shot("guard"), shot("brace"), shot("fortify")]).toEqual([2, 2, 2, 1]);
+    expect(shot("guard", "missile")).toBe(1);
+  });
+
+  it("Jam and Disrupt reach a mech on either of their 2 plates, and Spot Marks both", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "weaver", modules: ["emp"] }, b: { at: H(0, 2) }, c: { at: H(2, 0) } });
+    const r = run(s, { a: plan(A("jam", at([H(0, 2), H(2, 0)]))) });
+    expect([hp(r, "b"), hp(r, "c")]).toEqual([3, 3]);
+    expect(ofType(r.events, "status").flatMap((e) => e.notes).filter((n) => n.kind === "jam").map((n) => n.id).sort()).toEqual(["b", "c"]);
+    const t = arena({ a: { at: H(0, 0), frame: "spotter", modules: ["drone"] }, b: { at: H(0, 3) }, c: { at: H(3, 0) } });
+    const r2 = run(t, { a: plan(A("spot", at([H(0, 3), H(3, 0)]))) });
+    expect([hp(r2, "b"), hp(r2, "c")]).toEqual([3, 3]);
+    expect([mech(r2.after, "b").st.markUntil, mech(r2.after, "c").st.markUntil]).toEqual([4, 4]);
+  });
+
+  it("Bite, Cluster and Siege hit harder in the middle", () => {
+    const s = arena({ a: { at: H(0, 0), hp: 3, modules: ["jaws"] }, b: { at: H(0, -1) }, c: { at: H(1, -1) } });
+    const r = run(s, { a: plan(A("bite", { dir: 0 })) });
+    expect([hp(r, "a"), hp(r, "b"), hp(r, "c")]).toEqual([4, 2, 3]);
+    const b = boardOf(s);
+    const dmg = (card: string) => footprint(b, mech(s, "a"), A(card, { target: H(0, 3) }), H(0, 0)).map((t) => t.dmg);
+    expect(dmg("cluster")).toEqual([2, 1, 1, 1, 1, 1, 1]);
+    expect(dmg("siege")).toEqual([5, 3, 3, 3, 3, 3, 3]);
+  });
+
+  it("two Spots on one Fault Tolerance mech: the stronger Mark is ignored, whoever is listed first", () => {
+    const specs = {
+      a: { at: H(0, -2), frame: "spotter", modules: ["drone"] },
+      b: { at: H(0, 0), hp: 6, modules: ["faulttol"] },
+      c: { at: H(0, 2), frame: "spotter", modules: [["drone", 2]] as [string, number][] },
+    };
+    const go = (flip: boolean) => {
+      const s = arena(specs);
+      if (flip) s.mechs.reverse();
+      return mech(run(s, { a: plan(A("spot", at([H(0, 0)]))), c: plan(A("spot", at([H(0, 0)]))) }).after, "b").st.markN;
+    };
+    expect([go(false), go(true)]).toEqual([1, 1]);
+  });
+
+  it("the AI is offered volleys that cover where a rival goes and where it stands", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2) } });
+    const here = H(0, 2);
+    const focus = [here, ...[0, 1, 2, 3, 4, 5].map((d) => step(here, d))];
+    const shots = aimActions(boardOf(s), mech(s, "a"), "missile", H(0, 0), false, focus);
+    expect(shots.length).toBeGreaterThan(2);
+    for (const x of shots) expect(x.targets!.some((t) => key(t) === key(here))).toBe(true);
+  });
+});
+
+describe("hype", () => {
+  const hypeOf = (r: { after: MatchState }, id: string) => mech(r.after, id).hype;
+  const tally = (over: object) => ({ points: 0, hits: 0, reads: 0, kos: 0, ringouts: 0, ...over });
+  const volley = (...targets: Hex[]) => A("missile", { targets });
+
+  it("a hit scores 10, and 25 when the rival had moved onto that plate", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2) } });
+    const still = run(s, { a: plan(volley(H(0, 2))) });
+    expect(hypeOf(still, "a")).toEqual(tally({ points: 10, hits: 1 }));
+    const read = run(s, { a: plan(volley(H(1, 1))), b: plan(A("dash", { dir: 1, dist: 1 })) });
+    expect(hypeOf(read, "a")).toEqual(tally({ points: 25, hits: 1, reads: 1 }));
+    expect(ofType(read.events, "hype").flatMap((e) => e.awards)).toEqual([{ id: "a", kind: "read", on: "b", n: 25 }]);
+    const miss = run(s, { a: plan(volley(H(0, 2))), b: plan(A("dash", { dir: 1, dist: 1 })) });
+    expect(hypeOf(miss, "a")?.points ?? 0).toBe(0);
+  });
+
+  it("being shoved or standing still is not a read, and neither is a move that went nowhere", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) }, c: { at: H(0, 5) } });
+    // the swipe shoves b to (0,2); the missile then finds it there
+    const r = run(s, { a: plan(A("swipe", { dir: 3 }), volley(H(0, 2))) });
+    expect(hypeOf(r, "a")).toEqual(tally({ points: 60, hits: 2, kos: 1 }));
+    const back = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2) } });
+    const r2 = run(back, { a: plan(idle, volley(H(0, 2))), b: plan(A("dash", { dir: 1, dist: 1 }), A("dash", { dir: 4, dist: 1 })) });
+    expect(hypeOf(r2, "a")).toEqual(tally({ points: 10, hits: 1 }));
+  });
+
+  it("a guarded hit still scores; a blocked or dodged one doesn't", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1), frame: "rampart", modules: ["towershield"] } });
+    expect(hypeOf(run(s, { a: plan(A("jab", { dir: 3 })), b: plan(A("guard")) }), "a")!.points).toBe(10);
+    expect(hypeOf(run(s, { a: plan(A("jab", { dir: 3 })), b: plan(A("shieldwall", { dir: 0 })) }), "a")?.points ?? 0).toBe(0);
+    const f = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1), frame: "swiftlet", modules: ["wings"] } });
+    expect(hypeOf(run(f, { a: plan(A("swipe", { dir: 3 })), b: plan(A("flutter", { dir: 1, dist: 1 })) }), "a")?.points ?? 0).toBe(0);
+  });
+
+  it("a knockout scores 40, a ring-out 50, and a knockout by two pilots pays both", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 2), hp: 2 }, c: { at: H(0, 4) } });
+    const solo = run(s, { a: plan(volley(H(0, 2))) });
+    expect(hypeOf(solo, "a")).toEqual(tally({ points: 50, hits: 1, kos: 1 }));
+    const both = run(s, { a: plan(volley(H(0, 2))), c: plan(volley(H(0, 2))) });
+    expect([hypeOf(both, "a")!.points, hypeOf(both, "c")!.points]).toEqual([50, 50]);
+    const edge = arena({ a: { at: H(0, -4) }, b: { at: H(0, -5) } });
+    expect(hypeOf(run(edge, { a: plan(A("jab", { dir: 0 })) }), "a")).toEqual(tally({ points: 60, hits: 1, kos: 1, ringouts: 1 }));
+  });
+
+  it("walking off the edge of a cull alone pays nobody; being shoved onto a falling plate pays the shover", () => {
+    const drop = { flagged: [H(0, 5)] } as Partial<MatchState>;
+    const stay = arena({ a: { at: H(0, 0) }, b: { at: H(0, 5) } }, drop);
+    const r = run(stay, {});
+    expect(mech(r.after, "b").alive).toBe(false);
+    expect(hypeOf(r, "a")?.points ?? 0).toBe(0);
+    const shoved = run(arena({ a: { at: H(0, 3) }, b: { at: H(0, 4) } }, drop), { a: plan(idle, A("jab", { dir: 3 })) });
+    expect(mech(shoved.after, "b").alive).toBe(false);
+    expect(hypeOf(shoved, "a")).toEqual(tally({ points: 60, hits: 1, kos: 1, ringouts: 1 }));
+  });
+
+  it("a mine scores for whoever laid it, whenever it goes off", () => {
+    const s = arena({ k: { at: H(0, 0), frame: "weaver", modules: ["minelayer"] }, b: { at: H(2, 0) } });
+    const laid = run(s, { k: plan(A("mine", { target: H(1, 0) })) }).after;
+    const r = run(laid, { b: plan(A("dash", { dir: 5, dist: 1 })) });
+    expect(hypeOf(r, "k")).toEqual(tally({ points: 25, hits: 1, reads: 1 }));
+  });
+
+  it("one card scores once per rival, adds up over the match, and doesn't depend on the order pilots are listed", () => {
+    const specs = { a: { at: H(0, 0) }, b: { at: H(0, 1), hp: 3 }, c: { at: H(1, 0), hp: 3 } };
+    const plans = { a: plan(A("swipe", { dir: 2 }), volley(H(0, 2), H(2, 0))), b: plan(A("swipe", { dir: 0 })), c: plan(idle, A("swipe", { dir: 5 })) };
+    const r1 = run(arena(specs), plans);
+    const flipped = arena(specs);
+    flipped.mechs.reverse();
+    const r2 = run(flipped, plans);
+    for (const id of ["a", "b", "c"]) expect(hypeOf(r2, id)).toEqual(hypeOf(r1, id));
+    const sum = ofType(r1.events, "hype").flatMap((e) => e.awards).filter((x) => x.id === "a").reduce((n, x) => n + x.n, 0);
+    expect(hypeOf(r1, "a")!.points).toBe(sum);
+    expect(hypeLines(hypeOf(r1, "a")!).reduce((n, l) => n + l.points, 0)).toBe(sum);
   });
 });

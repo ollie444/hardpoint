@@ -49,7 +49,7 @@ function touches(e: GameEvent, ids: ReadonlySet<string>): boolean {
 }
 
 /** Events that carry a movement on: a dash's later steps, the crashes and shoves and mines along the way. */
-const MOVING = new Set<GameEvent["t"]>(["move", "bump", "push", "hits", "mine", "status"]);
+const MOVING = new Set<GameEvent["t"]>(["move", "bump", "push", "hits", "mine", "status", "hype"]);
 
 /**
  * Where the replay of a moment at event `idx` starts: the action that did it. A strike's replay starts as the shots

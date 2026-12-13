@@ -40,6 +40,8 @@ export class ResolutionPlayer {
   /** Crowd excitement 0..1, for the broadcast overlay. */
   hype = 0;
   banner: { text: string; color: string; t: number } | null = null;
+  /** Each pilot's hype points as the replay has counted them so far. */
+  points = new Map<string, number>();
   /** Elimination order, so the results screen can rank pilots. */
   eliminated: string[] = [];
   /** The first beat of each event, by its index in the event log (for replaying one moment). */
@@ -53,6 +55,7 @@ export class ResolutionPlayer {
     public juice: Juice,
     private seats: Seat[],
   ) {
+    for (const m of res.before.mechs) this.points.set(m.id, m.hype?.points ?? 0);
     this.build(res.events);
   }
 
@@ -281,6 +284,9 @@ export class ResolutionPlayer {
           break;
         case "push":
           this.pushBeat(e);
+          break;
+        case "hype":
+          this.hypeBeat(e);
           break;
         case "elim":
           this.elimBeat(e, lastElim);
@@ -634,8 +640,8 @@ export class ResolutionPlayer {
           if (s.fx === "shell" && t >= 0.06) {
             fired.add(id);
             sfx.launch();
-            // one shell per plate for spreads (Salvo, Mortar); one big one for a blast (Cluster, Siege)
-            const spread = s.move === "salvo" || s.move === "mortar";
+            // one shell per plate for volleys (Missile, Salvo, Mortar); one big one for a blast (Cluster, Siege)
+            const spread = CARDS[s.move]?.aim[0].type === "tiles";
             for (const tg of spread ? s.tiles : [s.target]) this.missile(m, tg, LAND - 0.06);
           } else if (melee(s.fx) && t >= LAND - 0.17) {
             fired.add(id);
@@ -645,8 +651,8 @@ export class ResolutionPlayer {
           } else if ((s.fx === "beam" || s.fx === "zap") && t >= LAND - 0.12) {
             fired.add(id);
             sfx.launch();
-            const far = s.tiles.length ? s.tiles[s.tiles.length - 1] : s.target;
-            this.beam(m, s.fx === "zap" ? s.target : far, s.fx === "zap" ? "#ffd23d" : m.color, s.fx === "zap");
+            if (s.fx === "zap") for (const tg of s.tiles.length ? s.tiles : [s.target]) this.beam(m, tg, "#ffd23d", true);
+            else this.beam(m, s.tiles.length ? s.tiles[s.tiles.length - 1] : s.target, m.color, false);
           } else if (s.fx === "pulse" && t >= LAND - 0.2) {
             fired.add(id);
             const c = s.move === "singularity" ? this.feet(s.target) : { x: m.x, y: m.y };
@@ -819,6 +825,31 @@ export class ResolutionPlayer {
           }
         }
         this.hype = Math.min(1, this.hype + 0.15 * e.hits.length);
+      },
+    });
+  }
+
+  /** Points go up over the pilot that earned them, one line for each kind. The action doesn't wait for them. */
+  private hypeBeat(e: Extract<GameEvent, { t: "hype" }>): void {
+    const WORD = { hit: "HYPE", read: "READ!", ko: "KO", ringout: "RING-OUT" } as const;
+    this.beats.push({
+      dur: 0.05,
+      start: () => {
+        const lines = new Map<string, { id: string; kind: keyof typeof WORD; n: number }>();
+        for (const a of e.awards) {
+          this.points.set(a.id, (this.points.get(a.id) ?? 0) + a.n);
+          const k = `${a.id}|${a.kind}`;
+          lines.set(k, { id: a.id, kind: a.kind, n: (lines.get(k)?.n ?? 0) + a.n });
+        }
+        const row = new Map<string, number>();
+        for (const l of lines.values()) {
+          const m = this.mech(l.id);
+          if (!m?.visible || !m.alive) continue;
+          const i = row.get(l.id) ?? 0;
+          row.set(l.id, i + 1);
+          this.label(m.x, m.y - 46 - i * 8, `+${l.n} ${WORD[l.kind]}`, l.kind === "hit" ? "#ffe9a0" : "#ffd23d");
+        }
+        this.hype = Math.min(1, this.hype + 0.004 * e.awards.reduce((n, a) => n + a.n, 0));
       },
     });
   }

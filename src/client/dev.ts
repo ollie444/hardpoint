@@ -14,7 +14,7 @@ import {
   cancelCart,
   LEAGUES,
 } from "../career/career";
-import { BASIC_DECK, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId } from "../engine";
+import { BASIC_DECK, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId, hypeValue } from "../engine";
 import type { Room } from "../net/room";
 import type { CareerUI } from "./careerui";
 
@@ -144,6 +144,9 @@ export function runDev(host: DevHost, line: string): string[] {
         const hp = kitStructure(kitOf(l), l.damaged ?? 0);
         const win = cmd === "fightwin";
         const t: Tally = { ringouts: win ? f.rivals.length : 0, destroyed: 0, minHp: win ? hp : 0, startHp: hp, rounds: 6, played: [] };
+        // enough hype to fill in the summary
+        const n = win ? f.rivals.length : 0;
+        t.hype = { hits: 3 + n, reads: 2, kos: n, ringouts: n, points: hypeValue("hit") * (1 + n) + hypeValue("read") * 2 + hypeValue("ringout") * n };
         const r = finishFight(k, win ? 1 : f.rivals.length + 1, t);
         ui.persist();
         if (r) ui.showResults(r);

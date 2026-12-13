@@ -7,6 +7,7 @@ import { BASIC_DECK, allowedCards, deckProblem, fixDeck, kitOf, kitStructure, st
 import type { Loadout } from "./catalogue";
 import { VENUES, PILLAR_HP } from "./venues";
 import { dealOpening, freshPrivate, freshStatus, startRound } from "./resolve";
+import { freshHype } from "./hype";
 
 export const MAX_PILOTS = 6;
 
@@ -68,6 +69,7 @@ export function newMatch(
       alive: true,
       facing: facingToCentre(pos),
       played: [],
+      hype: freshHype(),
       kit,
       st: freshStatus(hp),
       priv: freshPrivate(),

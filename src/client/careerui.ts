@@ -58,6 +58,8 @@ import {
   forfeit,
   placeOf,
   fightSetup,
+  HYPE_PER_PERCENT,
+  HYPE_TOP_BONUS,
   nextLeague,
   moduleRole,
   ROLE_ORDER,
@@ -98,6 +100,7 @@ import {
   fits,
   type Loadout,
   copiesAllowed,
+  hypeLines,
 } from "../engine";
 import type { RoomSetup } from "../net/room";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -344,6 +347,7 @@ export class CareerUI {
           t.minHp = Math.min(t.minHp, Math.max(0, me.hp));
           t.played = me.played.map((x) => x.card);
           t.reloads = me.st.reloads ?? 0;
+          if (me.hype) t.hype = { ...me.hype };
         }
         if (r.after.over) {
           p.outcome = { winner: r.after.winner, draw: r.after.draw };
@@ -2146,6 +2150,32 @@ export class CareerUI {
 
   // ------------------------------------------------------------------------------------------ results
 
+  /** The hype summary: the points, what earned them, and what the crowd paid. Returns where the next line goes. */
+  private drawHype(r: Rewards, x: number, y: number, w: number): number {
+    const ctx = this.ctx, h = r.hype;
+    const full = HYPE_TOP_BONUS * 100 * HYPE_PER_PERCENT;
+    drawText(ctx, "HYPE", x, y, C.gold);
+    drawText(ctx, `${h.points}`, x + w, y, C.gold, { align: "right" });
+    // the meter: full when the crowd pays its most
+    const bx = x + 32, bw = w - 60;
+    ctx.fillStyle = "#221e33";
+    ctx.fillRect(bx, y + 2, bw, 4);
+    ctx.fillStyle = h.points >= full ? C.live : C.gold;
+    ctx.fillRect(bx, y + 2, Math.round(bw * Math.min(1, h.points / full)), 4);
+    y += 11;
+    const parts = hypeLines(h.tally).map((l) => `${l.n} ${l.label} +${l.points}`);
+    if (h.flawless) parts.push(`FLAWLESS +${h.flawless}`);
+    if (h.comeback) parts.push(`COMEBACK +${h.comeback}`);
+    if (!parts.length) {
+      drawText(ctx, "NO HITS LANDED. THE CROWD PAYS FOR A FIGHT.", x, y, C.faint, { font: "mini" });
+      return y + 9;
+    }
+    for (const l of wrap(parts.join(",  "), w, "mini")) (drawText(ctx, l, x, y, C.text, { font: "mini" }), (y += 8));
+    drawText(ctx, `CROWD BONUS +${Math.round(h.bonus * 100)}%`, x, y, C.dim, { font: "mini" });
+    drawText(ctx, `+${h.credits} CR, +${h.fame} FAME`, x + w, y, C.gold, { font: "mini", align: "right" });
+    return y + 9;
+  }
+
   private drawResults(): void {
     const c = this.career!, r = this.rewards!, ctx = this.ctx;
     const { W, H } = this.h.view.layout;
@@ -2162,8 +2192,10 @@ export class CareerUI {
       y += 9;
     };
     line("PURSE", `+${r.credits} CR`, C.gold);
-    const extras = [r.hype ? `CROWD +${Math.round(r.hype * 100)}%` : "", r.reloadBonus ? `CLEAN RELOAD x${r.reloads} +${Math.round(r.reloadBonus * 100)}%` : ""].filter(Boolean);
-    line(`FAME${extras.length ? ` (${extras.join(", ")})` : ""}`, `${r.fame >= 0 ? "+" : ""}${r.fame}`, r.fame >= 0 ? "#e8b8ff" : C.hazard);
+    // the crowd's share is added below, so these are the fight's own
+    const fame = r.fame - r.hype.fame;
+    line(`FAME${r.reloadBonus ? ` (CLEAN RELOAD x${r.reloads} +${Math.round(r.reloadBonus * 100)}%)` : ""}`, `${fame >= 0 ? "+" : ""}${fame}`, fame >= 0 ? "#e8b8ff" : C.hazard);
+    y = this.drawHype(r, P.x + 12, y + 2, w - 24) + 3;
     for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
     if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);
     if (r.contract) line("CONTRACT", r.contract.done ? `DONE: +${r.contract.credits} CR` : "MISSED", r.contract.done ? "#5bff8a" : C.hazard);
