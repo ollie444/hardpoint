@@ -39,6 +39,14 @@ export class View {
   scale = 2;
   layout!: Layout;
   pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false, wheel: 0 };
+  /** Exact pointer position (not rounded to a pixel), for smooth camera drags. */
+  fine = { x: -1, y: -1 };
+  /** Right or middle button held: camera drags. */
+  alt = { right: false, middle: false };
+  /** Fingers on the screen, by pointer id: two of them pinch and twist the camera. */
+  touches = new Map<number, { x: number; y: number }>();
+  /** Keys held down right now (lower case), for camera keys that act while held. */
+  held = new Set<string>();
   cardMode = true;
   private portrait = false;
   private pendingRight = false;
@@ -54,39 +62,81 @@ export class View {
     this.ctx = canvas.getContext("2d", { alpha: true })!;
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    const pos = (e: PointerEvent) => {
+    const at = (e: PointerEvent) => {
       const r = canvas.getBoundingClientRect();
-      this.pointer.x = Math.floor(((e.clientX - r.left) / r.width) * this.W);
-      this.pointer.y = Math.floor(((e.clientY - r.top) / r.height) * this.H);
+      return { x: ((e.clientX - r.left) / r.width) * this.W, y: ((e.clientY - r.top) / r.height) * this.H };
+    };
+    const pos = (e: PointerEvent) => {
+      const q = at(e);
+      if (e.pointerType === "touch") {
+        if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, q);
+        // a second finger is a camera gesture: the first one's position stays the pointer
+        if (this.touches.size > 1 && [...this.touches.keys()][0] !== e.pointerId) return;
+      }
+      this.fine = q;
+      this.pointer.x = Math.floor(q.x);
+      this.pointer.y = Math.floor(q.y);
       this.pointer.inside = true;
       this.pointer.moved = true;
     };
+    let rightAt: { x: number; y: number } | null = null;
+    let pressId = -1;
     canvas.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") this.touches.set(e.pointerId, at(e));
       pos(e);
+      canvas.setPointerCapture(e.pointerId);
       if (e.button === 2) {
-        // right-click cancels; it never presses anything
-        this.pendingRight = true;
+        // right-click cancels (on release, so a right-drag can turn the camera instead); it never presses anything
+        this.alt.right = true;
+        rightAt = at(e);
         return;
       }
+      if (e.button === 1) {
+        this.alt.middle = true;
+        e.preventDefault();
+        return;
+      }
+      if (this.touches.size > 1) return;
+      pressId = e.pointerId;
       this.pointer.down = true;
       this.pendingPress = true;
-      canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener("pointermove", pos);
-    canvas.addEventListener("pointerup", (e) => {
+    const up = (e: PointerEvent) => {
       pos(e);
-      if (e.button === 2) return;
+      this.touches.delete(e.pointerId);
+      if (e.button === 2) {
+        const q = at(e);
+        if (rightAt && Math.hypot(q.x - rightAt.x, q.y - rightAt.y) < 4) this.pendingRight = true;
+        this.alt.right = false;
+        rightAt = null;
+        return;
+      }
+      if (e.button === 1) {
+        this.alt.middle = false;
+        return;
+      }
+      if (!this.pointer.down || e.pointerId !== pressId) return;
       this.pointer.down = false;
       this.pendingRelease = true;
       if (e.pointerType !== "mouse") this.pointer.inside = false; // no hover on touch
-    });
+    };
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("pointerleave", () => (this.pointer.inside = false));
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("wheel", (e) => (this.pendingWheel += e.deltaY * (e.deltaMode === 1 ? 33 : 1)), { passive: true });
     window.addEventListener("keydown", (e) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       this.keys.push(e.key);
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) this.held.add(e.key.toLowerCase());
       if (["Tab", " ", "Backspace"].includes(e.key)) e.preventDefault();
+    });
+    window.addEventListener("keyup", (e) => this.held.delete(e.key.toLowerCase()));
+    window.addEventListener("blur", () => {
+      this.held.clear();
+      this.alt.right = this.alt.middle = false;
+      this.touches.clear();
     });
   }
 

@@ -543,6 +543,35 @@ export class Scene {
     overlay(ctx);
   }
 
+  /** The marks the flat view paints on plates (aim fills and rings, the team ring under each mech), on a clear layer
+   *  in scene pixels: the 3D view paints this onto the deck. */
+  drawDecals(ctx: CanvasRenderingContext2D): void {
+    const standing = new Map<string, MechVis>();
+    for (const m of this.mechs.values()) if (m.visible && m.alive && !m.falling) standing.set(key(this.screenToHex(m.x, m.y - 2)), m);
+    for (const [k, t] of this.tiles) {
+      if (t.state === "gone" || t.fall >= 0) continue;
+      const mark = this.marks.get(k), m = standing.get(k);
+      if (!mark && !m) continue;
+      const p = this.hexToScreen(t.h);
+      const x = p.x - HEX_W / 2, y = p.y - 9;
+      if (mark?.fill) {
+        ctx.globalAlpha = mark.fillAlpha ?? 0.35;
+        ctx.drawImage(tinted(TOP, "top", mark.fill), x, y);
+      }
+      if (mark?.ring) {
+        ctx.globalAlpha = mark.ringAlpha ?? 1;
+        ctx.drawImage(tinted(RING1, "r1", mark.ring), x, y);
+      }
+      if (m) {
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(tinted(RING2, "r2", m.color), x, y);
+        ctx.globalAlpha = 0.2;
+        ctx.drawImage(tinted(TOP, "top", m.color), x, y);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
   /** Only what flies through the air (shots, sparks, explosions, numbers), on a clear layer: the cinematic stage
    *  hangs this in the world through the mechs. */
   drawAir(ctx: CanvasRenderingContext2D): void {
@@ -630,12 +659,15 @@ export class Scene {
     }
   }
 
-  /** Health pips under each living mech, and its statuses above, drawn over everything else. */
-  drawHud(ctx: CanvasRenderingContext2D): void {
+  /** Health pips under each living mech, and its statuses above, drawn over everything else. `place` puts them
+   *  somewhere else: the 3D view gives each mech's feet and head line on screen. */
+  drawHud(ctx: CanvasRenderingContext2D, place?: (m: MechVis) => { x: number; y: number; head: number } | null): void {
     for (const m of this.mechs.values()) {
       if (!m.visible || !m.alive || m.falling) continue;
+      const at = place ? place(m) : { x: m.x, y: m.y - m.z, head: m.y - m.z - 40 };
+      if (!at) continue;
       const maxHp = m.maxHp;
-      const w = maxHp * 4 + 1, x = Math.round(m.x - w / 2), y = Math.round(m.y + 4 - m.z);
+      const w = maxHp * 4 + 1, x = Math.round(at.x - w / 2), y = Math.round(at.y + 4);
       ctx.fillStyle = "#07060d";
       ctx.fillRect(x - 1, y - 1, w + 2, 5);
       for (let i = 0; i < maxHp; i++) {
@@ -663,8 +695,8 @@ export class Scene {
       // hand size: one small card per card held, under the Structure bar (public, so passes can be read)
       if (m.status.cards >= 0) {
         const n = m.status.cards;
-        const cw = 4, gap = 1, cx0 = Math.round(m.x - (Math.max(1, n) * (cw + gap) - gap) / 2), cy = y + 6;
-        if (n === 0) drawText(ctx, "0", m.x, cy, "#ff8a6a", { font: "mini", align: "center" });
+        const cw = 4, gap = 1, cx0 = Math.round(at.x - (Math.max(1, n) * (cw + gap) - gap) / 2), cy = y + 6;
+        if (n === 0) drawText(ctx, "0", at.x, cy, "#ff8a6a", { font: "mini", align: "center" });
         for (let i = 0; i < n; i++) {
           ctx.fillStyle = "#07060d";
           ctx.fillRect(cx0 + i * (cw + gap) - 1, cy - 1, cw + 2, 7);
@@ -679,13 +711,13 @@ export class Scene {
         ctx.strokeStyle = "#ffd23d";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(m.x, m.y - m.z, r, r * 0.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(at.x, at.y, r, r * 0.5, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
-      const iy = Math.round(m.y - 40 - m.z);
+      const iy = Math.round(at.head);
       icons.forEach(([rows, col], i) => {
-        const ix = Math.round(m.x - (icons.length * 7) / 2 + i * 7);
+        const ix = Math.round(at.x - (icons.length * 7) / 2 + i * 7);
         ctx.fillStyle = "#07060d";
         ctx.fillRect(ix - 1, iy - 1, 7, 7);
         ctx.fillStyle = col;

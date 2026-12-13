@@ -188,10 +188,27 @@ Shading uses hue-shifted ramps, selective outlines and rim light (techniques fro
 sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
 the last kill, zoom punches and announcer slams.
 
-**Cinematic mode.** After 20 seconds with no tap, key, mouse movement or scroll, the HUD fades out, letterbox
-bars slide in and the feed cycles roaming cameras: low sweep, orbit, skycam, crane, pilot cam and face off.
-The finished frame is re-projected as a tilted plane, each screen row scaled by its depth (Mode-7 style), with a
-skew that grows with depth for orbit moves, a slight roll for dutch angles and haze toward the far edge. Shots
+**3D view.** With WebGL2 the board is drawn by the stage (`src/client/stage/`): the plates are lit hex
+prisms, the mechs are upright sprites, and the flat view's marks, paths and reticles are painted onto the plate
+tops. Ghosts, badges and effects stand in the air around the mechs; health bars and statuses stay crisp pixel art
+pinned over each mech on screen. The play camera looks down a little lower than the flat view, zooms to fill the
+arena with what is left of the deck, and takes drags, the wheel, pinches and keys (`src/client/viewcam.ts`). It
+turns at most 15 degrees and springs back when let go, so the board always settles at the angle the art was drawn
+for. Plates and mechs are picked through the camera. V or the 3D button switches to the flat board (saved per
+browser); without WebGL2 the flat board is all there is.
+
+**Replays.** Every knockout gets an action replay before the next round: the board is set back to the start of
+the slot (or the cull) it came out of by fast-forwarding the round's replay silently, then the blow plays in slow
+motion with a directed camera side-on to the attacker and the victim, or looking down into the pit for a
+ring-out. The round that ends a match plays a highlights reel instead: its knockouts and, when there were few,
+its heaviest hits, in match order (`src/client/replays.ts`). LAST TURN plays the round before again while the
+plan clock keeps running. Every replay is skipped by holding the skip bar (or Space) for about half a second;
+it never sits where LOCK IN does, and the release that ends the hold presses nothing.
+
+**Cinematic mode.** After 5 seconds with no tap, key, mouse movement or scroll (and nothing held or being
+aimed), the HUD fades out, letterbox bars slide in and the feed cycles roaming cameras: low sweep, orbit, skycam,
+crane, from the pit, pilot cam, hero and face off. The camera dollies out of the player's own view into each shot
+and back. Without WebGL2 the finished frame is re-projected as a tilted plane instead (Mode-7 style). Shots
 zoom to fit whatever is left of the arena. Rounds keep playing underneath, and the plan timer still sends your
 orders. The first input only returns control: it never presses a button or picks a plate
 (`src/client/cinematic.ts`).

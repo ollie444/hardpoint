@@ -6,8 +6,8 @@ import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
 import { flipFor, mechSprite, visLook } from "./scene";
-import type { Juice } from "./juice";
-import { sfx } from "./audio";
+import { Juice } from "./juice";
+import { sfx, setSilent } from "./audio";
 import { drawText } from "./gfx/font";
 import { MECH_OX, MECH_OY, DECK, HAZARD } from "./gfx/sprites";
 import { toCss } from "./gfx/pix";
@@ -42,11 +42,15 @@ export class ResolutionPlayer {
   banner: { text: string; color: string; t: number } | null = null;
   /** Elimination order, so the results screen can rank pilots. */
   eliminated: string[] = [];
+  /** The first beat of each event, by its index in the event log (for replaying one moment). */
+  eventBeat: number[] = [];
+  /** After a seek: the beat we stopped at hasn't started yet. */
+  private pending = false;
 
   constructor(
     public res: Resolution & { seq: number },
     private scene: Scene,
-    private juice: Juice,
+    public juice: Juice,
     private seats: Seat[],
   ) {
     this.build(res.events);
@@ -77,6 +81,10 @@ export class ResolutionPlayer {
     }
     this.hype = Math.max(0, this.hype - dt * 0.05);
     if (this.i < 0) this.next();
+    if (this.pending && !this.done) {
+      this.pending = false;
+      this.beats[this.i].start?.();
+    }
     while (!this.done) {
       const b = this.beats[this.i];
       this.t += dt;
@@ -100,6 +108,49 @@ export class ResolutionPlayer {
       return;
     }
     this.beats[this.i].start?.();
+  }
+
+  /** The beat playing now. */
+  get beat(): number {
+    return this.i;
+  }
+
+  /** The number of beats, for a moment that runs to the end. */
+  get length(): number {
+    return this.beats.length;
+  }
+
+  /**
+   * Fast-forward to the start of beat `b`, silently and with no screen effects, so the board is exactly as it was
+   * at that moment. Every beat on the way runs as it would live (mechs walk, plates drop), only unseen.
+   */
+  seek(b: number): void {
+    const juice = this.juice;
+    this.juice = new Juice();
+    setSilent(true);
+    try {
+      if (this.i < 0) this.next();
+      while (!this.done && this.i < b) {
+        const beat = this.beats[this.i];
+        while (this.t < beat.dur) {
+          const dt = Math.min(1 / 30, beat.dur - this.t);
+          this.t += dt;
+          beat.update?.(Math.min(1, this.t / beat.dur), dt);
+        }
+        beat.end?.();
+        if (this.i + 1 >= b) {
+          // stop on the threshold: the moment's own beat starts live, on the next update
+          this.i++;
+          this.t = 0;
+          if (this.i >= this.beats.length) this.skip();
+          else this.pending = true;
+        } else this.next();
+      }
+    } finally {
+      setSilent(false);
+      this.juice = juice;
+      this.banner = null;
+    }
   }
 
   /** Jump to the end: used when a replay is still playing as the next state arrives, or on skip. */
@@ -127,6 +178,7 @@ export class ResolutionPlayer {
     });
     const ends = events.some((e) => e.t === "end");
     events.forEach((e, idx) => {
+      this.eventBeat[idx] = this.beats.length;
       const lastElim = ends && e.t === "elim" && !events.slice(idx + 1).some((x) => x.t === "elim");
       switch (e.t) {
         case "slot":

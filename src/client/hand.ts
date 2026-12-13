@@ -64,7 +64,6 @@ export interface HandHost {
   color(): string;
   /** The resolution being replayed: its seq and the slot playing now. Null when no replay is playing. */
   replay(): { seq: number; slot: number | null; reveal: boolean } | null;
-  skip(): void;
   /** What to say in the strip when there's nothing to plan (spectating, out). */
   idleText(): string;
   /** How my last end-of-round draw went: a clean reload deals in gold. */
@@ -360,6 +359,16 @@ export class HandUI {
   }
 
   // ------------------------------------------------------------------------------------------ input
+
+  /** A card is in hand being aimed. */
+  get holding(): boolean {
+    return this.held !== null;
+  }
+
+  /** Is a hand card at this point (cards rise into the board when hovered)? */
+  overCard(x: number, y: number): boolean {
+    return !!this.cardAt(x, y);
+  }
 
   /** Which hand card is under the pointer, topmost first. */
   private cardAt(x: number, y: number): VCard | null {
@@ -744,7 +753,6 @@ export class HandUI {
       // spectating: nothing of yours to show
       const msg = rep ? (rep.reveal ? "ORDERS REVEALED" : rep.slot !== null ? `SLOT ${rep.slot + 1} RESOLVING` : "RESOLVING") : h.idleText();
       drawText(ctx, msg, L.W / 2, S.y + S.h / 2, C.dim, { font: "mini", align: "center" });
-      if (rep && ui.button(this.lockRect(), "SKIP", { quiet: true, font: "mini" })) h.skip();
       return;
     }
     // piles
@@ -865,9 +873,7 @@ export class HandUI {
       wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, C.dim, { font: "mini", align: "center" }));
     } else drawText(ctx, hint, this.handBand().cx, this.handBand().top - LIFT - 20 - (held ? 12 : 0), "#ffffff", { font: "mini", align: "center", outline: C.ink });
 
-    if (rep) {
-      if (ui.button(this.lockRect(), "SKIP", { quiet: true, font: "mini" })) h.skip();
-    } else if (planning) {
+    if (!rep && planning) {
       if (h.locked()) {
         if (ui.button(this.lockRect(), "UNLOCK", { color: C.dim, font: "mini" })) h.unlock();
       } else {

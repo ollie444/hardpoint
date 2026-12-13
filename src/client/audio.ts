@@ -46,8 +46,14 @@ function gainEnv(at: number, e: Env): GainNode {
   return g;
 }
 
+/** While set, nothing plays: a replay fast-forwarding to its moment. */
+let silent = false;
+export function setSilent(s: boolean): void {
+  silent = s;
+}
+
 function tone(type: OscillatorType, f0: number, f1: number, e: Env, delay = 0): void {
-  if (!ctx || !master) return;
+  if (!ctx || !master || silent) return;
   const at = ctx.currentTime + delay;
   const o = ctx.createOscillator();
   o.type = type;
@@ -60,7 +66,7 @@ function tone(type: OscillatorType, f0: number, f1: number, e: Env, delay = 0): 
 }
 
 function noise(filter: BiquadFilterType, f0: number, f1: number, e: Env, q = 1, delay = 0): void {
-  if (!ctx || !master || !noiseBuf) return;
+  if (!ctx || !master || !noiseBuf || silent) return;
   const at = ctx.currentTime + delay;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuf;

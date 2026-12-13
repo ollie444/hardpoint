@@ -100,7 +100,13 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
   radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
   never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
-- Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
+- The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag (or Q/E, or the arrow buttons) to
+  turn up to 15 degrees, after which the camera springs back. R recentres; V (or the 3D button) switches to the
+  flat pixel board.
+- Every knockout gets a slow-motion action replay, and the match ends with a highlights reel of its knockouts
+  and biggest hits. LAST TURN plays the round before again. Replays are skipped by holding the skip bar or
+  Space, so a stray click can't skip one.
+- Leave the game alone for 5 seconds and the broadcast switches to its roaming cameras. Any tap or key brings
   you back.
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a

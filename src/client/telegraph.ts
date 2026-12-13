@@ -102,8 +102,13 @@ export function markPlan(scene: Scene, p: PlanView): void {
   }
 }
 
+/** Where a telegraph is drawn: flat on the deck (paths, reticles, swings), standing in the air (ghosts, lobs,
+ *  badges), or both at once on the flat view. */
+export type PlanLayer = "ground" | "air" | "all";
+
 /** Arrows, ghosts, reticles and slot badges, drawn over the scene. */
-export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanView): void {
+export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanView, layer: PlanLayer = "all"): void {
+  const G = layer !== "air", A = layer !== "ground";
   const { b, list } = pieces(p);
   const t = scene.time;
   const alpha = p.dim ? 0.55 : 1;
@@ -121,15 +126,17 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
       const end = path.length ? path[path.length - 1] : o;
       const e = scene.feet(end);
       // ghost of the mech where it will land
-      const ghost = mechSprite(p.colorIndex, "dash", lookOf(p.mech.kit));
-      ctx.globalAlpha = 0.35 * alpha;
-      const img = p.flip ? ghost.f : ghost.n;
-      ctx.drawImage(img, Math.round(e.x - (p.flip ? ghost.buf.w - MECH_OX : MECH_OX)), Math.round(e.y - MECH_OY));
-      ctx.globalAlpha = alpha;
+      if (A) {
+        const ghost = mechSprite(p.colorIndex, "dash", lookOf(p.mech.kit));
+        ctx.globalAlpha = 0.35 * alpha;
+        const img = p.flip ? ghost.f : ghost.n;
+        ctx.drawImage(img, Math.round(e.x - (p.flip ? ghost.buf.w - MECH_OX : MECH_OX)), Math.round(e.y - MECH_OY));
+        ctx.globalAlpha = alpha;
+      }
       if (def.tags.includes("teleport")) {
         // a dotted hop over everything in between
-        arc(ctx, from.x, from.y - 6, e.x, e.y - 6, 22, p.color, t);
-      } else {
+        if (A) arc(ctx, from.x, from.y - 6, e.x, e.y - 6, 22, p.color, t);
+      } else if (G) {
         let at = o;
         for (const nx of path) {
           const A = scene.feet(at), B = scene.feet(nx);
@@ -146,7 +153,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
         }
         arrowHead(ctx, scene.feet(at).x, scene.feet(at).y - 4, from.x, from.y - 4, p.color);
       }
-      badge(ctx, e.x + 8, e.y - 20, slot, p.color, pc);
+      if (A) badge(ctx, e.x + 8, e.y - 20, slot, p.color, pc);
     }
     if (def.phase === "strike" || def.phase === "effects") {
       const fx = def.fx;
@@ -157,34 +164,36 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
           const c = scene.feet(tg);
           const sx = from.x + (p.flip ? 6 : -6), sy = from.y - 24;
           ctx.fillStyle = p.color;
-          for (let s = 0; s <= 20; s++) {
+          for (let s = 0; s <= 20 && A; s++) {
             if ((s + Math.floor(t * 12)) % 3 === 0) continue;
             const k = s / 20;
             const x = sx + (c.x - sx) * k, y = sy + (c.y - 2 - sy) * k - Math.sin(k * Math.PI) * 26;
             ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
           }
-          reticle(ctx, c.x, c.y - 2, p.color, t);
+          if (G) reticle(ctx, c.x, c.y - 2, p.color, t);
         }
       } else if (fx === "beam" && a.dir !== undefined) {
         const areas = footprint(b, p.mech, a, o, pc.movedBefore);
         const last = areas.length ? scene.feet(areas[areas.length - 1].at) : mp;
-        dottedLine(ctx, from.x, from.y - 14, last.x, last.y - 6, p.color, t);
+        // on the flat view the beam runs at chest height; on the deck it runs along the plates it crosses
+        if (layer === "all") dottedLine(ctx, from.x, from.y - 14, last.x, last.y - 6, p.color, t);
+        else if (G) dottedLine(ctx, from.x, from.y - 4, last.x, last.y - 4, p.color, t);
       } else if (fx === "zap") {
-        zigzag(ctx, from.x, from.y - 18, mp.x, mp.y - 4, p.color, t);
-        reticle(ctx, mp.x, mp.y - 2, p.color, t);
+        if (A) zigzag(ctx, from.x, from.y - 18, mp.x, mp.y - 4, p.color, t);
+        if (G) reticle(ctx, mp.x, mp.y - 2, p.color, t);
       } else if (fx === "slash" || fx === "throw") {
-        swing(ctx, from.x, from.y, mp.x, mp.y, p.color);
-        if (fx === "throw" && a.dir2 !== undefined) {
+        if (G) swing(ctx, from.x, from.y, mp.x, mp.y, p.color);
+        if (A && fx === "throw" && a.dir2 !== undefined) {
           const land = scene.feet(step(main, a.dir2, 2));
           arc(ctx, mp.x, mp.y - 6, land.x, land.y - 6, 18, p.color, t);
         }
       }
-      if (!movesYou(p.mech, a)) badge(ctx, mp.x + 9, mp.y - 14, slot, p.color, pc);
-    } else if (def.phase === "guard") {
+      if (A && !movesYou(p.mech, a)) badge(ctx, mp.x + 9, mp.y - 14, slot, p.color, pc);
+    } else if (def.phase === "guard" && A) {
       shieldIcon(ctx, from.x + (p.flip ? -14 : 10), from.y - 30, p.color);
       if (!movesYou(p.mech, a)) badge(ctx, from.x + (p.flip ? -6 : 18), from.y - 34, slot, p.color, pc);
     }
-    if (pc.charge) {
+    if (pc.charge && A) {
       // a charge everyone can see coming: a blinking warning over the target
       if (Math.floor(t * 4) % 2) drawText(ctx, "!", mp.x, mp.y - 30, "#ffffff", { align: "center", outline: "#07060d" });
     }

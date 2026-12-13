@@ -88,6 +88,7 @@ out float vFace;
 flat out vec4 vCell;
 flat out vec4 vSide;
 flat out vec4 vTint;
+flat out vec2 vCentre;
 vec3 rotA(vec3 p, vec3 ax, float a) {
   float c = cos(a), s = sin(a);
   return p * c + cross(ax, p) * s + ax * dot(ax, p) * (1.0 - c);
@@ -108,11 +109,14 @@ void main() {
   vCell = iCell;
   vSide = iSide;
   vTint = iTint;
+  vCentre = iPos.xz;
   gl_Position = uVP * vec4(w, 1.0);
 }`;
 
 export const PRISM_FS = HEAD + LIGHT + `
 uniform sampler2D uAtlas;
+uniform sampler2D uDecal;
+uniform float uDecalOn;
 in vec3 vWorld;
 in vec3 vN;
 in vec2 vLocal;
@@ -121,17 +125,26 @@ in float vFace;
 flat in vec4 vCell;
 flat in vec4 vSide;
 flat in vec4 vTint;
+flat in vec2 vCentre;
 out vec4 o;
 void main() {
   vec3 n = normalize(vN);
   vec3 base;
   float top = 0.0;
+  vec4 decal = vec4(0.0);
   if (vFace < 0.5) {
     top = 1.0;
     // the plate's own pixel art, mapped back from the flat view
-    vec2 sp = vec2(16.0 + vLocal.x, 9.0 + vLocal.y * uFore) + (vCell.z > 0.5 ? vec2(1.0) : vec2(0.0));
+    vec2 sp = vec2(16.0 + vLocal.x, 9.0 + vLocal.y * uFore) + (vCell.z > 0.5 && vCell.z < 1.5 ? vec2(1.0) : vec2(0.0));
     vec4 t = texelFetch(uAtlas, ivec2(vCell.xy + floor(sp)), 0);
     base = t.a > 0.5 ? t.rgb : vSide.rgb * 1.25;
+    // marks, paths and reticles: the flat view's own pixels, painted on the plate they were drawn on
+    if (uDecalOn > 0.5 && vCell.z < 0.5) {
+      ivec2 c = ivec2(round(vec2(vCentre.x + uAirMap.x, vCentre.y * uFore + uAirMap.y)));
+      ivec2 dp = c + ivec2(floor(sp)) - ivec2(16, 9);
+      ivec2 sz = textureSize(uDecal, 0);
+      if (dp.x >= 0 && dp.y >= 0 && dp.x < sz.x && dp.y < sz.y) decal = texelFetch(uDecal, dp, 0);
+    }
   } else if (vFace < 1.5) {
     base = vSide.rgb;
     float d = -vH;
@@ -154,9 +167,12 @@ void main() {
   // hazard plates and hot effects glow on their own
   col += toLin(vSide.rgb) * vSide.a;
   col += toLin(vTint.rgb) * vTint.a * 0.6;
+  vec3 fc = fogged(col, vWorld);
+  // the marks are the interface: unlit, and bright enough to read
+  if (decal.a > 0.0) fc = mix(fc, toLin(decal.rgb) * 1.15, decal.a);
   // undersides smoulder in the furnace's heat
-  if (vFace > 1.5) col += vec3(0.3, 0.065, 0.011) * (1.0 - 0.6 * smoothstep(0.6, 1.0, length(vLocal) / 16.0));
-  o = vec4(fogged(col, vWorld), 1.0);
+  if (vFace > 1.5) fc += vec3(0.3, 0.065, 0.011) * (1.0 - 0.6 * smoothstep(0.6, 1.0, length(vLocal) / 16.0));
+  o = vec4(fc, 1.0);
 }`;
 
 // ------------------------------------------------------------------------------------------------ sprites
@@ -319,6 +335,7 @@ uniform vec3 uUr;
 uniform float uTanH;
 uniform float uAspect;
 uniform float uTime;
+uniform vec2 uShift;
 uniform vec4 uFlood[8];
 in vec2 vNdc;
 out vec4 o;
@@ -386,7 +403,8 @@ vec3 above(vec3 rd) {
 }
 
 void main() {
-  vec3 rd = normalize(uF + vNdc.x * uTanH * uAspect * uRr + vNdc.y * uTanH * uUr);
+  vec2 nd = vNdc - uShift;
+  vec3 rd = normalize(uF + nd.x * uTanH * uAspect * uRr + nd.y * uTanH * uUr);
   vec3 ro = uEye;
   float a = dot(rd.xz, rd.xz);
   float b = dot(ro.xz, rd.xz);
@@ -614,6 +632,7 @@ uniform float uImpact;
 uniform vec3 uImpactCol;
 uniform float uBloomStr;
 uniform vec2 uRes;
+uniform float uCalm;       // 1 in the play view: a cleaner lens to read the board through
 in vec2 vUV;
 out vec4 o;
 vec3 aces(vec3 x) {
@@ -624,7 +643,7 @@ void main() {
   vec2 d = vUV - 0.5;
   float r2 = dot(d * vec2(uAspect, 1.0), d * vec2(uAspect, 1.0));
   // lens fringing toward the corners
-  vec2 ca = d * 0.006 * (0.4 + r2 * 2.5);
+  vec2 ca = d * 0.006 * (0.4 + r2 * 2.5) * (1.0 - 0.85 * uCalm);
   vec3 col = vec3(texture(uImg, vUV - ca).r, texture(uImg, vUV).g, texture(uImg, vUV + ca).b);
   vec3 bloom = texture(uBloom, vUV).rgb;
   col += bloom * uBloomStr;
@@ -645,7 +664,7 @@ void main() {
     float sx = vUV.x + float(i) * 0.03;
     streak += texture(uFlare, vec2(sx, vUV.y)).rgb * (1.0 - abs(float(i)) / 7.0) * step(0.0, sx) * step(sx, 1.0);
   }
-  col += fl * 0.06 + streak * vec3(0.35, 0.5, 1.0) * 0.025;
+  col += (fl * 0.06 + streak * vec3(0.35, 0.5, 1.0) * 0.025) * (1.0 - 0.7 * uCalm);
   col = aces(col * 1.15);
   col = pow(col, vec3(1.0 / 2.2));
   float l = dot(col, vec3(0.299, 0.587, 0.114));

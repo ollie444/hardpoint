@@ -36,6 +36,12 @@ export interface StageFrame {
   time: number;
   /** Pull focus to the mech mid-frame rather than the shot's own focus point. */
   autofocus: boolean;
+  /** Draws what lies flat on the deck in scene pixels (marks, paths, reticles), painted onto the plates. */
+  decal?: (ctx: CanvasRenderingContext2D) => void;
+  /** 0 = the full broadcast lens, 1 = the play view's cleaner one (less fringing and flare, fewer embers). */
+  calm?: number;
+  /** Draws more of what stands up off the deck (health bars, plan ghosts), after the effects. */
+  air?: (ctx: CanvasRenderingContext2D) => void;
 }
 
 /** 0..1 display rgb from a packed pixel. */
@@ -152,6 +158,11 @@ export class Stage {
   private atlasCanvas = document.createElement("canvas");
   private actx: CanvasRenderingContext2D;
   readonly airCanvas = document.createElement("canvas");
+  private decalCanvas = document.createElement("canvas");
+  private decalCtx: CanvasRenderingContext2D;
+  private decalTex: WebGLTexture;
+  /** The camera of the last frame drawn, for picking. */
+  lastCam: RenderCam | null = null;
   private airCtx: CanvasRenderingContext2D;
   private pxW = 0;
   private pxH = 0;
@@ -198,6 +209,7 @@ export class Stage {
     this.atlasCanvas.width = 1024;
     this.atlasCanvas.height = 512;
     this.airCtx = this.airCanvas.getContext("2d")!;
+    this.decalCtx = this.decalCanvas.getContext("2d")!;
 
     // ---- the hex slab: top, six sides, bottom; radius 1, top at 0, bottom at -1
     const v: number[] = [];
@@ -285,6 +297,7 @@ export class Stage {
     this.uploadCanvas(this.staticAtlas, this.buildStaticAtlas(), false);
     this.spriteAtlas = this.makeTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
     this.airTex = this.makeTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+    this.decalTex = this.makeTex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
   }
 
   // ------------------------------------------------------------------------------------------ GL plumbing
@@ -413,6 +426,7 @@ export class Stage {
     const { scene, W, H } = fr;
     const ox = scene.cx, oy = scene.cy;
     const rc = renderCam(fr.cam, ox, oy, H, this.pxW / this.pxH, this.pxH, fr.shake, fr.punch);
+    this.lastCam = rc;
     const subject = toWorld(fr.cam.fx, fr.cam.fy, ox, oy);
     this.autofocus(scene, rc, fr.time, fr.autofocus);
 
@@ -424,8 +438,19 @@ export class Stage {
     this.airCtx.clearRect(0, 0, W, H);
     this.airCtx.imageSmoothingEnabled = false;
     scene.drawAir(this.airCtx);
+    fr.air?.(this.airCtx);
     this.uploadCanvas(this.airTex, this.airCanvas, true);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    if (fr.decal) {
+      if (this.decalCanvas.width !== W || this.decalCanvas.height !== H) {
+        this.decalCanvas.width = W;
+        this.decalCanvas.height = H;
+      }
+      this.decalCtx.clearRect(0, 0, W, H);
+      this.decalCtx.imageSmoothingEnabled = false;
+      fr.decal(this.decalCtx);
+      this.uploadCanvas(this.decalTex, this.decalCanvas, false);
+    }
 
     const prisms = this.buildPrisms(scene, fr.time);
     const sprites = this.buildSprites(scene, rc);
@@ -447,7 +472,7 @@ export class Stage {
     gl.disable(gl.BLEND);
     gl.disable(gl.STENCIL_TEST);
     gl.depthMask(false);
-    this.sky.use().v3("uEye", rc.viewEye).v3("uF", rc.f).v3("uRr", rc.rr).v3("uUr", rc.ur).f("uTanH", Math.tan(Math.max(rc.fov, 0.55) / 2)).f("uAspect", rc.aspect).f("uTime", fr.time).arr4("uFlood", lights.flood);
+    this.sky.use().f("uShift", rc.shift[0], rc.shift[1]).v3("uEye", rc.viewEye).v3("uF", rc.f).v3("uRr", rc.rr).v3("uUr", rc.ur).f("uTanH", Math.tan(Math.max(rc.fov, 0.55) / 2)).f("uAspect", rc.aspect).f("uTime", fr.time).arr4("uFlood", lights.flood);
     gl.bindVertexArray(this.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -458,7 +483,7 @@ export class Stage {
     gl.enable(gl.STENCIL_TEST);
     gl.stencilFunc(gl.ALWAYS, 1, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-    this.prism.use().m4("uVP", rc.vp).tex("uAtlas", 0, this.staticAtlas);
+    this.prism.use().m4("uVP", rc.vp).tex("uAtlas", 0, this.staticAtlas).tex("uDecal", 4, this.decalTex).f("uDecalOn", fr.decal ? 1 : 0);
     this.setLights(this.prism, lights, rc, ox, oy, W, H, fr.time);
     gl.bindVertexArray(this.prismVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.prismInst);
@@ -521,13 +546,16 @@ export class Stage {
     const scale = this.pxH / 2 / 360;
     const aperture = rc.aperture * scale;
     const maxCoc = Math.max(1, Math.min(18, 14 * scale));
-    half(this.coc, this.cocT).tex("uColor", 0, this.sceneT.tex).tex("uDepth", 1, this.depthTex).f("uNear", rc.near).f("uFar", rc.far).f("uFocus", rc.focus).f("uAperture", aperture).f("uMaxCoc", maxCoc);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    half(this.bokeh, this.bokehT).tex("uSrc", 0, this.cocT.tex).f("uTexel", 1 / this.cocT.w, 1 / this.cocT.h).f("uMaxCoc", maxCoc);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    // a tent over the gather: smooths its sparse taps into round discs
-    half(this.up, this.cocT).tex("uSrc", 0, this.bokehT.tex).f("uTexel", 0.6 / this.bokehT.w, 0.6 / this.bokehT.h);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // a sharp lens (the play view) skips the blur
+    if (aperture > 0.05) {
+      half(this.coc, this.cocT).tex("uColor", 0, this.sceneT.tex).tex("uDepth", 1, this.depthTex).f("uNear", rc.near).f("uFar", rc.far).f("uFocus", rc.focus).f("uAperture", aperture).f("uMaxCoc", maxCoc);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      half(this.bokeh, this.bokehT).tex("uSrc", 0, this.cocT.tex).f("uTexel", 1 / this.cocT.w, 1 / this.cocT.h).f("uMaxCoc", maxCoc);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // a tent over the gather: smooths its sparse taps into round discs
+      half(this.up, this.cocT).tex("uSrc", 0, this.bokehT.tex).f("uTexel", 0.6 / this.bokehT.w, 0.6 / this.bokehT.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     half(this.dof, this.dofT).tex("uColor", 0, this.sceneT.tex).tex("uBlur", 1, this.cocT.tex).tex("uDepth", 2, this.depthTex).f("uNear", rc.near).f("uFar", rc.far).f("uFocus", rc.focus).f("uAperture", aperture);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -550,7 +578,7 @@ export class Stage {
       .f("uAperture", aperture * 2)
       .f("uPx", rc.pxPerUnit);
     gl.bindVertexArray(this.emberVao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.emberCount);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.round(this.emberCount * (1 - 0.75 * (fr.calm ?? 0))));
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.empty);
@@ -583,7 +611,8 @@ export class Stage {
       .f("uTime", fr.time)
       .f("uImpact", fr.impact > 0 ? (fr.impact < 0.05 ? 0.25 : 1) : 0)
       .f("uImpactCol", ic[0], ic[1], ic[2])
-      .f("uBloomStr", 0.55)
+      .f("uBloomStr", 0.55 - 0.15 * (fr.calm ?? 0))
+      .f("uCalm", fr.calm ?? 0)
       .f("uRes", this.pxW, this.pxH);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -641,7 +670,7 @@ export class Stage {
       if (t.flash > 0) tint = [1, 1, 1, Math.max(tint[3], t.flash)];
       out.push(w[0], falling ? fall(t.fall) : 0, w[2], falling ? t.fall * spinDir : 0);
       out.push(16, HEX_D * RISE, t.seed * 1.7 + t.h.q, rz);
-      out.push(ki * CELL, 0, 0, 0);
+      out.push(ki * CELL, 0, falling ? 2 : 0, 0);
       out.push(side[0], side[1], side[2], glow);
       out.push(...tint);
     }
@@ -802,8 +831,16 @@ export class Stage {
   /** Hang the effects layer through the mechs: each point takes the feet of the mechs near it, and stands up from
    *  there facing the lens, as the mech sprites do. */
   private updateAir(scene: Scene, rc: RenderCam, W: number, H: number, ox: number, oy: number): void {
-    const anchors: { x: number; y: number; cx: number; cy: number }[] = [];
-    for (const m of scene.mechs.values()) if (m.visible) anchors.push({ x: m.x, y: m.y + 2, cx: m.x, cy: m.y - 16 });
+    // anchors: each mech is a column from above its head to below its health bar, so everything drawn around it
+    // stands with it; each plate is a weaker point just above its centre, so effects on an empty plate stand there
+    type A = { x: number; y: number; cx: number; y0: number; y1: number; k: number };
+    const anchors: A[] = [];
+    for (const m of scene.mechs.values()) if (m.visible) anchors.push({ x: m.x, y: m.y + 2, cx: m.x, y0: m.y - 46 - Math.max(0, m.z), y1: m.y + 14, k: 3 });
+    for (const t of scene.tiles.values()) {
+      if (t.state === "gone" || t.fall >= 0) continue;
+      const p = scene.hexToScreen(t.h);
+      anchors.push({ x: p.x, y: p.y, cx: p.x, y0: p.y - 8, y1: p.y - 8, k: 1 });
+    }
     const GX = this.GX, GY = this.GY;
     const data = new Float32Array(GX * GY * 5);
     const fallback = { x: W / 2, y: H / 2 + 30 };
@@ -814,8 +851,9 @@ export class Stage {
         if (anchors.length) {
           let sw = 0, sx = 0, sy = 0;
           for (const a of anchors) {
-            const d2 = (X - a.cx) ** 2 + (Y - a.cy) ** 2;
-            const w = 1 / ((d2 + 400) * (d2 + 400));
+            const dy = Y < a.y0 ? a.y0 - Y : Y > a.y1 ? Y - a.y1 : 0;
+            const d2 = (X - a.cx) ** 2 + dy * dy;
+            const w = a.k / ((d2 + 60) * (d2 + 60));
             sw += w;
             sx += w * a.x;
             sy += w * a.y;

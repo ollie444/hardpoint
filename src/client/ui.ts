@@ -60,6 +60,8 @@ export const ICONS: Record<string, string[]> = {
   echo: ["..##.....", ".#..#....", "#....#.#.", "#....#..#", "#....#..#", "#....#.#.", ".#..#....", "..##.....", "........."],
   wind: ["#######..", ".#...#...", "..#.#....", "...#.....", "..#.#....", ".#.#.#...", "#######..", ".........", "........."],
   lock: ["..###....", ".#...#...", ".#...#...", "#######..", "###.###..", "###.###..", "#######..", ".........", "........."],
+  recenter: ["....#....", "..#####..", ".#..#..#.", ".#.....#.", "###.#.###", ".#.....#.", ".#..#..#.", "..#####..", "....#...."],
+  replay: ["..####...", ".#....#.#", "#......##", "#.....###", "#........", "#.......#", ".#.....#.", "..#####..", "........."],
   help: [".#####...", "#.....#..", "......#..", "....##...", "...#.....", "...#.....", ".........", "...#.....", "........."],
 };
 
@@ -92,9 +94,20 @@ export class UI {
   /** Set by consume(): this frame's click has been used (say, to open an overlay drawn later this frame). */
   private spent = false;
 
+  /** The buttons drawn this frame and last frame: a press on one is never a camera drag. */
+  private rects: Rect[] = [];
+  private lastRects: Rect[] = [];
+
   constructor(private view: View) {}
 
+  /** Was a button drawn at (x, y) in the last frame or two? */
+  overButton(x: number, y: number): boolean {
+    return this.rects.some((r) => inRect(r, x, y)) || this.lastRects.some((r) => inRect(r, x, y));
+  }
+
   begin(): void {
+    this.lastRects = this.rects;
+    this.rects = [];
     const p = this.view.pointer;
     if (p.pressed) {
       this.startX = p.x;
@@ -117,6 +130,12 @@ export class UI {
   clicked(r: Rect): boolean {
     const p = this.view.pointer;
     return !this.muted && !this.spent && p.released && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
+  }
+
+  /** The pointer was pressed inside r and is still held there. */
+  held(r: Rect): boolean {
+    const p = this.view.pointer;
+    return !this.muted && p.down && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
   }
 
   hover(r: Rect): boolean {
@@ -144,6 +163,7 @@ export class UI {
 
   button(r: Rect, label: string, o: ButtonOpts = {}): boolean {
     const ctx = this.ctx, p = this.view.pointer;
+    this.rects.push(r);
     const hover = !o.disabled && this.hover(r);
     const down = hover && p.down && inRect(r, this.startX, this.startY);
     const col = o.color ?? C.edgeLit;

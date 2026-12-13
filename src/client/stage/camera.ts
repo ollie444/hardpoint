@@ -36,6 +36,9 @@ export interface Cam3 {
   fx: number;
   fy: number;
   flift: number;
+  /** Where on screen (scene pixels) the target appears: the lens is shifted so the arena can sit off-centre. */
+  sx: number;
+  sy: number;
 }
 
 export const regularCam = (W: number, H: number): Cam3 => ({
@@ -51,6 +54,8 @@ export const regularCam = (W: number, H: number): Cam3 => ({
   fx: W / 2,
   fy: H / 2,
   flift: 0,
+  sx: W / 2,
+  sy: H / 2,
 });
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -70,6 +75,8 @@ export function lerpCam3(a: Cam3, b: Cam3, t: number): Cam3 {
     fx: lerp(a.fx, b.fx, t),
     fy: lerp(a.fy, b.fy, t),
     flift: lerp(a.flift, b.flift, t),
+    sx: lerp(a.sx, b.sx, t),
+    sy: lerp(a.sy, b.sy, t),
   };
 }
 
@@ -120,6 +127,9 @@ export interface RenderCam {
   aperture: number;
   /** Screen pixels per world unit at distance 1. */
   pxPerUnit: number;
+  /** The lens shift, in normalised screen units (where the target lands). */
+  shift: [number, number];
+  tanH: number;
 }
 
 /** Scene pixel to world, given the arena's centre in scene pixels. */
@@ -152,10 +162,34 @@ export function renderCam(c: Cam3, ox: number, oy: number, H: number, aspect: nu
   const far = D + 4200;
   const view = new Float32Array([rr[0], ur[0], -f[0], 0, rr[1], ur[1], -f[1], 0, rr[2], ur[2], -f[2], 0, -dot(rr, eye), -dot(ur, eye), dot(f, eye), 1]);
   const t = 1 / tanH;
-  const proj = new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+  const W = H * aspect;
+  const shx = (c.sx - W / 2) / (W / 2), shy = -(c.sy - H / 2) / (H / 2);
+  const proj = new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, -shx, -shy, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
   const fp = toWorld(c.fx, c.fy, ox, oy, c.flift);
   const focus = Math.max(1, dot(sub(fp, eye), f));
   // as far as a 0.55 lens would stand to show the same: the backdrop is drawn through that lens at the narrowest
   const viewEye = add(target, mulS(dir, Math.min(D, H / zoom / (2 * Math.tan(0.275)))));
-  return { eye, viewEye, target, f, r, u, rr, ur, fov: c.fov, aspect, near, far, vp: mul4(proj, view), focus, aperture: c.aperture, pxPerUnit: pxH / (2 * tanH) };
+  return { eye, viewEye, target, f, r, u, rr, ur, fov: c.fov, aspect, near, far, vp: mul4(proj, view), focus, aperture: c.aperture, pxPerUnit: pxH / (2 * tanH), shift: [shx, shy], tanH };
+}
+
+/** The scene pixel on the deck under a screen point (x, y in scene pixels of a W×H screen), or null above the
+ *  horizon. `h` is the height of the plane to hit. */
+export function pickGround(rc: RenderCam, x: number, y: number, W: number, H: number, ox: number, oy: number, h = 0): { x: number; y: number } | null {
+  const nx = (x / W) * 2 - 1 - rc.shift[0], ny = 1 - (y / H) * 2 - rc.shift[1];
+  const d = add(rc.f, add(mulS(rc.rr, nx * rc.tanH * rc.aspect), mulS(rc.ur, ny * rc.tanH)));
+  if (Math.abs(d[1]) < 1e-6) return null;
+  const k = (h - rc.eye[1]) / d[1];
+  if (k <= 0) return null;
+  const p = add(rc.eye, mulS(d, k));
+  return { x: p[0] + ox, y: p[2] * FORESHORTEN + oy };
+}
+
+/** Where a world point lands on a W×H screen, in scene pixels; null behind the camera. */
+export function projectTo(rc: RenderCam, p: V3, W: number, H: number): { x: number; y: number; depth: number } | null {
+  const v = rc.vp;
+  const w = v[3] * p[0] + v[7] * p[1] + v[11] * p[2] + v[15];
+  if (w <= 1e-3) return null;
+  const nx = (v[0] * p[0] + v[4] * p[1] + v[8] * p[2] + v[12]) / w;
+  const ny = (v[1] * p[0] + v[5] * p[1] + v[9] * p[2] + v[13]) / w;
+  return { x: ((nx + 1) / 2) * W, y: ((1 - ny) / 2) * H, depth: w };
 }

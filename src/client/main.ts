@@ -30,6 +30,7 @@ import {
   cardLevel,
   aimOf,
   type PlanningMove,
+  type Resolution,
   PREBUILTS,
   VENUES,
   VENUE_ORDER,
@@ -48,7 +49,7 @@ import { Juice } from "./juice";
 import { UI, C, drawIcon, shade } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
-import { markPlan, drawPlan, badge, ghostPlate } from "./telegraph";
+import { markPlan, drawPlan, badge, ghostPlate, type PlanView } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
 import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERVER_URL } from "./net";
@@ -62,6 +63,9 @@ import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic } from "./cinematic";
 import { Stage } from "./stage/stage";
+import { type Cam3, regularCam, lerpCam3, pickGround, projectTo, toWorld } from "./stage/camera";
+import { ViewCam } from "./viewcam";
+import { type Clip, knockouts, highlights } from "./replays";
 import { load, save } from "./store";
 import { HandUI } from "./hand";
 import { drawInspect } from "./inspect";
@@ -69,6 +73,15 @@ import { CareerUI } from "./careerui";
 import { runDev, type DevHost } from "./dev";
 
 type Screen = "title" | "online" | "connecting" | "room" | "error" | "career";
+
+type Overlay = (c: CanvasRenderingContext2D) => void;
+/** Board overlays: `flat` for the pixel board, and the same split for the 3D view into what lies on the deck and
+ *  what stands in the air. */
+interface Overlays {
+  flat: Overlay[];
+  ground: Overlay[];
+  air: Overlay[];
+}
 
 /** The page's address without its query: invite links add ?room=CODE to it. */
 const pageUrl = () => `${location.origin}${location.pathname}`;
@@ -118,8 +131,26 @@ class App {
   last = performance.now();
   input: HTMLInputElement | null = null;
   cine = new Cinematic();
-  /** The 3D stage for the cinematic: made the first time it's needed; null where WebGL2 can't run it. */
+  /** The 3D stage: made the first time it's needed; null where WebGL2 can't run it. */
   stage: Stage | null | undefined = undefined;
+  /** Play in 3D (the stage draws the board) or on the flat pixel board. Saved per browser. */
+  view3d = load("hp.view3d") !== "0";
+  /** 0 = flat, 1 = 3D: eases across when the view is switched. */
+  m3 = 0;
+  /** The player's camera in the 3D view. */
+  vcam = new ViewCam();
+  /** The 3D view's zoom to fill the arena with what's left of the deck (eases in as rings fall). */
+  fitZoom = 1;
+  /** What the replay on screen is: the round just resolved, a rewatch of the last one, or action replays. */
+  replayKind: "live" | "rewatch" | "clips" = "live";
+  /** Every round of this match so far, for the action replays and the highlights at the end. */
+  history: (Resolution & { seq: number })[] = [];
+  /** Action replays playing: the list, which one, how long since its moment, and whether the round they follow
+   *  still has to be reported as watched. */
+  clips: { list: Clip[]; at: number; hold: number; reel: boolean; seq: number | null } | null = null;
+  /** Hold-to-skip: how far the hold has got (0..1), and whether it must be let go before it can fill again. */
+  skipHold = 0;
+  skipLatch = false;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -384,6 +415,10 @@ class App {
       this.elims = [];
       this.inspect = null;
       this.player = null;
+      this.history = [];
+      this.stopClips();
+      this.replayKind = "live";
+      this.vcam.reset();
       this.scene.tiles.clear();
       this.scene.particles.clear();
       this.scene.fx.clear();
@@ -401,6 +436,10 @@ class App {
     }
     if (r.resolution && r.resolution.seq !== this.playedSeq) {
       this.playedSeq = r.resolution.seq;
+      if (!this.history.some((h) => h.seq === r.resolution!.seq)) this.history.push(r.resolution);
+      // whatever was playing (a rewatch, action replays) gives way to the new round
+      this.stopClips();
+      this.replayKind = "live";
       this.player?.skip();
       this.scene.sync(r.resolution.before, (id) => this.colorOf(id));
       this.player = new ResolutionPlayer(r.resolution, this.scene, this.juice, r.seats);
@@ -427,7 +466,7 @@ class App {
   }
 
   replaying(): boolean {
-    return !!this.player && !this.player.done;
+    return !!this.clips || (!!this.player && !this.player.done);
   }
 
   // ------------------------------------------------------------------------------------------ loop
@@ -446,18 +485,29 @@ class App {
       this.view.keys.length = 0;
       this.swallowKeys = false;
     }
+    // left the room mid-replay (out of a career fight, back to the title): the cameras come home
+    if (this.clips && (this.screen !== "room" || !this.room)) {
+      this.stopClips();
+      this.replayKind = "live";
+    }
+    const want3d = this.view3d && (this.screen === "room" || this.screen === "title");
+    if ((this.cine.active || want3d) && this.stage === undefined) this.getStage();
+    this.m3 = want3d && this.stage ? Math.min(1, this.m3 + dt / 0.6) : Math.max(0, this.m3 - dt / 0.6);
+    // the camera reads drags before the buttons see the pointer: a drag's release is not a click
+    this.cameraInput(dt);
     this.ui.begin();
     const gdt = this.juice.step(dt);
-    if (this.cine.active && this.stage === undefined) this.getStage();
     this.updateCinematic(dt);
     const cine = this.cine.blend > 0;
-    const stage = cine ? this.stage ?? null : null;
-    const glA = stage ? this.cine.glAlpha : 0;
+    const stage = cine || this.m3 > 0 ? this.stage ?? null : null;
+    const glA = stage ? Math.max(this.cine.glAlpha, Math.min(1, this.m3 / 0.12)) : 0;
     if (this.player && !this.player.done) {
-      this.player.update(gdt);
+      // action replays run in slow motion
+      this.player.update(this.clips ? gdt * 0.6 : gdt);
       this.hype = Math.max(this.hype, this.player.hype);
-      if (this.player.done) this.onReplayDone();
+      if (!this.clips && this.player.done) this.onReplayDone();
     }
+    if (this.clips) this.clipTick(dt);
     this.hype = Math.max(0, this.hype - dt * 0.08);
     this.scene.update(gdt);
     this.idleAnim();
@@ -465,19 +515,46 @@ class App {
     if (this.handActive()) this.handUI.update(dt, !cine && !this.inspect && !this.showHelp);
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
+    const ov: Overlays = { flat: [], ground: [], air: [] };
+    if (!cine) this.boardMarks(ov);
     if (glA < 1) {
       this.scene.drawBackground(this.sctx, L.W, L.H);
-      const overlays: ((c: CanvasRenderingContext2D) => void)[] = [];
-      if (!cine) this.boardMarks(overlays);
       this.scene.draw(this.sctx, (c) => {
-        for (const o of overlays) o(c);
+        for (const o of ov.flat) o(c);
         if (!cine) this.scene.drawHud(c);
       });
     }
     if (stage && glA > 0) {
       stage.canvas.style.display = "block";
-      stage.render({ scene: this.scene, cam: this.cine.cam, W: L.W, H: L.H, shake: this.juice.offset(), punch: this.juice.zoom, impact: this.juice.impact, impactColor: this.juice.impactColor, time: this.scene.time, autofocus: this.cine.autofocus });
+      // the 3D view: marks and paths painted on the deck, ghosts, badges and health bars standing in the air
+      const play = this.m3 > 0;
+      stage.render({
+        scene: this.scene,
+        cam: this.cine.cam,
+        W: L.W,
+        H: L.H,
+        shake: this.juice.offset(),
+        punch: this.juice.zoom,
+        impact: this.juice.impact,
+        impactColor: this.juice.impactColor,
+        time: this.scene.time,
+        autofocus: cine && this.cine.autofocus,
+        decal: play
+          ? (c) => {
+              this.scene.drawDecals(c);
+              for (const o of ov.ground) o(c);
+            }
+          : undefined,
+        air: play && !cine
+          ? (c) => {
+              for (const o of ov.air) o(c);
+            }
+          : undefined,
+        calm: this.m3 * (1 - this.cine.blend),
+      });
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, undefined, { alpha: 1 - glA });
+      // health and statuses stay crisp pixel art, pinned over each mech on screen
+      if (play && !cine && glA >= 1) this.scene.drawHud(ctx, (m) => this.hudAt(m));
     } else {
       if (this.stage) this.stage.canvas.style.display = "none";
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine && !stage ? (...a) => this.cine.blit(...a) : undefined);
@@ -485,6 +562,7 @@ class App {
     this.planClock();
     if (cine) this.cine.drawOverlay(ctx, L.W, L.H);
     else this.drawScreen();
+    if (this.screen === "room" && (!cine || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
     this.drawDevLog(ctx, L.W);
     if (glA < 0.5) this.drawCrt(ctx, L.W, L.H);
@@ -496,7 +574,7 @@ class App {
   /** The last seconds of the plan timer: ticks, and sending whatever is planned before time runs out. */
   planClock(): void {
     const r = this.room;
-    if (this.screen !== "room" || r?.phase !== "planning" || this.replaying()) return;
+    if (this.screen !== "room" || r?.phase !== "planning" || (this.replaying() && this.replayKind === "live")) return;
     const left = Math.max(0, this.planDeadline - performance.now());
     const secs = Math.ceil(left / 1000);
     if (secs <= 5 && secs !== this.lastTick && left > 0) {
@@ -523,16 +601,288 @@ class App {
       const p = this.scene.feet(t.h);
       radius = Math.max(radius, Math.hypot(p.x - centre.x, p.y - centre.y) + 16);
     }
-    const allowed = !this.input && (this.screen === "title" || this.screen === "room");
+    // not while you're mid-aim or holding the camera: the broadcast waits for you to let go
+    const busy = this.vcam.dragging || this.plan.move !== null || (this.handActive() && this.handUI.holding);
+    const allowed = !this.input && !busy && (this.screen === "title" || this.screen === "room");
     const subjects = () => [...this.scene.mechs.values()].filter((m) => m.alive);
-    this.cine.update(dt, allowed, this.view.W, this.view.H, centre, radius, subjects);
+    this.cine.update(dt, allowed, this.view.W, this.view.H, centre, radius, subjects, this.baseCam());
+  }
+
+  /** The camera the player sees when nothing cinematic is happening: the flat view, or the 3D play camera. */
+  baseCam(): Cam3 {
+    const W = this.view.W, H = this.view.H;
+    const flat = regularCam(W, H);
+    if (this.m3 <= 0) return flat;
+    const k = this.m3 * this.m3 * (3 - 2 * this.m3);
+    return lerpCam3(flat, this.vcam.cam(this.scene.cx, this.scene.cy, this.fitZoom), k);
+  }
+
+  /** The deck's reach from the arena centre, in scene pixels. */
+  deckRadius(): number {
+    const centre = this.scene.feet({ q: 0, r: 0 });
+    let radius = 40;
+    for (const t of this.scene.tiles.values()) {
+      if (t.state === "gone") continue;
+      const p = this.scene.feet(t.h);
+      radius = Math.max(radius, Math.hypot(p.x - centre.x, p.y - centre.y) + 16);
+    }
+    return radius;
+  }
+
+  /** Is the 3D view on screen (for picking and the camera)? */
+  get in3d(): boolean {
+    return this.m3 >= 0.5 && !!this.stage?.lastCam;
+  }
+
+  /** Camera input: drags, the wheel, pinches and keys, in the 3D view during a match. */
+  cameraInput(dt: number): void {
+    const L = this.view.layout, r = this.room;
+    // fill the arena with the deck: wide on a phone, closer in as the rings fall
+    const R = this.deckRadius(), A = L.arena;
+    const fit = Math.max(1, Math.min(2.2, (A.w * 0.9) / (2 * R), (A.h * 0.9) / (2 * R * 0.62 + 56)));
+    this.fitZoom += (fit - this.fitZoom) * (1 - Math.exp(-dt * 1.5));
+    const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && !this.input && !this.cine.directing && !(this.cine.blend > 0);
+    // V switches the view any time the board is up
+    if (!this.input && (this.screen === "room" || this.screen === "title") && this.view.keys.some((k) => k === "v" || k === "V")) this.toggle3d();
+    if (!live) {
+      this.vcam.relax(dt);
+      return;
+    }
+    const onBoard = (x: number, y: number) =>
+      inRect(L.arena, x, y) && !inRect(L.hand, x, y) && !inRect(L.pilots, x, y) && !(!this.view.cardMode && inRect(L.panel, x, y)) && !this.ui.overButton(x, y) && !this.handUI.overCard(x, y);
+    this.vcam.update(dt, { view: this.view, rc: this.stage!.lastCam, cx: this.scene.cx, cy: this.scene.cy, radius: this.deckRadius(), onBoard, keys: true });
+    if (this.vcam.touched) this.cine.poke();
+  }
+
+  /** The view switch and, in 3D, the camera buttons: top right of the board. */
+  drawCamBar(): void {
+    const r = this.room, L = this.view.layout, ctx = this.view.ctx;
+    if (!r?.match || r.phase === "lobby" || this.inspect || this.showHelp || (r.phase === "over" && !this.replaying())) return;
+    const A = L.arena;
+    const right = this.view.cardMode || L.portrait ? A.x + A.w - 4 : A.x + A.w - 4;
+    const x = right - 18;
+    let y = A.y + 6;
+    if (this.ui.button({ x, y, w: 18, h: 12 }, this.view3d ? "3D" : "2D", { font: "mini", selected: this.view3d, color: C.gold })) this.toggle3d();
+    if (this.ui.hover({ x, y, w: 18, h: 12 })) drawText(ctx, this.view3d ? "SWITCH TO THE FLAT VIEW (V)" : "SWITCH TO THE 3D VIEW (V)", x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+    if (!this.in3d) return;
+    y += 18;
+    const btn = (label: string, tip: string, icon?: string) => {
+      const rr = { x, y, w: 18, h: 12 };
+      const hit = this.ui.button(rr, label, { font: "mini", quiet: true, icon });
+      if (this.ui.hover(rr)) drawText(ctx, tip, x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+      y += 15;
+      return { hit, held: this.ui.held(rr) };
+    };
+    if (btn("+", "ZOOM IN (WHEEL, +)").hit) this.vcam.zoomBy(1.25);
+    if (btn("-", "ZOOM OUT (WHEEL, -)").hit) this.vcam.zoomBy(0.8);
+    if (btn("<", "TURN (HOLD, Q, RIGHT-DRAG)").held) this.vcam.hold = -1;
+    if (btn(">", "TURN (HOLD, E, RIGHT-DRAG)").held) this.vcam.hold = 1;
+    if (this.vcam.panX || this.vcam.panY || this.vcam.zoom !== 1) {
+      if (btn("", "RECENTRE (R). DRAG THE BOARD TO PAN", "recenter").hit) this.vcam.reset();
+    }
+  }
+
+  toggle3d(): void {
+    this.view3d = !this.view3d;
+    save("hp.view3d", this.view3d ? "1" : "0");
+    if (this.view3d && this.stage === undefined) this.getStage();
+    if (this.view3d && !this.stage) this.notice = { text: "3D NEEDS WEBGL2, WHICH THIS BROWSER CAN'T RUN", at: this.scene.time };
+    sfx.click();
+  }
+
+  /** The deck point under a screen point (scene pixels): through the 3D camera when it's up. */
+  boardXY(x: number, y: number): { x: number; y: number } | null {
+    if (!this.in3d) return { x, y };
+    return pickGround(this.stage!.lastCam!, x, y, this.view.W, this.view.H, this.scene.cx, this.scene.cy);
+  }
+
+  /** Where a mech's health bar and status line go on screen in the 3D view. */
+  hudAt(m: { x: number; y: number; z: number }): { x: number; y: number; head: number } | null {
+    const rc = this.stage?.lastCam;
+    if (!rc) return null;
+    const { W, H } = this.view, ox = this.scene.cx, oy = this.scene.cy;
+    const foot = toWorld(m.x, m.y + 2, ox, oy, m.z);
+    const f = projectTo(rc, foot, W, H), h = projectTo(rc, [foot[0] + rc.u[0] * 42, foot[1] + rc.u[1] * 42, foot[2] + rc.u[2] * 42], W, H);
+    if (!f || !h) return null;
+    return { x: f.x, y: f.y - 2, head: h.y };
+  }
+
+  /** The plate under a screen point. */
+  hexAt(x: number, y: number): Hex | null {
+    const g = this.boardXY(x, y);
+    return g ? this.scene.screenToHex(g.x, g.y) : null;
   }
 
   onReplayDone(): void {
     if (!this.player || !this.room) return;
-    this.elims.push(...this.player.eliminated);
-    this.conn?.send({ type: "animDone", seq: this.player.res.seq });
-    if (this.room.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
+    const pl = this.player;
+    if (this.replayKind === "rewatch") {
+      this.replayKind = "live";
+      if (this.room.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
+      return;
+    }
+    this.elims.push(...pl.eliminated);
+    // knockouts get an action replay before the next round; the round that ends the match plays the highlights
+    const over = pl.res.after.over;
+    const clips = over ? highlights(this.history) : knockouts(pl.res);
+    if (clips.length) {
+      this.startClips(clips, over, pl.res.seq);
+      return;
+    }
+    this.finishRound(pl.res.seq);
+  }
+
+  /** Tell the room this round has been watched (it starts the next one when everyone has), and show the board as
+   *  it stands now. */
+  finishRound(seq: number): void {
+    this.conn?.send({ type: "animDone", seq });
+    if (this.room?.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
+  }
+
+  /** Watch the last round again, from the reveal. Planning carries on meanwhile; the clock still runs. */
+  startRewatch(): void {
+    const res = this.history[this.history.length - 1] ?? this.room?.resolution;
+    if (!res || !this.room || this.replaying()) return;
+    this.plan.move = null;
+    this.plan.partial = null;
+    this.replayKind = "rewatch";
+    this.scene.particles.clear();
+    this.scene.fx.clear();
+    this.scene.transients = [];
+    this.scene.sync(res.before, (id) => this.colorOf(id));
+    this.player = new ResolutionPlayer(res, this.scene, this.juice, this.room.seats);
+    sfx.click();
+  }
+
+  startClips(list: Clip[], reel: boolean, seq: number | null): void {
+    this.clips = { list, at: -1, hold: 0, reel, seq };
+    this.replayKind = "clips";
+    this.nextClip();
+  }
+
+  /** Set the board up as it was when the next moment began, and point the cameras at it. */
+  nextClip(): void {
+    const c = this.clips;
+    if (!c || !this.room) return;
+    c.at++;
+    c.hold = 0;
+    const clip = c.list[c.at];
+    if (!clip) return this.endClips();
+    this.scene.sync(clip.res.before, (id) => this.colorOf(id));
+    const pl = new ResolutionPlayer(clip.res, this.scene, this.juice, this.room.seats);
+    pl.seek(pl.eventBeat[clip.from] ?? 1);
+    this.scene.particles.clear();
+    this.scene.fx.clear();
+    this.scene.transients = [];
+    this.player = pl;
+    // the cameras track the fighters as they move, and hold the last place they were seen
+    const track = (id: string) => {
+      let last: { x: number; y: number } | null = null;
+      return () => {
+        const m = this.scene.mechs.get(id);
+        if (m && m.visible) last = { x: m.x, y: m.y - Math.max(0, m.z) };
+        return last;
+      };
+    };
+    const name = (id: string) => this.seat(id)?.name ?? "PILOT";
+    const what = clip.kind === "hit" ? "BIG HIT" : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
+    const by = clip.attacker ? ` BY ${name(clip.attacker)}` : "";
+    const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${name(clip.victim)}${by}`;
+    if (this.stage === undefined) this.getStage();
+    this.cine.direct({ victim: track(clip.victim), attacker: clip.attacker ? track(clip.attacker) : null, label, ringout: clip.cause === "ringout" });
+  }
+
+  /** The clip playing has shown its moment: hold on the aftermath a moment, then the next one. */
+  clipTick(dt: number): void {
+    const c = this.clips, pl = this.player;
+    if (!c || !pl) return;
+    const clip = c.list[c.at];
+    const end = pl.eventBeat[clip.key + 1] ?? pl.length;
+    if (pl.done || pl.beat >= end) {
+      c.hold += dt;
+      if (c.hold > (clip.kind === "hit" ? 0.6 : 1.0)) this.nextClip();
+    }
+  }
+
+  /** The replays are over (or skipped): hand the cameras back, and carry on with the round they followed. */
+  endClips(): void {
+    const c = this.clips;
+    this.stopClips();
+    this.replayKind = "live";
+    if (c?.seq !== null && c?.seq !== undefined) this.finishRound(c.seq);
+    else if (this.room?.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
+  }
+
+  /** Drop any action replays without reporting anything (a new round or match took over). */
+  stopClips(): void {
+    if (!this.clips) return;
+    this.clips = null;
+    this.player?.skip();
+    this.cine.direct(null);
+    this.scene.particles.clear();
+    this.scene.fx.clear();
+    this.scene.transients = [];
+  }
+
+  /** Skip whatever is playing: the round's replay, a rewatch, or the action replays (all of them). */
+  skipReplay(): void {
+    if (this.clips) return this.endClips();
+    if (!this.player || this.player.done) return;
+    this.player.skip();
+    this.onReplayDone();
+  }
+
+  /**
+   * While a replay plays: a hold-to-skip control (a tap can't skip it by accident, and it never sits where LOCK IN
+   * does). While planning: a button to watch the last round again.
+   */
+  drawReplayBar(dt: number): void {
+    const r = this.room, ctx = this.view.ctx, L = this.view.layout, A = L.arena, p = this.view.pointer;
+    if (!r || r.phase === "lobby" || this.inspect || this.showHelp) return;
+    const playing = this.replaying();
+    if (!playing) {
+      this.skipHold = 0;
+      this.skipLatch = false;
+      if (r.phase !== "planning" || !this.history.length || this.cine.blend > 0) return;
+      const rr = { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
+      if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
+      if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
+      return;
+    }
+    const clips = !!this.clips;
+    let rr: Rect;
+    if (clips) {
+      // in the letterbox, under the replay
+      const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
+      rr = { x: Math.round(L.W / 2 - 62), y: Math.round(L.H - bar / 2 - 7), w: 124, h: 13 };
+    } else rr = { x: A.x + 6, y: A.y + 6, w: 96, h: 13 };
+    const held = (this.ui.held(rr) || this.view.held.has(" ")) && !this.skipLatch;
+    if (!this.ui.held(rr) && !this.view.held.has(" ")) this.skipLatch = false;
+    this.skipHold = held ? Math.min(1, this.skipHold + dt / 0.6) : Math.max(0, this.skipHold - dt * 3);
+    if (this.ui.hover(rr) || held) this.ui.hot = true;
+    // the control: a quiet pill that fills while held
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(rr.x - 1, rr.y - 1, rr.w + 2, rr.h + 2);
+    ctx.fillStyle = C.panel;
+    ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
+    ctx.fillStyle = C.gold;
+    ctx.fillRect(rr.x, rr.y, Math.round(rr.w * this.skipHold), rr.h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = this.ui.hover(rr) ? C.gold : C.edge;
+    ctx.fillRect(rr.x, rr.y + rr.h - 1, rr.w, 1);
+    const what = clips ? (this.clips!.reel ? "HIGHLIGHTS" : "REPLAY") : this.replayKind === "rewatch" ? "REWATCH" : "ROUND";
+    const label = this.skipHold > 0 ? "KEEP HOLDING..." : `HOLD TO SKIP ${what}`;
+    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, this.skipHold > 0.5 ? C.ink : "#ffffff", { font: "mini", align: "center" });
+    if (p.inside && this.ui.hover(rr) && !held) drawText(ctx, "OR HOLD SPACE", rr.x + rr.w / 2, rr.y + rr.h + 3, C.dim, { font: "mini", align: "center", outline: C.ink });
+    if (this.skipHold >= 1) {
+      this.skipHold = 0;
+      this.skipLatch = true;
+      // the release that ends the hold presses nothing (LAST TURN appears right where it was)
+      if (p.down) this.swallowPointer = true;
+      sfx.click();
+      this.skipReplay();
+    }
   }
 
   idleAnim(): void {
@@ -547,7 +897,12 @@ class App {
 
   // ------------------------------------------------------------------------------------------ board
 
-  boardMarks(overlays: ((c: CanvasRenderingContext2D) => void)[]): void {
+  boardMarks(ov: Overlays): void {
+    const show = (pv: PlanView) => {
+      ov.flat.push((c) => drawPlan(c, this.scene, pv));
+      ov.ground.push((c) => drawPlan(c, this.scene, pv, "ground"));
+      ov.air.push((c) => drawPlan(c, this.scene, pv, "air"));
+    };
     const r = this.room;
     if (this.screen !== "room" || !r?.match) return;
     const m = r.match;
@@ -562,7 +917,7 @@ class App {
         const vis = this.scene.mechs.get(mech.id);
         const pv = { state: before, mech, plan, color: PILOT_COLORS[ci], colorIndex: ci, flip: vis?.flip ?? false };
         markPlan(this.scene, pv);
-        overlays.push((c) => drawPlan(c, this.scene, pv));
+        show(pv);
       }
       return;
     }
@@ -573,7 +928,7 @@ class App {
       const ci = this.colorOf(mech.id);
       const pv = { state: m, mech, plan: [null, null], color: PILOT_COLORS[ci], colorIndex: ci, flip: this.scene.mechs.get(mech.id)?.flip ?? false, chargesOnly: true, dim: true };
       markPlan(this.scene, pv);
-      overlays.push((c) => drawPlan(c, this.scene, pv));
+      show(pv);
     }
     const me = this.myMech();
     if (!me?.alive) return;
@@ -582,7 +937,7 @@ class App {
     const vis = this.scene.mechs.get(me.id);
     const pv = { state: m, mech: me, plan: this.draft(), color, colorIndex: ci, flip: vis?.flip ?? false };
     markPlan(this.scene, pv);
-    overlays.push((c) => drawPlan(c, this.scene, pv));
+    show(pv);
     if (this.locked()) return;
 
     // plates to pick for the card being aimed
@@ -590,13 +945,15 @@ class App {
     if (slot < 0 || !this.plan.move) return;
     const f = this.frames()[slot];
     const opts = this.choices(this.plan.move, slot);
-    const hoverHex = this.view.pointer.inside ? this.scene.screenToHex(this.view.pointer.x, this.view.pointer.y) : null;
+    const hoverHex = this.view.pointer.inside && !this.vcam.dragging ? this.hexAt(this.view.pointer.x, this.view.pointer.y) : null;
     const b = boardOf(m);
     for (const ch of opts) {
       const k = key(ch.at);
       const hot = !!hoverHex && eq(hoverHex, ch.at);
       if (ch.ghost) {
-        overlays.push((c) => ghostPlate(c, this.scene, ch.at, hot ? "#ffffff" : color, hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6), hot));
+        const g = (c: CanvasRenderingContext2D) => ghostPlate(c, this.scene, ch.at, hot ? "#ffffff" : color, hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6), hot);
+        ov.flat.push(g);
+        ov.air.push(g);
         continue;
       }
       if (this.scene.marks.get(k)?.fill === "#ffffff") continue;
@@ -615,7 +972,9 @@ class App {
     // ghost of the origin for a later slot
     if (slot === 1 && !eq(f.origin, me.pos)) {
       const o = this.scene.feet(f.origin);
-      overlays.push((c) => badge(c, o.x - 3, o.y + 9, 1, color));
+      const g = (c: CanvasRenderingContext2D) => badge(c, o.x - 3, o.y + 9, 1, color);
+      ov.flat.push(g);
+      ov.air.push(g);
     }
     // classic: taps on the board place the order (card mode aims with the hand)
     const p = this.view.pointer;
@@ -690,10 +1049,6 @@ class App {
         return seat ? PILOT_COLORS[seat.color] : "#ffffff";
       },
       replay: () => (this.player && !this.player.done ? { seq: this.player.res.seq, slot: this.player.slot, reveal: this.player.reveal } : null),
-      skip: () => {
-        this.player?.skip();
-        this.onReplayDone();
-      },
       idleText: () => {
         if (this.room?.phase === "over") return "";
         if (!this.seat(this.you) || !this.myMech()) return "SPECTATING. YOU CAN JOIN WHEN THIS MATCH ENDS.";
@@ -771,7 +1126,8 @@ class App {
 
   choiceAt(card: CardId, x: number, y: number): Choice | null {
     if (!inRect(this.view.layout.arena, x, y) || (this.view.cardMode && inRect(this.view.layout.hand, x, y))) return null;
-    const h = this.scene.screenToHex(x, y);
+    const h = this.hexAt(x, y);
+    if (!h) return null;
     return this.choices(card, this.targetSlot()).find((c) => eq(c.at, h)) ?? null;
   }
 
@@ -857,8 +1213,19 @@ class App {
   /** The mech whose sprite is under a screen point, front-most first. */
   mechAt(x: number, y: number): string | null {
     let best: string | null = null, by = -Infinity;
+    const rc = this.in3d ? this.stage!.lastCam! : null;
     for (const v of this.scene.mechs.values()) {
       if (!v.alive || !v.visible) continue;
+      if (rc) {
+        // the sprite stands up off the deck: box it on screen from its feet to its head, nearest first
+        const { W, H } = this.view, ox = this.scene.cx, oy = this.scene.cy;
+        const fw = toWorld(v.x, v.y + 2, ox, oy, v.z);
+        const foot = projectTo(rc, fw, W, H), head = projectTo(rc, [fw[0] + rc.u[0] * 30, fw[1] + rc.u[1] * 30, fw[2] + rc.u[2] * 30], W, H);
+        if (!foot || !head) continue;
+        const s = Math.abs(foot.y - head.y) / 30;
+        if (x >= foot.x - 11 * s && x <= foot.x + 11 * s && y >= head.y && y <= foot.y + 3 * s && -foot.depth > by) (best = v.id), (by = -foot.depth);
+        continue;
+      }
       const top = v.y - v.z;
       if (x >= v.x - 11 && x <= v.x + 11 && y >= top - 26 && y <= top + 3 && v.sortY > by) (best = v.id), (by = v.sortY);
     }
@@ -929,6 +1296,7 @@ class App {
     if (r.phase === "over" && !this.replaying()) this.drawResults();
     else if (this.view.cardMode) this.handUI.draw();
     else this.drawPanel();
+    this.drawCamBar();
     this.inspectClicks();
     if (this.inspect) {
       const opened = this.inspect !== this.inspectWas;
@@ -1235,7 +1603,8 @@ class App {
     if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : r.roomId === "career" ? "CAREER FIGHT" : "PRE-SHOW LOBBY";
     else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
     if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
-    if (r.phase === "planning" && !this.replaying()) {
+    // a rewatch doesn't stop the clock: keep it in view
+    if (r.phase === "planning" && (!this.replaying() || this.replayKind !== "live")) {
       const left = Math.max(0, this.planDeadline - performance.now());
       const secs = Math.ceil(left / 1000);
       const total = r.settings.planSeconds * 1000;
@@ -1343,10 +1712,7 @@ class App {
       const pl = this.player!;
       const label = pl.reveal ? "ORDERS REVEALED" : pl.slot !== null ? `SLOT ${pl.slot + 1} RESOLVING` : "RESOLVING";
       drawText(ctx, label, P.x + P.w / 2, P.y + 18, "#ffffff", { font: "mini", align: "center" });
-      if (this.ui.button({ x: P.x + 6, y: P.y + P.h - 22, w: P.w - 12, h: 16 }, "SKIP", { quiet: true, font: "mini" })) {
-        pl.skip();
-        this.onReplayDone();
-      }
+
       return;
     }
     if (!mySeat || !me) {
@@ -1651,6 +2017,11 @@ class App {
           "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND; PASS DRAWS BACK UP TO 4. EMPTY YOUR HAND FOR A FREE CLEAN RELOAD.",
           "6 RIGHT-CLICK OR ESC PUTS A CARD BACK. CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
         ];
+    steps.push(
+      this.in3d
+        ? "VIEW: V SWITCHES 2D/3D. DRAG THE BOARD (OR WASD) TO PAN, WHEEL OR PINCH TO ZOOM, RIGHT-DRAG OR Q/E TO TURN. R RECENTRES. LAST TURN REPLAYS THE ROUND."
+        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD SPACE TO SKIP A REPLAY.",
+    );
     for (const s of steps)
       for (const l of wrap(s, pw - 18, "mini")) {
         drawText(ctx, l, r.x + 8, y, C.text, { font: "mini" });

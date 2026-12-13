@@ -23,7 +23,16 @@ interface Shot {
   follow?: () => Subject | null;
 }
 
-export const IDLE_SECONDS = 20;
+/** An action replay's subject: who goes down, who did it, and how. */
+export interface Directed {
+  victim: () => Subject | null;
+  attacker: (() => Subject | null) | null;
+  label: string;
+  /** Knocked off the deck: the camera looks down into the pit to see them fall. */
+  ringout?: boolean;
+}
+
+export const IDLE_SECONDS = 5;
 const ENTER_SECONDS = 1.6;
 const EXIT_SECONDS = 0.45;
 
@@ -47,6 +56,8 @@ export class Cinematic {
   private cutFlash = 0;
   private lastKind = "";
   private time = 0;
+  /** A directed replay: the cameras stay on this fight until it is released, whatever the player does. */
+  private directed: Directed | null = null;
 
   /** Whether the stage should pull focus to whatever mech is mid-frame (shots that follow one focus on it). */
   get autofocus(): boolean {
@@ -59,10 +70,24 @@ export class Cinematic {
     return smooth(0, 0.14, this.blend);
   }
 
+  /** Point the cameras at a knockout for an action replay (null hands back to the player). */
+  direct(d: Directed | null): void {
+    this.directed = d;
+    this.shot = null;
+    this.idle = 0;
+    this.active = !!d;
+    if (d && this.blend >= 1) this.cutFlash = 1;
+  }
+
+  /** The replay being directed, if any. */
+  get directing(): string | null {
+    return this.directed?.label ?? null;
+  }
+
   /** The player did something. Returns true if that input only ended the cinematic and should be swallowed. */
   poke(): boolean {
     this.idle = 0;
-    if (!this.active) return false;
+    if (this.directed || !this.active) return false;
     this.active = false;
     return true;
   }
@@ -71,18 +96,20 @@ export class Cinematic {
    * @param allowed false while something needs the player's eyes on the real UI (a text field is open)
    * @param centre arena centre in scene pixels, radius its size in pixels
    * @param subjects live mechs to point the cameras at
+   * @param base the player's own camera, which the cinematic moves out of and back into
    */
-  update(dt: number, allowed: boolean, W: number, H: number, centre: Subject, radius: number, subjects: () => Subject[]): void {
+  update(dt: number, allowed: boolean, W: number, H: number, centre: Subject, radius: number, subjects: () => Subject[], base?: Cam3): void {
     this.time += dt;
     this.idle = allowed ? this.idle + dt : 0;
     if (!this.active && allowed && this.idle >= IDLE_SECONDS) {
       this.active = true;
       this.shot = null;
     }
-    if (this.active && !allowed) this.active = false;
-    this.blend = this.active ? Math.min(1, this.blend + dt / ENTER_SECONDS) : Math.max(0, this.blend - dt / EXIT_SECONDS);
+    if (this.active && !allowed && !this.directed) this.active = false;
+    const enter = this.directed ? 0.5 : ENTER_SECONDS;
+    this.blend = this.active ? Math.min(1, this.blend + dt / enter) : Math.max(0, this.blend - dt / EXIT_SECONDS);
     this.cutFlash = Math.max(0, this.cutFlash - dt * 2);
-    const ident = regularCam(W, H);
+    const ident = base ?? regularCam(W, H);
     if (this.blend <= 0) {
       this.cam = ident;
       return;
@@ -90,7 +117,11 @@ export class Cinematic {
 
     if (this.active && (!this.shot || this.shotT >= this.shot.dur)) {
       const fit = Math.max(1, (0.85 * Math.min(W, H)) / (2 * radius * 1.2));
-      this.shot = this.gl ? this.pick3d(centre, radius, subjects(), fit, W) : this.pickFlat(centre, radius, subjects(), fit);
+      this.shot = this.directed
+        ? this.pickKO(centre, fit, W, H, this.directed)
+        : this.gl
+          ? this.pick3d(centre, radius, subjects(), fit, W, H)
+          : this.pickFlat(centre, radius, subjects(), fit, W, H);
       this.shotT = 0;
       if (this.blend >= 1) {
         this.camNo = (this.camNo % 8) + 1;
@@ -119,8 +150,51 @@ export class Cinematic {
     this.cam = lerpCam3(ident, c, ease(this.blend));
   }
 
+  /** An action replay's camera: side-on to the blow, low and close, tracking the fighters as they move. */
+  private pickKO(C: Subject, fit: number, W: number, H: number, d: Directed): Shot {
+    const v = d.victim() ?? C;
+    const a = d.attacker?.() ?? null;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const flat = !this.gl;
+    // a fall is watched from above, so the drop into the pit is in shot
+    const up = d.ringout ? 0.32 : 0;
+    const base = (o: Partial<Cam3>): Cam3 => {
+      const c: Cam3 = { tx: v.x, ty: v.y, lift: flat ? 0 : 16, zoom: 2.6, elev: 0.2, azim: 0, fov: flat ? 0.012 : 0.8, roll: 0, aperture: flat ? 0 : 6, fx: v.x, fy: v.y, flift: 16, sx: W / 2, sy: H / 2, ...o };
+      c.elev += up;
+      if (d.ringout) c.zoom *= 0.8;
+      if (flat) c.zoom = Math.min(c.zoom, 3);
+      return c;
+    };
+    if (a && Math.hypot(a.x - v.x, a.y - v.y) > 4) {
+      const dx = v.x - a.x, dz = (v.y - a.y) / FORESHORTEN;
+      let az = Math.atan2(-dz, dx);
+      if (Math.cos(az) < 0) az += Math.PI;
+      const dist = Math.hypot(dx, dz);
+      const zoom = Math.max(1.5, Math.min(2.8, (0.45 * W) / Math.max(30, dist)));
+      const mid = (): Subject => {
+        const p = d.victim() ?? v, q = d.attacker?.() ?? a;
+        return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      };
+      return {
+        name: d.label,
+        dur: 12,
+        from: base({ zoom: zoom * 0.9, elev: flat ? 0.3 : 0.14, azim: az - 0.25 * side, roll: 0.03 * side }),
+        to: base({ zoom: zoom * 1.05, elev: flat ? 0.26 : 0.2, azim: az + 0.25 * side, roll: -0.01 * side }),
+        follow: mid,
+      };
+    }
+    const a0 = (Math.random() - 0.5) * 1.2;
+    return {
+      name: d.label,
+      dur: 12,
+      from: base({ zoom: 2.4 * Math.max(1, fit * 0.8), elev: flat ? 0.3 : 0.12, azim: a0 - 0.35 * side }),
+      to: base({ zoom: 2.8 * Math.max(1, fit * 0.8), elev: flat ? 0.26 : 0.2, azim: a0 + 0.35 * side }),
+      follow: () => d.victim() ?? v,
+    };
+  }
+
   /** The 3D shots. `fit` scales zooms so a small arena (or a tall phone screen) still fills the frame. */
-  private pick3d(C: Subject, R: number, subs: Subject[], fit: number, W: number): Shot {
+  private pick3d(C: Subject, R: number, subs: Subject[], fit: number, W: number, H: number): Shot {
     const kinds = ["orbit", "sweep", "skycam", "crane", "abyss"];
     if (subs.length) kinds.push("pilot", "hero", "hero");
     if (subs.length >= 2) kinds.push("pair", "pair");
@@ -131,7 +205,7 @@ export class Cinematic {
     const side = Math.random() < 0.5 ? -1 : 1;
     const a0 = (Math.random() - 0.5) * 1.6;
     const cam = (o: Partial<Cam3>): Cam3 => {
-      const c: Cam3 = { tx: C.x, ty: C.y, lift: 10, zoom: 1.4, elev: 0.4, azim: a0, fov: 0.75, roll: 0, aperture: 3, fx: C.x, fy: C.y, flift: 10, ...o };
+      const c: Cam3 = { tx: C.x, ty: C.y, lift: 10, zoom: 1.4, elev: 0.4, azim: a0, fov: 0.75, roll: 0, aperture: 3, fx: C.x, fy: C.y, flift: 10, sx: W / 2, sy: H / 2, ...o };
       if (o.fx === undefined) c.fx = c.tx;
       if (o.fy === undefined) c.fy = c.ty;
       if (o.flift === undefined) c.flift = c.lift;
@@ -223,7 +297,7 @@ export class Cinematic {
   }
 
   /** The 2D fallback's shots: gentle tilts and orbits that the flat re-projection can carry. */
-  private pickFlat(C: Subject, R: number, subs: Subject[], fit: number): Shot {
+  private pickFlat(C: Subject, R: number, subs: Subject[], fit: number, W: number, H: number): Shot {
     const kinds = ["sweep", "orbit", "overhead", "crane"];
     if (subs.length) kinds.push("pilot", "pilot");
     let kind = kinds[Math.floor(Math.random() * kinds.length)];
@@ -231,7 +305,7 @@ export class Cinematic {
     this.lastKind = kind;
     const side = Math.random() < 0.5 ? -1 : 1;
     const cam = (o: Partial<Cam3>): Cam3 => {
-      const c: Cam3 = { tx: C.x, ty: C.y, lift: 0, zoom: 1.6, elev: 0.2, azim: 0, fov: 0.012, roll: 0, aperture: 0, fx: C.x, fy: C.y, flift: 0, ...o };
+      const c: Cam3 = { tx: C.x, ty: C.y, lift: 0, zoom: 1.6, elev: 0.2, azim: 0, fov: 0.012, roll: 0, aperture: 0, fx: C.x, fy: C.y, flift: 0, sx: W / 2, sy: H / 2, ...o };
       c.zoom = Math.min(c.zoom * fit, Math.max(c.zoom, 3)); // past ~3x the pixels get too chunky
       return c;
     };
@@ -319,6 +393,12 @@ export class Cinematic {
     const y = Math.round(bar / 2 - 4);
     ctx.fillStyle = Math.floor(this.time * 2) % 2 ? "#ff3b30" : "#5a1410";
     ctx.fillRect(8, y + 1, 5, 5);
+    if (this.directed) {
+      // the replay's own skip control is drawn by whoever is running it
+      drawText(ctx, "REPLAY", 17, y, "#ffd23f");
+      drawText(ctx, this.directed.label, 17 + 44, y + 1, "#ffffff", { font: "mini" });
+      return;
+    }
     drawText(ctx, `CAM ${this.camNo}`, 17, y, "#ffffff");
     if (this.shot) drawText(ctx, this.shot.name, 17 + 34, y + 1, "#8a84a8", { font: "mini" });
     const hint = W < 380 ? "TAP TO PLAY" : "TAP OR PRESS ANY KEY TO TAKE CONTROL";
