@@ -157,6 +157,28 @@ export interface Mech {
   handSize?: number;
   st: Status;
   priv: Private;
+  /** Hype earned this match. Public. Absent in matches saved before hype was scored. */
+  hype?: HypeTally;
+}
+
+/** What a pilot's match was worth to the crowd (points in hype.ts). */
+export interface HypeTally {
+  points: number;
+  /** Cards that landed on a rival (reads included). */
+  hits: number;
+  /** Hits on a rival that had moved itself this round. */
+  reads: number;
+  /** Knockouts (ring-outs included). */
+  kos: number;
+  ringouts: number;
+}
+
+/** Hype as it is earned: `id` scored `n` points off `on`. */
+export interface HypeAward {
+  id: string;
+  kind: "hit" | "read" | "ko" | "ringout";
+  on: string;
+  n: number;
 }
 
 export type TerrainKind = "wall" | "pillar";
@@ -281,6 +303,7 @@ export type GameEvent =
   | { t: "place"; objects: ArenaObject[] }
   | { t: "mine"; at: Hex; id: string; amount: number; hp: number }
   | { t: "terrain"; at: Hex; hp: number; broken: boolean }
+  | { t: "hype"; awards: HypeAward[] }
   | { t: "elim"; elims: { id: string; cause: "destroyed" | "ringout"; at: Hex }[] }
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }

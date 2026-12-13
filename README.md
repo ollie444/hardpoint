@@ -87,13 +87,13 @@ The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Gua
 | Card | Effect |
 | --- | --- |
 | STEP | Move 1 plate in any direction. Moves resolve before strikes, so it dodges. |
-| JAB | Hits the plate in front: 1 damage and a shove 1 plate away. |
-| POTSHOT | Hits 1 plate exactly 2 away for 1 damage. |
+| JAB | Hits the plate in front: 2 damage and a shove 1 plate away. |
+| POTSHOT | Hits 2 plates of your choice, each exactly 2 away, for 1 damage. |
 | GUARD | This slot: 1 less damage from each hit (you can still be shoved). |
 
 The old basics are now the first parts you buy, cheap Circuit Standard modules (1 energy each):
-**Jump Jets** (DASH, 1–2 plates in a line), **Arm Blade** (SWIPE, the 3 plates in front, 1 damage and a shove),
-**Missile Pod** (MISSILE, 1 plate 1–2 away for 2 damage) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
+**Jump Jets** (DASH, 1–2 plates in a line), **Arm Blade** (SWIPE, the 3 plates in front, 2 damage and a shove),
+**Missile Pod** (MISSILE, 2 plates 1–2 away for 2 damage each) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.
@@ -102,6 +102,9 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
   radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
   never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
+- **Hype** is the crowd's score, shown next to each pilot. A card that lands on a rival is worth 10. If the rival had
+  moved off the plate it started the round on, you read its move: 25 instead. A knockout is worth 40, or 50 for a
+  ring-out, to everyone who last got to that rival. The results screen adds it up and names the crowd's favourite.
 - The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag (or Q/E, or the arrow buttons) to
   turn up to 15 degrees, after which the camera springs back. R recentres; V (or the 3D button) switches to the
   flat pixel board.
@@ -115,7 +118,8 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
-credits and fame. The board also keeps one fight from the league below: its pay, half its fame, and it never
+credits and fame, and the crowd adds up to 60% of the winning purse and fame for your hype (1% for every 5 points,
+win or lose; a flawless win or a comeback with a knockout of your own adds 50 points). The board also keeps one fight from the league below: its pay, half its fame, and it never
 takes you to the title bout. A fight in a damaged mech asks first: repair and fight, or fight damaged. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
 the hangar and the shop on one screen: drag a part from the shop (or your spares) onto the mech to try it on,
 and its cards join your deck at once; parts sit on a receipt until you pay for them, and leaving the workshop

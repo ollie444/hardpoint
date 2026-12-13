@@ -11,6 +11,7 @@ import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, WIND } from "./moves";
 import { CARDS, BASIC_CARDS, CLASSIC_CARDS, cardAp, isInstant, type FxKind } from "./carddefs";
 import { CARD_MODULE } from "./catalogue";
 import { allowedCards, cardLevel } from "./kit";
+import { scoreHype } from "./hype";
 import { cloneDeck, drawCards, handCounts, redactDeck, rngNext, takeFromHand, HIDDEN } from "./cards";
 import {
   aimOk,
@@ -23,6 +24,7 @@ import {
   nearPath,
   plannedEnd,
   playedCard,
+  throwRange,
   standable,
   zipEnd,
   HARPOON_RANGE,
@@ -40,6 +42,7 @@ import type {
   GameEvent,
   GuardKind,
   Hit,
+  HypeAward,
   MatchState,
   Mech,
   MoveStep,
@@ -67,8 +70,11 @@ export const MIN_RING = 1;
 export const STAGGER_RING = MIN_RING + 1;
 /** If nobody has won by the end of this round, the match goes to a decision on Structure. */
 export const MAX_ROUNDS = 15;
-export const MINE_DAMAGE = 2;
+export const MINE_DAMAGE = 3;
 export const MAX_MINES = 3;
+/** Reckless Ram deals 1 per plate moved, and never less than this. */
+export const RAM_MIN = 2;
+const bulldozeDamage = (level: number): number => (level >= 2 ? 2 : 1);
 /** The most 0 AP cards a pilot can play in one round. */
 export const MAX_FREE_INSTANTS = 2;
 
@@ -144,6 +150,7 @@ function cloneMech(m: Mech): Mech {
     cards: m.cards && cloneDeck(m.cards),
     deckList: m.deckList,
     played: [...m.played],
+    ...(m.hype ? { hype: { ...m.hype } } : {}),
     st: {
       ...m.st,
       plating: m.st.plating.map((p) => ({ ...p })),
@@ -307,6 +314,11 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
         if (!echoable(mech, prev)) return false;
         a.of = prev!;
       } else delete a.of;
+      // one plate for a card that takes several: a client from before it fired a volley
+      if (a.target && !a.targets && CARDS[playedCard(a)]?.aim[0].type === "tiles") {
+        a.targets = [a.target];
+        delete a.target;
+      }
       // Pinned: nothing that moves you goes off in this slot (a card that only starts charging here may)
       if (pinnedIn(s, mech, k) && movesYou(mech, a) && costOf(mech, a.kind) - discount <= 1) return false;
       return aimOk(b, mech, a, origin, movedBefore);
@@ -431,6 +443,53 @@ interface Ctx {
   /** This slot: Flutter Dodge Mk II (ranged hits deal 1 less). */
   veiled: Set<string>;
   shields: Map<string, { dir: number; level: number }>;
+  /** Where everyone stood when the round began, for hype: hitting a mech that has left its plate is a read. */
+  start: Map<string, Hex>;
+  /** Counts the round's phases: hits and shoves in the same one share the credit for a knockout. */
+  beat: number;
+  /** Who last got to each mech this round, and in which phase. */
+  touched: Map<string, { beat: number; by: Set<string> }>;
+}
+
+// ================================================================================================ hype
+
+/** `src` did something to `target` (a hit, a shove, a crash): it gets the knockout if nobody gets there after it. */
+function touch(c: Ctx, src: string, target: string): void {
+  if (src === target) return;
+  const t = c.touched.get(target);
+  if (t && t.beat === c.beat) t.by.add(src);
+  else c.touched.set(target, { beat: c.beat, by: new Set([src]) });
+}
+
+/** Has this mech moved itself off the plate it started the round on? Hitting it now took a guess. */
+function wentElsewhere(c: Ctx, m: Mech): boolean {
+  const from = c.start.get(m.id);
+  return (m.st.moved[0] || m.st.moved[1]) && !!from && !eq(from, m.pos);
+}
+
+/** Whoever sent a mech into a crash did it to everyone in it. `by` says who is behind a mech's movement, if anyone. */
+function blameBumps(c: Ctx, bumps: Bump[], by: (id: string) => string | undefined): void {
+  for (const bp of bumps)
+    for (const o of bp.ids) {
+      const src = by(o);
+      if (src) for (const id of bp.ids) touch(c, src, id);
+    }
+}
+
+const byName = (x: HypeAward, y: HypeAward): number => (x.id < y.id ? -1 : x.id > y.id ? 1 : x.on < y.on ? -1 : x.on > y.on ? 1 : 0);
+
+/** The crowd scores cards that landed: once per rival for each card, with the extra for a read. */
+function cheer(c: Ctx, landed: { src: string; target: string; read: boolean }[]): void {
+  const awards: HypeAward[] = [];
+  const seen = new Set<string>();
+  for (const l of landed) {
+    const k = `${l.src}|${l.target}`;
+    if (l.src === l.target || seen.has(k)) continue;
+    seen.add(k);
+    touch(c, l.src, l.target);
+    awards.push(scoreHype(c.byId.get(l.src)!, l.read ? "read" : "hit", l.target));
+  }
+  if (awards.length) c.events.push({ t: "hype", awards: awards.sort(byName) });
 }
 
 const passive = (m: Mech, id: string): number => (m.st.off.includes(id) ? 0 : m.kit?.passives[id] ?? 0);
@@ -457,11 +516,11 @@ function wardOff(m: Mech): boolean {
 /** What an Echo adds to the first hit of the card it repeats. */
 const echoBonus = (m: Mech, a: Action): number => (a.kind !== "echo" ? 0 : level(m, "echo") >= 2 ? 2 : 1);
 
-/** Deals damage through whatever softens it and Plating. Self-inflicted costs skip both. */
-function hurt(c: Ctx, m: Mech, amount: number, self = false, ranged = false): Hurt {
+/** Deals damage through whatever softens it and Plating. Self-inflicted costs skip both; a piercing hit skips the first. */
+function hurt(c: Ctx, m: Mech, amount: number, self = false, ranged = false, pierce = false): Hurt {
   let n = Math.max(0, amount);
   let braced = false;
-  if (!self && n > 0 && softened(c, m, ranged)) {
+  if (!self && !pierce && n > 0 && softened(c, m, ranged)) {
     n -= 1;
     braced = true;
   }
@@ -661,10 +720,12 @@ function checkMines(c: Ctx, ids: string[]): void {
     if (!m.alive) continue;
     const i = c.s.objects.findIndex((o) => o.kind === "mine" && eq(o.at, m.pos));
     if (i < 0) continue;
-    const at = { ...c.s.objects[i].at };
+    const { owner, at: where } = c.s.objects[i];
+    const at = { ...where };
     c.s.objects.splice(i, 1);
     const h = hurt(c, m, MINE_DAMAGE);
     c.events.push({ t: "mine", at, id, amount: h.amount, hp: m.hp });
+    if (c.byId.has(owner)) cheer(c, [{ src: owner, target: id, read: wentElsewhere(c, m) }]);
   }
 }
 
@@ -686,7 +747,10 @@ function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): 
       m.st.healCap = m.hp;
       notes.push({ id: m.id, kind: "martyr", hp: m.hp });
       for (const o of c.s.mechs)
-        if (o.alive && o.id !== m.id && distance(o.pos, m.pos) === 1) hits.push(hitOf(o, m.id, "martyr", hurt(c, o, 2), "martyr"));
+        if (o.alive && o.id !== m.id && distance(o.pos, m.pos) === 1) {
+          hits.push(hitOf(o, m.id, "martyr", hurt(c, o, 2), "martyr"));
+          touch(c, m.id, o.id);
+        }
     }
     c.events.push({ t: "status", notes });
     if (hits.length) c.events.push({ t: "hits", hits });
@@ -705,6 +769,9 @@ function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): 
       m.st.charge = null;
     }
   c.events.push({ t: "elim", elims });
+  const awards: HypeAward[] = [];
+  for (const e of elims) for (const by of c.touched.get(e.id)?.by ?? []) awards.push(scoreHype(c.byId.get(by)!, e.cause === "ringout" ? "ringout" : "ko", e.id));
+  if (awards.length) c.events.push({ t: "hype", awards: awards.sort(byName) });
   settle(c.s, c.events, [...gone], hpBefore);
 }
 
@@ -860,9 +927,13 @@ interface Blow {
   self?: number;
   /** The self-damage is only paid if the blow lands on a mech (All In). */
   selfOnHit?: boolean;
+  /** The self-damage is only paid when nothing is hit (Furnace Shot, Scrap Burst). */
+  selfOnMiss?: boolean;
   /** Echo: added to the first hit. */
   echo?: number;
   jam?: boolean;
+  /** Guard, Brace, Anchor and cover don't take 1 off it. */
+  pierce?: boolean;
   disrupt?: boolean;
   bite?: boolean;
   throwDir?: number;
@@ -895,9 +966,11 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
   switch (card) {
     case "furnace":
       blow.self = 1;
+      blow.selfOnMiss = true;
       break;
     case "scrapburst":
       blow.self = lv >= 2 ? 1 : 2;
+      blow.selfOnMiss = true;
       break;
     case "allin":
       blow.self = (a.x ?? 1) - (lv >= 2 ? 1 : 0);
@@ -905,6 +978,9 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
       break;
     case "bite":
       blow.bite = true;
+      break;
+    case "railshot":
+      blow.pierce = true;
       break;
     case "jam":
       blow.jam = true;
@@ -916,7 +992,7 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
       break;
     case "grab":
       blow.throwDir = a.dir2 ?? 0;
-      blow.throwN = lv >= 2 ? 3 : 2;
+      blow.throwN = throwRange(lv);
       break;
   }
   return blow;
@@ -1041,20 +1117,23 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
     }
   }
   for (const l of landed) {
-    if (l.amount > 0 || l.area.dmg > 0) hits.push(hitOf(l.target, l.blow.src, l.blow.card, hurt(c, l.target, l.amount, false, l.blow.ranged)));
+    if (l.amount > 0 || l.area.dmg > 0) hits.push(hitOf(l.target, l.blow.src, l.blow.card, hurt(c, l.target, l.amount, false, l.blow.ranged, l.blow.pierce)));
     else hits.push({ target: l.target.id, src: l.blow.src, move: l.blow.card, amount: 0, braced: false, hp: l.target.hp, note: "effect" });
   }
   // what landing does besides damage
   const restores: StatusNote[] = [];
+  const fed = new Set<Blow>();
   for (const l of landed) {
     const src = c.byId.get(l.blow.src)!;
-    if (l.blow.bite) {
+    if (l.blow.bite && !fed.has(l.blow)) {
+      fed.add(l.blow);
       const g = restore(src, 1);
       if (g) restores.push({ id: src.id, kind: "restore", amount: g, hp: src.hp, card: "bite" });
     }
     if (l.blow.melee && passive(l.target, "retaliation")) {
       const n = passive(l.target, "retaliation") >= 2 ? 2 : 1;
       hits.push(hitOf(src, l.target.id, "retaliation", hurt(c, src, n), "retaliate"));
+      touch(c, l.target.id, src.id);
     }
     if (l.area.shove) q.displace.push({ id: l.target.id, kind: "shove", dir: l.area.shove.dir, n: l.area.shove.n + leverage(src), src: src.id });
     if (l.blow.throwDir !== undefined) q.displace.push({ id: l.target.id, kind: "throw", dir: l.blow.throwDir, n: l.blow.throwN ?? 2, src: src.id });
@@ -1069,13 +1148,19 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
     const g = restore(src, 1);
     if (g) restores.push({ id, kind: "restore", amount: g, hp: src.hp, card: "overclock" });
   }
-  for (const { src, by } of shieldBack) hits.push(hitOf(src, by.id, "shieldwall", hurt(c, src, 1), "shield"));
+  for (const { src, by } of shieldBack) {
+    hits.push(hitOf(src, by.id, "shieldwall", hurt(c, src, 1), "shield"));
+    touch(c, by.id, src.id);
+  }
   for (const blow of blows) {
-    if (!blow.self || (blow.selfOnHit && !landed.some((l) => l.blow === blow))) continue;
+    if (!blow.self) continue;
+    const hit = landed.some((l) => l.blow === blow);
+    if ((blow.selfOnHit && !hit) || (blow.selfOnMiss && hit)) continue;
     const src = c.byId.get(blow.src)!;
     hits.push(hitOf(src, src.id, blow.card, hurt(c, src, blow.self, true), "self"));
   }
   if (hits.length) c.events.push({ t: "hits", hits });
+  cheer(c, landed.map((l) => ({ src: l.blow.src, target: l.target.id, read: wentElsewhere(c, l.target) })));
   if (restores.length) c.events.push({ t: "status", notes: restores });
   for (const [k, dmg] of pillarHits) {
     const t = c.s.terrain.find((x) => key(x.at) === k);
@@ -1157,7 +1242,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
         const m = c.byId.get(t.id)!;
         blows.push({
           src: t.id, card: "leap", fx: "pulse", dir: m.facing, target: { ...m.pos },
-          tiles: [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(m.pos, d), dmg: t.level >= 2 ? 1 : 0, shove: { dir: d, n: 1 } })),
+          tiles: footprint(c.b, m, { kind: "leap", target: m.pos }, m.pos),
           melee: false, ranged: false, strike: false, echo: t.echo,
         });
       }
@@ -1182,6 +1267,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
     if (!intents.length) break;
     // bulldozers push whatever stands still in front of them
     const moving = new Set(intents.map((i) => i.id));
+    const dozedBy = new Map<string, string>();
     for (const w of active) {
       if (!w.dozer) continue;
       const dir = w.steps[w.i];
@@ -1197,6 +1283,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
         intents.push({ id: o.id, to: step(o.pos, dir), fall: true, shove: true });
         moving.add(o.id);
         w.dozer.pushed.add(o.id);
+        dozedBy.set(o.id, w.id);
       }
     }
     const r = runStep(c, intents);
@@ -1218,7 +1305,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
         const target = c.byId.get(bl.by)!;
         w.ram.hit = true;
         ramHits.add(bl.id);
-        const moved = Math.max(1, done);
+        const moved = Math.max(RAM_MIN, done);
         blows.push({
           src: w.id, card: "ram", fx: "ram", dir: w.ram.dir, target: { ...target.pos },
           tiles: [{ at: { ...target.pos }, dmg: moved, shove: { dir: w.ram.dir, n: 1 } }],
@@ -1233,20 +1320,29 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
       c.events.push({ t: "push", moves: [], fell: r.fell, blocked: [], pinned: [] });
       fellAll.push(...r.fell.map((f) => f.id));
     }
-    if (bumps.length) c.events.push({ t: "bump", bumps, damage: applyBumps(c, bumps, immune) });
-    // Bulldoze Mk II: everything it pushes takes 1
+    if (bumps.length) {
+      c.events.push({ t: "bump", bumps, damage: applyBumps(c, bumps, immune) });
+      const walking = new Set(active.map((w) => w.id));
+      blameBumps(c, bumps, (id) => dozedBy.get(id) ?? (walking.has(id) ? id : undefined));
+    }
+    // Bulldoze hurts everything it pushes, once
     const dozed: Hit[] = [];
+    const shunted: { src: string; target: string; read: boolean }[] = [];
     for (const w of walkers)
-      if (w.dozer && w.dozer.level >= 2)
+      if (w.dozer)
         for (const id of w.dozer.pushed) {
           const o = c.byId.get(id)!;
-          if (r.moved.some((mv) => mv.id === id) && !w.dozer.hurt.has(id)) {
-            w.dozer.hurt.add(id);
-            dozed.push(hitOf(o, w.id, "bulldoze", hurt(c, o, 1 + w.echo)));
-            w.echo = 0;
-          }
+          if (w.dozer.hurt.has(id)) continue;
+          const fell = r.fell.some((f) => f.id === id);
+          if (!fell && !r.moved.some((mv) => mv.id === id)) continue;
+          w.dozer.hurt.add(id);
+          shunted.push({ src: w.id, target: id, read: false });
+          if (fell) continue;
+          dozed.push(hitOf(o, w.id, "bulldoze", hurt(c, o, bulldozeDamage(w.dozer.level) + w.echo)));
+          w.echo = 0;
         }
     if (dozed.length) c.events.push({ t: "hits", hits: dozed });
+    cheer(c, shunted);
     checkMines(c, r.moved.map((mv) => mv.id));
   }
 
@@ -1273,9 +1369,13 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
 function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
   const visuals: Strike[] = [];
   const afterHits: { m: Mech; src: string; card: CardId; n: number }[] = [];
-  const singularities: { src: string; at: Hex; echo: number }[] = [];
+  const singularities: { src: string; at: Hex; dmg: number; echo: number }[] = [];
+  // for hype: who each card reached, and whether they had moved there themselves (read before anything shifts them)
+  const reads = new Set(c.s.mechs.filter((m) => wentElsewhere(c, m)).map((m) => m.id));
+  const reached: { src: string; target: string; read: boolean }[] = [];
+  const reach = (src: string, target: string) => reached.push({ src, target, read: reads.has(target) });
   const places: { kind: "mine" | "barrier"; at: Hex; owner: string; until: number }[] = [];
-  const spots: { at: Hex; src: string; dmg: number; mark: number }[] = [];
+  const spots: { tiles: Area[]; src: string; echo: number; mark: number }[] = [];
   for (const [id, a] of acts) {
     const m = c.byId.get(id)!;
     const card = playedCard(a);
@@ -1286,7 +1386,7 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
     visuals.push({ id, move: card, fx: CARDS[card].fx, dir: m.facing, target: a.target ? { ...a.target } : tiles[0]?.at ?? { ...m.pos }, tiles: tiles.map((t) => ({ ...t.at })) });
     switch (card) {
       case "spot":
-        if (a.target) spots.push({ at: { ...a.target }, src: id, dmg: 1 + echoBonus(m, a), mark: lv >= 2 ? 2 : 1 });
+        spots.push({ tiles, src: id, echo: echoBonus(m, a), mark: lv >= 2 ? 2 : 1 });
         break;
       case "mine":
       case "barrier":
@@ -1297,16 +1397,23 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
         const hitM = line.map((h) => c.b.mech(h)).find((x) => x && x.id !== id);
         if (hitM) {
           q.displace.push({ id: hitM.id, kind: "pull", dir: opposite(a.dir ?? 0), n: 2 + pullBonus(m), src: id });
-          afterHits.push({ m: hitM, src: id, card, n: (lv >= 2 ? 2 : 1) + echoBonus(m, a) });
+          afterHits.push({ m: hitM, src: id, card, n: tiles[0].dmg + echoBonus(m, a) });
+          reach(id, hitM.id);
         }
         break;
       }
-      case "repulse":
-        for (let d = 0; d < 6; d++) {
-          const o = c.b.mech(step(m.pos, d));
-          if (o) q.displace.push({ id: o.id, kind: "shove", dir: d, n: (lv >= 2 ? 3 : 2) + leverage(m), src: id });
+      case "repulse": {
+        let echo = echoBonus(m, a);
+        for (const t of tiles) {
+          const o = c.b.mech(t.at);
+          if (!o) continue;
+          q.displace.push({ id: o.id, kind: "shove", dir: t.shove!.dir, n: t.shove!.n + leverage(m), src: id });
+          if (t.dmg + echo > 0) afterHits.push({ m: o, src: id, card, n: t.dmg + echo });
+          echo = 0;
+          reach(id, o.id);
         }
         break;
+      }
       case "singularity": {
         if (!a.target) break;
         const at = a.target;
@@ -1314,8 +1421,9 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
           if (!o.alive || o.id === id || o.hp <= 0) continue;
           const d = distance(o.pos, at);
           if (d >= 1 && d <= 2) q.displace.push({ id: o.id, kind: "pull", dir: roughDir(o.pos, at), n: (lv >= 2 ? 2 : 1) + pullBonus(m), toward: { ...at }, src: id });
+          if (d <= 2) reach(id, o.id);
         }
-        singularities.push({ src: id, at: { ...at }, echo: echoBonus(m, a) });
+        singularities.push({ src: id, at: { ...at }, dmg: Math.max(...tiles.map((t) => t.dmg)), echo: echoBonus(m, a) });
         break;
       }
     }
@@ -1330,11 +1438,13 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
     for (const h of hexesWithin(1)) {
       const o = c.b.mech(add(sg.at, h));
       if (!o || o.id === sg.src || fell.includes(o.id)) continue;
-      hits.push(hitOf(o, sg.src, "singularity", hurt(c, o, 1 + sg.echo)));
+      hits.push(hitOf(o, sg.src, "singularity", hurt(c, o, sg.dmg + sg.echo)));
       sg.echo = 0;
+      reach(sg.src, o.id);
     }
   for (const h of afterHits) if (h.m.alive && !fell.includes(h.m.id)) hits.push(hitOf(h.m, h.src, h.card, hurt(c, h.m, h.n)));
   if (hits.length) c.events.push({ t: "hits", hits });
+  cheer(c, reached);
 
   // Jams and Pins from this slot's strikes
   const notes: StatusNote[] = [];
@@ -1382,19 +1492,26 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
 
   // Spot: whoever stands on the plate at the end of the slot is hit, then Marked until the end of next round
   const spotted: Hit[] = [];
-  for (const sp of spots) {
-    const m = c.b.mech(sp.at);
-    if (!m || m.id === sp.src) continue;
-    spotted.push(hitOf(m, sp.src, "spot", hurt(c, m, sp.dmg)));
-    if (wardOff(m)) {
-      notes.push({ id: m.id, kind: "ward" });
-      continue;
+  const seen: { src: string; target: string; read: boolean }[] = [];
+  // strongest Mark first, so Fault Tolerance ignores that one, whoever is listed first
+  spots.sort((x, y) => y.mark - x.mark || (x.src < y.src ? -1 : 1));
+  for (const sp of spots)
+    for (const t of sp.tiles) {
+      const m = c.b.mech(t.at);
+      if (!m || m.id === sp.src) continue;
+      spotted.push(hitOf(m, sp.src, "spot", hurt(c, m, t.dmg + sp.echo)));
+      sp.echo = 0;
+      seen.push({ src: sp.src, target: m.id, read: reads.has(m.id) });
+      if (wardOff(m)) {
+        notes.push({ id: m.id, kind: "ward" });
+        continue;
+      }
+      m.st.markN = Math.max(m.st.markUntil >= c.s.round ? m.st.markN : 1, sp.mark);
+      m.st.markUntil = c.s.round + 1;
+      notes.push({ id: m.id, kind: "mark" });
     }
-    m.st.markN = Math.max(m.st.markUntil >= c.s.round ? m.st.markN : 1, sp.mark);
-    m.st.markUntil = c.s.round + 1;
-    notes.push({ id: m.id, kind: "mark" });
-  }
   if (spotted.length) c.events.push({ t: "hits", hits: spotted });
+  cheer(c, seen);
   if (notes.length) c.events.push({ t: "status", notes });
   return fell;
 }
@@ -1441,6 +1558,7 @@ function displace(c: Ctx, reqs: Displace[]): string[] {
       plan.push(best);
     }
   }
+  const pushedBy = (id: string) => plan.find((p) => p.id === id)?.src;
   const fell: string[] = [];
   const moves: MoveStep[] = [], fellSteps: MoveStep[] = [], blocked: Blocked[] = [];
   const bumps: Bump[] = [];
@@ -1477,7 +1595,10 @@ function displace(c: Ctx, reqs: Displace[]): string[] {
   }
   if (throws.length) {
     c.events.push({ t: "push", moves: [...moves], fell: [...fellSteps], blocked: [...blocked], pinned: [], throws });
-    if (bumps.length) c.events.push({ t: "bump", bumps: [...bumps], damage: applyBumps(c, bumps) });
+    if (bumps.length) {
+      c.events.push({ t: "bump", bumps: [...bumps], damage: applyBumps(c, bumps) });
+      blameBumps(c, bumps, pushedBy);
+    }
     checkMines(c, moves.map((m) => m.id));
     moves.length = 0;
     fellSteps.length = 0;
@@ -1537,7 +1658,10 @@ function displace(c: Ctx, reqs: Displace[]): string[] {
       pinned: [],
       ...(pulls.length ? { pulls: [...new Set(pulls)] } : {}),
     });
-    if (tickBumps.length) c.events.push({ t: "bump", bumps: tickBumps, damage: applyBumps(c, tickBumps) });
+    if (tickBumps.length) {
+      c.events.push({ t: "bump", bumps: tickBumps, damage: applyBumps(c, tickBumps) });
+      blameBumps(c, tickBumps, pushedBy);
+    }
     checkMines(c, r.moved.map((mv) => mv.id));
   }
   return fell;
@@ -1563,6 +1687,9 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     dodge: new Set(),
     veiled: new Set(),
     shields: new Map(),
+    start: new Map(s.mechs.map((m) => [m.id, { ...m.pos }])),
+    beat: 0,
+    touched: new Map(),
   };
 
   // ---- Overclock's cost comes due as the round starts
@@ -1589,12 +1716,14 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     guardPhase(c, acts);
 
     let hpBefore = hpMap(s);
+    c.beat++;
     const blows: Blow[] = [];
     const fellMove = movePhase(c, acts, blows);
     eliminate(c, hpBefore, fellMove);
     if (s.over) break;
 
     hpBefore = hpMap(s);
+    c.beat++;
     for (const [id, a] of acts) {
       const m = c.byId.get(id)!;
       if (!m.alive || m.hp <= 0 || CARDS[playedCard(a)]?.phase !== "strike") continue;

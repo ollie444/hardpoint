@@ -14,6 +14,8 @@ import {
   movePath,
   movesYou,
   playedCard,
+  playedLevel,
+  throwRange,
   costOf,
   CARDS,
   IDLE,
@@ -179,12 +181,15 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
         if (layer === "all") dottedLine(ctx, from.x, from.y - 14, last.x, last.y - 6, p.color, t);
         else if (G) dottedLine(ctx, from.x, from.y - 4, last.x, last.y - 4, p.color, t);
       } else if (fx === "zap") {
-        if (A) zigzag(ctx, from.x, from.y - 18, mp.x, mp.y - 4, p.color, t);
-        if (G) reticle(ctx, mp.x, mp.y - 2, p.color, t);
+        for (const tg of targets) {
+          const c = scene.feet(tg);
+          if (A) zigzag(ctx, from.x, from.y - 18, c.x, c.y - 4, p.color, t);
+          if (G) reticle(ctx, c.x, c.y - 2, p.color, t);
+        }
       } else if (fx === "slash" || fx === "throw") {
         if (G) swing(ctx, from.x, from.y, mp.x, mp.y, p.color);
         if (A && fx === "throw" && a.dir2 !== undefined) {
-          const land = scene.feet(step(main, a.dir2, 2));
+          const land = scene.feet(step(main, a.dir2, throwRange(playedLevel(p.mech, a))));
           arc(ctx, mp.x, mp.y - 6, land.x, land.y - 6, 18, p.color, t);
         }
       }

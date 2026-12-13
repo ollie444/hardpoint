@@ -61,6 +61,8 @@ export const inRedline = (p: Pilot): boolean => p.hp <= Math.floor(p.maxHp / 2);
 /** The card an action plays: Echo plays the card it repeats. */
 export const playedCard = (a: Action): CardId => (a.kind === "echo" && a.of ? a.of : a.kind);
 /** The level an action plays at. */
+/** How far Grab & Throw throws at a level. */
+export const throwRange = (level: number): number => (level >= 2 ? 4 : 3);
 export const playedLevel = (p: Pilot, a: Action): number => levelOf(p, playedCard(a));
 
 /** Extra range for ranged cards: Rangefinder, and Stabiliser Legs when you held still the slot before. */
@@ -230,12 +232,17 @@ export function aimActions(b: Board, p: Pilot, card: CardId, from: Hex, movedBef
       const hot = focus?.length ? tiles.filter((t) => focus.some((f) => eq(f, t))) : [];
       const around = focus?.length ? tiles.filter((t) => focus.some((f) => distance(f, t) === 1)) : [];
       if (!hot.length) {
-        out.push({ kind: card, targets: tiles.slice(0, aim.n) });
+        // nowhere to aim: one volley will do. Not told where to look: every plate, with the ones beside it
+        for (const h of focus ? tiles.slice(0, 1) : tiles)
+          out.push({ kind: card, targets: [...tiles].sort((x, y) => distance(x, h) - distance(y, h)).slice(0, aim.n) });
         break;
       }
-      // every focus plate as the centre of the spread, filled out with its neighbours
+      // every focus plate as the centre of the spread, filled out with the plates closest to it: focus lists the
+      // likeliest plates first, so a short volley covers "it goes there" and "it stays put"
+      const rank = new Map(focus!.map((f, i) => [key(f), i]));
       for (const h of hot) {
-        const rest = [...hot.filter((x) => !eq(x, h)), ...around.sort((x, y) => distance(x, h) - distance(y, h))];
+        const byNear = (x: Hex, y: Hex) => distance(x, h) - distance(y, h) || (rank.get(key(x)) ?? 999) - (rank.get(key(y)) ?? 999);
+        const rest = [...hot.filter((x) => !eq(x, h)).sort(byNear), ...around.sort(byNear)];
         out.push({ kind: card, targets: dedupe([h, ...rest]).slice(0, aim.n) });
       }
       break;
@@ -340,63 +347,62 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
   const around = () => [0, 1, 2, 3, 4, 5].map((d) => adj(d));
   switch (card) {
     case "swipe":
-      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 2 : 1, shove: { dir: dirIndex(dir + o), n: 1 } }));
+      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 3 : 2, shove: { dir: dirIndex(dir + o), n: 1 } }));
     case "jab":
-      return [{ at: adj(dir), dmg: 1, shove: { dir, n: 1 } }];
+      return [{ at: adj(dir), dmg: 2, shove: { dir, n: 1 } }];
     case "potshot":
-      return a.target ? [{ at: a.target, dmg: 1 }] : [];
-    case "missile":
-    case "furnace":
-      return a.target ? [{ at: a.target, dmg: card === "missile" ? 2 : 3 }] : [];
     case "salvo":
+    case "spot":
       return (a.targets ?? []).map((t) => ({ at: t, dmg: 1 }));
+    case "missile":
+      return (a.targets ?? []).map((t) => ({ at: t, dmg: 2 }));
+    case "furnace":
+      return (a.targets ?? []).map((t) => ({ at: t, dmg: 3 }));
+    case "jam":
     case "mortar":
       return (a.targets ?? []).map((t) => ({ at: t, dmg: mk2 ? 2 : 1 }));
+    case "disrupt":
+      return (a.targets ?? []).map((t) => ({ at: t, dmg: mk2 ? 3 : 2 }));
     case "haymaker":
-      return [{ at: adj(dir), dmg: mk2 ? 3 : 2, shove: { dir, n: mk2 ? 2 : 1 } }];
+      // the punch carries through to the plate beyond, unless a wall stops it
+      return lineTiles(b, from, dir, 2).map((at, i) => ({ at, dmg: i > 0 ? 2 : mk2 ? 4 : 3, shove: { dir, n: mk2 ? 2 : 1 } }));
     case "cleave":
-      return [0, -1, 1, -2, 2].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 2 : 1, shove: { dir: dirIndex(dir + o), n: 1 } }));
+      return [0, -1, 1, -2, 2].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 3 : 2, shove: { dir: dirIndex(dir + o), n: 1 } }));
     case "grab":
-      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
+      return [{ at: adj(dir), dmg: mk2 ? 4 : 3 }];
     case "quake":
-      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 1, shove: { dir: d, n: mk2 ? 2 : 1 } }));
+      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 3, shove: { dir: d, n: mk2 ? 2 : 1 } }));
     case "scrapburst":
-      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 2, shove: { dir: d, n: 1 } }));
+      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 4, shove: { dir: d, n: 1 } }));
     case "railshot":
       return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
     case "cluster":
-      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at) => ({ at, dmg: 1 })) : [];
+      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? 2 : 1 })) : [];
     case "siege": {
       if (!a.target) return [];
       const away = roughDir(from, a.target);
-      return [{ at: a.target, dmg: 4, shove: { dir: away, n: 2 } }, ...[0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: 1 }))];
+      return [{ at: a.target, dmg: 5, shove: { dir: away, n: 2 } }, ...[0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: 3 }))];
     }
     case "bite":
-      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
+      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o !== 0 ? 1 : mk2 ? 3 : 2 }));
     case "allin": {
       const x = isInt(a.x) ? a.x : 1;
-      return [{ at: adj(dir), dmg: 2 * x, shove: { dir, n: x } }];
+      return [{ at: adj(dir), dmg: 2 * x + 2, shove: { dir, n: x } }];
     }
-    case "spot":
-      return a.target ? [{ at: a.target, dmg: 1 }] : [];
-    case "jam":
-      return a.target ? [{ at: a.target, dmg: mk2 ? 2 : 1 }] : [];
-    case "disrupt":
-      return a.target ? [{ at: a.target, dmg: mk2 ? 3 : 2 }] : [];
     case "barrier":
     case "mine":
       return (a.targets ?? (a.target ? [a.target] : [])).map((at) => ({ at, dmg: 0 }));
     case "harpoon":
-      return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 2 : 1, shove: { dir: opposite(dir), n: 2 } }));
+      return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 3 : 2, shove: { dir: opposite(dir), n: 2 } }));
     case "repulse":
-      return around().map((at, d) => ({ at, dmg: 0, shove: { dir: d, n: mk2 ? 3 : 2 } }));
+      return around().map((at, d) => ({ at, dmg: 1, shove: { dir: d, n: mk2 ? 3 : 2 } }));
     case "singularity": {
       if (!a.target) return [];
       const c = a.target;
-      return hexesWithin(2).map((d) => add(c, d)).map((at) => ({ at, dmg: distance(at, c) <= 1 ? 1 : 0 }));
+      return hexesWithin(2).map((d) => add(c, d)).map((at) => ({ at, dmg: distance(at, c) <= 1 ? 2 : 0 }));
     }
     case "leap":
-      return a.target ? [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: mk2 ? 1 : 0, shove: { dir: d, n: 1 } })) : [];
+      return a.target ? [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: mk2 ? 2 : 1, shove: { dir: d, n: 1 } })) : [];
     case "shieldwall":
       return [-1, 0, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: 0 }));
     default:
