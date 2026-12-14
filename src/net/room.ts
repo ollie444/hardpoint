@@ -153,7 +153,8 @@ export class Room {
         if (isHost && this.phase === "lobby") {
           const s = msg.settings ?? {};
           if (typeof s.listed === "boolean") this.settings.listed = s.listed;
-          if (typeof s.planSeconds === "number") this.settings.planSeconds = Math.max(15, Math.min(60, Math.round(s.planSeconds)));
+          // 0: no turn timer (the round resolves once every pilot has locked in)
+          if (typeof s.planSeconds === "number") this.settings.planSeconds = s.planSeconds <= 0 ? 0 : Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
           if (s.mode === "cards" || s.mode === "classic") this.settings.mode = s.mode;
           if (typeof s.venue === "string" && (s.venue === "random" || VENUES[s.venue])) this.settings.venue = s.venue;
@@ -186,6 +187,7 @@ export class Room {
           target.build = msg.build;
           delete target.loadout;
           delete target.mechName;
+          if (target === me) target.ready = false;
           if (target.kind === "ai") this.personas.set(target.id, prebuilt(msg.build)?.personality ?? this.personas.get(target.id) ?? "cautious");
         }
         break;
@@ -202,6 +204,7 @@ export class Room {
         const l = cleanLoadout(msg.loadout);
         const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap, this.settings.costCap ?? 0) : ["that isn't a mech"];
         if (l && !problems.length) {
+          if (target === me) target.ready = false;
           target.build = "garage";
           target.loadout = l;
           target.mechName = typeof msg.name === "string" ? cleanName(msg.name, "") || undefined : undefined;
@@ -226,8 +229,13 @@ export class Room {
         if (me && this.phase === "lobby" && Number.isInteger(msg.color) && msg.color >= 0 && msg.color < PILOT_COLORS.length)
           if (!this.seats.some((s) => s.color === msg.color)) me.color = msg.color;
         break;
+      case "ready":
+        if (me && me.kind === "human" && this.phase === "lobby") me.ready = !!msg.ready;
+        break;
       case "start":
-        if (isHost && (this.phase === "lobby" || this.phase === "over")) this.start();
+        // from the lobby, every other pilot must be ready (the host starting is the host's ready); a rematch needs no ready
+        if (isHost && this.phase === "lobby" && !this.unready().length) this.start();
+        else if (isHost && this.phase === "over") this.start();
         break;
       case "plan":
         if (me && this.phase === "planning" && this.match) {
@@ -325,6 +333,11 @@ export class Room {
   }
 
   /** Set a room up in advance (career fights). Seats are filled as soon as the player says hello. */
+  /** Single player: no turn timer. Take as long as you like. */
+  untimed(): void {
+    this.settings.planSeconds = 0;
+  }
+
   configure(setup: RoomSetup): void {
     this.setup = setup;
     Object.assign(this.settings, setup.settings ?? {});
@@ -371,9 +384,16 @@ export class Room {
     return this.seats.find((s) => s.id === id);
   }
 
+  /** The pilots the host is waiting on: connected people, other than the host, who haven't readied up. */
+  unready(): Seat[] {
+    const host = this.hostId();
+    return this.seats.filter((s) => s.kind === "human" && s.connected && s.id !== host && !s.ready);
+  }
+
   private toLobby(): void {
     this.clearTimers();
     this.phase = "lobby";
+    for (const s of this.seats) s.ready = false;
     this.match = null;
     this.resolution = null;
     this.plans.clear();
@@ -390,6 +410,7 @@ export class Room {
   start(): void {
     if (this.seats.length < 2) return;
     this.clearTimers();
+    for (const s of this.seats) s.ready = false;
     this.matchNo++;
     const seed = this.setup?.seed ?? hashString(`${this.id}:${this.matchNo}:${Date.now()}`);
     const loadouts: Record<string, Loadout> = {};
@@ -432,8 +453,10 @@ export class Room {
     this.phase = "planning";
     this.plans.clear();
     if (this.match) this.onPlanning?.(this.match);
-    this.deadline = this.now() + this.settings.planSeconds * 1000;
-    this.setTimer(this.settings.planSeconds * 1000, () => this.resolve());
+    // no timer: the round waits for every pilot to lock in
+    const secs = this.settings.planSeconds;
+    this.deadline = secs > 0 ? this.now() + secs * 1000 : 0;
+    if (secs > 0) this.setTimer(secs * 1000, () => this.resolve());
     // bots and autopilots plan one at a time so a server with several rooms never stalls for long
     const fliers = this.seats.filter((s) => s.kind === "ai" || s.autopilot);
     fliers.forEach((s, i) => {
@@ -559,7 +582,7 @@ export class Room {
       seats: this.seats.map((s) => ({ ...s })),
       spectators: [...this.spectators.values()],
       match: this.match && redactState(this.match, viewer),
-      planMsLeft: this.phase === "planning" ? Math.max(0, this.deadline - this.now()) : 0,
+      planMsLeft: this.phase === "planning" && this.deadline ? Math.max(0, this.deadline - this.now()) : 0,
       locked: this.phase === "planning" ? [...this.plans.keys()] : [],
       resolution: this.resolution && { ...redactResolution(this.resolution, viewer), seq: this.resolution.seq },
       matchNo: this.matchNo,

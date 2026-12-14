@@ -2,7 +2,7 @@
 // cached as canvases. Placeholder art in the house style: a coloured frame per card type, a stripe and logo in the
 // maker's colours, the card's icon in the art window, and a two-line summary. The full rules live in the tooltip.
 
-import { CARDS, MAKERS, cardAp, cardTier, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, cardAp, cardTier, faceOf, type CardId, type MakerId } from "../engine";
 import { C, ICONS, shade } from "./ui";
 import { drawText, measure } from "./gfx/font";
 
@@ -42,12 +42,12 @@ export const CARD_ICON: Record<CardId, string> = {
   fortify: "plate", anchor: "anchor", shieldwall: "brace", barrier: "barrier", fieldrepair: "repair",
   mine: "mine", harpoon: "hook", jam: "zap", repulse: "pulse", disrupt: "zap", singularity: "vortex",
   overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
-  reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo",
+  reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
 /** A name that fits the card's banner. */
-const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN" };
+const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN", selfdestruct: "SELF DEST" };
 export function shortName(id: CardId, max = CW - 12): string {
   const name = CARDS[id]?.name ?? id.toUpperCase();
   if (measure(name, "mini") <= max) return name;
@@ -176,7 +176,7 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
   ctx.fillStyle = C.ink;
   ctx.fillRect(2, 40, CW - 4, 7);
   drawText(ctx, ty, CW / 2, 41, t.light, { font: "mini", align: "center" });
-  (def?.face ?? ["", ""]).forEach((l, i) => drawText(ctx, l, CW / 2, 49 + i * 6, C.text, { font: "mini", align: "center" }));
+  faceOf(id, level).forEach((l, i) => drawText(ctx, l, CW / 2, 49 + i * 6, C.text, { font: "mini", align: "center" }));
   gem(ctx, cardAp(id, level));
   // a part's card: its tier by the logo, and its Mk as pips along the bottom edge
   const tier = cardTier(id);

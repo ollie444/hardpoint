@@ -49,6 +49,8 @@ export interface HandHost {
   canAim(id: CardId, x: number, y: number): boolean;
   /** Pick the plate at this point: "done" plays the card, "step" waits for the next plate, null if nothing there. */
   aimAt(id: CardId, x: number, y: number): "done" | "step" | null;
+  /** Where a card's aim starts on screen: my mech, or the plate an earlier slot leaves it on. */
+  aimFrom(): { x: number; y: number } | null;
   /** Show (or clear) the glowing plates for a card about to be played. */
   setTargeting(id: CardId | null): void;
   /** A hint for the current aiming step, if the card needs more than one. */
@@ -789,9 +791,10 @@ export class HandUI {
     if (ui.clicked(r) && !this.held) this.host.inspectSelf();
   }
 
-  /** The targeting arrow: a dotted curve from the held card to the pointer, with a chevron head. */
+  /** The targeting arrow: a dotted curve from the acting mech to the pointer, with a chevron head. */
   private drawArrow(ctx: CanvasRenderingContext2D, sx: number, sy: number, ex: number, ey: number, color: string): void {
-    const cx = sx + (ex - sx) * 0.15, cy = Math.min(sy, ey) - 30;
+    // a lob: the arc rises with the distance, so a near plate gets a short hop
+    const cx = (sx + ex) / 2, cy = Math.min(sy, ey) - Math.min(30, 6 + Math.hypot(ex - sx, ey - sy) * 0.3);
     const pt = (t: number) => ({ x: (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * cx + t * t * ex, y: (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * cy + t * t * ey });
     let len = 0, prev = pt(0);
     for (let i = 1; i <= 40; i++) {
@@ -950,7 +953,9 @@ export class HandUI {
       const target = this.needsTarget(held.id);
       if (target && this.aboveHand(p.y) && (this.heldMode === "click" || p.down)) {
         const ok = h.canAim(held.id, p.x, p.y);
-        this.drawArrow(ctx, held.x + CW / 2, held.y + 2, p.x, p.y, ok ? color : "#d8d4e4");
+        // the arrow leaves the mech that will act, not the card
+        const o = h.aimFrom() ?? { x: held.x + CW / 2, y: held.y + 2 };
+        this.drawArrow(ctx, o.x, o.y, p.x, p.y, ok ? color : "#d8d4e4");
       }
       if (!target && this.aboveHand(p.y) && p.inside) {
         ctx.globalAlpha = 0.25 + 0.15 * Math.sin(this.time * 8);

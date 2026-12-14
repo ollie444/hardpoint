@@ -63,7 +63,9 @@ over to another if that one closes. So the host should keep their tab open: when
 - **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of
   buttons, but the missile fires only once per round.
 
-When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. Each
+When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. Single
+player has no turn timer; an online host can set one (15 to 60 seconds) or turn it off, and the host can start
+once every other pilot in the lobby has readied up (opening the hangar takes your ready back). Each
 slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
 at once) and **Effects** (shoves, pulls, mines).
 
@@ -102,19 +104,26 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
   radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
   never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
+- **Self Destruct** is always on offer, card or no card: the small skull in the board's corner, behind a warning.
+  It takes both actions, destroys your mech whatever would save it, and deals 1 and a shove to every adjacent mech.
+  Take the last rival with you and the match is a draw. The AI never does it.
 - **Hype** is the crowd's score, shown next to each pilot. A card that lands on a rival is worth 10. If the rival had
   moved off the plate it started the round on, you read its move: 25 instead. A knockout is worth 40, or 50 for a
   ring-out, to everyone who last got to that rival. The results screen adds it up and names the crowd's favourite.
+  The HYPE meter up top is the crowd's mood: it climbs with the hits and knockouts of each round as it plays and
+  settles a notch at the start of the next, not with the clock.
 - The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag (or Q/E, or the arrow buttons) to
   turn up to 15 degrees, after which the camera springs back. R recentres; V (or the 3D button) switches to the
   flat pixel board.
 - Every knockout gets a quick slow-motion action replay of just the action that did it (the shot, the shove, the
   crash), called in by the announcer, with the interface cleared away. The match ends with a highlights reel of
-  its knockouts and biggest hits. LAST TURN plays the round before again. Replays are skipped by holding the skip
-  bar or Space, so a stray click can't skip one.
+  its knockouts and biggest hits. LAST TURN plays the round before again. Hold the left mouse button anywhere (or
+  Space) to play any replay at double speed.
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras; the interface stays up,
   and any tap or key brings the camera back (and still does what it says). The camera button by the board turns
   this off (saved per browser). H, or the eye button, hides the interface for a clean view of the board.
+- Behind the menus, an AI match plays out in silence under the roaming cameras: a random venue and random
+  prebuilts each time, and a new match when one ends.
 
 **Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay

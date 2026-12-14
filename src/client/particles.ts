@@ -28,6 +28,11 @@ export class Particles {
   update(dt: number): void {
     for (const p of this.list) {
       p.life -= dt;
+      // a ring stays where it went off: its vx is how fast it grows, not a drift
+      if (p.kind === "ring") {
+        p.size += dt * p.vx;
+        continue;
+      }
       p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -36,7 +41,6 @@ export class Particles {
         p.vy *= 0.97;
         p.size += dt * 6;
       }
-      if (p.kind === "ring") p.size += dt * p.vx;
     }
     this.list = this.list.filter((p) => p.life > 0);
   }

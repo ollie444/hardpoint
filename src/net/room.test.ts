@@ -53,6 +53,7 @@ describe("lobby builds", () => {
   it("starts a match with a stock frame as that frame", () => {
     const { room, view } = lobby();
     room.receive("c1", { type: "build", build: "frame:bullhorn" });
+    room.receive("c1", { type: "ready", ready: true });
     room.receive("c0", { type: "start" });
     const m = view().match!;
     expect(m.mechs.find((x) => x.id === "p1")!.kit?.frame).toBe("bullhorn");
@@ -197,5 +198,37 @@ describe("online room summary", () => {
     expect(room.summary()).toMatchObject({ people: 3, seats: 4 });
     room.disconnect("c2");
     expect(room.summary()).toMatchObject({ people: 2, seats: 3 });
+  });
+});
+
+describe("lobby ready-up and the turn timer", () => {
+  it("starts only once every other pilot is ready, and building a mech unreadies you", () => {
+    const { room, view, seat } = lobby(3);
+    room.receive("c0", { type: "start" });
+    expect(view().phase).toBe("lobby");
+    room.receive("c1", { type: "ready", ready: true });
+    room.receive("c0", { type: "start" });
+    expect(view().phase).toBe("lobby"); // p2 isn't ready
+    room.receive("c2", { type: "ready", ready: true });
+    room.receive("c1", { type: "build", build: "frame:rampart" });
+    expect(seat("p1").ready).toBe(false);
+    room.receive("c0", { type: "start" });
+    expect(view().phase).toBe("lobby");
+    room.receive("c1", { type: "ready", ready: true });
+    room.receive("c0", { type: "start" });
+    expect(view().phase).toBe("planning");
+    expect(view().seats.every((s) => !s.ready)).toBe(true);
+  });
+
+  it("can run without a turn timer", () => {
+    const { room, view } = lobby(1);
+    room.receive("c0", { type: "settings", settings: { planSeconds: 0 } });
+    room.receive("c0", { type: "addBot" });
+    expect(view().settings.planSeconds).toBe(0);
+    room.receive("c0", { type: "start" });
+    expect(view().phase).toBe("planning");
+    expect(view().planMsLeft).toBe(0);
+    room.receive("c0", { type: "settings", settings: { planSeconds: 7 } });
+    expect(view().settings.planSeconds).toBe(0); // settings lock once the match is on
   });
 });

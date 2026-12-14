@@ -396,6 +396,8 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
       return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 3 : 2, shove: { dir: opposite(dir), n: 2 } }));
     case "repulse":
       return around().map((at, d) => ({ at, dmg: 1, shove: { dir: d, n: mk2 ? 3 : 2 } }));
+    case "selfdestruct":
+      return around().map((at, d) => ({ at, dmg: 1, shove: { dir: d, n: 1 } }));
     case "singularity": {
       if (!a.target) return [];
       const c = a.target;

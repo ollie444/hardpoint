@@ -41,8 +41,10 @@ export interface CardDef {
   fx: FxKind;
   /** Rules at Mk I and Mk II. */
   rules: [string, string];
-  /** Two short lines for the card face (Mk I; Mk II adds a plus). Each at most 10 characters. */
+  /** Two short lines for the card face at Mk I. Each at most 10 characters. */
   face: [string, string];
+  /** The same at Mk II, for a card whose upgrade changes what it does. */
+  face2?: [string, string];
   flavour: string;
 }
 
@@ -84,43 +86,43 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "dash", name: "DASH", maker: "circuit", ap: [1, 1], phase: "move", tags: [], fx: "none",
     aim: [{ type: "line", min: 1, max: 2, walk: true }, { type: "line", min: 1, max: 3, walk: true }],
     rules: ["Move 1-2 plates in a straight line. Moves happen before strikes, so it dodges.", "Move 1-3 plates in a straight line."],
-    face: ["MOVE 1-2", "IN A LINE"], flavour: "Jump jets. Out of the line of fire, or into someone's face.",
+    face: ["MOVE 1-2", "IN A LINE"], face2: ["MOVE 1-3", "IN A LINE"], flavour: "Jump jets. Out of the line of fire, or into someone's face.",
   }),
   swipe: C({
     id: "swipe", name: "SWIPE", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
     aim: same(dir),
     rules: ["The 3 plates in front: 2 damage each, shoved 1. Shove into the drop = ring-out.", "As Mk I, but the middle plate takes 3."],
-    face: ["ARC OF 3", "2 DMG PUSH"], flavour: "Heavy cleave from the arm blade. Clears a whole side.",
+    face: ["ARC OF 3", "2 DMG PUSH"], face2: ["ARC OF 3", "MID 3 PUSH"], flavour: "Heavy cleave from the arm blade. Clears a whole side.",
   }),
   missile: C({
     id: "missile", name: "MISSILE", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
     aim: [{ type: "tiles", n: 2, min: 1, max: 2 }, { type: "tiles", n: 2, min: 1, max: 3 }],
     rules: ["2 different plates at range 1-2: 2 damage each.", "2 different plates at range 1-3: 2 damage each."],
-    face: ["2 PLATES", "2 DMG EACH"], flavour: "Shoulder pod salvo. Lands after everyone moves.",
+    face: ["2 PLATES", "2 DMG EACH"], face2: ["2 DMG EACH", "RANGE 1-3"], flavour: "Shoulder pod salvo. Lands after everyone moves.",
   }),
   brace: C({
     id: "brace", name: "BRACE", maker: "circuit", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same(none),
     rules: ["This slot: take 1 less damage from each hit and can't be shoved.", "As Mk I, and gain Plating 1 until the round ends."],
-    face: ["-1 DMG/HIT", "NO SHOVES"], flavour: "Bracing struts lock the legs. Nobody moves you.",
+    face: ["-1 DMG/HIT", "NO SHOVES"], face2: ["-1 DMG/HIT", "PLATING 1"], flavour: "Bracing struts lock the legs. Nobody moves you.",
   }),
   salvo: C({
     id: "salvo", name: "SALVO", maker: "circuit", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "shell",
     aim: [{ type: "tiles", n: 4, min: 1, max: 2 }, { type: "tiles", n: 4, min: 1, max: 3 }],
     rules: ["4 different plates at range 1-2: 1 damage each.", "4 different plates at range 1-3: 1 damage each."],
-    face: ["4 PLATES", "1 DMG EACH"], flavour: "Twin rack, four rockets, four guesses.",
+    face: ["4 PLATES", "1 DMG EACH"], face2: ["4 PLATES", "RANGE 1-3"], flavour: "Twin rack, four rockets, four guesses.",
   }),
   sidestep: C({
     id: "sidestep", name: "SIDESTEP", maker: "circuit", ap: [1, 1], phase: "move", tags: [], fx: "none",
     aim: [{ type: "line", min: 1, max: 1, walk: true }, { type: "near", max: 2 }],
     rules: ["Move 1 plate in any direction. You can't be shoved this slot.", "Move 1-2 plates, turning once. You can't be shoved this slot."],
-    face: ["MOVE 1", "NO SHOVES"], flavour: "Servo legs plant and step. Small, sure, unshakeable.",
+    face: ["MOVE 1", "NO SHOVES"], face2: ["MOVE 1-2", "NO SHOVES"], flavour: "Servo legs plant and step. Small, sure, unshakeable.",
   }),
   patch: C({
     id: "patch", name: "PATCH", maker: "circuit", ap: [2, 1], phase: "guard", tags: ["restore"], fx: "none",
     aim: same(none),
     rules: ["Restore 1 Structure (never more than 1 above your lowest since you were last hit).", "Costs 1 AP. Restore 1 Structure (capped as usual)."],
-    face: ["RESTORE 1", "2 AP"], flavour: "Arc welder on the hull, sparks in the stands.",
+    face: ["RESTORE 1", "2 AP"], face2: ["RESTORE 1", "1 AP"], flavour: "Arc welder on the hull, sparks in the stands.",
   }),
 
   // ------------------------------------------------------------------------------------------- Calder & Vey
@@ -128,19 +130,19 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "blink", name: "BLINK", maker: "calder", ap: [1, 1], phase: "move", tags: ["teleport"], fx: "none",
     aim: [{ type: "tile", min: 2, max: 2, straight: true, land: true }, { type: "tile", min: 2, max: 2, land: true }],
     rules: ["Teleport to the plate exactly 2 away in a straight line, over anything in between.", "Teleport to any plate exactly 2 away."],
-    face: ["TELEPORT", "2 PLATES"], flavour: "One frame here, the next one there.",
+    face: ["TELEPORT", "2 PLATES"], face2: ["TELEPORT", "ANY 2 AWAY"], flavour: "One frame here, the next one there.",
   }),
   flutter: C({
     id: "flutter", name: "FLUTTER DODGE", maker: "calder", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same({ type: "line", min: 1, max: 1, walk: true }),
     rules: ["Move 1 plate. This slot, melee strikes against you miss.", "As Mk I, and ranged hits deal you 1 less this slot."],
-    face: ["MELEE MISS", "MOVE 1"], flavour: "Hexweave wings flare. The blade cuts air.",
+    face: ["MELEE MISS", "MOVE 1"], face2: ["MELEE MISS", "RANGED -1"], flavour: "Hexweave wings flare. The blade cuts air.",
   }),
   sprint: C({
     id: "sprint", name: "SPRINT", maker: "calder", ap: [1, 1], phase: "move", tags: [], fx: "none",
     aim: [{ type: "line", min: 3, max: 3, walk: true }, { type: "line", min: 2, max: 4, walk: true }],
     rules: ["Move exactly 3 plates in a straight line.", "Move 2-4 plates in a straight line."],
-    face: ["MOVE 3", "IN A LINE"], flavour: "Actuators at redline. Gone.",
+    face: ["MOVE 3", "IN A LINE"], face2: ["MOVE 2-4", "IN A LINE"], flavour: "Actuators at redline. Gone.",
   }),
   zipline: C({
     id: "zipline", name: "ZIPLINE", maker: "calder", ap: [1, 1], phase: "move", tags: ["line"], fx: "none",
@@ -149,13 +151,13 @@ export const CARDS: Record<CardId, CardDef> = {
       "Fire a line up to 4 plates. Reel in to the plate before the first mech, or the last plate before a gap or wall.",
       "As Mk I, and the mech you reach is shoved 1.",
     ],
-    face: ["REEL UP", "TO 4"], flavour: "Grapple, reel, arrive.",
+    face: ["REEL UP", "TO 4"], face2: ["REEL UP", "TO 4 SHOVE"], flavour: "Grapple, reel, arrive.",
   }),
   leap: C({
     id: "leap", name: "LEAP", maker: "calder", ap: [2, 2], phase: "move", tags: ["teleport"], fx: "none",
     aim: same({ type: "tile", min: 1, max: 4, land: true }),
     rules: ["Teleport to any plate within 4. On landing, every adjacent mech takes 1 and is shoved 1.", "As Mk I, but they take 2."],
-    face: ["JUMP 4", "HIT ALL"], flavour: "Overdrive thrusters. The crowd stands up.",
+    face: ["JUMP 4", "HIT ALL"], face2: ["JUMP 4", "2 DMG ALL"], flavour: "Overdrive thrusters. The crowd stands up.",
   }),
 
   // ------------------------------------------------------------------------------------------- Brannock
@@ -166,19 +168,19 @@ export const CARDS: Record<CardId, CardDef> = {
       "Charge 3-5 plates and take 1. Stop at the first mech: it takes 1 damage per plate you moved (min 2) and is shoved 1.",
       "As Mk I, but no self-damage if you hit a mech.",
     ],
-    face: ["CHARGE 3-5", "DMG=DIST"], flavour: "Tusk down, throttle open.",
+    face: ["CHARGE 3-5", "DMG=DIST"], face2: ["CHARGE 3-5", "NO RECOIL"], flavour: "Tusk down, throttle open.",
   }),
   haymaker: C({
     id: "haymaker", name: "HAYMAKER", maker: "brannock", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
     aim: same(dir),
     rules: ["The plate in front takes 3 and the one beyond it takes 2. Both are shoved 1.", "As Mk I, but 4 in front, and both are shoved 2."],
-    face: ["3 DMG PUSH", "REACH 2"], flavour: "Piston fist, all the way back, all the way through.",
+    face: ["3 DMG PUSH", "REACH 2"], face2: ["4 DMG PUSH", "REACH 2"], flavour: "Piston fist, all the way back, all the way through.",
   }),
   cleave: C({
     id: "cleave", name: "CLEAVE", maker: "brannock", ap: [1, 1], phase: "strike", tags: ["melee", "area"], fx: "slash",
     aim: same(dir),
     rules: ["Every adjacent plate except the one behind you takes 2 and is shoved 1.", "As Mk I, but the plate straight ahead takes 3."],
-    face: ["5 PLATES", "2 DMG PUSH"], flavour: "The hydraulic cleaver doesn't aim. It sweeps.",
+    face: ["5 PLATES", "2 DMG PUSH"], face2: ["5 PLATES", "MID 3 PUSH"], flavour: "The hydraulic cleaver doesn't aim. It sweeps.",
   }),
   bulldoze: C({
     id: "bulldoze", name: "BULLDOZE", maker: "brannock", ap: [1, 1], phase: "move", tags: [], fx: "none",
@@ -187,7 +189,7 @@ export const CARDS: Record<CardId, CardDef> = {
       "Move 1 plate. A mech in the way is pushed ahead of you and takes 1, and you take no bump damage.",
       "Move 1-2 plates in a line, pushing mechs ahead of you. Pushed mechs take 2.",
     ],
-    face: ["MOVE 1", "PUSH 1 DMG"], flavour: "The blade drops. Whatever's in front comes along.",
+    face: ["MOVE 1", "PUSH 1 DMG"], face2: ["MOVE 1-2", "PUSH 2 DMG"], flavour: "The blade drops. Whatever's in front comes along.",
   }),
   grab: C({
     id: "grab", name: "GRAB & THROW", maker: "brannock", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "throw",
@@ -196,13 +198,13 @@ export const CARDS: Record<CardId, CardDef> = {
       "Grab an adjacent mech and throw it 3 plates in any direction. It takes 3, plus a bump if it lands on a mech.",
       "As Mk I, but it takes 4 and you throw it 4 plates.",
     ],
-    face: ["THROW 3", "3 DMG"], flavour: "Clamp hands close. The rival leaves the ground.",
+    face: ["THROW 3", "3 DMG"], face2: ["THROW 4", "4 DMG"], flavour: "Clamp hands close. The rival leaves the ground.",
   }),
   quake: C({
     id: "quake", name: "QUAKE", maker: "brannock", ap: [1, 1], phase: "strike", tags: ["area"], fx: "pulse",
     aim: same(none),
     rules: ["Every adjacent mech takes 3 and is shoved 1.", "Every adjacent mech takes 3 and is shoved 2."],
-    face: ["ALL AROUND", "3 DMG PUSH"], flavour: "Seismic stomp. The deck jumps.",
+    face: ["ALL AROUND", "3 DMG PUSH"], face2: ["3 DMG ALL", "SHOVE 2"], flavour: "Seismic stomp. The deck jumps.",
   }),
 
   // ------------------------------------------------------------------------------------------- Lumen
@@ -210,7 +212,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "mortar", name: "MORTAR BATTERY", maker: "lumen", ap: [1, 1], phase: "strike", tags: ["ranged", "area"], fx: "shell",
     aim: same({ type: "tiles", n: 4, min: 2, max: 4 }),
     rules: ["4 plates at range 2-4: 1 damage each.", "4 plates at range 2-4: 2 damage each."],
-    face: ["4 PLATES", "RANGE 2-4"], flavour: "Shells up. Everybody look up.",
+    face: ["4 PLATES", "RANGE 2-4"], face2: ["2 DMG X4", "RANGE 2-4"], flavour: "Shells up. Everybody look up.",
   }),
   spot: C({
     id: "spot", name: "SPOT", maker: "lumen", ap: [1, 1], phase: "effects", tags: [], fx: "zap",
@@ -219,19 +221,19 @@ export const CARDS: Record<CardId, CardDef> = {
       "2 plates within 4: mechs there as the slot ends take 1 and are Marked until next round ends (the next hit on them deals +1).",
       "As Mk I, but the Mark adds +2.",
     ],
-    face: ["2 PLATES", "1 DMG MARK"], flavour: "The drone paints a target. The battery listens.",
+    face: ["2 PLATES", "1 DMG MARK"], face2: ["2 PLATES", "MARK +2"], flavour: "The drone paints a target. The battery listens.",
   }),
   railshot: C({
     id: "railshot", name: "RAILSHOT", maker: "lumen", ap: [1, 1], phase: "strike", tags: ["ranged", "line"], fx: "beam",
     aim: same(dir),
     rules: ["A straight line of 6 plates: every mech in it takes 2, and guards and cover take nothing off it. Stops at walls and pillars.", "As Mk I, but 3 damage."],
-    face: ["LINE OF 6", "2 PIERCE"], flavour: "Longshot rail. The air cracks.",
+    face: ["LINE OF 6", "2 PIERCE"], face2: ["LINE OF 6", "3 PIERCE"], flavour: "Longshot rail. The air cracks.",
   }),
   cluster: C({
     id: "cluster", name: "CLUSTER", maker: "lumen", ap: [1, 1], phase: "strike", tags: ["ranged", "area"], fx: "shell",
     aim: [{ type: "tile", min: 3, max: 4 }, { type: "tile", min: 2, max: 4 }],
     rules: ["A plate at range 3-4 takes 2 and its 6 neighbours take 1.", "A plate at range 2-4 takes 2 and its 6 neighbours take 1."],
-    face: ["7 PLATES", "2 MIDDLE"], flavour: "One shell, many bomblets.",
+    face: ["7 PLATES", "2 MIDDLE"], face2: ["7 PLATES", "RANGE 2-4"], flavour: "One shell, many bomblets.",
   }),
   siege: C({
     id: "siege", name: "SIEGE SHOT", maker: "lumen", ap: [3, 2], phase: "strike", tags: ["ranged", "area"], fx: "shell",
@@ -245,7 +247,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "fortify", name: "FORTIFY", maker: "bastion", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same(none),
     rules: ["Gain Plating 1: it absorbs the next 1 damage this round.", "Gain Plating 2."],
-    face: ["PLATING 1", "THIS ROUND"], flavour: "Ablative plates slam into place.",
+    face: ["PLATING 1", "THIS ROUND"], face2: ["PLATING 2", "THIS ROUND"], flavour: "Ablative plates slam into place.",
   }),
   anchor: C({
     id: "anchor", name: "ANCHOR", maker: "bastion", ap: [1, 1], phase: "guard", tags: [], fx: "none",
@@ -254,13 +256,13 @@ export const CARDS: Record<CardId, CardDef> = {
       "This round you can't be shoved, pulled or thrown, bumps deal you 0, and each hit deals 1 less (doesn't add to Guard).",
       "As Mk I, and your next strike this round deals +1.",
     ],
-    face: ["NO SHOVES", "-1 DMG/HIT"], flavour: "Spikes into the deck plate.",
+    face: ["NO SHOVES", "-1 DMG/HIT"], face2: ["NO SHOVES", "NEXT HIT+1"], flavour: "Spikes into the deck plate.",
   }),
   shieldwall: C({
     id: "shieldwall", name: "SHIELD WALL", maker: "bastion", ap: [1, 1], phase: "guard", tags: [], fx: "none",
     aim: same(dir),
     rules: ["Pick a direction. This slot, strikes from mechs in your front 3 directions deal you 0.", "As Mk I, and each blocked attacker takes 1."],
-    face: ["BLOCK THE", "FRONT"], flavour: "Tower shield up. Hit it.",
+    face: ["BLOCK THE", "FRONT"], face2: ["BLOCK THE", "HIT BACK 1"], flavour: "Tower shield up. Hit it.",
   }),
   barrier: C({
     id: "barrier", name: "BARRIER", maker: "bastion", ap: [1, 1], phase: "effects", tags: [], fx: "zap",
@@ -269,13 +271,13 @@ export const CARDS: Record<CardId, CardDef> = {
       "Blocks an empty plate within 2 until next round ends. Beside your own, each hit deals you 1 less (doesn't add to Guard).",
       "Place 2 barriers.",
     ],
-    face: ["WALL OFF", "TAKE COVER"], flavour: "Emitter hum, then a hard-light wall.",
+    face: ["WALL OFF", "TAKE COVER"], face2: ["2 WALLS", "TAKE COVER"], flavour: "Emitter hum, then a hard-light wall.",
   }),
   fieldrepair: C({
     id: "fieldrepair", name: "FIELD REPAIR", maker: "bastion", ap: [2, 2], phase: "guard", tags: ["restore"], fx: "none",
     aim: same(none),
     rules: ["Restore 1 Structure, and gain Plating 1 until the end of next round.", "Restore 1 Structure, and gain Plating 2 until the end of next round."],
-    face: ["RESTORE 1", "PLATING 1"], flavour: "The repair rig unfolds mid-fight.",
+    face: ["RESTORE 1", "PLATING 1"], face2: ["RESTORE 1", "PLATING 2"], flavour: "The repair rig unfolds mid-fight.",
   }),
 
   // ------------------------------------------------------------------------------------------- Kestrel
@@ -283,13 +285,13 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "mine", name: "MINE", maker: "kestrel", ap: [1, 1], phase: "effects", tags: [], fx: "zap",
     aim: [{ type: "tile", min: 1, max: 2, empty: true, land: true }, { type: "tiles", n: 2, min: 1, max: 2, empty: true }],
     rules: ["A visible mine on an empty plate within 2. A mech entering it takes 3. At most 3 of yours at once.", "Place 2 mines."],
-    face: ["A TRAP", "3 DMG"], flavour: "Click. Don't step there.",
+    face: ["A TRAP", "3 DMG"], face2: ["2 TRAPS", "3 DMG"], flavour: "Click. Don't step there.",
   }),
   harpoon: C({
     id: "harpoon", name: "HARPOON", maker: "kestrel", ap: [1, 1], phase: "effects", tags: ["line"], fx: "beam",
     aim: same(dir),
     rules: ["The first mech in a straight line within 3 takes 2 and is pulled 2 toward you. Stops at walls and pillars.", "As Mk I, but it takes 3."],
-    face: ["PULL 2", "LINE OF 3"], flavour: "Tether harpoon. Come here.",
+    face: ["PULL 2", "LINE OF 3"], face2: ["PULL 2", "3 DMG"], flavour: "Tether harpoon. Come here.",
   }),
   jam: C({
     id: "jam", name: "JAM", maker: "kestrel", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "zap",
@@ -298,25 +300,25 @@ export const CARDS: Record<CardId, CardDef> = {
       "2 plates within 3: a mech takes 1 and is Jammed: it loses its charge, or else its next action. Then no more Jams until next round ends.",
       "As Mk I, but it takes 2.",
     ],
-    face: ["2 PLATES", "LOSE NEXT"], flavour: "EMP crackle. Systems blank for a beat.",
+    face: ["2 PLATES", "LOSE NEXT"], face2: ["2 DMG JAM", "LOSE NEXT"], flavour: "EMP crackle. Systems blank for a beat.",
   }),
   repulse: C({
     id: "repulse", name: "REPULSE", maker: "kestrel", ap: [1, 1], phase: "effects", tags: ["area"], fx: "pulse",
     aim: same(none),
     rules: ["Every adjacent mech takes 1 and is shoved 2.", "Every adjacent mech takes 1 and is shoved 3."],
-    face: ["SHOVE 2", "1 DMG ALL"], flavour: "Repulsor field. Personal space.",
+    face: ["SHOVE 2", "1 DMG ALL"], face2: ["SHOVE 3", "1 DMG ALL"], flavour: "Repulsor field. Personal space.",
   }),
   disrupt: C({
     id: "disrupt", name: "DISRUPT", maker: "kestrel", ap: [1, 1], phase: "strike", tags: ["ranged"], fx: "zap",
     aim: same({ type: "tiles", n: 2, min: 1, max: 3 }),
     rules: ["2 plates within 3: a mech takes 2, loses its charging card and is Pinned (it can't move itself in the next slot).", "As Mk I, but it takes 3."],
-    face: ["2 PLATES", "2 DMG PIN"], flavour: "The interdictor finds the capacitor and empties it.",
+    face: ["2 PLATES", "2 DMG PIN"], face2: ["2 PLATES", "3 DMG PIN"], flavour: "The interdictor finds the capacitor and empties it.",
   }),
   singularity: C({
     id: "singularity", name: "SINGULARITY", maker: "kestrel", ap: [2, 2], phase: "effects", tags: ["area"], fx: "pulse",
     aim: same({ type: "tile", min: 1, max: 3, self: true }),
     rules: ["A plate within 3: every mech within 2 of it is pulled 1 toward it, then every mech within 1 takes 2.", "As Mk I, but pull 2."],
-    face: ["PULL IN", "THEN 2 DMG"], flavour: "Gravity well. Everyone falls inward.",
+    face: ["PULL IN", "THEN 2 DMG"], face2: ["PULL IN 2", "THEN 2 DMG"], flavour: "Gravity well. Everyone falls inward.",
   }),
 
   // ------------------------------------------------------------------------------------------- Red Ledger
@@ -327,13 +329,13 @@ export const CARDS: Record<CardId, CardDef> = {
       "Instant. Take 1, draw 1. This round your strikes deal +1, the first to hit restores 1, and your first 2+ AP card costs 1 less.",
       "As Mk I, but your strikes deal +2.",
     ],
-    face: ["STRIKES +1", "TAKE 1"], flavour: "Pull the limiter. Feel it.",
+    face: ["STRIKES +1", "TAKE 1"], face2: ["STRIKES +2", "TAKE 1"], flavour: "Pull the limiter. Feel it.",
   }),
   bite: C({
     id: "bite", name: "BITE", maker: "redledger", ap: [1, 1], phase: "strike", tags: ["melee", "restore"], fx: "slash",
     aim: same(dir),
     rules: ["The 3 plates in front: 2 damage in the middle, 1 either side. If it hits a mech, restore 1 Structure.", "As Mk I, but the middle plate takes 3."],
-    face: ["ARC OF 3", "RESTORE 1"], flavour: "Salvage jaws. Their plating, your plating.",
+    face: ["ARC OF 3", "RESTORE 1"], face2: ["ARC, MID 3", "RESTORE 1"], flavour: "Salvage jaws. Their plating, your plating.",
   }),
   furnace: C({
     id: "furnace", name: "FURNACE SHOT", maker: "redledger", ap: [1, 1], phase: "strike", tags: ["ranged", "self"], fx: "shell",
@@ -342,19 +344,19 @@ export const CARDS: Record<CardId, CardDef> = {
       "2 different plates at range 1-3: 3 damage each. You take 1 if you miss everyone.",
       "2 different plates at range 1-4: 3 damage each. You take 1 if you miss everyone.",
     ],
-    face: ["3 DMG EACH", "MISS: -1"], flavour: "The cannon runs hot. So does the pilot.",
+    face: ["3 DMG EACH", "MISS: -1"], face2: ["3 DMG EACH", "RANGE 1-4"], flavour: "The cannon runs hot. So does the pilot.",
   }),
   scrapburst: C({
     id: "scrapburst", name: "SCRAP BURST", maker: "redledger", ap: [1, 1], phase: "strike", tags: ["area", "self"], fx: "pulse",
     aim: same(none),
     rules: ["Every adjacent mech takes 4 and is shoved 1. You take 2 if you miss everyone.", "As Mk I, but a miss costs you 1."],
-    face: ["4 DMG ALL", "MISS: -2"], flavour: "Blow the scrap charge. Hold on.",
+    face: ["4 DMG ALL", "MISS: -2"], face2: ["4 DMG ALL", "MISS: -1"], flavour: "Blow the scrap charge. Hold on.",
   }),
   allin: C({
     id: "allin", name: "ALL IN", maker: "redledger", ap: [1, 1], phase: "strike", tags: ["melee", "self"], fx: "slash",
     aim: [{ type: "allin", max: 2 }, { type: "allin", max: 3 }],
     rules: ["Pick X from 1 to 2. An adjacent plate takes 2X+2 and is shoved X. If it hits a mech, take X.", "X from 1 to 3, and you take 1 less than X."],
-    face: ["TAKE X", "DEAL 2X+2"], flavour: "Every piston at once. Pay for it later.",
+    face: ["TAKE X", "DEAL 2X+2"], face2: ["X UP TO 3", "TAKE X-1"], flavour: "Every piston at once. Pay for it later.",
   }),
 
   // ------------------------------------------------------------------------------------------- Meridian
@@ -368,7 +370,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "stash", name: "QUICK DRAW", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
     aim: same(none),
     rules: ["Instant. Draw 2 cards now.", "Instant. Draw 3 cards now."],
-    face: ["DRAW 2", "CARDS"], flavour: "Cache module. Never run dry.",
+    face: ["DRAW 2", "CARDS"], face2: ["DRAW 3", "CARDS"], flavour: "Cache module. Never run dry.",
   }),
   // FORECAST keeps the id from when it was called Recalibrate, so saved decks still load. RECALIBRATE is now the
   // empty-slot order every pilot has (discard, then draw back up).
@@ -376,17 +378,33 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "recalibrate", name: "FORECAST", maker: "meridian", ap: [0, 0], phase: "instant", tags: [], fx: "none",
     aim: same(none),
     rules: ["Instant. Look at the top 3 cards of your draw pile and put them back in any order.", "As Mk I, but draw 1 card first."],
-    face: ["ORDER TOP", "3 CARDS"], flavour: "Uplink sync. Now you know.",
+    face: ["ORDER TOP", "3 CARDS"], face2: ["DRAW 1 AND", "ORDER TOP"], flavour: "Uplink sync. Now you know.",
   }),
   echo: C({
     id: "echo", name: "ECHO", maker: "meridian", ap: [1, 1], phase: "strike", tags: [], fx: "none",
     aim: same({ type: "echo" }),
     rules: ["Repeat the 1 AP card you played in the previous slot, with new targets. Its first hit deals +1.", "As Mk I, but +2, and it can also repeat a 2 AP card's effect."],
-    face: ["LAST CARD", "AGAIN, +1"], flavour: "The echo processor already knows the move.",
+    face: ["LAST CARD", "AGAIN, +1"], face2: ["LAST CARD", "AGAIN, +2"], flavour: "The echo processor already knows the move.",
+  }),
+  // ------------------------------------------------------------------------------------------- every mech, no deck
+  /** Not a card: every mech can always do it, from no hand, at 2 AP. Never in a deck, a shop or the AI's plans. */
+  selfdestruct: C({
+    id: "selfdestruct", name: "SELF DESTRUCT", maker: "basic", ap: [2, 2], phase: "strike", tags: ["area", "self"], fx: "pulse",
+    aim: same(none),
+    rules: same("Takes both actions. Your mech is destroyed, whatever would save it. Every adjacent mech takes 1 and is shoved 1. Take the last rival with you and it's a draw."),
+    face: ["ALL AROUND", "YOU DIE"], flavour: "The last argument of a cornered pilot.",
   }),
 };
 
 /** The stock cards every deck may hold: move, hit, shoot, guard. */
+/** Self Destruct: always on offer, never a card in hand. */
+export const SELF_DESTRUCT: CardId = "selfdestruct";
+/** The two short lines on a card's face at a level. */
+export const faceOf = (id: CardId, level = 1): [string, string] => {
+  const d = CARDS[id];
+  return !d ? ["", ""] : level >= 2 && d.face2 ? d.face2 : d.face;
+};
+
 export const BASIC_CARDS: CardId[] = ["step", "jab", "potshot", "guard"];
 /** The deck every pilot starts with: the 8-card minimum, heavy on movement so a stock mech can outrun the cull. */
 export const BASIC_DECK: CardId[] = ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"];

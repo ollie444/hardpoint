@@ -896,3 +896,58 @@ describe("hype", () => {
     expect(hypeLines(hypeOf(r1, "a")!).reduce((n, l) => n + l.points, 0)).toBe(sum);
   });
 });
+
+describe("self destruct", () => {
+  const sd = A("selfdestruct");
+  it("takes both actions, needs no card, and blasts every neighbour for 1 and a shove", () => {
+    const s = arena({ a: { at: H(0, 0), hand: ["brace"] }, b: { at: H(0, -1) }, c: { at: H(1, 0) }, d: { at: H(3, -3) } });
+    const p = sanitizePlan(s, mech(s, "a"), [sd, A("brace")]);
+    expect(p.map((x) => x.kind)).toEqual(["selfdestruct", "wind"]);
+    const r = run(s, { a: p });
+    expect(mech(r.after, "a").alive).toBe(false);
+    expect(mech(r.after, "b").hp).toBe(mech(s, "b").hp - 1);
+    expect(mech(r.after, "b").pos).toEqual(H(0, -2));
+    expect(mech(r.after, "c").pos).toEqual(H(2, 0));
+    expect(mech(r.after, "d").hp).toBe(mech(s, "d").hp);
+    // it never leaves the hand short
+    expect(mech(r.after, "a").cards?.hand).toContain("brace");
+    expect(r.after.over).toBe(false);
+  });
+
+  it("goes off even through a Martyr Engine, a Jam or a Disrupt", () => {
+    const s = arena({ a: { at: H(0, 0), frame: "pyre", modules: ["martyr"] }, b: { at: H(0, -2) } });
+    mech(s, "a").st.jammed = true;
+    const r = run(s, { a: plan(sd) });
+    expect(mech(r.after, "a").alive).toBe(false);
+    expect(ofType(r.events, "status").flatMap((e) => e.notes).some((n) => n.kind === "martyr")).toBe(false);
+  });
+
+  it("taking the last rival down with it is a draw, however much Structure it had", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, -1), hp: 1 } });
+    const r = run(s, { a: plan(sd) });
+    expect(r.after.over).toBe(true);
+    expect(r.after.draw).toBe(true);
+    expect(r.after.winner).toBeNull();
+  });
+
+  it("if the last rival survives the blast, they win", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, -1) } });
+    const r = run(s, { a: plan(sd) });
+    expect(r.after.winner).toBe("b");
+  });
+
+  it("planned in the second slot, it winds up into next round like any 2 AP card", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(3, -3) } });
+    const p = sanitizePlan(s, mech(s, "a"), [A("brace"), sd]);
+    expect(p[1].kind).toBe("selfdestruct");
+    const r = run(s, { a: p });
+    expect(mech(r.after, "a").alive).toBe(true);
+    expect(mech(r.after, "a").st.charge?.action.kind).toBe("selfdestruct");
+  });
+});
+
+describe("card faces", () => {
+  it("every face line fits the card, at Mk I and Mk II", () => {
+    for (const d of Object.values(CARDS)) for (const l of [...d.face, ...(d.face2 ?? [])]) expect(l.length, `${d.id}: ${l}`).toBeLessThanOrEqual(10);
+  });
+});

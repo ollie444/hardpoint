@@ -85,6 +85,13 @@ export class Cinematic {
   }
 
   /** The player did something. Returns true if that input only ended the cinematic and should be swallowed. */
+  /** Roll the cameras now (behind the menus, where they always run). */
+  start(): void {
+    if (this.active) return;
+    this.active = true;
+    this.shot = null;
+  }
+
   poke(): boolean {
     this.idle = 0;
     if (this.directed || !this.active) return false;

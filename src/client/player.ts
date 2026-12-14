@@ -82,7 +82,6 @@ export class ResolutionPlayer {
       this.banner.t += dt;
       if (this.banner.t > 1.4) this.banner = null;
     }
-    this.hype = Math.max(0, this.hype - dt * 0.05);
     if (this.i < 0) this.next();
     if (this.pending && !this.done) {
       this.pending = false;
@@ -609,7 +608,7 @@ export class ResolutionPlayer {
           if (d.amount > 0 || d.braced) this.damageNumber(m.x, m.y - 30, d.amount, d.braced);
           if (m.pose !== "brace") this.scene.setPose(d.id, "hit", 0.35);
         }
-        this.hype += 0.1;
+        this.hype = Math.min(1, this.hype + 0.1);
       },
     });
   }
@@ -659,6 +658,16 @@ export class ResolutionPlayer {
             sfx.rumble();
             for (let r = 0; r < 3; r++) this.scene.particles.ring(c.x, c.y, r ? m.color : "#ffffff", 70 + r * 40, 0.35, 3);
             this.juice.shake(0.25);
+            if (s.move === "selfdestruct") {
+              // the whole mech goes up
+              this.scene.fx.spawn("plasmaExplosion", { x: c.x, y: c.y - 8, size: 1 });
+              this.scene.particles.ring(c.x, c.y, "#ffc23d", 160, 0.45, 6);
+              this.scene.particles.debris(c.x, c.y - 8, 14, DEBRIS);
+              this.scene.particles.sparks(c.x, c.y - 10, 24, "#ffd23d", 160);
+              sfx.explosion(true);
+              this.juice.shake(0.7);
+              this.juice.punch(c.x, c.y, 1);
+            }
           }
         });
         if (!landed && t >= LAND) {

@@ -21,9 +21,12 @@ export interface Seat {
   loadout?: Loadout;
   /** A career name for the mech, shown in the info panel. */
   mechName?: string;
+  /** Lobby: this pilot is ready to start (the host starts the match once every other pilot is). */
+  ready?: boolean;
 }
 
 export interface Settings {
+  /** The turn timer, in seconds; 0 for none. */
   planSeconds: number;
   difficulty: Difficulty;
   /** Decks ("cards") or every move every round ("classic"). */
@@ -67,6 +70,8 @@ export type ClientMsg =
   | { type: "removeBot"; id: string }
   | { type: "color"; color: number }
   | { type: "start" }
+  /** Lobby: ready to start, or not (opening the hangar takes it back). */
+  | { type: "ready"; ready: boolean }
   | { type: "plan"; plan: Plan }
   /** Instants and their follow-ups (Forecast's order, Stash's picks), applied at once during planning. */
   | { type: "planning"; move: PlanningMove }

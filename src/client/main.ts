@@ -44,6 +44,7 @@ import {
   idleName,
   type DrawEntry,
   hypeLines,
+  SELF_DESTRUCT,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -63,6 +64,7 @@ import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
 import { RemoteCareerStore } from "./careerstore";
 import { LocalBuildStore, RemoteBuildStore, type BuildStore } from "./buildstore";
 import { Hangar } from "./hangar";
+import { DemoMatch } from "./demo";
 import { clip } from "./careerwidgets";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
@@ -147,8 +149,12 @@ class App {
   /** The audio settings panel (music and effects volume) is open over the screen. */
   audioPanel = false;
   copied = 0;
-  demo: MatchState;
+  /** The AI match playing behind the menus. */
+  demo: DemoMatch;
+  /** The crowd: it builds with what happens in a round, not with time. Each round's replay starts from where the last
+   *  left it, cooled a notch, and climbs with the hits, knockouts and hype the round brings. */
   hype = 0;
+  private hypeBase = 0;
   last = performance.now();
   input: HTMLInputElement | null = null;
   cine = new Cinematic();
@@ -182,9 +188,11 @@ class App {
   clips: { list: Clip[]; at: number; hold: number; reel: boolean; seq: number | null; intro: number; line: string | null; sub: string; lineT: number } | null = null;
   /** Announcer calls this match, so the lines take turns. */
   private calls = 0;
-  /** Hold-to-skip: how far the hold has got (0..1), and whether it must be let go before it can fill again. */
-  skipHold = 0;
-  skipLatch = false;
+  /** The Self Destruct warning is up. */
+  sdAsk = false;
+  /** Fast-forward: a replay plays at 2x while the left button (or space) is held. ffPress: the press can do it. */
+  ff = false;
+  private ffPress = false;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -209,7 +217,7 @@ class App {
     this.ui = new UI(this.view);
     this.sctx = this.sceneCanvas.getContext("2d")!;
     this.scene = new Scene(this.view.W, this.view.H);
-    this.demo = newMatch(["d0", "d1", "d2", "d3"]);
+    this.demo = new DemoMatch(this.scene, (id) => this.colorOf(id));
     this.handUI = this.makeHand();
     this.career = new CareerUI({
       view: this.view,
@@ -290,7 +298,7 @@ class App {
     this.sceneCanvas.height = this.view.H;
     this.sctx.imageSmoothingEnabled = false;
     this.scene.setArena(this.view.layout.arena, this.view.W, this.view.H);
-    if (!this.player || this.player.done) this.scene.relayout(this.room?.match ?? (this.screen === "room" ? null : this.demo), (id) => this.colorOf(id));
+    if (!this.player || this.player.done) this.scene.relayout(this.room?.match ?? (this.screen === "room" ? null : this.demo.shown), (id) => this.colorOf(id));
     this.juice.focusX = this.view.W / 2;
     this.juice.focusY = this.view.H / 2;
     if (this.stage) this.sizeStage(this.stage);
@@ -380,7 +388,7 @@ class App {
       this.error = why;
       this.screen = "error";
       history.replaceState(null, "", location.pathname);
-      this.scene.sync(this.demo, (id) => this.colorOf(id));
+      this.backToMenus();
     };
     // a closed connection can still have messages in flight: drop them
     c.onMessage = (m) => this.conn === c && this.onMessage(m);
@@ -423,7 +431,7 @@ class App {
     this.inspect = null;
     this.showHelp = false;
     this.screen = "career";
-    this.scene.sync(this.demo, (id) => this.colorOf(id));
+    this.backToMenus();
     if (over) this.career.matchOver();
     else this.career.leftFight();
   }
@@ -437,7 +445,7 @@ class App {
     this.screen = "title";
     this.roomCode = "";
     history.replaceState(null, "", location.pathname);
-    this.scene.sync(this.demo, (id) => this.colorOf(id));
+    this.backToMenus();
   }
 
   onMessage(m: ServerMsg): void {
@@ -464,6 +472,7 @@ class App {
       this.replayKind = "live";
       this.uiHidden = false;
       this.calls = 0;
+      this.hype = this.hypeBase = 0;
       this.vcam.reset();
       this.scene.tiles.clear();
       this.scene.particles.clear();
@@ -489,6 +498,9 @@ class App {
       this.player?.skip();
       this.scene.sync(r.resolution.before, (id) => this.colorOf(id));
       this.player = new ResolutionPlayer(r.resolution, this.scene, this.juice, r.seats);
+      // a new round: the crowd settles a notch from the last one, then this round's action builds it again
+      this.hypeBase = this.hype * 0.6;
+      this.hype = this.hypeBase;
     } else if (!this.player || this.player.done) {
       if (r.match) this.scene.sync(r.match, (id) => this.colorOf(id));
     }
@@ -509,6 +521,18 @@ class App {
 
   myMech() {
     return this.room?.match?.mechs.find((m) => m.id === this.you);
+  }
+
+  /** A menu is up (the title, the career, the lobby...): the backdrop match plays behind it. */
+  get menuShowing(): boolean {
+    return this.screen !== "room" || !this.room?.match || this.room.phase === "lobby";
+  }
+  private wasMenu = true;
+
+  /** Back to the menus: a fresh backdrop match. */
+  backToMenus(): void {
+    this.demo.restart();
+    this.wasMenu = true;
   }
 
   replaying(): boolean {
@@ -544,9 +568,16 @@ class App {
     this.m3 = want3d && this.stage ? Math.min(1, this.m3 + dt / 0.6) : Math.max(0, this.m3 - dt / 0.6);
     // the camera reads drags before the buttons see the pointer: a drag's release is not a click
     this.cameraInput(dt);
+    // hold the left button anywhere (not on a button, a card or a camera drag), or space, and replays run at 2x
+    {
+      const p = this.view.pointer;
+      if (p.pressed) this.ffPress = !this.ui.overButton(p.x, p.y) && !this.handUI.overCard(p.x, p.y);
+      this.ff = this.replaying() && ((p.down && this.ffPress && !this.vcam.dragging) || this.view.held.has(" "));
+    }
+    const fdt = this.ff ? dt * 2 : dt;
     this.ui.begin();
-    const gdt = this.juice.step(dt);
-    this.updateCinematic(dt);
+    const gdt = this.juice.step(fdt);
+    this.updateCinematic(fdt);
     const cine = this.cine.blend > 0;
     // no interface: the player hid it, or an action replay is on
     const bare = this.bare;
@@ -557,15 +588,17 @@ class App {
       // action replays: the board holds while the announcer calls it, then plays in slow motion
       if (!this.clips) this.player.update(gdt);
       else if (this.clips.intro <= 0) this.player.update(gdt * REPLAY_SPEED);
-      this.hype = Math.max(this.hype, this.player.hype);
+      // only the round as it happens moves the crowd: a rewatch or an action replay has been seen already
+      if (this.replayKind === "live" && !this.clips) this.hype = Math.min(1, this.hypeBase + this.player.hype);
       if (!this.clips && this.player.done) this.onReplayDone();
     }
-    if (this.clips) this.clipTick(dt);
-    this.hype = Math.max(0, this.hype - dt * 0.08);
+    if (this.clips) this.clipTick(fdt);
+    // behind the menus, the AI match plays on
+    if (this.menuShowing) this.demo.tick(gdt);
     this.scene.update(gdt);
     this.idleAnim();
 
-    if (this.handActive()) this.handUI.update(dt, !bare && !this.inspect && !this.showHelp);
+    if (this.handActive()) this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk);
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
     const ov: Overlays = { flat: [], ground: [], air: [] };
@@ -607,7 +640,7 @@ class App {
       });
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, undefined, { alpha: 1 - glA });
       // health and statuses stay crisp pixel art, pinned over each mech on screen
-      if (!bare && glA >= 1) this.scene.drawHud(ctx, (m) => this.hudAt(m));
+      if (!bare && glA >= 1 && !this.menuShowing) this.scene.drawHud(ctx, (m) => this.hudAt(m));
     } else {
       if (this.stage) this.stage.canvas.style.display = "none";
       this.juice.present(ctx, this.sceneCanvas, L.W, L.H, cine && !stage ? (...a) => this.cine.blit(...a) : undefined);
@@ -620,15 +653,16 @@ class App {
     } else {
       this.drawScreen();
       // the idle cameras keep the interface: just a small camera bug says which one is live
-      if (cine && !this.cine.directing && this.screen === "room") this.cine.drawBug(ctx, L.arena.x + 6, L.arena.y + 24);
+      if (cine && !this.cine.directing && !this.menuShowing) this.cine.drawBug(ctx, L.arena.x + 6, L.arena.y + 24);
     }
     if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
     if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
     // the broadcast scanlines: over the flat board and the 3D play view; the cinematic cameras and replays have
-    // their own lens (grain, grade) instead
-    if (glA < 0.5 || this.cine.blend <= 0) this.drawCrt(ctx, L.W, L.H);
+    // their own lens (grain, grade) instead. Menus (the title, the career, the lobby) always keep the scanlines.
+    const menu = this.screen !== "room" || !this.room?.match || this.room.phase === "lobby";
+    if (glA < 0.5 || this.cine.blend <= 0 || menu) this.drawCrt(ctx, L.W, L.H);
     this.view.canvas.style.cursor = this.ui.hot ? "pointer" : "default";
     this.view.endFrame();
     requestAnimationFrame((t) => this.frame(t));
@@ -638,6 +672,7 @@ class App {
   planClock(): void {
     const r = this.room;
     if (this.screen !== "room" || r?.phase !== "planning" || (this.replaying() && this.replayKind === "live")) return;
+    if (r.settings.planSeconds <= 0) return; // no timer
     const left = Math.max(0, this.planDeadline - performance.now());
     const secs = Math.ceil(left / 1000);
     if (secs <= 5 && secs !== this.lastTick && left > 0) {
@@ -651,6 +686,7 @@ class App {
   /** Any real input: ends the cinematic (and is swallowed if that's all it did). */
   onInput(kind: "pointer" | "key" | "move"): void {
     if (kind !== "key") this.stirred = performance.now();
+    if (this.menuShowing) return; // the menus' backdrop never cuts away
     if (!this.cine.poke()) return;
     // with the interface up, the cameras just come home and the input does what it says
     if (!this.bare) return;
@@ -669,7 +705,15 @@ class App {
     }
     // not while you're mid-aim or holding the camera: the broadcast waits for you to let go
     const busy = this.vcam.dragging || this.plan.move !== null || (this.handActive() && this.handUI.holding);
-    const allowed = this.cineOn && !this.input && !busy && (this.screen === "title" || this.screen === "room");
+    // behind the menus the cameras are always rolling; in a match they wait for the player to leave it be
+    const menu = this.menuShowing;
+    const allowed = menu ? !this.input : this.cineOn && !this.input && !busy;
+    if (menu && allowed) this.cine.start();
+    // into a match: the cameras come home for the fight
+    if (!menu && this.wasMenu) this.cine.poke();
+    // out of a match (back to its lobby, say): a fresh match behind the menus
+    if (menu && !this.wasMenu) this.demo.restart();
+    this.wasMenu = menu;
     const subjects = () => [...this.scene.mechs.values()].filter((m) => m.alive);
     this.cine.update(dt, allowed, this.view.W, this.view.H, centre, radius, subjects, this.baseCam());
   }
@@ -817,6 +861,18 @@ class App {
     const f = projectTo(rc, foot, W, H), h = projectTo(rc, [foot[0] + rc.u[0] * 42, foot[1] + rc.u[1] * 42, foot[2] + rc.u[2] * 42], W, H);
     if (!f || !h) return null;
     return { x: f.x, y: f.y - 2, head: h.y };
+  }
+
+  /** Where an aim arrow starts: my mech's body, or (for slot 2 after a move) the plate slot 1 leaves it on. */
+  aimFrom(): { x: number; y: number } | null {
+    const me = this.myMech(), s = this.targetSlot(), v = this.scene.mechs.get(this.you);
+    if (!me || s < 0) return null;
+    const o = this.frames()[s].origin;
+    const there = !eq(o, me.pos) || !v;
+    const at = there ? { ...this.scene.feet(o), z: 0 } : { x: v.x, y: v.y, z: v.z };
+    if (!this.in3d) return { x: at.x, y: at.y - at.z - (there ? 4 : 12) };
+    const p = this.hudAt(at);
+    return p ? { x: p.x, y: Math.round(p.y + (p.head - p.y) * (there ? 0.1 : 0.45)) } : null;
   }
 
   /** The plate under a screen point. */
@@ -991,65 +1047,36 @@ class App {
     this.scene.transients = [];
   }
 
-  /** Skip whatever is playing: the round's replay, a rewatch, or the action replays (all of them). */
-  skipReplay(): void {
-    if (this.clips) return this.endClips();
-    if (!this.player || this.player.done) return;
-    this.player.skip();
-    this.onReplayDone();
-  }
-
   /**
-   * While a replay plays: a hold-to-skip control (a tap can't skip it by accident, and it never sits where LOCK IN
-   * does). While planning: a button to watch the last round again.
+   * While a replay plays: a quiet hint that holding the left button (or space) anywhere plays it at 2x. While
+   * planning: a button to watch the last round again.
    */
-  drawReplayBar(dt: number): void {
-    const r = this.room, ctx = this.view.ctx, L = this.view.layout, A = L.arena, p = this.view.pointer;
+  drawReplayBar(_dt: number): void {
+    const r = this.room, ctx = this.view.ctx, L = this.view.layout, A = L.arena;
     if (!r || r.phase === "lobby" || this.inspect || this.showHelp) return;
     const playing = this.replaying();
     if (!playing) {
-      this.skipHold = 0;
-      this.skipLatch = false;
       if (r.phase !== "planning" || !this.history.length || this.bare) return;
       const rr = { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
       if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
       if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
       return;
     }
-    const clips = !!this.clips;
     let rr: Rect;
-    if (clips) {
+    if (this.clips) {
       // in the letterbox, under the replay
       const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
       rr = { x: Math.round(L.W / 2 - 62), y: Math.round(L.H - bar / 2 - 7), w: 124, h: 13 };
     } else rr = { x: A.x + 6, y: A.y + 6, w: 96, h: 13 };
-    const held = (this.ui.held(rr) || this.view.held.has(" ")) && !this.skipLatch;
-    if (!this.ui.held(rr) && !this.view.held.has(" ")) this.skipLatch = false;
-    this.skipHold = held ? Math.min(1, this.skipHold + dt / 0.6) : Math.max(0, this.skipHold - dt * 3);
-    if (this.ui.hover(rr) || held) this.ui.hot = true;
-    // the control: a quiet pill that fills while held
-    ctx.globalAlpha = 0.9;
+    // a label, not a button: the hold works anywhere
+    ctx.globalAlpha = this.ff ? 0.95 : 0.7;
     ctx.fillStyle = C.ink;
     ctx.fillRect(rr.x - 1, rr.y - 1, rr.w + 2, rr.h + 2);
-    ctx.fillStyle = C.panel;
+    ctx.fillStyle = this.ff ? C.gold : C.panel;
     ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
-    ctx.fillStyle = C.gold;
-    ctx.fillRect(rr.x, rr.y, Math.round(rr.w * this.skipHold), rr.h);
     ctx.globalAlpha = 1;
-    ctx.fillStyle = this.ui.hover(rr) ? C.gold : C.edge;
-    ctx.fillRect(rr.x, rr.y + rr.h - 1, rr.w, 1);
-    const what = clips ? (this.clips!.reel ? "HIGHLIGHTS" : "REPLAY") : this.replayKind === "rewatch" ? "REWATCH" : "ROUND";
-    const label = this.skipHold > 0 ? "KEEP HOLDING..." : `HOLD TO SKIP ${what}`;
-    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, this.skipHold > 0.5 ? C.ink : "#ffffff", { font: "mini", align: "center" });
-    if (p.inside && this.ui.hover(rr) && !held) drawText(ctx, "OR HOLD SPACE", rr.x + rr.w / 2, rr.y + rr.h + 3, C.dim, { font: "mini", align: "center", outline: C.ink });
-    if (this.skipHold >= 1) {
-      this.skipHold = 0;
-      this.skipLatch = true;
-      // the release that ends the hold presses nothing (LAST TURN appears right where it was)
-      if (p.down) this.swallowPointer = true;
-      sfx.click();
-      this.skipReplay();
-    }
+    const label = this.ff ? "FAST-FORWARD 2X" : "HOLD TO FAST-FORWARD";
+    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, this.ff ? C.ink : "#ffffff", { font: "mini", align: "center" });
   }
 
   idleAnim(): void {
@@ -1145,7 +1172,7 @@ class App {
     }
     // classic: taps on the board place the order (card mode aims with the hand)
     const p = this.view.pointer;
-    if (!this.view.cardMode && !this.inspect && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
+    if (!this.view.cardMode && !this.inspect && !this.sdAsk && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
       if (this.aimAt(this.plan.move, p.x, p.y)) this.tapUsed = true;
     }
   }
@@ -1195,6 +1222,7 @@ class App {
         return needsAim(me, id, id === "echo" && slot >= 0 ? this.frames()[slot].prev : null);
       },
       canAim: (id, x, y) => this.choiceAt(id, x, y) !== null,
+      aimFrom: () => this.aimFrom(),
       aimAt: (id, x, y) => this.aimAt(id, x, y),
       setTargeting: (id) => {
         this.plan.move = id;
@@ -1491,11 +1519,17 @@ class App {
       this.drawLobby();
       return this.drawNotice();
     }
+    // the Self Destruct warning owns the pointer while it's up
+    if (this.sdAsk && !this.canSelfDestruct()) this.sdAsk = false;
+    this.ui.muted = this.sdAsk;
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
     else if (this.view.cardMode) this.handUI.draw();
     else this.drawPanel();
     this.drawCamBar();
+    this.drawSelfDestruct();
+    this.ui.muted = false;
+    if (this.sdAsk) this.drawSelfDestructAsk();
     this.inspectClicks();
     if (this.inspect) {
       const opened = this.inspect !== this.inspectWas;
@@ -1505,6 +1539,80 @@ class App {
     if (this.showHelp) this.drawHelp();
     this.drawNotice();
     this.tapUsed = false;
+  }
+
+  /** Self Destruct is on offer while you plan: alive, not locked in, and a free first slot to wind up from. */
+  canSelfDestruct(): boolean {
+    const r = this.room, me = this.myMech();
+    if (this.screen !== "room" || r?.phase !== "planning" || !me?.alive || this.locked() || (this.replaying() && this.replayKind === "live")) return false;
+    const f = this.frames();
+    return f[0].open || f[1].open;
+  }
+
+  /** A small skull in the arena's bottom-left corner: out of the way, and it asks first. */
+  drawSelfDestruct(): void {
+    if (!this.canSelfDestruct() || this.inspect || this.showHelp) return;
+    const A = this.view.layout.arena, ctx = this.view.ctx;
+    const rr = { x: A.x + 4, y: A.y + A.h - 16, w: 14, h: 12 };
+    if (this.ui.button(rr, "", { font: "mini", quiet: true, icon: "skull", color: C.live })) {
+      this.sdAsk = true;
+      sfx.alarm();
+    }
+    if (this.ui.hover(rr)) drawText(ctx, "SELF DESTRUCT...", rr.x + rr.w + 4, rr.y + 4, C.live, { font: "mini", outline: C.ink });
+  }
+
+  drawSelfDestructAsk(): void {
+    const { W, H } = this.view.layout, ctx = this.view.ctx;
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    const pw = Math.min(250, W - 16), ph = 104;
+    const P = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
+    this.ui.panel(P, C.live, "#1a0d16");
+    // hazard stripes along the top
+    for (let x = 0; x < P.w - 4; x += 8) {
+      ctx.fillStyle = (x / 8) % 2 ? C.ink : C.live;
+      ctx.fillRect(P.x + 2 + x, P.y + 2, Math.min(8, P.w - 4 - x), 3);
+    }
+    drawIcon(ctx, "skull", P.x + 8, P.y + 11, C.live);
+    drawText(ctx, "SELF DESTRUCT?", P.x + 22, P.y + 12, C.live);
+    const lines = [
+      "YOUR MECH WILL BE DESTROYED. NOTHING CAN SAVE IT.",
+      "EVERY ADJACENT MECH TAKES 1 AND IS SHOVED 1.",
+      "IT TAKES BOTH ACTIONS AND LOCKS YOU IN.",
+      "TAKE THE LAST RIVAL WITH YOU AND IT'S A DRAW.",
+    ];
+    let y = P.y + 28;
+    for (const l of wrap(lines.join(" "), P.w - 16, "mini")) {
+      drawText(ctx, l, P.x + 8, y, C.text, { font: "mini" });
+      y += 8;
+    }
+    const bw = Math.floor((P.w - 24) / 2);
+    const yes = { x: P.x + 8, y: P.y + P.h - 24, w: bw, h: 16 };
+    const no = { x: P.x + P.w - 8 - bw, y: P.y + P.h - 24, w: bw, h: 16 };
+    if (this.ui.button(no, "CANCEL", { font: "mini" }) || this.view.keys.includes("Escape")) {
+      this.sdAsk = false;
+      sfx.click();
+      return;
+    }
+    if (this.ui.button(yes, "DETONATE", { font: "mini", color: C.live, selected: true })) {
+      this.sdAsk = false;
+      this.selfDestruct();
+    }
+  }
+
+  /** Plan Self Destruct in the first free slot (it winds up through the next) and lock in. */
+  selfDestruct(): void {
+    const f = this.frames();
+    const k = f[0].open ? 0 : 1;
+    this.plan.slots = k === 0 ? [{ kind: SELF_DESTRUCT }, null] : [this.plan.slots[0], { kind: SELF_DESTRUCT }];
+    this.plan.toss = [];
+    this.plan.move = null;
+    this.plan.partial = null;
+    this.prune();
+    this.sendPlan();
+    this.juice.slam("SELF DESTRUCT ARMED", C.live, 1.2, "NO TURNING BACK... UNLESS YOU UNLOCK", 2);
   }
 
   drawNotice(): void {
@@ -1569,17 +1677,44 @@ class App {
     }
   }
 
+  /** The logo's letters as a mask (per scale), and a scratch layer the glint is cut out on. */
+  private logoMask: { scale: number; cv: HTMLCanvasElement } | null = null;
+  private glintLayer: HTMLCanvasElement | null = null;
+
   logo(cx: number, y: number, scale: number): void {
     const ctx = this.view.ctx;
     const t = this.scene.time;
-    drawText(ctx, "HARDPOINT", cx, y, "#ffffff", { scale, align: "center", outline: C.ink, shadow: "#ff4d3d" });
-    // a glint that sweeps across the logo
-    const w = measure("HARDPOINT", "big", scale);
-    const gx = Math.round(cx - w / 2 + ((t * 120) % (w + 80)) - 40);
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = "#ffffff";
-    for (let i = 0; i < 7 * scale; i++) ctx.fillRect(gx + i / 2, y + i, 2, 1);
-    ctx.globalAlpha = 1;
+    // the letters a touch off white, so a white glint can show on them
+    drawText(ctx, "HARDPOINT", cx, y, "#e2dcf2", { scale, align: "center", outline: C.ink, shadow: "#ff4d3d" });
+    // a glint that sweeps across the letters, and only the letters (cut out by their mask)
+    const w = Math.ceil(measure("HARDPOINT", "big", scale)), h = 7 * scale;
+    if (!this.logoMask || this.logoMask.scale !== scale) {
+      const cv = document.createElement("canvas");
+      cv.width = w;
+      cv.height = h;
+      const mc = cv.getContext("2d")!;
+      mc.imageSmoothingEnabled = false;
+      drawText(mc, "HARDPOINT", 0, 0, "#ffffff", { scale });
+      this.logoMask = { scale, cv };
+    }
+    const g = (this.glintLayer ??= document.createElement("canvas"));
+    if (g.width !== w || g.height !== h) (g.width = w), (g.height = h);
+    const gc = g.getContext("2d")!;
+    gc.globalCompositeOperation = "source-over";
+    gc.clearRect(0, 0, w, h);
+    const sweep = w + h + 60;
+    const gx = ((t * 110) % (sweep + 120)) - h - 30;
+    for (let i = 0; i < h; i++) {
+      // leaning like a light streak: a bright core with a soft edge either side
+      const x = Math.round(gx + (h - i) * 0.6);
+      gc.fillStyle = "rgba(255,255,255,0.45)";
+      gc.fillRect(x - scale, i, scale * 4, 1);
+      gc.fillStyle = "#ffffff";
+      gc.fillRect(x, i, scale * 2, 1);
+    }
+    gc.globalCompositeOperation = "destination-in";
+    gc.drawImage(this.logoMask.cv, 0, 0);
+    ctx.drawImage(g, Math.round(cx - w / 2), Math.round(y));
     drawText(ctx, "THE CRUCIBLE CIRCUIT", cx, y + 7 * scale + 5, C.gold, { align: "center", outline: C.ink });
   }
 
@@ -1879,7 +2014,7 @@ class App {
     else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
     if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
     // a rewatch doesn't stop the clock: keep it in view
-    if (r.phase === "planning" && (!this.replaying() || this.replayKind !== "live")) {
+    if (r.phase === "planning" && r.settings.planSeconds > 0 && (!this.replaying() || this.replayKind !== "live")) {
       const left = Math.max(0, this.planDeadline - performance.now());
       const secs = Math.ceil(left / 1000);
       const total = r.settings.planSeconds * 1000;
@@ -2188,6 +2323,8 @@ class App {
           drawText(ctx, me ? "OPEN THE HANGAR: INSPECT BUILDS OR MAKE YOUR OWN" : `PICK WHAT ${s.name} FLIES`, W / 2, rect.y + rowH + 1, C.text, { font: "mini", align: "center" });
         }
         if (can && this.ui.clicked(br)) {
+          // building a mech: not ready until you say so again
+          if (me && s.ready) this.conn?.send({ type: "ready", ready: false });
           this.hangar.open(s.id);
           sfx.select();
           // the click that opened the hangar mustn't also pick whatever lies under it
@@ -2196,6 +2333,13 @@ class App {
       }
       const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
       drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
+      // ready: a light by the portrait (the host is ready when they press START)
+      if (s.kind === "human" && s.id !== r.hostId && !solo) {
+        ctx.fillStyle = C.ink;
+        ctx.fillRect(rect.x + 1, rect.y + rowH - 7, 6, 6);
+        ctx.fillStyle = s.ready ? "#5bff8a" : "#5a2030";
+        ctx.fillRect(rect.x + 2, rect.y + rowH - 6, 4, 4);
+      }
       if (me) {
         // tap your row to cycle colours
         const sw = { x: rect.x + 32 + measure(s.name) + 6, y: rect.y + 5, w: 30, h: 9 };
@@ -2223,9 +2367,13 @@ class App {
     const modeName = r.settings.mode === "cards" ? "CARDS" : "CLASSIC";
     if (isHost) {
       if (this.ui.button({ x: px, y, w: quarter, h: 18 }, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
-      const nextTimer = r.settings.planSeconds >= 60 ? 15 : r.settings.planSeconds + 15;
-      if (this.ui.button({ x: px + quarter + 4, y, w: quarter, h: 18 }, `TIMER ${r.settings.planSeconds}S`, { font: "mini" }))
-        this.conn?.send({ type: "settings", settings: { planSeconds: nextTimer } });
+      // 15, 30, 45, 60, off; single player has no timer at all
+      const ps = r.settings.planSeconds;
+      const nextTimer = ps <= 0 ? 15 : ps >= 60 ? 0 : ps + 15;
+      const tb = { x: px + quarter + 4, y, w: quarter, h: 18 };
+      if (this.conn?.local) this.ui.button(tb, "NO TIMER", { font: "mini", disabled: true });
+      else if (this.ui.button(tb, ps > 0 ? `TIMER ${ps}S` : "NO TIMER", { font: "mini" })) this.conn?.send({ type: "settings", settings: { planSeconds: nextTimer } });
+      if (this.ui.hover(tb)) drawText(ctx, this.conn?.local ? "SINGLE PLAYER HAS NO TURN TIMER" : "SECONDS TO PLAN EACH ROUND. NO TIMER WAITS FOR EVERY PILOT TO LOCK IN.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
       const di = DIFFICULTIES.indexOf(r.settings.difficulty);
       if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
         this.conn?.send({ type: "settings", settings: { difficulty: DIFFICULTIES[(di + 1) % DIFFICULTIES.length] } });
@@ -2250,15 +2398,29 @@ class App {
         if (this.ui.hover(cb)) drawText(ctx, "THE MOST A BUILD MAY COST: FRAME AND PARTS AT SHOP PRICES. TAP TO CHANGE.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
       }
       y += 24;
-      if (this.ui.button({ x: px, y, w: pw, h: 22 }, r.seats.length < 2 ? "NEED 2 PILOTS" : "START MATCH", { color: C.gold, selected: r.seats.length >= 2, disabled: r.seats.length < 2, scale: 1 }))
-        this.conn?.send({ type: "start" });
+      // every other pilot readies up first
+      const waiting = r.seats.filter((s) => s.kind === "human" && s.connected && s.id !== r.hostId && !s.ready);
+      const can = r.seats.length >= 2 && !waiting.length;
+      const label = r.seats.length < 2 ? "NEED 2 PILOTS" : waiting.length ? `WAITING FOR ${waiting.length === 1 ? waiting[0].name : `${waiting.length} PILOTS`} TO READY` : "START MATCH";
+      if (this.ui.button({ x: px, y, w: pw, h: 22 }, label, { color: C.gold, selected: can, disabled: !can, scale: 1 })) this.conn?.send({ type: "start" });
     } else {
-      drawText(ctx, `TIMER ${r.settings.planSeconds}S   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
+      drawText(ctx, `${r.settings.planSeconds > 0 ? `TIMER ${r.settings.planSeconds}S` : "NO TIMER"}   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
       const cap = r.settings.costCap ?? 0;
       drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? "OPEN HANGAR" : "PREBUILTS ONLY"}   ${cap ? `BUILDS UP TO ${cap.toLocaleString("en-US")} CR` : "NO COST CAP"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
-      y += 30;
-      drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
+      y += 26;
+      // ready up: the host can't start until you do; opening the hangar takes it back
+      const mine = r.seats.find((s) => s.id === this.you);
+      if (mine) {
+        const ready = !!mine.ready;
+        if (this.ui.button({ x: px, y, w: pw, h: 22 }, ready ? "READY!  (TAP TO UNREADY)" : "READY UP", { color: "#5bff8a", selected: ready, scale: 1 })) {
+          this.conn?.send({ type: "ready", ready: !ready });
+          sfx.select();
+        }
+        const others = r.seats.filter((s) => s.kind === "human" && s.connected && s.id !== r.hostId && !s.ready && s.id !== this.you).length;
+        drawText(ctx, !ready ? "READY UP WHEN YOUR MECH IS SET" : others ? `WAITING FOR ${others} MORE PILOT${others > 1 ? "S" : ""} TO READY` : "WAITING FOR THE HOST TO START", W / 2, y + 26, C.dim, { font: "mini", align: "center" });
+        y += 10;
+      } else drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
     y += 30;
     if (!this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
@@ -2305,7 +2467,7 @@ class App {
     steps.push(
       this.in3d
         ? "VIEW: V SWITCHES 2D/3D. DRAG THE BOARD (OR WASD) TO PAN, WHEEL OR PINCH TO ZOOM, RIGHT-DRAG OR Q/E TO TURN. R RECENTRES. LAST TURN REPLAYS THE ROUND."
-        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD SPACE TO SKIP A REPLAY.",
+        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD THE LEFT BUTTON (OR SPACE) TO PLAY A REPLAY AT 2X.",
       `H (OR THE EYE BUTTON) HIDES THE INTERFACE. THE CAMERA BUTTON TURNS THE CINEMATIC CAMERAS (AFTER ${IDLE_SECONDS}S IDLE) ON OR OFF.`,
     );
     for (const s of steps)

@@ -15,7 +15,10 @@ from any existing tabletop game are used.
 - Hex arena, flat-top axial coordinates. Radius 4 for up to 4 pilots, 5 for 5–6 (smaller arenas start the cull a round later per ring short of 5). Spawns on ring radius−1.
 - In v1 every mech had 4 Structure. In v2 Structure comes from the frame (3 to 5) and its modules; the stock
   Journeyman and classic mode keep 4.
-- Each round every pilot fills two slots in secret. The plan timer is 30 s by default (host can pick 15–60 s).
+- Each round every pilot fills two slots in secret. Online, the plan timer is 30 s by default (the host can pick
+  15–60 s, or no timer: then the round waits for every pilot to lock in). Single player and career fights have no
+  timer. A lobby starts when the host presses START once every other connected pilot has readied up; picking a
+  build or opening the hangar takes a pilot's ready back.
 - Resolution, per slot: braces go up; dashes move tick by tick; ring-outs are checked; all strikes land at once,
   damage first, then shoves; eliminations are checked.
 - **Collisions:** two mechs entering the same plate, or swapping plates head-on, both stop and take 1 bump damage.
@@ -28,6 +31,11 @@ from any existing tabletop game are used.
   ring 1). Anyone on a dropping plate is rung out.
 - **Win:** last pilot standing. If everyone left goes down together, the one with most Structure at the start of
   that phase wins, otherwise it is a draw.
+- **Self Destruct** (`selfdestruct`, in `CARDS` but in no deck or shop): every mech may plan it, from no hand, in any
+  mode. It is a 2 AP strike that winds up like any 2 AP card and goes off in the strike phase: every adjacent plate
+  takes 1 and is shoved 1, with no strike bonuses. Then the mech is destroyed whatever would save it (no Martyr
+  Engine, Plating cleared; a Jam or a Disrupt can't cancel its windup). If that leaves nobody standing, the match is
+  a draw, whatever the Structure. The AI never plans it.
 - **Final bell:** with the arena stopping at 7 plates, a match could stall (two pilots bracing forever). If
   nobody has won by the end of round 15, the pilot with the most Structure wins; a tie is a draw.
 
@@ -208,6 +216,9 @@ and is public.
   round on. Being shoved there doesn't count.
 - A knockout: 40, or 50 for a ring-out, to everyone who got to that mech in the last phase anyone did this round. A
   shove onto a plate that drops at the end of the round counts; walking off alone pays nobody.
+- The HYPE meter in the top bar is the crowd's mood, not a score: each round's replay starts it at 60% of where the
+  last round left it and the round's hits, hype and knockouts build it up. Nothing moves it between rounds, and a
+  rewatch or an action replay doesn't count twice.
 
 ## Career
 
@@ -282,8 +293,8 @@ silently. The interface clears, the board holds while the cameras get into place
 ("LET'S GET A REPLAY OF THAT!", taking turns with a few other lines), then the action plays at 0.75 speed with a
 directed camera side-on to the attacker and the victim, or looking down into the pit for a ring-out. The round that ends a match plays a highlights reel instead: its knockouts and, when there were few,
 its heaviest hits, in match order (`src/client/replays.ts`). LAST TURN plays the round before again while the
-plan clock keeps running. Every replay is skipped by holding the skip bar (or Space) for about half a second;
-it never sits where LOCK IN does, and the release that ends the hold presses nothing.
+plan clock keeps running. Holding the left mouse button anywhere off a button or card (or Space) plays any
+replay, rewatch or round resolution at 2x; nothing skips a replay outright, so a stray click can't lose one.
 
 **Cinematic mode.** After 20 seconds with no tap, key, mouse movement or scroll (and nothing held or being
 aimed), the feed cycles roaming cameras behind the interface, with a small camera bug naming the shot. The first
@@ -295,3 +306,8 @@ crane, from the pit, pilot cam, hero and face off. The camera dollies out of the
 and back. Without WebGL2 the finished frame is re-projected as a tilted plane instead (Mode-7 style). Shots
 zoom to fit whatever is left of the arena. Rounds keep playing underneath, and the plan timer still sends your
 orders (`src/client/cinematic.ts`).
+
+**Behind the menus** (`src/client/demo.ts`). The title, the career screens and the lobby show an AI match under the
+roaming cameras, always on and never cut away by input: 3 or 4 rookie AIs in random prebuilts and colours on a
+random venue, with the sound off and no replays. The AI plans the next round one pilot per frame while the last
+one plays; when the match ends, a new one starts. The broadcast scanlines stay on over every menu.

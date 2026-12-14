@@ -8,7 +8,7 @@
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, distance, dirIndex, opposite, hexesWithin, add } from "./hex";
 import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, WIND } from "./moves";
-import { CARDS, BASIC_CARDS, CLASSIC_CARDS, cardAp, isInstant, type FxKind } from "./carddefs";
+import { CARDS, BASIC_CARDS, CLASSIC_CARDS, SELF_DESTRUCT, cardAp, isInstant, type FxKind } from "./carddefs";
 import { CARD_MODULE } from "./catalogue";
 import { allowedCards, cardLevel } from "./kit";
 import { scoreHype } from "./hype";
@@ -304,6 +304,8 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       if (a.kind === "idle" || a.kind === "wind") return false;
       const def = CARDS[a.kind];
       if (!def || def.phase === "instant") return false;
+      // Self Destruct: every mech, any mode, no hand needed; both actions, so the next slot must be free to wind up
+      if (a.kind === SELF_DESTRUCT) return k === 0 ? free[1] : true;
       if (classic && (!CLASSIC_CARDS.includes(a.kind) || (a.kind === "missile" && missiles <= 0))) return false;
       if (allowed && !allowed.has(a.kind)) return false;
       if (hand) {
@@ -328,10 +330,11 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       prev = null;
       continue;
     }
-    if (hand) hand.set(a.kind, hand.get(a.kind)! - 1);
+    const sd = a.kind === SELF_DESTRUCT;
+    if (hand && !sd) hand.set(a.kind, hand.get(a.kind)! - 1);
     if (a.kind === "missile") missiles--;
-    let cost = classic ? 1 : costOf(mech, a.kind);
-    if (discount > 0 && cost >= 2) {
+    let cost = sd ? 2 : classic ? 1 : costOf(mech, a.kind);
+    if (discount > 0 && cost >= 2 && !sd) {
       cost = Math.max(1, cost - discount);
       discount = 0;
     }
@@ -449,6 +452,8 @@ interface Ctx {
   beat: number;
   /** Who last got to each mech this round, and in which phase. */
   touched: Map<string, { beat: number; by: Set<string> }>;
+  /** Mechs that self-destructed this round: nothing saves them, and taking the last rival with them is a draw. */
+  scuttled: Set<string>;
 }
 
 // ================================================================================================ hype
@@ -737,7 +742,7 @@ const hpMap = (s: MatchState) => new Map(s.mechs.map((m) => [m.id, m.hp]));
 function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): void {
   const fellIds = new Set(fell);
   for (let guard = 0; guard < 6; guard++) {
-    const saves = c.s.mechs.filter((m) => m.alive && m.hp <= 0 && !fellIds.has(m.id) && passive(m, "martyr") && !m.st.martyrUsed);
+    const saves = c.s.mechs.filter((m) => m.alive && m.hp <= 0 && !fellIds.has(m.id) && !c.scuttled.has(m.id) && passive(m, "martyr") && !m.st.martyrUsed);
     if (!saves.length) break;
     const hits: Hit[] = [];
     const notes: StatusNote[] = [];
@@ -772,15 +777,18 @@ function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): 
   const awards: HypeAward[] = [];
   for (const e of elims) for (const by of c.touched.get(e.id)?.by ?? []) awards.push(scoreHype(c.byId.get(by)!, e.cause === "ringout" ? "ringout" : "ko", e.id));
   if (awards.length) c.events.push({ t: "hype", awards: awards.sort(byName) });
-  settle(c.s, c.events, [...gone], hpBefore);
+  settle(c.s, c.events, [...gone], hpBefore, c.scuttled);
 }
 
-function settle(s: MatchState, events: GameEvent[], justGone: string[], hpBefore: Map<string, number>): void {
+function settle(s: MatchState, events: GameEvent[], justGone: string[], hpBefore: Map<string, number>, scuttled: ReadonlySet<string> = new Set()): void {
   const alive = s.mechs.filter((m) => m.alive);
   if (alive.length > 1) return;
   s.over = true;
   if (alive.length === 1) {
     s.winner = alive[0].id;
+  } else if (justGone.some((id) => scuttled.has(id))) {
+    // a self-destruct took the last rival down with it: nobody wins
+    s.draw = true;
   } else {
     // everyone left went down together: most Structure at the start of that phase wins
     const best = Math.max(...justGone.map((id) => hpBefore.get(id) ?? 0));
@@ -816,7 +824,7 @@ function chooseActs(c: Ctx, plans: Record<string, Plan>): Map<string, Action> {
     } else {
       const p = plans[m.id]?.[slot];
       if (!p || p.kind === "idle" || p.kind === "wind" || isInstant(p.kind)) continue;
-      if (m.st.jammed) {
+      if (m.st.jammed && p.kind !== SELF_DESTRUCT) {
         m.st.jammed = false;
         notes.push({ id: m.id, kind: "jammed", card: p.kind });
         continue;
@@ -993,6 +1001,10 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
     case "grab":
       blow.throwDir = a.dir2 ?? 0;
       blow.throwN = throwRange(lv);
+      break;
+    case SELF_DESTRUCT:
+      // a flat 1 all round: no strike bonuses ride on it
+      blow.strike = false;
       break;
   }
   return blow;
@@ -1518,6 +1530,7 @@ function effectsPhase(c: Ctx, acts: Map<string, Action>, q: Queued): string[] {
 
 function cancelCharge(m: Mech, notes: StatusNote[]): void {
   const card = m.st.charge ? playedCard(m.st.charge.action) : undefined;
+  if (card === SELF_DESTRUCT) return; // nothing stops it once it's counting down
   m.st.charge = null;
   notes.push({ id: m.id, kind: "cancel", card });
 }
@@ -1690,6 +1703,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     start: new Map(s.mechs.map((m) => [m.id, { ...m.pos }])),
     beat: 0,
     touched: new Map(),
+    scuttled: new Set(),
   };
 
   // ---- Overclock's cost comes due as the round starts
@@ -1733,6 +1747,20 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     }
     const q: Queued = { displace: [], status: [] };
     landBlows(c, blows.filter((bw) => c.byId.get(bw.src)!.alive), q);
+    // Self Destruct: the blast has landed; now the mech that set it off is gone, whatever would have saved it
+    const bombs = blows.filter((bw) => bw.card === SELF_DESTRUCT && c.byId.get(bw.src)!.alive);
+    if (bombs.length) {
+      const hits: Hit[] = [];
+      for (const bw of bombs) {
+        const m = c.byId.get(bw.src)!;
+        c.scuttled.add(m.id);
+        const n = m.hp;
+        m.hp = 0;
+        m.st.plating = [];
+        hits.push({ target: m.id, src: m.id, move: SELF_DESTRUCT, amount: n, braced: false, hp: 0, note: "self" });
+      }
+      c.events.push({ t: "hits", hits });
+    }
     const fellFx = effectsPhase(c, acts, q);
     eliminate(c, hpBefore, fellFx);
 

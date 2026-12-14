@@ -37,6 +37,8 @@ export class LocalConnection implements Connection {
       this.room.onPlanning = career.onPlanning;
       this.room.onResolved = career.onResolved;
     }
+    // single player never runs a turn timer
+    this.room.untimed();
     this.room.connect({ id: "local", send: (m) => queueMicrotask(() => this.onMessage(m)) });
     queueMicrotask(() => {
       this.onStatus("open");

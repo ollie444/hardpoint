@@ -81,7 +81,9 @@ const badErr = await until(G, () => window.__hp.screen === "error" && window.__h
 check(/NO ROOM/.test(badErr), "unknown code: " + badErr);
 await A.screenshot({ path: `${out}/lobby-host.png` });
 await B.screenshot({ path: `${out}/lobby-guest.png` });
-// play a round
+// play a round: every guest readies up, then the host starts
+for (const p of [B, C, ...rest]) await p.evaluate(() => window.__hp.conn.send({ type: "ready", ready: true }));
+await new Promise((r) => setTimeout(r, 500));
 await A.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await until(B, () => window.__hp.room?.phase === "planning");
 check(true, "match started for guests");
