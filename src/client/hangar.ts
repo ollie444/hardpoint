@@ -40,7 +40,7 @@ import type { BuildStore } from "./buildstore";
 import { inRect, type Rect, type View } from "./view";
 import { C, type UI } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
-import { mechSprite, lookOf, bayPlacement } from "./scene";
+import { mechSprite, lookOf, drawInBay } from "./scene";
 import { cardMini, drawLogo, typeOf, TYPE_COLORS, MW, MH } from "./cardart";
 import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, tag, clip, makerColor, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
 import { drawDeckGrid, drawDeckMix, deckOrder } from "./deckgrid";
@@ -837,8 +837,7 @@ export function drawBay(ctx: CanvasRenderingContext2D, r: Rect): void {
 function drawMech(ctx: CanvasRenderingContext2D, bay: Rect, color: number, l: Loadout, time: number): void {
   const look = lookOf(kitOf(l));
   const spr = mechSprite(color, Math.floor(time * 2) % 2 ? "idle1" : "idle0", look);
-  const { s, dx, dy } = bayPlacement(bay, color, look);
-  ctx.drawImage(spr.n, dx, dy, spr.buf.w * s, spr.buf.h * s);
+  drawInBay(ctx, bay, spr, color, look);
 }
 
 /** A deck as a row of small cards with their counts, overlapping when space is short; each shows its rules. */
