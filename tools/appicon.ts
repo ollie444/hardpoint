@@ -1,7 +1,8 @@
-// Renders the app icon (Discord Activity, favicon) from the game's own sprites: a red Journeyman, missile pod up,
-// thrusting its rail gun out of the hex badge.
+// Renders the app icon (Discord Activity, favicon) from the game's own sprites: a red Journeyman driving its piston fist
+// into a blue rival, forward and to its right, on two arena plates inside a hex badge.
 // npm run appicon -- [outDir]   writes icon-1024.png, icon-512.png and icon-128.png
-// Pixel art: the scene is drawn on a 56x56 grid, each pixel 18 screen pixels, centred on a 1024 square.
+// Pixel art: the scene is drawn on a 64x64 grid, each pixel 16 screen pixels.
+// npm run appicon -- [outDir] [pose] [rivalFrame]
 import { writeFileSync, mkdirSync } from "node:fs";
 import { Buf, fromHex, mix, bayer, type RGBA } from "../src/client/gfx/pix";
 import { mechBuf, mechPalette, type Pose } from "../src/client/gfx/sprites";
@@ -11,7 +12,10 @@ import { png, blit } from "./png";
 
 const outDir = process.argv[2] ?? "public/icons";
 const pose = (process.argv[3] ?? "strike") as Pose;
-const N = 56;
+const N = 64;
+const RIVAL = process.argv[4] ?? "contender";
+const RIVAL_FITS: { id: string; mk: number }[] = [];
+const WEAPON = process.argv[5] ?? "piston";
 const C = {
   void: fromHex("#07060d"),
   deep: fromHex("#110d1f"),
@@ -27,13 +31,9 @@ const C = {
 };
 
 const b = new Buf(N, N);
-const cx = 26.5, cy = 29;
-
-// background: near black, a little lighter toward the middle
-for (let y = 0; y < N; y++)
-  for (let x = 0; x < N; x++) {
-    b.set(x, y, C.void);
-  }
+b.rect(0, 0, N, N, C.void);
+// the badge sits dead centre
+const cx = N / 2, cy = N / 2;
 
 // the hex badge: a pointy-top hexagon, the arena plate's shape
 const hex = (r: number): [number, number][] =>
@@ -41,65 +41,93 @@ const hex = (r: number): [number, number][] =>
     const a = (Math.PI / 3) * i - Math.PI / 2;
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as [number, number];
   });
-const R = 23;
+const R = 28;
 b.poly(hex(R + 1), C.ink);
 // rim: lit on the upper left, darker to the lower right
 b.poly(hex(R), (x, y) => {
   const l = (cx - x) * 0.6 + (cy - y) * 0.8 + (bayer(x, y) - 0.5) * 6;
-  return l > 8 ? C.redHi : l > -6 ? C.red : C.redLo;
+  return l > 9 ? C.redHi : l > -7 ? C.red : C.redLo;
 });
 b.poly(hex(R - 2), C.redDk);
 b.poly(hex(R - 3), (x, y) => {
-  const d = Math.hypot(x + 0.5 - cx, (y + 0.5 - 26) * 1.15) / 26;
+  const d = Math.hypot(x + 0.5 - cx, (y + 0.5 - cy + 3) * 1.15) / 30;
   const t = Math.max(0, 1 - d) * 2 + (bayer(x, y) - 0.5) * 0.45;
   return t > 1.05 ? C.glow : t > 0.45 ? C.deep : C.void;
 });
 
-// the arena floor: a flattened hex plate under the feet, rim lit red
-const feetY = 40;
-const flat = (w: number, h: number, oy = 0): [number, number][] => [
-  [cx - w, feetY + oy], [cx - w / 2, feetY - h + oy], [cx + w / 2, feetY - h + oy],
-  [cx + w, feetY + oy], [cx + w / 2, feetY + h + oy], [cx - w / 2, feetY + h + oy],
-];
-b.poly(flat(17, 5, 2), C.plateLo); // its edge, seen below the top face
-b.poly(flat(17, 5), (x, y) => (y < feetY - 2 ? C.plateHi : C.plate));
-// glowing seam round the top face
-const seam = flat(17, 5);
-for (let i = 0; i < 6; i++) {
-  const [ax, ay] = seam[i], [bx, by] = seam[(i + 1) % 6];
-  b.line(Math.round(ax), Math.round(ay), Math.round(bx), Math.round(by), i < 3 ? C.redLo : C.red);
-}
-
-// the mech: the league's stock Journeyman in red, as the game draws it, with a missile pod and a rail gun
-const look = { frame: "journeyman", fits: fitsOf("journeyman", [{ id: "missilepod", mk: 2 }, { id: "rail", mk: 2 }]), scorch: 0 };
-const sprite = mechBuf(mechPalette(PILOT_COLORS[0]), pose, look);
-// bounding box, to centre the mech on the plate
-let x0 = sprite.w, x1 = 0, y1 = 0, tipY = 0;
-for (let y = 0; y < sprite.h; y++)
-  for (let x = 0; x < sprite.w; x++)
-    if (sprite.px[y * sprite.w + x] >>> 24) {
-      x0 = Math.min(x0, x);
-      y1 = Math.max(y1, y);
-      if (x > x1) (x1 = x), (tipY = y);
-    }
-// the body sits a little left of centre so the gun reaches out through the rim
-const ox = Math.round(cx - (x0 + x1 + 1) / 2) + 3, oy = feetY + 1 - y1;
-// contact shadow
-for (let x = -9; x <= 7; x++) for (const dy of [0, 1]) b.set(Math.round(cx) + x, feetY + dy - 1, mix(b.get(Math.round(cx) + x, feetY + dy - 1), C.ink, 0.55));
-blit(b, sprite, ox, oy, 1);
-// muzzle flash at the gun's tip
-{
-  const fx = ox + x1 + 1, fy = oy + tipY;
-  const flash: [number, number, RGBA][] = [
-    [0, 0, fromHex("#fff4d6")], [1, 0, fromHex("#fff4d6")], [0, -1, fromHex("#ffd23d")], [0, 1, fromHex("#ffd23d")],
-    [2, 0, fromHex("#ffd23d")], [1, -1, fromHex("#ff8c2e")], [1, 1, fromHex("#ff8c2e")], [3, 0, fromHex("#ff8c2e")],
-    [0, -2, fromHex("#ff8c2e")], [0, 2, fromHex("#ff8c2e")], [2, -2, C.red], [2, 2, C.red], [4, 0, C.red],
+// arena plates: a flattened hex tile under each mech, rim lit red
+function plate(px: number, py: number, w: number, h: number): void {
+  const flat = (oy = 0): [number, number][] => [
+    [px - w, py + oy], [px - w / 2, py - h + oy], [px + w / 2, py - h + oy],
+    [px + w, py + oy], [px + w / 2, py + h + oy], [px - w / 2, py + h + oy],
   ];
-  for (const [dx, dy, c] of flash) b.set(fx + dx, fy + dy, c);
+  b.poly(flat(2), C.plateLo); // its edge, seen below the top face
+  b.poly(flat(), (_x, y) => (y < py - 1 ? C.plateHi : C.plate));
+  const seam = flat();
+  for (let i = 0; i < 6; i++) {
+    const [ax, ay] = seam[i], [bx, by] = seam[(i + 1) % 6];
+    if (i >= 3) b.line(Math.round(ax), Math.round(ay), Math.round(bx), Math.round(by), C.red);
+  }
+}
+const shadow = (x: number, y: number, w: number) => {
+  for (let i = -w; i <= w; i++) for (const dy of [-1, 0]) b.set(x + i, y + dy, mix(b.get(x + i, y + dy), C.ink, 0.55));
+};
+
+// sprite bounds: the leftmost and rightmost lit pixels, the row of the rightmost (a gun's tip) and the feet
+function bounds(sp: Buf) {
+  let x0 = sp.w, x1 = 0, y0 = sp.h, y1 = 0, tipY = 0;
+  for (let y = 0; y < sp.h; y++)
+    for (let x = 0; x < sp.w; x++)
+      if (sp.px[y * sp.w + x] >>> 24) {
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+        if (x > x1) (x1 = x), (tipY = y);
+      }
+  return { x0, x1, y0, y1, tipY };
 }
 
-// scale up: 18 screen pixels a grid pixel, with an 8 pixel border of background
-const S = 18, OUT = 1024, pad = (OUT - N * S) / 2;
+// the striker: the league's stock Journeyman in red, missile pod up, driving its piston fist into the rival
+const red = mechBuf(mechPalette(PILOT_COLORS[0]), pose, { frame: "journeyman", fits: fitsOf("journeyman", [{ id: "missilepod", mk: 2 }, { id: WEAPON, mk: 2 }]), scorch: 0 });
+// the rival: blue, forward and to the right, facing back at it and reeling from the blow
+const blue = mechBuf(mechPalette(PILOT_COLORS[1]), "hit", { frame: RIVAL, fits: fitsOf(RIVAL, RIVAL_FITS), scorch: 0 }).flipX();
+const rb = bounds(red), bb = bounds(blue);
+
+// the blow decides the layout: the weapon's tip lands IN px inside the rival's front edge, and the pair is centred
+const IN = 7;
+const width = rb.x1 - rb.x0 + 1 + (bb.x1 - bb.x0 + 1) - IN;
+const left = Math.round(cx - width / 2);
+const rox = left - rb.x0, box = left + (rb.x1 - rb.x0 + 1) - IN - bb.x0;
+// the rival stands forward, so lower down: the blow lands high on it, by its head
+let roy = 0 - rb.y0;
+let boy = roy + rb.tipY - Math.round(bb.y0 + (bb.y1 - bb.y0) * 0.05);
+// then the pair is centred top to bottom, plates included
+const top = Math.min(roy + rb.y0, boy + bb.y0), bottom = Math.max(roy + rb.y1, boy + bb.y1) + 6;
+const dy = Math.round(cy + 3 - (top + bottom) / 2);
+roy += dy;
+boy += dy;
+const rFeet = roy + rb.y1 - 1, bFeet = boy + bb.y1 - 1;
+const rMid = rox + rb.x0 + 12, bMid = box + Math.round((bb.x0 + bb.x1) / 2);
+plate(rMid, rFeet, 12, 4);
+plate(bMid, bFeet, 12, 4);
+shadow(rMid, rFeet, 8);
+shadow(bMid, bFeet, 8);
+blit(b, blue, box, boy, 1);
+blit(b, red, rox, roy, 1);
+// the impact, where the gun's tip meets the rival
+{
+  const fx = rox + rb.x1, fy = roy + rb.tipY;
+  const spark: [number, number, RGBA][] = [
+    [0, 0, fromHex("#fff4d6")], [1, 0, fromHex("#fff4d6")], [0, -1, fromHex("#fff4d6")], [1, -1, fromHex("#ffd23d")],
+    [-1, 0, fromHex("#ffd23d")], [2, 0, fromHex("#ffd23d")], [0, 1, fromHex("#ffd23d")], [1, 1, fromHex("#ff8c2e")],
+    [0, -2, fromHex("#ff8c2e")], [3, 0, fromHex("#ff8c2e")], [-1, -2, C.red], [2, -2, fromHex("#ff8c2e")], [3, -3, C.red],
+    [2, 2, fromHex("#ff8c2e")], [3, 3, C.red], [-1, 2, C.red], [0, 3, C.red], [0, -3, C.red], [4, 0, C.red],
+  ];
+  for (const [dx, dy, c] of spark) b.set(fx + dx, fy + dy, c);
+}
+
+// scale up: 16 screen pixels a grid pixel
+const S = 16, OUT = 1024, pad = (OUT - N * S) / 2;
 const big = new Buf(OUT, OUT);
 big.rect(0, 0, OUT, OUT, C.void);
 for (let y = 0; y < N * S; y++) for (let x = 0; x < N * S; x++) big.px[(y + pad) * OUT + x + pad] = b.px[Math.floor(y / S) * N + Math.floor(x / S)];
