@@ -80,6 +80,8 @@ import { HandUI, SD_W } from "./hand";
 const REPLAY_SPEED = 0.75;
 /** Seconds the right button is held to skip a replay: long enough that a right-click to cancel never does it. */
 const SKIP_HOLD = 0.5;
+/** How far the Self Destruct guard turns on its hinge, in degrees: past upright, so it stands above the switch. */
+const SD_FLIP = 140;
 /** What the announcer shouts before a knockout replay, in turn. */
 const ANNOUNCER = ["LET'S GET A REPLAY OF THAT!", "ROLL THE TAPE!", "WE HAVE GOT TO SEE THAT AGAIN!", "ONE MORE TIME, FOLKS!", "OH, YOU NEED TO SEE THIS!"];
 import { drawInspect } from "./inspect";
@@ -1626,7 +1628,9 @@ class App {
     if (!armed) this.sdGuard = false;
     this.sdFlip = this.sdGuard ? Math.min(1, this.sdFlip + this.dt / 0.12) : Math.max(0, this.sdFlip - this.dt / 0.12);
     const ctx = this.view.ctx, f = this.sdFlip, p = this.view.pointer;
-    const tab: Rect = { x: R.x - 1, y: R.y - 8, w: R.w + 2, h: 8 };
+    // flipped all the way, the guard stands up above the switch: its underside is what you click to close it
+    const raised = Math.round(Math.abs(Math.cos((SD_FLIP * Math.PI) / 180)) * R.h);
+    const tab: Rect = { x: R.x - 1, y: R.y - raised - 1, w: R.w + 2, h: raised + 1 };
     const open = this.sdGuard && f >= 1;
     const overSkull = open && this.ui.hover(R), overTab = this.sdGuard && this.ui.hover(tab), overGuard = !this.sdGuard && this.ui.hover(R);
     // the housing, and the skull button inside it once the guard lifts
@@ -1639,10 +1643,11 @@ class App {
       ctx.fillStyle = shade(C.live, -0.6 + glow * 0.35);
       ctx.fillRect(R.x, R.y + R.h - 1, R.w, 1);
       const dy = overSkull && p.down ? 1 : 0;
-      drawIcon(ctx, "skull", R.x + Math.floor((R.w - 9) / 2), R.y + Math.floor((R.h - 9) / 2) + dy, overSkull ? "#ff8a80" : C.live);
+      // the skull's pixels fill 7x7 of its 9x9 icon: centre those
+      drawIcon(ctx, "skull", R.x + Math.floor((R.w - 7) / 2), R.y + Math.floor((R.h - 7) / 2) + dy, overSkull ? "#ff8a80" : C.live);
     }
     // the guard turns about its top edge: its striped face shrinks toward the hinge, then its underside rises above it
-    const c = Math.cos((f * 120 * Math.PI) / 180);
+    const c = Math.cos((f * SD_FLIP * Math.PI) / 180);
     const gh = Math.round(Math.abs(c) * R.h);
     if (c >= 0 && gh > 0) {
       ctx.globalAlpha = armed ? 1 : 0.45;
@@ -1668,13 +1673,11 @@ class App {
     ctx.fillStyle = "#8a83a8";
     ctx.fillRect(R.x - 1, R.y - 1, R.w + 2, 1);
     // clicks: the closed guard lifts; up, the guard drops back down and the skull asks
-    let tip = "";
     if (!this.sdGuard) {
       if (this.ui.zone(R) && armed) {
         this.sdGuard = true;
         sfx.clank();
       }
-      if (overGuard) tip = armed ? "SELF DESTRUCT: FLIP UP THE GUARD" : "SELF DESTRUCT: NO FREE ACTION";
     } else {
       if (this.ui.zone(tab)) {
         this.sdGuard = false;
@@ -1684,9 +1687,7 @@ class App {
         this.ui.consume();
         sfx.alarm();
       }
-      tip = overTab ? "FLIP THE GUARD DOWN" : overSkull ? "SELF DESTRUCT..." : "";
     }
-    if (tip) drawText(ctx, tip, R.x + R.w + 1, (this.sdGuard ? tab.y : R.y) - 9, this.sdGuard ? C.live : "#ffffff", { font: "mini", align: "right", outline: C.ink });
   }
 
   drawSelfDestructAsk(): void {
@@ -2337,7 +2338,7 @@ class App {
     const lr = { x: P.x + pad, y: P.y + P.h - 26, w: P.w - pad * 2, h: 20 };
     if (!locked) {
       lr.w -= SD_W + 3;
-      this.sdClassic = { x: lr.x + lr.w + 3, y: lr.y + 3, w: SD_W, h: 14 };
+      this.sdClassic = { x: lr.x + lr.w + 3, y: lr.y + 3, w: SD_W, h: SD_W };
     }
     if (locked) {
       if (this.ui.button(lr, "UNLOCK", { color: C.dim })) {

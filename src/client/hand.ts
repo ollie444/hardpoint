@@ -113,7 +113,7 @@ const SINK = 12; // how far a card marked to discard drops
 const TOSS_RED = "#ff6a5a";
 const HOVER_SPREAD = 9; // how far its neighbours step aside
 /** The Self Destruct switch beside RECALIBRATE (and LOCK IN, in the classic panel). */
-export const SD_W = 14;
+export const SD_W = 13; // odd, so the 7-pixel skull sits dead centre
 
 export class HandUI {
   cards: VCard[] = [];
@@ -181,7 +181,7 @@ export class HandUI {
   /** The Self Destruct switch (drawn by the host): small, right of RECALIBRATE, behind its guard. */
   sdRect(): Rect {
     const r = this.recalRow();
-    return { x: r.x + r.w - SD_W, y: r.y, w: SD_W, h: r.h };
+    return { x: r.x + r.w - SD_W, y: r.y, w: SD_W, h: SD_W };
   }
 
   private recalRow(): Rect {
