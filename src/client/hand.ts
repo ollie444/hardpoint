@@ -112,6 +112,8 @@ const LIFT = 14; // how far a hovered card rises
 const SINK = 12; // how far a card marked to discard drops
 const TOSS_RED = "#ff6a5a";
 const HOVER_SPREAD = 9; // how far its neighbours step aside
+/** The Self Destruct switch beside RECALIBRATE (and LOCK IN, in the classic panel). */
+export const SD_W = 14;
 
 export class HandUI {
   cards: VCard[] = [];
@@ -170,7 +172,19 @@ export class HandUI {
     return { x: s0.x, y: S.y - 24, w: this.discardPile().x + PW - s0.x, h: 18 };
   }
 
+  /** RECALIBRATE, with room on its right for the Self Destruct switch. */
   recalRect(): Rect {
+    const r = this.recalRow();
+    return { ...r, w: r.w - SD_W - 3 };
+  }
+
+  /** The Self Destruct switch (drawn by the host): small, right of RECALIBRATE, behind its guard. */
+  sdRect(): Rect {
+    const r = this.recalRow();
+    return { x: r.x + r.w - SD_W, y: r.y, w: SD_W, h: r.h };
+  }
+
+  private recalRow(): Rect {
     const S = this.strip, L = this.host.view.layout;
     if (this.portrait) return { x: L.W - 78, y: S.y + 4, w: 72, h: 14 };
     const lr = this.lockRect();

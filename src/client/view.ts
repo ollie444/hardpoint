@@ -42,7 +42,8 @@ export class View {
   /** Exact pointer position (not rounded to a pixel), for smooth camera drags. */
   fine = { x: -1, y: -1 };
   /** Right or middle button held: camera drags. */
-  alt = { right: false, middle: false };
+  /** Right and middle buttons held. rightMoved: the right press has travelled (a camera turn, not a hold). */
+  alt = { right: false, middle: false, rightMoved: false };
   /** Fingers on the screen, by pointer id: two of them pinch and twist the camera. */
   touches = new Map<number, { x: number; y: number }>();
   /** Keys held down right now (lower case), for camera keys that act while held. */
@@ -88,6 +89,7 @@ export class View {
       if (e.button === 2) {
         // right-click cancels (on release, so a right-drag can turn the camera instead); it never presses anything
         this.alt.right = true;
+        this.alt.rightMoved = false;
         rightAt = at(e);
         return;
       }
@@ -101,7 +103,11 @@ export class View {
       this.pointer.down = true;
       this.pendingPress = true;
     });
-    canvas.addEventListener("pointermove", pos);
+    canvas.addEventListener("pointermove", (e) => {
+      pos(e);
+      const q = at(e);
+      if (rightAt && Math.hypot(q.x - rightAt.x, q.y - rightAt.y) >= 4) this.alt.rightMoved = true;
+    });
     const up = (e: PointerEvent) => {
       pos(e);
       this.touches.delete(e.pointerId);

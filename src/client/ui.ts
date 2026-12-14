@@ -140,6 +140,13 @@ export class UI {
     return !this.muted && p.down && inRect(r, p.x, p.y) && inRect(r, this.startX, this.startY);
   }
 
+  /** A control drawn by hand: it counts as a button (a press on it is never a camera drag); true when clicked. */
+  zone(r: Rect): boolean {
+    this.rects.push(r);
+    if (this.hover(r)) this.hot = true;
+    return this.clicked(r);
+  }
+
   hover(r: Rect): boolean {
     const p = this.view.pointer;
     return !this.muted && p.inside && inRect(r, p.x, p.y);

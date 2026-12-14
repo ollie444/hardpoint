@@ -103,8 +103,14 @@ export function setSilent(s: boolean): void {
   silent = s;
 }
 
+/** While set, no effects play either: a replay running at 5x, where they would pile up. Music plays on. */
+let hushed = false;
+export function setHushed(on: boolean): void {
+  hushed = on;
+}
+
 function tone(type: OscillatorType, f0: number, f1: number, e: Env, delay = 0): void {
-  if (!ctx || !master || silent) return;
+  if (!ctx || !master || silent || hushed) return;
   const at = ctx.currentTime + delay;
   const o = ctx.createOscillator();
   o.type = type;
@@ -117,7 +123,7 @@ function tone(type: OscillatorType, f0: number, f1: number, e: Env, delay = 0): 
 }
 
 function noise(filter: BiquadFilterType, f0: number, f1: number, e: Env, q = 1, delay = 0): void {
-  if (!ctx || !master || !noiseBuf || silent) return;
+  if (!ctx || !master || !noiseBuf || silent || hushed) return;
   const at = ctx.currentTime + delay;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuf;
@@ -167,7 +173,7 @@ function loadSamples(): void {
  * Returns false when it can't (not loaded yet, missing, or silenced), so the caller can fall back to the synth.
  */
 function sample(name: SampleName, v: number, o: { pitch?: number; delay?: number; rate?: number } = {}): boolean {
-  if (!ctx || !master || silent) return silent;
+  if (!ctx || !master || silent || hushed) return silent || hushed;
   const buf = samples.get(name);
   if (!buf) return false;
   const at = ctx.currentTime + (o.delay ?? 0);

@@ -35,7 +35,9 @@ from any existing tabletop game are used.
   mode. It is a 2 AP strike that winds up like any 2 AP card and goes off in the strike phase: every adjacent plate
   takes 1 and is shoved 1, with no strike bonuses. Then the mech is destroyed whatever would save it (no Martyr
   Engine, Plating cleared; a Jam or a Disrupt can't cancel its windup). If that leaves nobody standing, the match is
-  a draw, whatever the Structure. The AI never plans it.
+  a draw, whatever the Structure. The AI never plans it. The control is a small skull right of RECALIBRATE (of
+  LOCK IN in the classic panel) under a hinged hazard-striped guard: a click flips the guard up, another flips it
+  back down, and the skull itself asks for confirmation before it plans anything.
 - **Final bell:** with the arena stopping at 7 plates, a match could stall (two pilots bracing forever). If
   nobody has won by the end of round 15, the pilot with the most Structure wins; a tie is a draw.
 
@@ -294,7 +296,10 @@ silently. The interface clears, the board holds while the cameras get into place
 directed camera side-on to the attacker and the victim, or looking down into the pit for a ring-out. The round that ends a match plays a highlights reel instead: its knockouts and, when there were few,
 its heaviest hits, in match order (`src/client/replays.ts`). LAST TURN plays the round before again while the
 plan clock keeps running. Holding the left mouse button anywhere off a button or card (or Space) plays any
-replay, rewatch or round resolution at 2x; nothing skips a replay outright, so a stray click can't lose one.
+replay, rewatch or round resolution at 2x. Holding the right button still (a right-drag turns the camera) for half a
+second skips it, so a right-click to cancel a card never does; the next replay waits for a fresh hold. Once no human
+pilot is fighting (the round on screen started with none alive), the right-button hold plays at 5x with the effects
+muted (`setHushed`; the music plays on) instead of skipping, so the AIs settle it quickly but visibly.
 
 **Cinematic mode.** After 20 seconds with no tap, key, mouse movement or scroll (and nothing held or being
 aimed), the feed cycles roaming cameras behind the interface, with a small camera bug naming the shot. The first

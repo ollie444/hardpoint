@@ -56,7 +56,7 @@ import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
 import { markPlan, drawPlan, badge, ghostPlate, type PlanView } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
-import { sfx, unlockAudio, isMuted, setMuted, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from "./audio";
+import { sfx, unlockAudio, isMuted, setMuted, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume, setHushed } from "./audio";
 import { setMusic, unlockMusic, type Track } from "./music";
 import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERVER_URL } from "./net";
 import { PeerHostConnection, PeerGuestConnection, lobby, cleanCode, ROOM_CAPACITY } from "./p2p";
@@ -74,10 +74,12 @@ import { type Cam3, regularCam, lerpCam3, pickGround, projectTo, toWorld } from 
 import { ViewCam } from "./viewcam";
 import { type Clip, knockouts, highlights } from "./replays";
 import { load, save } from "./store";
-import { HandUI } from "./hand";
+import { HandUI, SD_W } from "./hand";
 
 /** Action replays play at this speed: slow enough to see the blow, quick enough to keep the show moving. */
 const REPLAY_SPEED = 0.75;
+/** Seconds the right button is held to skip a replay: long enough that a right-click to cancel never does it. */
+const SKIP_HOLD = 0.5;
 /** What the announcer shouts before a knockout replay, in turn. */
 const ANNOUNCER = ["LET'S GET A REPLAY OF THAT!", "ROLL THE TAPE!", "WE HAVE GOT TO SEE THAT AGAIN!", "ONE MORE TIME, FOLKS!", "OH, YOU NEED TO SEE THIS!"];
 import { drawInspect } from "./inspect";
@@ -190,9 +192,21 @@ class App {
   private calls = 0;
   /** The Self Destruct warning is up. */
   sdAsk = false;
+  /** The Self Destruct switch's guard is flipped up (the skull can be pressed), and how far it has turned (0-1). */
+  sdGuard = false;
+  private sdFlip = 0;
+  /** Classic panel: where the switch sits this frame, right of LOCK IN (null while that isn't up). */
+  private sdClassic: Rect | null = null;
+  /** This frame's step, for things animated while drawing. */
+  private dt = 0;
   /** Fast-forward: a replay plays at 2x while the left button (or space) is held. ffPress: the press can do it. */
   ff = false;
   private ffPress = false;
+  /** Once no human is fighting, a right-button hold plays the AIs' replays at 5x, with the effects muted. */
+  ff5 = false;
+  /** Otherwise a right-button hold skips the replay: how far the hold has got (0-1), and held on since one skipped. */
+  skipHold = 0;
+  private skipLatch = false;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -539,10 +553,27 @@ class App {
     return !!this.clips || (!!this.player && !this.player.done);
   }
 
+  /** No human pilot fought the round on screen (or, between replays, is still fighting): the AIs are settling it. */
+  aiOnly(): boolean {
+    const r = this.room;
+    const m = this.player && !this.player.done ? this.player.res.before : r?.match;
+    if (!r || !m) return false;
+    return !m.mechs.some((x) => x.alive && r.seats.find((s) => s.id === x.id)?.kind === "human");
+  }
+
+  /** Skip whatever is playing: the round's replay, a rewatch, or the action replays (all of them). */
+  skipReplay(): void {
+    if (this.clips) return this.endClips();
+    if (!this.player || this.player.done) return;
+    this.player.skip();
+    this.onReplayDone();
+  }
+
   // ------------------------------------------------------------------------------------------ loop
 
   frame(now: number): void {
     const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.dt = dt;
     this.last = now;
     this.view.beginFrame();
     // the input that ended a cinematic doesn't also press whatever was underneath
@@ -568,13 +599,27 @@ class App {
     this.m3 = want3d && this.stage ? Math.min(1, this.m3 + dt / 0.6) : Math.max(0, this.m3 - dt / 0.6);
     // the camera reads drags before the buttons see the pointer: a drag's release is not a click
     this.cameraInput(dt);
-    // hold the left button anywhere (not on a button, a card or a camera drag), or space, and replays run at 2x
+    // hold the left button anywhere (not on a button, a card or a camera drag), or space, and replays run at 2x;
+    // hold the right button still (a right-drag turns the camera) and they skip, or run at 5x if only AIs are left
     {
-      const p = this.view.pointer;
+      const p = this.view.pointer, alt = this.view.alt;
       if (p.pressed) this.ffPress = !this.ui.overButton(p.x, p.y) && !this.handUI.overCard(p.x, p.y);
-      this.ff = this.replaying() && ((p.down && this.ffPress && !this.vcam.dragging) || this.view.held.has(" "));
+      const playing = this.replaying(), still = alt.right && !alt.rightMoved;
+      this.ff = playing && ((p.down && this.ffPress && !this.vcam.dragging) || this.view.held.has(" "));
+      const ai = playing && this.aiOnly();
+      this.ff5 = ai && still;
+      if (!alt.right) this.skipLatch = false;
+      this.skipHold = playing && !ai && still && !this.skipLatch ? Math.min(1, this.skipHold + dt / SKIP_HOLD) : 0;
+      if (this.skipHold >= 1) {
+        // the next thing to play (a knockout replay after the round) waits for a fresh hold
+        this.skipHold = 0;
+        this.skipLatch = true;
+        sfx.click();
+        this.skipReplay();
+      }
+      setHushed(this.ff5);
     }
-    const fdt = this.ff ? dt * 2 : dt;
+    const fdt = dt * (this.ff5 ? 5 : this.ff ? 2 : 1);
     this.ui.begin();
     const gdt = this.juice.step(fdt);
     this.updateCinematic(fdt);
@@ -1068,15 +1113,23 @@ class App {
       const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
       rr = { x: Math.round(L.W / 2 - 62), y: Math.round(L.H - bar / 2 - 7), w: 124, h: 13 };
     } else rr = { x: A.x + 6, y: A.y + 6, w: 96, h: 13 };
-    // a label, not a button: the hold works anywhere
-    ctx.globalAlpha = this.ff ? 0.95 : 0.7;
+    // a label, not a button: the holds work anywhere. The right-button hold fills it on its way to a skip.
+    const ai = this.aiOnly(), fast = this.ff5 || this.ff;
+    const idle = ai ? "HOLD: 2X / RIGHT-HOLD: 5X" : "HOLD: 2X / RIGHT-HOLD: SKIP";
+    rr.w = Math.max(rr.w, measure(idle, "mini") + 12);
+    if (this.clips) rr.x = Math.round(L.W / 2 - rr.w / 2);
+    ctx.globalAlpha = fast || this.skipHold > 0 ? 0.95 : 0.7;
     ctx.fillStyle = C.ink;
     ctx.fillRect(rr.x - 1, rr.y - 1, rr.w + 2, rr.h + 2);
-    ctx.fillStyle = this.ff ? C.gold : C.panel;
+    ctx.fillStyle = fast ? C.gold : C.panel;
     ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
+    if (this.skipHold > 0) {
+      ctx.fillStyle = C.gold;
+      ctx.fillRect(rr.x, rr.y, Math.round(rr.w * this.skipHold), rr.h);
+    }
     ctx.globalAlpha = 1;
-    const label = this.ff ? "FAST-FORWARD 2X" : "HOLD TO FAST-FORWARD";
-    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, this.ff ? C.ink : "#ffffff", { font: "mini", align: "center" });
+    const label = this.ff5 ? "FAST-FORWARD 5X (MUTED)" : this.skipHold > 0 ? "SKIPPING..." : this.ff ? "FAST-FORWARD 2X" : idle;
+    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, fast || this.skipHold > 0.5 ? C.ink : "#ffffff", { font: "mini", align: "center" });
   }
 
   idleAnim(): void {
@@ -1549,16 +1602,91 @@ class App {
     return f[0].open || f[1].open;
   }
 
-  /** A small skull in the arena's bottom-left corner: out of the way, and it asks first. */
+  /** Where the Self Destruct switch sits this frame: right of RECALIBRATE (or of LOCK IN, classic), while you plan. */
+  sdRect(): Rect | null {
+    const r = this.room;
+    if (this.screen !== "room" || r?.phase !== "planning" || !this.myMech()?.alive || this.locked() || this.replaying()) return null;
+    if (this.bare || this.inspect || this.showHelp) return null;
+    if (!this.view.cardMode) return this.sdClassic;
+    return this.handActive() ? this.handUI.sdRect() : null;
+  }
+
+  /**
+   * Self Destruct: a small skull right of RECALIBRATE under a striped guard, hinged at the top. A click flips the
+   * guard up (another flips it back down); then the skull asks before anything happens.
+   */
   drawSelfDestruct(): void {
-    if (!this.canSelfDestruct() || this.inspect || this.showHelp) return;
-    const A = this.view.layout.arena, ctx = this.view.ctx;
-    const rr = { x: A.x + 4, y: A.y + A.h - 16, w: 14, h: 12 };
-    if (this.ui.button(rr, "", { font: "mini", quiet: true, icon: "skull", color: C.live })) {
-      this.sdAsk = true;
-      sfx.alarm();
+    const R = this.sdRect();
+    if (!R) {
+      this.sdGuard = false;
+      this.sdFlip = 0;
+      return;
     }
-    if (this.ui.hover(rr)) drawText(ctx, "SELF DESTRUCT...", rr.x + rr.w + 4, rr.y + 4, C.live, { font: "mini", outline: C.ink });
+    const armed = this.canSelfDestruct();
+    if (!armed) this.sdGuard = false;
+    this.sdFlip = this.sdGuard ? Math.min(1, this.sdFlip + this.dt / 0.12) : Math.max(0, this.sdFlip - this.dt / 0.12);
+    const ctx = this.view.ctx, f = this.sdFlip, p = this.view.pointer;
+    const tab: Rect = { x: R.x - 1, y: R.y - 8, w: R.w + 2, h: 8 };
+    const open = this.sdGuard && f >= 1;
+    const overSkull = open && this.ui.hover(R), overTab = this.sdGuard && this.ui.hover(tab), overGuard = !this.sdGuard && this.ui.hover(R);
+    // the housing, and the skull button inside it once the guard lifts
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(R.x - 1, R.y - 1, R.w + 2, R.h + 2);
+    if (f > 0) {
+      const glow = 0.5 + 0.5 * Math.sin(this.scene.time * 6);
+      ctx.fillStyle = overSkull ? "#5a1420" : "#2a0a10";
+      ctx.fillRect(R.x, R.y, R.w, R.h);
+      ctx.fillStyle = shade(C.live, -0.6 + glow * 0.35);
+      ctx.fillRect(R.x, R.y + R.h - 1, R.w, 1);
+      const dy = overSkull && p.down ? 1 : 0;
+      drawIcon(ctx, "skull", R.x + Math.floor((R.w - 9) / 2), R.y + Math.floor((R.h - 9) / 2) + dy, overSkull ? "#ff8a80" : C.live);
+    }
+    // the guard turns about its top edge: its striped face shrinks toward the hinge, then its underside rises above it
+    const c = Math.cos((f * 120 * Math.PI) / 180);
+    const gh = Math.round(Math.abs(c) * R.h);
+    if (c >= 0 && gh > 0) {
+      ctx.globalAlpha = armed ? 1 : 0.45;
+      for (let y = 0; y < gh; y++) {
+        const sy = Math.floor((y * R.h) / gh);
+        for (let x = 0; x < R.w; x++) {
+          ctx.fillStyle = (x + sy) % 6 < 3 ? (overGuard ? "#ffe680" : C.gold) : "#1a1622";
+          ctx.fillRect(R.x + x, R.y + y, 1, 1);
+        }
+      }
+      ctx.fillStyle = overGuard ? "#ffffff" : shade(C.gold, -0.45);
+      ctx.fillRect(R.x, R.y + gh - 1, R.w, 1);
+      ctx.globalAlpha = 1;
+    } else if (gh > 0) {
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(R.x - 1, R.y - gh - 1, R.w + 2, gh + 1);
+      ctx.fillStyle = overTab ? "#4a4468" : "#34304a";
+      ctx.fillRect(R.x, R.y - gh, R.w, gh);
+      ctx.fillStyle = overTab ? C.gold : "#5a5478";
+      ctx.fillRect(R.x, R.y - gh, R.w, 1);
+    }
+    // the hinge pin
+    ctx.fillStyle = "#8a83a8";
+    ctx.fillRect(R.x - 1, R.y - 1, R.w + 2, 1);
+    // clicks: the closed guard lifts; up, the guard drops back down and the skull asks
+    let tip = "";
+    if (!this.sdGuard) {
+      if (this.ui.zone(R) && armed) {
+        this.sdGuard = true;
+        sfx.clank();
+      }
+      if (overGuard) tip = armed ? "SELF DESTRUCT: FLIP UP THE GUARD" : "SELF DESTRUCT: NO FREE ACTION";
+    } else {
+      if (this.ui.zone(tab)) {
+        this.sdGuard = false;
+        sfx.clank();
+      } else if (this.ui.zone(R) && open) {
+        this.sdAsk = true;
+        this.ui.consume();
+        sfx.alarm();
+      }
+      tip = overTab ? "FLIP THE GUARD DOWN" : overSkull ? "SELF DESTRUCT..." : "";
+    }
+    if (tip) drawText(ctx, tip, R.x + R.w + 1, (this.sdGuard ? tab.y : R.y) - 9, this.sdGuard ? C.live : "#ffffff", { font: "mini", align: "right", outline: C.ink });
   }
 
   drawSelfDestructAsk(): void {
@@ -2123,6 +2251,7 @@ class App {
     const P = L.panel;
     const me = this.myMech();
     const mySeat = this.seat(this.you);
+    this.sdClassic = null;
     const color = mySeat ? PILOT_COLORS[mySeat.color] : "#ffffff";
     this.ui.panel(P, undefined, "#100e1e");
 
@@ -2204,8 +2333,12 @@ class App {
       const hint = locked ? "LOCKED. WAITING FOR OTHERS." : this.plan.move ? "TAP A GLOWING PLATE" : `PICK A MOVE FOR SLOT ${this.plan.sel + 1}`;
       drawText(ctx, hint, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
     }
-    // lock in
+    // lock in, and the Self Destruct switch on its right
     const lr = { x: P.x + pad, y: P.y + P.h - 26, w: P.w - pad * 2, h: 20 };
+    if (!locked) {
+      lr.w -= SD_W + 3;
+      this.sdClassic = { x: lr.x + lr.w + 3, y: lr.y + 3, w: SD_W, h: 14 };
+    }
     if (locked) {
       if (this.ui.button(lr, "UNLOCK", { color: C.dim })) {
         this.conn?.send({ type: "unlock" });
@@ -2467,7 +2600,7 @@ class App {
     steps.push(
       this.in3d
         ? "VIEW: V SWITCHES 2D/3D. DRAG THE BOARD (OR WASD) TO PAN, WHEEL OR PINCH TO ZOOM, RIGHT-DRAG OR Q/E TO TURN. R RECENTRES. LAST TURN REPLAYS THE ROUND."
-        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD THE LEFT BUTTON (OR SPACE) TO PLAY A REPLAY AT 2X.",
+        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD THE LEFT BUTTON (OR SPACE) TO PLAY A REPLAY AT 2X; HOLD THE RIGHT BUTTON TO SKIP IT (OR, ONCE ONLY AIS ARE LEFT, PLAY IT AT 5X).",
       `H (OR THE EYE BUTTON) HIDES THE INTERFACE. THE CAMERA BUTTON TURNS THE CINEMATIC CAMERAS (AFTER ${IDLE_SECONDS}S IDLE) ON OR OFF.`,
     );
     for (const s of steps)

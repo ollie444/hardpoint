@@ -104,7 +104,8 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
   radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
   never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
-- **Self Destruct** is always on offer, card or no card: the small skull in the board's corner, behind a warning.
+- **Self Destruct** is always on offer, card or no card: the small skull right of RECALIBRATE, under a guard you flip
+  up first (click it again to flip it back down), and behind a warning.
   It takes both actions, destroys your mech whatever would save it, and deals 1 and a shove to every adjacent mech.
   Take the last rival with you and the match is a draw. The AI never does it.
 - **Hype** is the crowd's score, shown next to each pilot. A card that lands on a rival is worth 10. If the rival had
@@ -118,7 +119,8 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 - Every knockout gets a quick slow-motion action replay of just the action that did it (the shot, the shove, the
   crash), called in by the announcer, with the interface cleared away. The match ends with a highlights reel of
   its knockouts and biggest hits. LAST TURN plays the round before again. Hold the left mouse button anywhere (or
-  Space) to play any replay at double speed.
+  Space) to play any replay at double speed; hold the right button to skip it. Once only AIs are left fighting, the
+  right-button hold plays the replays at 5x with the effects muted instead.
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras; the interface stays up,
   and any tap or key brings the camera back (and still does what it says). The camera button by the board turns
   this off (saved per browser). H, or the eye button, hides the interface for a clean view of the board.
