@@ -199,4 +199,5 @@ modules and prebuilt mechs are data in `src/engine/catalogue.ts`.
 ## Licence
 
 Code is MIT (see `LICENSE`). Third-party credits are in `NOTICE.md`; the CC0 sound effects in `public/audio/` are
-credited in `public/audio/CREDITS.md`.
+credited in `public/audio/CREDITS.md`. The music in `public/music/` is not MIT: all rights reserved (see
+`public/music/CREDITS.md`).

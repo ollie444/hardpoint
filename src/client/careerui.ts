@@ -661,7 +661,7 @@ export class CareerUI {
     this.header(portrait ? c.pilot : `CAREER // ${c.pilot}`);
     // money and fame, right-aligned
     const L = LEAGUES[c.league];
-    let rx = W - 6;
+    let rx = W - 20; // the speaker (audio settings) sits in the corner
     const cr = `${c.credits} CR`;
     drawText(ctx, cr, rx, 4, C.gold, { align: "right" });
     rx -= measure(cr) + 10;

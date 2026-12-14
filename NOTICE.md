@@ -38,3 +38,8 @@ SOFTWARE.
 
 The sound effects in `public/audio/` are CC0 1.0. Their sources are listed file by file in
 `public/audio/CREDITS.md`.
+
+## Music
+
+The music in `public/music/` is **not** under the MIT licence. It was made by ollie444 with Suno and all rights
+are reserved; see `public/music/CREDITS.md`.
