@@ -2121,16 +2121,21 @@ class App {
     ctx.fillRect(0, 0, W, 16);
     ctx.fillStyle = C.edge;
     ctx.fillRect(0, 16, W, 1);
-    const blink = Math.floor(this.scene.time * 2) % 2 === 0;
-    ctx.fillStyle = blink ? C.live : "#5a1410";
-    ctx.fillRect(5, 5, 5, 5);
-    drawText(ctx, "LIVE", 13, 4, "#ffffff");
+    // the broadcast is only on air once a match is: no LIVE bug in the lobby
+    const onAir = r.phase !== "lobby";
+    if (onAir) {
+      const blink = Math.floor(this.scene.time * 2) % 2 === 0;
+      ctx.fillStyle = blink ? C.live : "#5a1410";
+      ctx.fillRect(5, 5, 5, 5);
+      drawText(ctx, "LIVE", 13, 4, "#ffffff");
+    }
+    const lx = onAir ? 40 : 6;
     const left = this.careerFight ? "" : this.view.layout.portrait ? "HARDPOINT" : "HARDPOINT // CRUCIBLE CIRCUIT";
     if (this.careerFight) {
-      if (this.ui.button({ x: 38, y: 2, w: 54, h: 11 }, "< HANGAR", { font: "mini", quiet: true })) return this.leaveCareerFight();
-    } else drawText(ctx, left, 40, 4, C.dim);
+      if (this.ui.button({ x: lx - 2, y: 2, w: 54, h: 11 }, "< HANGAR", { font: "mini", quiet: true })) return this.leaveCareerFight();
+    } else drawText(ctx, left, lx, 4, C.dim);
     // hype meter: the crowd
-    const hx = this.careerFight ? 100 : 40 + measure(left) + 10;
+    const hx = this.careerFight ? lx + 60 : lx + measure(left) + 10;
     if (W > 300 && !this.view.layout.portrait) {
       drawText(ctx, "HYPE", hx, 5, C.faint, { font: "mini" });
       for (let i = 0; i < 8; i++) {

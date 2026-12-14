@@ -105,7 +105,7 @@ export const FRAMES: Record<string, Frame> = {
   citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "citadel", traitText: "The first bump each round deals you no damage, and Guard also stops shoves.", size: "heavy" }),
   spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore each round's first shove, pull, throw or status. +1 hand.", passives: { faulttol: 1 }, size: "medium" }),
   kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1. Built-in Redline Governor: in Redline, your strikes' first hit deals +1.", passives: { redline: 1 }, size: "medium" }),
-  shogun: F("shogun", { name: "Shogun", maker: "hagane", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "deflect", traitText: "The first melee hit on you each round deals 0, if you have not moved yet that round. Built-in Riposte Servos: when a melee strike on you deals nothing, its striker takes 1.", passives: { riposte: 1 }, size: "medium" }),
+  shogun: F("shogun", { name: "Shogun", maker: "hagane", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "deflect", traitText: "Your first melee hit taken each round deals 0 if you haven't moved yet. Built-in Riposte Servos: a melee strike that deals you 0 costs its striker 1.", passives: { riposte: 1 }, size: "medium" }),
   sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "sibyl", traitName: "FORESIGHT+", traitText: "Hand limit 6. Built-in Predictive Suite: each round, see 1 random card in each rival's hand.", passives: { predictive: 1 }, size: "light" }),
 };
 
@@ -170,7 +170,7 @@ export const MODULES: Record<string, ModuleDef> = {
   wings: M({ id: "wings", name: "Hexweave Wings", maker: "calder", slot: "back", tier: 2, cards: ["flutter"] }),
   sprint: M({ id: "sprint", name: "Sprint Actuators", maker: "calder", slot: "legs", tier: 1, cards: ["sprint"] }),
   grapple: M({ id: "grapple", name: "Grapple Line", maker: "calder", slot: "arm", tier: 2, cards: ["zipline"] }),
-  momentum: M({ id: "momentum", name: "Momentum Governor", maker: "calder", slot: "generic", tier: 2, cards: [], passive: "momentum", text: ["If you moved in the slot before, your next strike's first hit deals +1.", "As Mk I, and draw 1 extra card next round if you moved in both slots."] }),
+  momentum: M({ id: "momentum", name: "Momentum Governor", maker: "calder", slot: "generic", tier: 2, cards: [], passive: "momentum", text: ["If you moved in the slot before, your next strike's first hit deals +1.", "If you moved in the slot before, your next strike's first hit deals +1. If you moved in both slots, draw 1 extra card next round."] }),
   overdrive: M({ id: "overdrive", name: "Overdrive Leap", maker: "calder", slot: "back", tier: 3, cards: ["leap"] }),
   // Brannock
   tusk: M({ id: "tusk", name: "Tusk Ram", maker: "brannock", slot: "head", tier: 1, cards: ["ram"] }),
@@ -182,7 +182,7 @@ export const MODULES: Record<string, ModuleDef> = {
   // Lumen
   artillery: M({ id: "artillery", name: "Artillery Mount", maker: "lumen", slot: "back", tier: 1, cards: ["mortar"] }),
   drone: M({ id: "drone", name: "Spotter Drone", maker: "lumen", slot: "head", tier: 1, cards: ["spot"] }),
-  stabiliser: M({ id: "stabiliser", name: "Stabiliser Legs", maker: "lumen", slot: "legs", tier: 1, cards: [], passive: "stabiliser", text: ["If you didn't move in the slot before, ranged cards get +1 max range.", "As Mk I, and your first ranged hit each round deals +1 if you haven't moved yet this round."] }),
+  stabiliser: M({ id: "stabiliser", name: "Stabiliser Legs", maker: "lumen", slot: "legs", tier: 1, cards: [], passive: "stabiliser", text: ["If you didn't move in the slot before, ranged cards get +1 max range.", "If you didn't move in the slot before, ranged cards get +1 max range. Your first ranged hit each round deals +1 if you haven't moved yet this round."] }),
   rail: M({ id: "rail", name: "Longshot Rail", maker: "lumen", slot: "arm", tier: 2, cards: ["railshot"] }),
   clusterpod: M({ id: "clusterpod", name: "Cluster Pod", maker: "lumen", slot: "back", tier: 3, cards: ["cluster"] }),
   siegecannon: M({ id: "siegecannon", name: "Siege Cannon", maker: "lumen", slot: "back", tier: 3, cards: ["siege"] }),
@@ -206,23 +206,23 @@ export const MODULES: Record<string, ModuleDef> = {
   jaws: M({ id: "jaws", name: "Salvage Jaws", maker: "redledger", slot: "head", tier: 1, cards: ["bite"] }),
   furnacecannon: M({ id: "furnacecannon", name: "Furnace Cannon", maker: "redledger", slot: "arm", tier: 2, cards: ["furnace"] }),
   scrapcharge: M({ id: "scrapcharge", name: "Scrap Burst Charge", maker: "redledger", slot: "chassis", tier: 3, cards: ["scrapburst"] }),
-  redlinegov: M({ id: "redlinegov", name: "Redline Governor", maker: "redledger", slot: "generic", tier: 2, cards: [], passive: "redline", text: ["In Redline, your strikes' first hit deals +1.", "As Mk I, and in Redline your move cards go 1 plate further."] }),
+  redlinegov: M({ id: "redlinegov", name: "Redline Governor", maker: "redledger", slot: "generic", tier: 2, cards: [], passive: "redline", text: ["In Redline, your strikes' first hit deals +1.", "In Redline, your strikes' first hit deals +1 and your move cards go 1 plate further."] }),
   allin: M({ id: "allin", name: "All-In Pistons", maker: "redledger", slot: "arm", tier: 2, cards: ["allin"] }),
-  martyr: M({ id: "martyr", name: "Martyr Engine", maker: "redledger", slot: "chassis", tier: 3, cards: [], passive: "martyr", text: ["Once per match, when you would be destroyed (not rung out), stay at 1 Structure and deal 2 to every adjacent mech.", "As Mk I, but stay at 2 Structure."] }),
+  martyr: M({ id: "martyr", name: "Martyr Engine", maker: "redledger", slot: "chassis", tier: 3, cards: [], passive: "martyr", text: ["Once per match, when you would be destroyed (not rung out), stay at 1 Structure and deal 2 to every adjacent mech.", "Once per match, when you would be destroyed (not rung out), stay at 2 Structure and deal 2 to every adjacent mech."] }),
   // Meridian
   epu: M({ id: "epu", name: "Expanded Processing Unit", maker: "meridian", slot: "generic", tier: 1, cards: [], mk2Cards: ["reboot"], passive: "epu", text: ["Draw 1 extra card each round.", "Draw 1 extra card each round, and unlocks Reboot."] }),
   cache: M({ id: "cache", name: "Cache Module", maker: "meridian", slot: "generic", tier: 1, cards: ["stash"] }),
   predictive: M({ id: "predictive", name: "Predictive Suite", maker: "meridian", slot: "head", tier: 2, cards: [], passive: "predictive", text: ["Each round, see 1 random card in each rival's hand.", "Each round, see 2 random cards in each rival's hand."] }),
   uplink: M({ id: "uplink", name: "Tactical Uplink", maker: "meridian", slot: "back", tier: 2, cards: ["recalibrate"] }),
-  faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1.", "As Mk I, and draw 1 extra card each round."] }),
+  faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1.", "Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1, and draw 1 extra card each round."] }),
   echo: M({ id: "echo", name: "Echo Processor", maker: "meridian", slot: "chassis", tier: 2, cards: ["echo"] }),
   // Hagane
   katana: M({ id: "katana", name: "Katana Arm", maker: "hagane", slot: "arm", tier: 1, cards: ["cut"] }),
-  mempo: M({ id: "mempo", name: "Mempo Faceplate", maker: "hagane", slot: "head", tier: 1, cards: [], passive: "zanshin", text: ["End a round Untouched (no Structure lost): draw 1 extra card.", "As Mk I, and your first strike next round deals +1."] }),
+  mempo: M({ id: "mempo", name: "Mempo Faceplate", maker: "hagane", slot: "head", tier: 1, cards: [], passive: "zanshin", text: ["End a round Untouched (no Structure lost): draw 1 extra card.", "End a round Untouched (no Structure lost): draw 1 extra card, and your first strike next round deals +1."] }),
   lamellar: M({ id: "lamellar", name: "Lamellar Core", maker: "hagane", slot: "chassis", tier: 1, cards: ["stance"] }),
   bracer: M({ id: "bracer", name: "Parrying Bracer", maker: "hagane", slot: "arm", tier: 2, cards: ["parry"] }),
   wingstep: M({ id: "wingstep", name: "Windstep Greaves", maker: "hagane", slot: "legs", tier: 2, cards: ["passcut"] }),
-  riposte: M({ id: "riposte", name: "Riposte Servos", maker: "hagane", slot: "generic", tier: 2, cards: [], passive: "riposte", text: ["When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 1.", "As Mk I, but it takes 2."] }),
+  riposte: M({ id: "riposte", name: "Riposte Servos", maker: "hagane", slot: "generic", tier: 2, cards: [], passive: "riposte", text: ["When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 1.", "When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 2."] }),
   nodachi: M({ id: "nodachi", name: "Nodachi", maker: "hagane", slot: "arm", tier: 3, cards: ["issen"] }),
 };
 
