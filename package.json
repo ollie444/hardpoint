@@ -21,7 +21,8 @@
     "balance": "tsx tools/balance.ts",
     "playtest": "tsx tools/playtest.ts",
     "ailab": "tsx tools/ailab.ts",
-    "mechsheet": "tsx tools/mechsheet.ts"
+    "mechsheet": "tsx tools/mechsheet.ts",
+    "appicon": "tsx tools/appicon.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
