@@ -8,6 +8,25 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
 let muted = load("hp.muted") === "1";
+/** The music's own bus: straight to the speakers, beside the effects' compressor (src/client/music.ts plays into it). */
+let musicBus: GainNode | null = null;
+
+/** A saved 0..1 volume, or the default when none is saved (or it doesn't parse). */
+function loadVolume(key: string, fallback: number): number {
+  const v = Number(load(key));
+  return load(key) !== null && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
+let sfxVolume = loadVolume("hp.vol.sfx", 0.8);
+let musicVolume = loadVolume("hp.vol.music", 0.6);
+/** Full-scale gains. The effects were tuned at 0.5 (0.6 x the default 0.8); the music slider is squared, so its
+ * default 0.6 puts the mastered tracks about 12 dB down, under the effects. */
+const SFX_LEVEL = 0.6;
+const MUSIC_LEVEL = 0.7;
+
+function applyVolumes(): void {
+  if (master) master.gain.value = muted ? 0 : SFX_LEVEL * sfxVolume;
+  if (musicBus) musicBus.gain.value = muted ? 0 : MUSIC_LEVEL * musicVolume * musicVolume;
+}
 
 export function unlockAudio(): void {
   if (!ctx) {
@@ -15,7 +34,9 @@ export function unlockAudio(): void {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.5;
+    musicBus = ctx.createGain();
+    musicBus.connect(ctx.destination);
+    applyVolumes();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 6;
@@ -35,7 +56,34 @@ export function isMuted(): boolean {
 export function setMuted(m: boolean): void {
   muted = m;
   save("hp.muted", m ? "1" : "0");
-  if (master) master.gain.value = m ? 0 : 0.5;
+  applyVolumes();
+}
+
+/** Effects volume, 0..1 (saved). */
+export function getSfxVolume(): number {
+  return sfxVolume;
+}
+
+export function setSfxVolume(v: number): void {
+  sfxVolume = Math.min(1, Math.max(0, v));
+  save("hp.vol.sfx", sfxVolume.toFixed(2));
+  applyVolumes();
+}
+
+/** Music volume, 0..1 (saved). */
+export function getMusicVolume(): number {
+  return musicVolume;
+}
+
+export function setMusicVolume(v: number): void {
+  musicVolume = Math.min(1, Math.max(0, v));
+  save("hp.vol.music", musicVolume.toFixed(2));
+  applyVolumes();
+}
+
+/** The audio context and the music bus, once the first tap has unlocked audio. */
+export function musicOutput(): { ctx: AudioContext; bus: GainNode } | null {
+  return ctx && musicBus ? { ctx, bus: musicBus } : null;
 }
 
 type Env = { a?: number; d: number; v?: number };

@@ -55,7 +55,8 @@ import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
 import { markPlan, drawPlan, badge, ghostPlate, type PlanView } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
-import { sfx, unlockAudio, isMuted, setMuted } from "./audio";
+import { sfx, unlockAudio, isMuted, setMuted, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from "./audio";
+import { setMusic, unlockMusic, type Track } from "./music";
 import { type Connection, LocalConnection, WsConnection, wsUrl, wakeServer, SERVER_URL } from "./net";
 import { PeerHostConnection, PeerGuestConnection, lobby, cleanCode, ROOM_CAPACITY } from "./p2p";
 import { inDiscord, discordLogin, type DiscordIdentity } from "./discord";
@@ -143,6 +144,8 @@ class App {
   discord = inDiscord();
   roomCode = "";
   showHelp = false;
+  /** The audio settings panel (music and effects volume) is open over the screen. */
+  audioPanel = false;
   copied = 0;
   demo: MatchState;
   hype = 0;
@@ -245,8 +248,18 @@ class App {
     });
     this.view.onResize = () => this.onResize();
     this.onResize();
-    window.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
-    window.addEventListener("keydown", () => unlockAudio());
+    window.addEventListener(
+      "pointerdown",
+      () => {
+        unlockAudio();
+        unlockMusic();
+      },
+      { passive: true },
+    );
+    window.addEventListener("keydown", () => {
+      unlockAudio();
+      unlockMusic();
+    });
     // anything the player does counts as being back: taps, keys, a moving mouse, the wheel
     window.addEventListener("pointerdown", () => this.onInput("pointer"), { capture: true, passive: true });
     window.addEventListener("keydown", () => this.onInput("key"), { capture: true });
@@ -518,6 +531,9 @@ class App {
       this.view.keys.length = 0;
       this.swallowKeys = false;
     }
+    // the audio panel owns the pointer and keys: hide them from everything drawn under it
+    const held = this.audioPanel ? this.holdInput() : null;
+    setMusic(this.musicTrack());
     // left the room mid-replay (out of a career fight, back to the title): the cameras come home
     if (this.clips && (this.screen !== "room" || !this.room)) {
       this.stopClips();
@@ -608,6 +624,7 @@ class App {
     }
     if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
+    if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
     // the broadcast scanlines: over the flat board and the 3D play view; the cinematic cameras and replays have
     // their own lens (grain, grade) instead
@@ -1454,7 +1471,10 @@ class App {
 
   drawScreen(): void {
     if (this.screen === "title") return this.drawTitle();
-    if (this.screen === "career") return this.career.draw();
+    if (this.screen === "career") {
+      this.career.draw();
+      return this.muteButton();
+    }
     if (this.screen === "online") return this.drawOnline();
     if (this.screen === "connecting") {
       if (this.discord) return this.drawCentered("SIGNING IN WITH DISCORD...", SERVER_URL ? "THE FREE SERVER CAN TAKE A MINUTE TO WAKE UP" : undefined);
@@ -1747,12 +1767,88 @@ class App {
     el.addEventListener("blur", () => finish(true));
   }
 
+  /** The speaker in the top right corner: opens the audio settings. */
   muteButton(): void {
     const { W } = this.view.layout;
     const r = { x: W - 14, y: 3, w: 11, h: 11 };
-    drawIcon(this.view.ctx, isMuted() ? "mute" : "sound", r.x + 1, r.y + 1, this.ui.hover(r) ? "#ffffff" : C.dim);
+    drawIcon(this.view.ctx, isMuted() ? "mute" : "sound", r.x + 1, r.y + 1, this.ui.hover(r) || this.audioPanel ? "#ffffff" : C.dim);
     if (this.ui.hover(r)) this.ui.hot = true;
-    if (this.ui.clicked(r)) setMuted(!isMuted());
+    if (this.ui.clicked(r)) {
+      this.audioPanel = true;
+      this.ui.consume();
+      sfx.click();
+    }
+  }
+
+  /** Which music fits what's on screen: the career hub, a match being fought, or the menus (lobbies included). */
+  musicTrack(): Track {
+    if (this.screen === "career") return "career";
+    const r = this.room;
+    if (this.screen === "room" && r?.match && r.phase !== "lobby") return "battle";
+    return "menu";
+  }
+
+  /** Take this frame's pointer and keys away from the screen under the audio panel; the panel gets them back. */
+  holdInput(): { pointer: View["pointer"]; keys: string[] } {
+    const p = this.view.pointer;
+    const held = { pointer: { ...p }, keys: [...this.view.keys] };
+    p.pressed = p.released = p.down = p.rightPressed = p.inside = false;
+    p.wheel = 0;
+    this.view.keys.length = 0;
+    return held;
+  }
+
+  /** The audio settings: music and effects volume, and mute. Drawn last, over everything. */
+  drawAudioPanel(held: { pointer: View["pointer"]; keys: string[] }): void {
+    Object.assign(this.view.pointer, held.pointer);
+    this.view.keys.push(...held.keys);
+    this.ui.begin();
+    this.ui.muted = false;
+    const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
+    const pw = Math.min(220, W - 12), ph = 92;
+    const r = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.ui.panel(r, C.gold, "#100e1e");
+    drawText(ctx, "AUDIO", r.x + 8, r.y + 7, C.gold);
+    const row = (label: string, y: number, value: number, set: (v: number) => void) => {
+      drawText(ctx, label, r.x + 8, y + 4, C.text, { font: "mini" });
+      const bx = r.x + 56, bw = r.w - 56 - 34;
+      const minus = { x: bx, y, w: 12, h: 12 }, plus = { x: bx + bw - 12, y, w: 12, h: 12 };
+      const bar = { x: bx + 16, y: y + 2, w: bw - 32, h: 8 };
+      let v = value;
+      if (this.ui.button(minus, "-", { font: "mini" })) v -= 0.1;
+      if (this.ui.button(plus, "+", { font: "mini" })) v += 0.1;
+      // press or drag on the bar to set it
+      const grab = { x: bar.x - 3, y: bar.y - 3, w: bar.w + 6, h: bar.h + 6 };
+      if (this.ui.held(grab) || ((p.down || p.pressed) && this.ui.hover(grab))) v = (p.x - bar.x) / bar.w;
+      if (this.ui.hover(grab)) this.ui.hot = true;
+      v = Math.round(Math.min(1, Math.max(0, v)) * 20) / 20;
+      if (v !== value) set(v);
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(bar.x - 1, bar.y - 1, bar.w + 2, bar.h + 2);
+      ctx.fillStyle = C.panel2;
+      ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
+      ctx.fillStyle = isMuted() ? C.faint : C.gold;
+      ctx.fillRect(bar.x, bar.y, Math.round(bar.w * v), bar.h);
+      drawText(ctx, `${Math.round(v * 100)}%`, r.x + r.w - 8, y + 4, C.dim, { font: "mini", align: "right" });
+    };
+    row("MUSIC", r.y + 24, getMusicVolume(), setMusicVolume);
+    row("EFFECTS", r.y + 44, getSfxVolume(), (v) => {
+      setSfxVolume(v);
+      sfx.click();
+    });
+    const bw = Math.round((r.w - 24) / 2), by = r.y + r.h - 28;
+    const m = isMuted();
+    if (this.ui.button({ x: r.x + 8, y: by, w: bw, h: 18 }, m ? "SOUND ON" : "MUTE ALL", { font: "mini", icon: m ? "sound" : "mute" })) setMuted(!m);
+    const done = this.ui.button({ x: r.x + r.w - 8 - bw, y: by, w: bw, h: 18 }, "DONE", { font: "mini", color: C.gold });
+    // a press outside the panel, or Escape, closes it too
+    if (done || (p.pressed && !inRect(r, p.x, p.y)) || this.view.keys.includes("Escape")) {
+      this.audioPanel = false;
+      this.swallowPointer = !done;
+    }
   }
 
   drawTopBar(): void {
