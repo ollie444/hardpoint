@@ -533,6 +533,16 @@ export class ResolutionPlayer {
             case "steady":
               this.label(m.x, y, "STEADY", C_DIM);
               break;
+            case "parry":
+              m.shield = 1.2;
+              this.scene.setPose(g.id, "brace", 1.5);
+              this.label(m.x, y, "PARRY", "#ff8a7a");
+              break;
+            case "stance":
+              m.status.anchored = true;
+              this.scene.setPose(g.id, "brace", 2);
+              this.label(m.x, y, "IRON STANCE", "#ff8a7a");
+              break;
           }
         }
       },
@@ -810,13 +820,19 @@ export class ResolutionPlayer {
             this.label(m.x, m.y - 34, "MISS", "#8fdcff");
             continue;
           }
+          if (h.note === "parry" || h.note === "block") {
+            // steel on steel: no damage, a bright spark at the blade
+            this.label(m.x, m.y - 34, h.note === "parry" ? "PARRIED" : "BLOCKED", "#ff8a7a");
+            this.scene.particles.sparks(m.x + (m.flip ? -8 : 8), m.y - 16, 14, "#fff1c2", 120);
+            continue;
+          }
           m.flash = 1.2;
           m.jitter = 0.25;
           if (m.pose !== "brace") this.scene.setPose(h.target, "hit", 0.4);
           if (h.note === "plating") m.status.plating = Math.max(0, m.status.plating - 1);
           if (h.amount > 0) m.status.marked = false;
           this.damageNumber(m.x, m.y - 30, h.amount, h.braced);
-          const tag = h.note === "shield" ? "SHIELD" : h.note === "plating" ? "PLATED" : h.note === "retaliate" ? "RETALIATE" : h.note === "self" ? "" : "";
+          const tag = h.note === "shield" ? "SHIELD" : h.note === "plating" ? "PLATED" : h.note === "retaliate" ? "RETALIATE" : h.note === "riposte" ? "RIPOSTE" : h.note === "self" ? "" : "";
           if (tag) this.label(m.x, m.y - 44, tag, "#9fe8ff");
           if (h.amount > 0) {
             this.scene.fx.spawn("hitSpark", { x: Math.round(m.x), y: Math.round(m.y - 2), flip: dx < 0, height: 12 });

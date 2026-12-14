@@ -115,6 +115,16 @@ export interface Status {
   reloads: number;
   /** Rounds that ended with a RECALIBRATE (an empty slot), which also draws back up to the limit. */
   passes: number;
+  /** The last round this mech lost Structure (0: never). A mech is Untouched in any other round. */
+  scar?: number;
+  /** Iron Stance: holds until the end of this round (0: none). */
+  stanceUntil?: number;
+  /** Iron Stance: the next melee hit is still waiting to be blocked. */
+  stanceBlock?: boolean;
+  /** Deflect trait: the round's free block has been spent. */
+  deflectUsed?: boolean;
+  /** Mempo Faceplate Mk II: ended last round Untouched, so the first strike this round deals +1. */
+  calm?: boolean;
 }
 
 /** Planning-time choices that only the pilot sees until the reveal. */
@@ -276,10 +286,10 @@ export interface Hit {
   braced: boolean;
   hp: number;
   /** What happened, when it isn't plain damage. */
-  note?: "miss" | "shield" | "plating" | "self" | "mine" | "retaliate" | "martyr" | "effect";
+  note?: "miss" | "shield" | "plating" | "self" | "mine" | "retaliate" | "martyr" | "effect" | "parry" | "block" | "riposte";
 }
 
-export type GuardKind = "brace" | "guard" | "plating" | "anchor" | "shield" | "dodge" | "restore" | "steady";
+export type GuardKind = "brace" | "guard" | "plating" | "anchor" | "shield" | "dodge" | "restore" | "steady" | "parry" | "stance";
 
 export interface StatusNote {
   id: string;

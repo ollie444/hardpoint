@@ -223,7 +223,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   const far: Ink = { ...ink, dim: 1 };
 
   // --- the frame's own rear works, then back modules (or the stock missile pod), then the far arm
-  if (art.rear) paint(b, art.rear.art, g.ox + art.rear.at[0], g.oy + art.rear.at[1], far);
+  if (art.rear) paint(b, art.rear.art, g.ox + art.rear.at[0], g.oy + art.rear.at[1], art.rear.lit ? ink : far);
   if (backs[1]) backModule(b, backs[1], g.anchors.back2, P, S);
   if (backs[0]) backModule(b, backs[0], g.anchors.back, P, S);
   else if (FRAMES[look.frame]?.hardpoints.includes("back")) stockPod(b, p, g.anchors.back, P);
@@ -402,6 +402,16 @@ function chassisModule(b: Buf, f: Fit, g: Geometry, S: RGBA[], A: RGBA[]): void 
       for (let i = 0; i < 6; i++) b.set(ax - 1 + i, ay + 3 - (i === 0 || i === 5 ? 1 : 0), m.accent);
       mk2(b, f, ax + 2, ay + 1, m);
       break;
+    case "lamellar": {
+      // rows of laced plates over the chest
+      const w = Math.min(g.tw - 3, 9);
+      for (let r = 0; r < 3; r++) {
+        b.rect(tx + 2, T + 2 + r * 2, w, 1, r % 2 ? m.dark : m.main);
+        for (let i = 0; i < w; i += 2) b.set(tx + 2 + i + (r % 2), T + 3 + r * 2, m.accent);
+      }
+      mk2(b, f, tx + w, T + 2, m);
+      break;
+    }
     case "repairrig":
       b.rect(ax, ay + 1, 4, 2, m.main);
       b.rect(ax + 1, ay, 2, 4, m.main);
@@ -466,6 +476,15 @@ function headModule(b: Buf, f: Fit, g: Geometry, S: RGBA[]): void {
       for (let i = 0; i < 3; i++) b.set(front - 4 + i * 2, T + 6, WHITE);
       mk2(b, f, front - 5, T + 7, m);
       break;
+    case "mempo":
+      // a lacquered face mask with a red mouth guard under the eyes
+      b.rect(front - 5, T + 3, 5, 3, m.main);
+      b.rect(front - 5, T + 3, 5, 1, m.lit);
+      b.set(front - 4, T + 5, m.accent);
+      b.set(front - 2, T + 5, m.accent);
+      b.set(front - 3, T + 4, m.accent);
+      mk2(b, f, front - 5, T + 4, m);
+      break;
     case "predictive":
       b.rect(front - 1, T + 1, 3, 3, m.dark);
       b.set(front, T + 2, m.accent);
@@ -493,6 +512,11 @@ function legModule(b: Buf, f: Fit, g: Geometry, fx: number, bl: number, S: RGBA[
   for (const x of [bl + gx, fx + gx]) {
     b.rect(x, y, gw + 1, 3, x === fx + gx ? m.main : m.dark);
     b.rect(x, y, gw + 1, 1, x === fx + gx ? m.lit : m.main);
+  }
+  if (f.id === "wingstep") {
+    // a red streak on the heel: the greaves that carry a cut past you
+    b.rect(fx + gx - 2, BASE - 3, 2, 1, m.accent);
+    b.set(fx + gx - 3, BASE - 2, m.accent);
   }
   if (f.id === "sprint" || f.id === "overdrive") {
     b.rect(fx + gx - 2, BASE - 4, 2, 2, S[1]);
@@ -618,6 +642,15 @@ function stockHand(b: Buf, hand: FrameArt["hand"], hx: number, hy: number, arm: 
       b.set(x + 1, y + 1, WHITE);
       return;
     }
+    case "katana": {
+      // a long, thin blade with a guard at the hand: the duellist's jab
+      const [x, y] = at(9);
+      b.line(hx, hy, x, y, S[5]);
+      b.line(hx + 1, hy + 1, x + 1, y + 1, S[3]);
+      b.set(x, y, WHITE);
+      b.rect(hx - 1, hy - 1, 2, 2, ink.m.accent);
+      return;
+    }
     case "needle": {
       const [x, y] = at(8);
       b.rect(hx - 1, hy - 1, 3, 3, S[3]);
@@ -696,6 +729,32 @@ function armTool(b: Buf, f: Fit, hx: number, hy: number, arm: string, m: MakerPa
       b.line(hx + 2, hy - 1, x1 + 1, y1 - 2, m.lit);
       b.line(hx + 2, hy + 1, x1 + 1, y1 + 2, m.lit);
       mk2(b, f, hx, hy, m);
+      break;
+    }
+    case "katana":
+    case "nodachi": {
+      // a blade with a lacquered hilt and a guard in the maker's red; the nodachi is a great deal longer
+      const long = f.id === "nodachi";
+      const [x1, y1] = at(long ? 14 : 10);
+      b.line(hx, hy, x1, y1, S[5]);
+      b.line(hx + 1, hy + 1, x1 + 1, y1 + 1, S[3]);
+      if (long) b.line(hx + 1, hy, x1 + 1, y1, S[4]);
+      b.set(x1, y1, WHITE);
+      const [gx, gy] = at(1);
+      b.rect(gx - 1, gy - 1, 3, 3, m.accent);
+      b.rect(hx - 1, hy - 1, 2, 2, m.main);
+      mk2(b, f, hx, hy - 2, m);
+      break;
+    }
+    case "bracer": {
+      // a lacquered forearm guard, and a short parrying blade along it
+      b.rect(hx - 2, hy - 2, 5, 4, m.main);
+      b.rect(hx - 2, hy - 2, 5, 1, m.lit);
+      b.set(hx - 1, hy, m.accent);
+      b.set(hx + 1, hy, m.accent);
+      const [x1, y1] = at(5);
+      b.line(hx + 2, hy - 1, x1 + 2, y1 - 1, S[5]);
+      mk2(b, f, hx, hy + 1, m);
       break;
     }
     case "towershield":

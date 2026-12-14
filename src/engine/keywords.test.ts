@@ -557,7 +557,7 @@ describe("frames, modules and kits", () => {
   });
 
   it("prebuilt decks average Tier 1 or better, are at most half stock cards, can move, and keep their price", () => {
-    const price: Record<string, number> = { standard: 600, skylark: 2600, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3500, clockwork: 2200 };
+    const price: Record<string, number> = { standard: 600, skylark: 2600, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3500, duelist: 2600, clockwork: 2200 };
     for (const { id, loadout } of PREBUILTS) {
       const kit = kitOf(loadout);
       const n = loadout.deck.length;
@@ -569,11 +569,11 @@ describe("frames, modules and kits", () => {
     }
   });
 
-  it("the catalogue has 23 frames (stock, 8 entry, 7 line, 7 flagships), 53 modules, and every module card exists", () => {
-    expect(Object.keys(FRAMES).length).toBe(23);
-    expect([0, 1, 2, 3].map((t) => Object.values(FRAMES).filter((f) => f.tier === t).length)).toEqual([1, 8, 7, 7]);
+  it("the catalogue has 26 frames (stock, 9 entry, 8 line, 8 flagships), 60 modules, and every module card exists", () => {
+    expect(Object.keys(FRAMES).length).toBe(26);
+    expect([0, 1, 2, 3].map((t) => Object.values(FRAMES).filter((f) => f.tier === t).length)).toEqual([1, 9, 8, 8]);
     for (const f of Object.values(FRAMES)) if (f.tier === 3) expect([f.structure >= 6, f.energy, f.hardpoints.length, f.price]).toEqual([true, 5, 6, 3500]);
-    expect(Object.keys(MODULES).length).toBe(53);
+    expect(Object.keys(MODULES).length).toBe(60);
     for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
   });
 

@@ -446,6 +446,8 @@ interface Ctx {
   /** This slot: Flutter Dodge Mk II (ranged hits deal 1 less). */
   veiled: Set<string>;
   shields: Map<string, { dir: number; level: number }>;
+  /** This slot: Parry, by level (melee strikes deal 0 and are cut back). */
+  parry: Map<string, number>;
   /** Where everyone stood when the round began, for hype: hitting a mech that has left its plate is a read. */
   start: Map<string, Hex>;
   /** Counts the round's phases: hits and shoves in the same one share the credit for a knockout. */
@@ -500,6 +502,8 @@ function cheer(c: Ctx, landed: { src: string; target: string; read: boolean }[])
 const passive = (m: Mech, id: string): number => (m.st.off.includes(id) ? 0 : m.kit?.passives[id] ?? 0);
 const level = (m: Mech, card: CardId): number => cardLevel(m.kit, card);
 const anchored = (c: Ctx, m: Mech): boolean => m.st.anchorUntil >= c.s.round;
+/** Untouched: has lost no Structure this round. */
+export const untouched = (s: MatchState, m: Mech): boolean => (m.st.scar ?? 0) !== s.round;
 
 interface Hurt {
   amount: number;
@@ -540,6 +544,7 @@ function hurt(c: Ctx, m: Mech, amount: number, self = false, ranged = false, pie
     m.st.plating = m.st.plating.filter((p) => p.n > 0);
   }
   if (n > 0) {
+    m.st.scar = c.s.round;
     m.hp = Math.max(0, m.hp - n);
     m.st.healCap = Math.min(m.maxHp, m.hp + 1);
     if (self && m.kit?.trait === "furnace") m.st.furnace = true;
@@ -913,6 +918,17 @@ function guardPhase(c: Ctx, acts: Map<string, Action>): void {
         c.noShove.add(id);
         add(m, "steady", card);
         break;
+      case "parry":
+        c.parry.set(id, lv);
+        if (lv >= 2) c.veiled.add(id);
+        add(m, "parry", card);
+        break;
+      case "stance":
+        m.st.stanceUntil = c.s.round;
+        m.st.stanceBlock = true;
+        if (lv >= 2) m.st.anchorStrike = Math.max(m.st.anchorStrike, 1);
+        add(m, "stance", card);
+        break;
     }
   }
   if (guards.length) c.events.push({ t: "guard", guards });
@@ -987,6 +1003,13 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
     case "bite":
       blow.bite = true;
       break;
+    case "cut":
+      // a clean cut bites deeper from a pilot who hasn't been touched yet
+      if (untouched(c.s, m)) for (const t of blow.tiles) t.dmg += 1;
+      break;
+    case "issen":
+      if (!untouched(c.s, m)) for (const t of blow.tiles) t.dmg = Math.max(0, t.dmg - 2);
+      break;
     case "railshot":
       blow.pierce = true;
       break;
@@ -1026,6 +1049,11 @@ function strikeBonus(c: Ctx, m: Mech, blow: Blow): { n: number; spend: () => voi
     spends.push(() => (m.st.anchorStrike = 0));
   }
   if (passive(m, "momentum") && slotMovedBefore(c, m)) n++;
+  if (blow.melee && m.kit?.trait === "keen" && untouched(c.s, m)) n++;
+  if (m.st.calm) {
+    n++;
+    spends.push(() => (m.st.calm = false));
+  }
   if (passive(m, "redline") && inRedline(m)) n++;
   if (m.kit?.trait === "furnace" && m.st.furnace) {
     n++;
@@ -1069,6 +1097,21 @@ const leverage = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" 
 /** Pulls: Leverage, or the Shrike's pull-only version. */
 const pullBonus = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" || m?.kit?.trait === "shrike" ? 1 : 0);
 
+/** Does a guard turn this melee hit aside for nothing? Parry and a Hatamoto's Guard hold all slot; Iron Stance and Deflect spend themselves. */
+function meleeBlock(c: Ctx, m: Mech): "parry" | "stance" | "deflect" | null {
+  if (c.parry.has(m.id)) return "parry";
+  if (m.kit?.trait === "warding" && c.guarded.has(m.id)) return "stance";
+  if ((m.st.stanceUntil ?? 0) >= c.s.round && m.st.stanceBlock) {
+    m.st.stanceBlock = false;
+    return "stance";
+  }
+  if (m.kit?.trait === "deflect" && !m.st.deflectUsed) {
+    m.st.deflectUsed = true;
+    return "deflect";
+  }
+  return null;
+}
+
 /** Lands a set of blows at once: misses, shields, bonuses, Mark, Brace, Plating, then the side effects. */
 function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
   if (!blows.length) return;
@@ -1086,6 +1129,8 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
   const hits: Hit[] = [];
   const pillarHits = new Map<string, number>();
   const shieldBack: { src: Mech; by: Mech }[] = [];
+  /** Melee strikes turned aside: the defender may cut back. */
+  const turned: { src: Mech; by: Mech; parry: number }[] = [];
   for (const blow of [...blows].sort((x, y) => (x.src < y.src ? -1 : x.src > y.src ? 1 : 0))) {
     const src = c.byId.get(blow.src)!;
     const bonus = strikeBonus(c, src, blow);
@@ -1100,11 +1145,19 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
       first = false;
       if (blow.melee && c.dodge.has(tm.id)) {
         hits.push({ target: tm.id, src: blow.src, move: blow.card, amount: 0, braced: true, hp: tm.hp, note: "miss" });
+        turned.push({ src, by: tm, parry: 0 });
         continue;
       }
       if (shieldBlocks(c, tm, src)) {
         hits.push({ target: tm.id, src: blow.src, move: blow.card, amount: 0, braced: true, hp: tm.hp, note: "shield" });
         if ((c.shields.get(tm.id)?.level ?? 1) >= 2) shieldBack.push({ src, by: tm });
+        if (blow.melee) turned.push({ src, by: tm, parry: 0 });
+        continue;
+      }
+      const block = blow.melee && area.dmg > 0 ? meleeBlock(c, tm) : null;
+      if (block) {
+        hits.push({ target: tm.id, src: blow.src, move: blow.card, amount: 0, braced: true, hp: tm.hp, note: block === "parry" ? "parry" : "block" });
+        turned.push({ src, by: tm, parry: block === "parry" ? (c.parry.get(tm.id) ?? 1) : 0 });
         continue;
       }
       let amount = area.dmg;
@@ -1164,6 +1217,16 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
     hits.push(hitOf(src, by.id, "shieldwall", hurt(c, src, 1), "shield"));
     touch(c, by.id, src.id);
   }
+  // Parry and Riposte Servos: the blade that was turned aside cuts back
+  for (const { src, by, parry } of turned) {
+    if (!by.alive || by.hp <= 0 || src.id === by.id) continue;
+    const servos = passive(by, "riposte");
+    const n = (parry ? (parry >= 2 ? 3 : 2) : 0) + (servos ? (servos >= 2 ? 2 : 1) : 0);
+    if (n <= 0) continue;
+    hits.push(hitOf(src, by.id, parry ? "parry" : "riposte", hurt(c, src, n), "riposte"));
+    touch(c, by.id, src.id);
+    if (parry && !eq(src.pos, by.pos)) q.displace.push({ id: src.id, kind: "shove", dir: roughDir(by.pos, src.pos), n: 1, src: by.id });
+  }
   for (const blow of blows) {
     if (!blow.self) continue;
     const hit = landed.some((l) => l.blow === blow);
@@ -1199,7 +1262,7 @@ interface Walker {
 
 function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
   const walkers: Walker[] = [];
-  const teleports: { id: string; to: Hex; card: CardId; level: number; echo: number }[] = [];
+  const teleports: { id: string; to: Hex; card: CardId; level: number; echo: number; from: Hex }[] = [];
   const zips: { id: string; dir: number; reached: boolean }[] = [];
   const fellAll: string[] = [];
   for (const [id, a] of acts) {
@@ -1208,8 +1271,8 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
     const card = playedCard(a);
     const lv = level(m, card);
     face(m, a);
-    if (card === "blink" || card === "leap") {
-      if (a.target) teleports.push({ id, to: { ...a.target }, card, level: lv, echo: echoBonus(m, a) });
+    if (card === "blink" || card === "leap" || card === "passcut") {
+      if (a.target) teleports.push({ id, to: { ...a.target }, card, level: lv, echo: echoBonus(m, a), from: { ...m.pos } });
       continue;
     }
     let steps: number[];
@@ -1257,6 +1320,11 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
           tiles: footprint(c.b, m, { kind: "leap", target: m.pos }, m.pos),
           melee: false, ranged: false, strike: false, echo: t.echo,
         });
+      } else if (t.card === "passcut" && moves.some((mv) => mv.id === t.id)) {
+        // the cut lands on the plate it passed through
+        const m = c.byId.get(t.id)!;
+        const tiles = footprint(c.b, m, { kind: "passcut", target: t.to }, t.from);
+        blows.push({ src: t.id, card: "passcut", fx: "slash", dir: m.facing, target: tiles[0]?.at ?? { ...m.pos }, tiles, melee: true, ranged: false, strike: false, echo: t.echo });
       }
   }
 
@@ -1548,7 +1616,7 @@ function displace(c: Ctx, reqs: Displace[]): string[] {
     const m = c.byId.get(r.id)!;
     if (!m.alive || m.hp <= 0) continue; // wrecks stay where they fell
     if (c.braced.has(m.id) || anchored(c, m)) continue;
-    if (r.kind === "shove" && c.noShove.has(m.id)) continue;
+    if (r.kind === "shove" && (c.noShove.has(m.id) || (m.st.stanceUntil ?? 0) >= c.s.round)) continue;
     byMech.set(m.id, [...(byMech.get(m.id) ?? []), r]);
   }
   const wards: StatusNote[] = [];
@@ -1700,6 +1768,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     dodge: new Set(),
     veiled: new Set(),
     shields: new Map(),
+    parry: new Map(),
     start: new Map(s.mechs.map((m) => [m.id, { ...m.pos }])),
     beat: 0,
     touched: new Map(),
@@ -1724,6 +1793,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     c.dodge = new Set();
     c.veiled = new Set();
     c.shields = new Map();
+    c.parry = new Map();
     events.push({ t: "slot", slot });
     const acts = chooseActs(c, sane);
 
@@ -1830,6 +1900,11 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     m.st.rangedBonusUsed = false;
     m.st.stubbornUsed = false;
     m.st.warded = false;
+    m.st.deflectUsed = false;
+    m.st.stanceBlock = false;
+    // Mempo Faceplate: a round without a scratch
+    const calm = passive(m, "zanshin") && untouched(s, m) && m.alive ? 1 : 0;
+    m.st.calm = calm > 0 && passive(m, "zanshin") >= 2;
     if (!m.cards) continue;
     const d = m.cards;
     const p = sane[m.id];
@@ -1851,7 +1926,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     // Abacus's Warm-up: 2 instead of 1 at the end of rounds 1 and 2
     const warm = m.kit?.trait === "warmup" && s.round <= 2 ? 1 : 0;
     const spare = passive(m, "faulttol") >= 2 ? 1 : 0;
-    const want = kind === "one" ? Math.min(1 + momentum + warm + spare, Math.max(0, limit - d.hand.length)) : Math.max(0, limit - d.hand.length);
+    const want = kind === "one" ? Math.min(1 + momentum + warm + spare + calm, Math.max(0, limit - d.hand.length)) : Math.max(0, limit - d.hand.length);
     const before = d.hand.length;
     s.rng = drawCards(d, want, s.rng);
     if (kind === "clean") m.st.reloads++;

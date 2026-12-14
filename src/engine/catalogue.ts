@@ -33,6 +33,7 @@ export const MAKERS: Record<Exclude<MakerId, "basic">, Maker> = {
   kestrel: { id: "kestrel", name: "Kestrel Systems", short: "KESTREL", archetype: "Control", pitch: "Field tech that moves other people.", rival: "redledger", colors: ["#8a5cd6", "#d9c2ff", "#4a2f7a"] },
   redledger: { id: "redledger", name: "Red Ledger Collective", short: "RED LEDGER", archetype: "Self-damage", pitch: "Outlaw tuners: every part costs Structure.", rival: "kestrel", colors: ["#b04a2f", "#ffb36b", "#5e2417"] },
   meridian: { id: "meridian", name: "Meridian Data", short: "MERIDIAN", archetype: "Utility", pitch: "Processing, prediction, card flow.", rival: null, colors: ["#1d2326", "#4dff9a", "#0b0f10"] },
+  hagane: { id: "hagane", name: "Hagane Blade Works", short: "HAGANE", archetype: "Duelist", pitch: "Swordsmiths to the Circuit: cut once, never be cut.", rival: "brannock", colors: ["#2a2430", "#ff4b3a", "#0f0b12"] },
 };
 
 export const MAKER_ORDER = Object.keys(MAKERS) as (keyof typeof MAKERS)[];
@@ -86,6 +87,7 @@ export const FRAMES: Record<string, Frame> = {
   picket: F("picket", { name: "Picket", maker: "bastion", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "legs"], trait: "picket", traitText: "The first bump each round deals you half (rounded down).", size: "heavy" }),
   shrike: F("shrike", { name: "Shrike", maker: "kestrel", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armL", "generic"], trait: "shrike", traitText: "Your pulls move targets 1 extra plate.", size: "medium" }),
   tinder: F("tinder", { name: "Tinder", maker: "redledger", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1.", size: "medium" }),
+  ronin: F("ronin", { name: "Ronin", maker: "hagane", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "legs"], trait: "keen", traitName: "KEEN EDGE", traitText: "While you're Untouched (no Structure lost this round), your melee strikes' first hit deals +1.", size: "medium" }),
   abacus: F("abacus", { name: "Abacus", maker: "meridian", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "generic", "generic"], trait: "warmup", traitName: "WARM-UP", traitText: "Draw 2 instead of 1 at the end of rounds 1 and 2.", size: "light" }),
   // ---- line frames: the middle of a career
   swiftlet: F("swiftlet", { name: "Swiftlet", maker: "calder", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further.", size: "light" }),
@@ -95,6 +97,7 @@ export const FRAMES: Record<string, Frame> = {
   rampart: F("rampart", { name: "Rampart", maker: "bastion", tier: 2, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitText: "The first bump each round deals you no damage.", size: "heavy" }),
   weaver: F("weaver", { name: "Weaver", maker: "kestrel", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "back", "armL", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate.", size: "medium" }),
   oracle: F("oracle", { name: "Oracle", maker: "meridian", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "generic", "generic"], trait: "foresight", traitText: "Hand limit 5 instead of 4.", size: "light" }),
+  hatamoto: F("hatamoto", { name: "Hatamoto", maker: "hagane", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "warding", traitText: "Your Guard turns melee strikes aside: they deal you 0 that slot.", size: "medium" }),
   // ---- flagships: what a champion fights in
   peregrine: F("peregrine", { name: "Peregrine", maker: "calder", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further. Built-in Momentum Governor: after a move, your next strike's first hit deals +1.", passives: { momentum: 1 }, size: "light" }),
   juggernaut: F("juggernaut", { name: "Juggernaut", maker: "brannock", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "juggernaut", traitText: "Your collisions deal +2 to the other mech. Built-in Retaliation Plate: melee strikes on you cost the striker 1.", passives: { retaliation: 1 }, size: "heavy" }),
@@ -102,14 +105,15 @@ export const FRAMES: Record<string, Frame> = {
   citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "citadel", traitText: "The first bump each round deals you no damage, and Guard also stops shoves.", size: "heavy" }),
   spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore each round's first shove, pull, throw or status. +1 hand.", passives: { faulttol: 1 }, size: "medium" }),
   kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1. Built-in Redline Governor: in Redline, your strikes' first hit deals +1.", passives: { redline: 1 }, size: "medium" }),
+  shogun: F("shogun", { name: "Shogun", maker: "hagane", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "deflect", traitText: "The first melee hit on you each round deals 0. Built-in Riposte Servos: when a melee strike on you deals nothing, its striker takes 1.", passives: { riposte: 1 }, size: "medium" }),
   sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "sibyl", traitName: "FORESIGHT+", traitText: "Hand limit 6. Built-in Predictive Suite: each round, see 1 random card in each rival's hand.", passives: { predictive: 1 }, size: "light" }),
 };
 
 export const FRAME_ORDER = [
   "journeyman",
-  "contender", "kitehawk", "mule", "lookout", "picket", "shrike", "tinder", "abacus",
-  "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle",
-  "peregrine", "juggernaut", "longsight", "citadel", "spindle", "kiln", "sibyl",
+  "contender", "kitehawk", "mule", "lookout", "picket", "shrike", "tinder", "abacus", "ronin",
+  "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle", "hatamoto",
+  "peregrine", "juggernaut", "longsight", "citadel", "spindle", "kiln", "sibyl", "shogun",
 ];
 /** Frames go to Mk II once: +1 energy and +1 Structure. */
 export const MAX_MK = 2;
@@ -212,6 +216,14 @@ export const MODULES: Record<string, ModuleDef> = {
   uplink: M({ id: "uplink", name: "Tactical Uplink", maker: "meridian", slot: "back", tier: 2, cards: ["recalibrate"] }),
   faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1.", "As Mk I, and draw 1 extra card each round."] }),
   echo: M({ id: "echo", name: "Echo Processor", maker: "meridian", slot: "chassis", tier: 2, cards: ["echo"] }),
+  // Hagane
+  katana: M({ id: "katana", name: "Katana Arm", maker: "hagane", slot: "arm", tier: 1, cards: ["cut"] }),
+  mempo: M({ id: "mempo", name: "Mempo Faceplate", maker: "hagane", slot: "head", tier: 1, cards: [], passive: "zanshin", text: ["End a round Untouched (no Structure lost): draw 1 extra card.", "As Mk I, and your first strike next round deals +1."] }),
+  lamellar: M({ id: "lamellar", name: "Lamellar Core", maker: "hagane", slot: "chassis", tier: 1, cards: ["stance"] }),
+  bracer: M({ id: "bracer", name: "Parrying Bracer", maker: "hagane", slot: "arm", tier: 2, cards: ["parry"] }),
+  wingstep: M({ id: "wingstep", name: "Windstep Greaves", maker: "hagane", slot: "legs", tier: 2, cards: ["passcut"] }),
+  riposte: M({ id: "riposte", name: "Riposte Servos", maker: "hagane", slot: "generic", tier: 2, cards: [], passive: "riposte", text: ["When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 1.", "As Mk I, but it takes 2."] }),
+  nodachi: M({ id: "nodachi", name: "Nodachi", maker: "hagane", slot: "arm", tier: 3, cards: ["issen"] }),
 };
 
 /** Energy a part takes: its tier, at any Mk (Mk II costs credits and standing, not energy). */
@@ -321,6 +333,10 @@ export const PREBUILTS: Prebuilt[] = [
     loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon"], deckOf({ scrapburst: 1, furnace: 3, step: 3, guard: 1 })),
   },
   {
+    id: "duelist", name: "DUELIST", blurb: "Turns your blade aside, then cuts you in half.", personality: "brawler",
+    loadout: buildLoadout("hatamoto", 1, [["katana", 2], "wingstep", "lamellar"], deckOf({ cut: 3, passcut: 2, stance: 2, step: 2, guard: 1 })),
+  },
+  {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
     loadout: buildLoadout("oracle", 1, [["missilepod", 2], "cache", "epu"], deckOf({ missile: 3, stash: 2, step: 3 })),
   },
@@ -351,6 +367,10 @@ export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
     loadout: buildLoadout("pyre", 2, ["scrapcharge", "redlinegov", "jaws"]),
+  },
+  {
+    id: "untouch", name: "UNTOUCHABLE", blurb: "Never takes the hit, never misses the opening.", personality: "brawler",
+    loadout: buildLoadout("hatamoto", 2, ["bracer", "katana", "wingstep"]),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",

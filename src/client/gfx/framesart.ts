@@ -22,7 +22,7 @@ export interface FrameArt {
   /** Hardpoint anchors in torso coordinates, where the box's defaults don't suit. */
   anchors?: Partial<Record<"head" | "chassis" | "back" | "back2" | "armL" | "armR" | "generic" | "generic2", Pt>>;
   /** Drawn behind everything else, in torso coordinates. */
-  rear?: { art: string[]; at: Pt };
+  rear?: { art: string[]; at: Pt; lit?: boolean };
   /** One leg from the hip row to the ground, at rest. */
   leg: string[];
   /** The row a crouch takes out first. */
@@ -35,7 +35,7 @@ export interface FrameArt {
   pauldron: { art: string[]; at: Pt };
   arm: "thin" | "std" | "heavy";
   /** What the front arm ends in when no arm part is fitted. */
-  hand: "blade" | "claw" | "fist" | "talon" | "spike" | "needle";
+  hand: "blade" | "claw" | "fist" | "talon" | "spike" | "needle" | "katana";
 }
 
 // ------------------------------------------------------------------------------------------------ legs
@@ -237,6 +237,24 @@ const LEG_MERIDIAN = [
   "1K1K..",
 ];
 
+const LEG_HAGANE = [
+  ".333...",
+  ".SSS...",
+  ".SSS...",
+  ".SSS...",
+  ".SSS...",
+  "edddc..",
+  "dKcKb..",
+  ".dAAc..",
+  ".dAAc..",
+  ".dKKc..",
+  ".cAAb..",
+  ".bAAb..",
+  ".2S2...",
+  "234443.",
+  "1111x..",
+];
+
 /** A leg made longer by repeating a row. */
 const stretch = (rows: string[], at: number, n: number): string[] => [...rows.slice(0, at), ...Array<string>(n).fill(rows[at]), ...rows.slice(at)];
 
@@ -249,6 +267,8 @@ const P_HAZARD = { art: [".eeeeeee.", "eddddddde", "dAAAAAAAc", "dMxMxMxMb", ".b
 const P_SLAB = { art: ["eeeeeee", "dAAAAAd", "d4AAA4c", "cAAAAAc", "bbbbbbb"], at: [-1, -1] as Pt };
 const P_HOOK = { art: ["eeee..", "dAAde.", "cAAAd.", ".bbcb.", "...b.."], at: [0, 0] as Pt };
 const P_SCRAP = { art: ["3443..", "2AAAd.", "cA3Ac.", ".bbbb."], at: [0, 0] as Pt };
+/** Sode: the samurai's square shoulder plate, laced in rows. */
+const P_SODE = { art: ["MMMMMM", "dAAAAd", "KAKAKc", "dAAAAc", "KAKAKc", "bbbbbb"], at: [-1, -1] as Pt };
 const P_CAP = { art: [".eee.", "edAAd", "cAAAc", ".bbb."], at: [0, 0] as Pt };
 
 // ------------------------------------------------------------------------------------------------ frames
@@ -867,6 +887,132 @@ export const FRAME_ART: Record<string, FrameArt> = {
     pauldron: { art: ["34443..", "2AAAAd.", "cA3Y3Ac", "bAAAAb.", ".bbbb.."], at: [-1, -1] },
     arm: "std",
     hand: "blade",
+  },
+
+  // ================================================================ Hagane Blade Works: duellists
+  ronin: {
+    torso: [
+      "..........ee.......",
+      "........eeddee.....",
+      "......eedddddee....",
+      "...MeedddddddddeM..",
+      "....MMMMMMMMMMMMM..",
+      "..........0gg0.....",
+      "..........dAAd.....",
+      ".....eeeeedAAAc....",
+      "....eddddddAAAAc...",
+      "...edAAKAAAAAAAAc..",
+      "...dAAAKAAAAAAAAb..",
+      "...dAAAAKAAAAAAAb..",
+      "...dMMMMMMMMMMMMb..",
+      "...cAAAAAAAAAAAb...",
+      "...bAbAbAbAbAbb....",
+      "...b..b..b..b......",
+    ],
+    at: [-10, -13],
+    box: [3, 8, 14, 7],
+    face: [15, 3],
+    anchors: { head: [12, 2], armR: [13, 8], back: [1, 6], chassis: [7, 9] },
+    leg: LEG_HAGANE,
+    squash: 3,
+    legX: [-7, 1],
+    greave: [1, 7, 3],
+    hipW: 10,
+    pauldron: { art: ["eeeee.", "dAAAAd", "cKAKAc", ".bbbb."], at: [0, 0] },
+    arm: "std",
+    hand: "katana",
+  },
+  hatamoto: {
+    torso: [
+      "..........Y....Y...",
+      "..........Y....Y...",
+      "...........Y..Y....",
+      "..........eeYYee...",
+      ".........eddddddde.",
+      "........edAAAAAAAd.",
+      "......MMMMMMMMMMMMM",
+      "........dAA0g0g0...",
+      "........cAAMKMKM...",
+      "..eeee...bAAAAb....",
+      ".edddde.eAAAAAAc...",
+      "edAAAAdeAAAAAAAAc..",
+      "dKAKAKdAAAKKKAAAc..",
+      "dAAAAAdAAAAAAAAAb..",
+      "dKAKAKdAAAAAAAAAb..",
+      "cAAAAAcMMMMMMMMMb..",
+      ".bbbbb.cAcAcAcAcb..",
+      ".......bAbAbAbAbb..",
+      "........b.b.b.b....",
+    ],
+    at: [-9, -15],
+    box: [7, 10, 11, 7],
+    face: [16, 5],
+    anchors: { head: [12, 3], armR: [12, 10], armL: [3, 10], chassis: [10, 11] },
+    leg: LEG_HAGANE,
+    squash: 3,
+    legX: [-7, 1],
+    greave: [1, 7, 3],
+    hipW: 10,
+    pauldron: P_SODE,
+    arm: "std",
+    hand: "katana",
+  },
+  shogun: {
+    torso: [
+      ".........Y.........Y..",
+      "..........Y.......Y...",
+      "..........Y.......Y...",
+      "...........Y..K..Y....",
+      "............YKKKY.....",
+      "...........eeeKeeee...",
+      "..........edddddddde..",
+      ".........edAAAAAAAAAd.",
+      ".......MMMMMMMMMMMMMMM",
+      "........LMM.dAA0g0g0..",
+      "..........M.cAAMKMKM..",
+      "..eeeeee.....bAAAAb...",
+      ".eddddddeeeeeAAAAAAc..",
+      "edAAAAAAdAAAAAAAAAAAc.",
+      "dKAKAKAKdAAYAAAAYAAAc.",
+      "dAAAAAAAdAAAAKKKAAAAb.",
+      "dKAKAKAKdAAAAAAAAAAAb.",
+      "dAAAAAAAdAAAAAAAAAAAb.",
+      "cAAAAAAAcMMMMMYMMMMMb.",
+      ".bbbbbbb.cAcAcAcAcAcb.",
+      ".........bAbAbAbAbAbb.",
+      "..........b.b.b.b.b...",
+    ],
+    at: [-11, -18],
+    box: [9, 12, 12, 7],
+    face: [20, 7],
+    anchors: { head: [15, 5], armR: [14, 12], armL: [3, 12], chassis: [12, 13], generic: [10, 16], generic2: [14, 16] },
+    rear: {
+      art: [
+        "33KKKKK",
+        ".3KKYKK",
+        ".3KYYYK",
+        ".3KKYKK",
+        ".3KKKKK",
+        ".3KKKKK",
+        ".3K.K.K",
+        ".3....",
+        ".3....",
+        ".3....",
+        ".3....",
+        ".2....",
+        ".2....",
+      ],
+      at: [0, -3],
+      lit: true,
+    },
+    leg: stretch(LEG_HAGANE, 1, 1),
+    squash: 3,
+    legX: [-8, 1],
+    greave: [1, 8, 3],
+    hipW: 12,
+    pauldron: { art: ["MMMMMMM", "dAAAAAd", "KAKAKAc", "dAAAAAc", "KAKAKAc", "YbbbbbY"], at: [-1, -1] },
+    arm: "std",
+    hand: "katana",
   },
 
   // ================================================================ Meridian Data: processing walkers

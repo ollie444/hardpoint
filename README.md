@@ -69,17 +69,17 @@ once every other pilot in the lobby has readied up (opening the hangar takes you
 slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
 at once) and **Effects** (shoves, pulls, mines).
 
-**Mechs.** A mech is a frame plus modules. There are 23 frames in four tiers: the stock Journeyman, 8 entry
-frames (600 CR, walk-in), 7 line frames (1,400 CR, Customer) and 7 flagships (3,500 CR, Partner; Energy 5, 6
-hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 53 modules
-from 8 makers. Each module fits one kind of hardpoint, costs energy and
+**Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers: the stock Journeyman, 9 entry
+frames (600 CR, walk-in), 8 line frames (1,400 CR, Customer) and 8 flagships (3,500 CR, Partner; Energy 5, 6
+hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 60 modules
+from 9 makers. Each module fits one kind of hardpoint, costs energy and
 adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its energy, price
 and the standing it needs: Tier 1 (1 energy, 200 CR, walk-in), Tier 2 (2 energy, 600 CR, Customer) and Tier 3
 (3 energy, 1,500 CR, Partner; a signature card, 1 copy in a deck). A module goes to Mk II for its price again and
 no extra energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
 card before and after. A frame goes to Mk II once (+1 Structure, +1 energy); there is no Mk III.
 
-**Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 8 prebuilt mechs, or any other
+**Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 9 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
 their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
 and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
@@ -96,6 +96,12 @@ The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Gua
 The old basics are now the first parts you buy, cheap Circuit Standard modules (1 energy each):
 **Jump Jets** (DASH, 1–2 plates in a line), **Arm Blade** (SWIPE, the 3 plates in front, 2 damage and a shove),
 **Missile Pod** (MISSILE, 2 plates 1–2 away for 2 damage each) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
+
+**Hagane Blade Works** is the duellists' maker: Ronin (entry, Keen Edge), Hatamoto (line, Warding: its Guard turns
+melee strikes aside) and Shogun (flagship, Deflect plus built-in Riposte Servos). Its blades hit hardest while the pilot
+is **Untouched** (has lost no Structure this round), and its guards turn melee strikes aside for nothing:
+CLEAN CUT, PARRY (melee deals 0 and the striker takes 2), IRON STANCE, PASSING CUT (dash 2 through a rival's plate) and
+the signature ISSEN. It beats brawlers and loses to guns.
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.

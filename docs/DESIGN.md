@@ -76,7 +76,7 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 - **Keywords:** Plating, Pull, Jam, Pin, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
   you last took damage), mines, barriers, Instants. Terrain: walls, pillars and holes; line cards stop at walls,
   lobbed cards pass over them.
-- **Catalogue** (`src/engine/catalogue.ts`): 8 frames, 49 modules from 8 makers, 8 prebuilt mechs and 7 example
+- **Catalogue** (`src/engine/catalogue.ts`): 8 frames, 49 modules from 8 makers (since grown to 26 frames, 60 modules and 9 makers), 8 prebuilt mechs and 7 example
   builds. A loadout is a frame at Mk I–V, a module (Mk I or II) per hardpoint within the frame's energy, and a
   deck of 8–20 cards (3 copies at most) drawn from the cards its modules allow. `loadoutProblems` checks one.
 - **Venues** (`src/engine/venues.ts`): 6 arenas. Career leagues unlock them in order.
@@ -131,6 +131,30 @@ What was broken, and the fixes:
 
 Still open: Gatehouse still leads brawls (33-41% on every seed): it holds the centre while others trade. Stash, Recalibrate and Overclock are rarely played by the AI, so the
 tool can't tell whether they are weak or only hard for it to use.
+
+### Hagane Blade Works (December 2026)
+
+A ninth maker, the duellists: sleek lacquered samurai frames built for melee and for blocking it. Two ideas carry it.
+
+- **Untouched:** a mech that has lost no Structure this round (`Status.scar` holds the last round it did). Clean Cut
+  deals +1 while Untouched, Issen deals 2 less once you're not, the Ronin's Keen Edge adds +1 to its first melee hit,
+  and the Mempo Faceplate draws 1 extra card after an Untouched round (Mk II: the first strike next round deals +1).
+- **Turning a blade aside:** Parry (this slot, melee strikes deal 0, and each one parried costs its striker 2 and a
+  shove; Mk II 3, and ranged hits deal 1 less), Iron Stance (the round: no shoves, and the next melee hit deals 0), the
+  Hatamoto's Warding (its Guard turns every melee strike aside that slot) and the Shogun's Deflect (the first melee hit
+  each round deals 0). Riposte Servos make the striker pay 1 (Mk II 2) whenever a melee strike on you deals nothing,
+  from any of these or from a dodge or shield. Passing Cut is a melee hit, so all of them stop it too.
+
+Frames: Ronin (entry, 4 Structure, Keen Edge), Hatamoto (line, 4, Warding), Shogun (flagship, 6, Deflect and Riposte
+Servos built in). Parts: Katana Arm (CLEAN CUT), Mempo Faceplate (passive), Lamellar Core (IRON STANCE), Parrying
+Bracer (PARRY), Windstep Greaves (PASSING CUT), Riposte Servos (passive) and the Nodachi (ISSEN, the signature).
+New builds: the DUELIST prebuilt (Hatamoto) and the UNTOUCHABLE example build.
+
+Tuning (veteran AI, 16 games a pairing): the first Hatamoto deflected the first melee hit every round for free and
+Passing Cut dealt 2, and the example build won 79% of duels. With Deflect moved to the flagship, Warding on the
+Hatamoto and Passing Cut at 1 (Mk II 2), Untouchable wins 54% of example duels. Duelist wins 53% of prebuilt duels and
+28% of 4-pilot brawls (par 25%). It beats Battering Ram (69%), Gatehouse (75%) and Skylark (63%), and loses to
+Bonfire (25%) and, narrowly, Long Watch and Standard Issue (44%): blades beat brawlers, guns beat blades.
 
 ### The weakest modules (December 2026)
 

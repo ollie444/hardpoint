@@ -95,6 +95,21 @@ if (mode === "frames") {
     });
     cells.push({ label: FRAMES[f].name, sub: mods.map((m) => m.id).join(" "), look: { frame: f, fits: fitsOf(f, mods), scorch: 0 }, pose: "idle0", color: i % 6 });
   });
+} else if (mode.startsWith("maker:")) {
+  // a maker's frames bare, then fitted with that maker's parts
+  const mk = mode.slice(6);
+  const frames = FRAME_ORDER.filter((f) => FRAMES[f].maker === mk);
+  const own = Object.values(MODULES).filter((m) => m.maker === mk);
+  frames.forEach((f, i) => cells.push({ label: FRAMES[f].name, sub: "bare", look: { frame: f, fits: [], scorch: 0 }, pose: "idle0", color: i % 6 }));
+  frames.forEach((f, i) => {
+    const mods: { id: string; mk: number }[] = [];
+    for (const h of FRAMES[f].hardpoints) {
+      const t = h === "armL" || h === "armR" ? "arm" : h;
+      const m = own.find((x) => x.slot === t && !mods.some((y) => y.id === x.id)) ?? own.find((x) => x.slot === t);
+      if (m) mods.push({ id: m.id, mk: 2 });
+    }
+    cells.push({ label: FRAMES[f].name, sub: mods.map((m) => m.id).join(" "), look: { frame: f, fits: fitsOf(f, mods), scorch: 0 }, pose: "idle0", color: i % 6 });
+  });
 } else if (mode.includes(",")) {
   mode.split(",").forEach((f, i) => cells.push({ label: FRAMES[f].name, look: { frame: f, fits: [], scorch: 0 }, pose: "idle0", color: i % 6 }));
 } else {

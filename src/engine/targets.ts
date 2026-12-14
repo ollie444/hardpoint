@@ -300,7 +300,7 @@ export function zipEnd(b: Board, from: Hex, dir: number, selfId?: string): { end
 export function movePath(b: Board, p: Pilot, a: Action, from: Hex): Hex[] {
   if (!movesYou(p, a)) return [];
   const card = playedCard(a);
-  if (card === "blink" || card === "leap") return a.target && standable(b, a.target) ? [a.target] : [];
+  if (card === "blink" || card === "leap" || card === "passcut") return a.target && standable(b, a.target) ? [a.target] : [];
   if (card === "sidestep" && playedLevel(p, a) >= 2) return (a.target && nearPath(b, from, a.target)) || [];
   if (card === "zipline") {
     if (!isDir(a.dir)) return [];
@@ -407,6 +407,13 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore 
       return a.target ? [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: mk2 ? 2 : 1, shove: { dir: d, n: 1 } })) : [];
     case "shieldwall":
       return [-1, 0, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: 0 }));
+    case "cut":
+      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
+    case "issen":
+      return lineTiles(b, from, dir, 2).map((at) => ({ at, dmg: mk2 ? 5 : 4 }));
+    case "passcut":
+      // the plate between you and where you land
+      return a.target && distance(from, a.target) === 2 ? [{ at: step(from, roughDir(from, a.target)), dmg: mk2 ? 2 : 1 }] : [];
     default:
       return [];
   }

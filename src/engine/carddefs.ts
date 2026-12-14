@@ -6,7 +6,7 @@ import type { CardId } from "./types";
 
 export type Phase = "guard" | "move" | "strike" | "effects" | "instant";
 export type Tag = "melee" | "ranged" | "line" | "teleport" | "charge" | "restore" | "self" | "area";
-export type MakerId = "basic" | "circuit" | "calder" | "brannock" | "lumen" | "bastion" | "kestrel" | "redledger" | "meridian";
+export type MakerId = "basic" | "circuit" | "calder" | "brannock" | "lumen" | "bastion" | "kestrel" | "redledger" | "meridian" | "hagane";
 
 export type Aim =
   | { type: "none" }
@@ -385,6 +385,54 @@ export const CARDS: Record<CardId, CardDef> = {
     aim: same({ type: "echo" }),
     rules: ["Repeat the 1 AP card you played in the previous slot, with new targets. Its first hit deals +1.", "As Mk I, but +2, and it can also repeat a 2 AP card's effect."],
     face: ["LAST CARD", "AGAIN, +1"], face2: ["LAST CARD", "AGAIN, +2"], flavour: "The echo processor already knows the move.",
+  }),
+  // ------------------------------------------------------------------------------------------- Hagane Blade Works
+  // Duelists. Their blades hit hardest while the pilot is Untouched (has lost no Structure this round), and their
+  // guards turn a melee strike aside for nothing, and often cut back.
+  cut: C({
+    id: "cut", name: "CLEAN CUT", maker: "hagane", ap: [1, 1], phase: "strike", tags: ["melee"], fx: "slash",
+    aim: same(dir),
+    rules: [
+      "The plate in front takes 2. Untouched (you've lost no Structure this round): it takes 3. No shove: a clean cut.",
+      "As Mk I, but 3, or 4 while Untouched.",
+    ],
+    face: ["2 DMG", "UNHURT: 3"], face2: ["3 DMG", "UNHURT: 4"], flavour: "One draw, one line, back in the scabbard.",
+  }),
+  parry: C({
+    id: "parry", name: "PARRY", maker: "hagane", ap: [1, 1], phase: "guard", tags: [], fx: "none",
+    aim: same(none),
+    rules: [
+      "This slot, melee strikes on you deal 0. Each mech you parry takes 2 and is shoved 1.",
+      "As Mk I, but it takes 3, and ranged hits deal you 1 less this slot.",
+    ],
+    face: ["MELEE 0", "RIPOSTE 2"], face2: ["MELEE 0", "RIPOSTE 3"], flavour: "Steel meets steel, and only one of them was ready.",
+  }),
+  stance: C({
+    id: "stance", name: "IRON STANCE", maker: "hagane", ap: [1, 1], phase: "guard", tags: [], fx: "none",
+    aim: same(none),
+    rules: [
+      "Until the round ends: you can't be shoved, and the next melee hit on you deals 0.",
+      "As Mk I, and your next strike this round deals +1.",
+    ],
+    face: ["NO SHOVES", "BLOCK NEXT"], face2: ["BLOCK NEXT", "NEXT HIT+1"], flavour: "Feet planted, blade low. Come, then.",
+  }),
+  passcut: C({
+    id: "passcut", name: "PASSING CUT", maker: "hagane", ap: [1, 1], phase: "move", tags: ["teleport", "melee"], fx: "slash",
+    aim: same({ type: "tile", min: 2, max: 2, straight: true, land: true }),
+    rules: [
+      "Dash to the plate exactly 2 away in a straight line, through the plate between. A mech there takes 1.",
+      "As Mk I, but it takes 2.",
+    ],
+    face: ["DASH 2", "CUT PAST 1"], face2: ["DASH 2", "CUT PAST 2"], flavour: "They see the blade after it's gone by.",
+  }),
+  issen: C({
+    id: "issen", name: "ISSEN", maker: "hagane", ap: [1, 1], phase: "strike", tags: ["melee", "line"], fx: "slash",
+    aim: same(dir),
+    rules: [
+      "The 2 plates in a straight line in front take 4 each. If you've lost Structure this round, 2 each instead.",
+      "As Mk I, but 5 each (3 if you've lost Structure).",
+    ],
+    face: ["LINE OF 2", "4 UNHURT"], face2: ["LINE OF 2", "5 UNHURT"], flavour: "One stroke. The rest is ceremony.",
   }),
   // ------------------------------------------------------------------------------------------- every mech, no deck
   /** Not a card: every mech can always do it, from no hand, at 2 AP. Never in a deck, a shop or the AI's plans. */
