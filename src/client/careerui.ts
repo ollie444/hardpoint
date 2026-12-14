@@ -108,7 +108,7 @@ import type { View, Rect } from "./view";
 import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
-import { mechSprite } from "./scene";
+import { mechSprite, bayPlacement } from "./scene";
 import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem, cardMini, MW, MH } from "./cardart";
@@ -1072,12 +1072,10 @@ export class CareerUI {
     const c = this.career!, ctx = this.ctx;
     const def = FRAMES[f.frame];
     const pose = Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0";
-    const spr = mechSprite(c.color, pose, this.lookOf(f));
+    const look = this.lookOf(f);
+    const spr = mechSprite(c.color, pose, look);
     this.drawBay(bay);
-    const box = spr.box;
-    const s = Math.max(1, Math.min(3, Math.floor((bay.w - 6) / box.w), Math.floor((bay.h - 10) / box.h)));
-    const dx = Math.round(bay.x + bay.w / 2 - (box.w * s) / 2) - box.x * s;
-    const dy = bay.y + bay.h - 5 - (box.y + box.h) * s;
+    const { s, dx, dy } = bayPlacement(bay, c.color, look);
     ctx.drawImage(spr.n, dx, dy, spr.buf.w * s, spr.buf.h * s);
     if (mark !== null && mark < def.hardpoints.length) {
       const a = anchorsFor(f.frame, PARAMS[pose])[anchorKey(def.hardpoints, mark)];

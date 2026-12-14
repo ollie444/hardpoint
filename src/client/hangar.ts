@@ -40,7 +40,7 @@ import type { BuildStore } from "./buildstore";
 import { inRect, type Rect, type View } from "./view";
 import { C, type UI } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
-import { mechSprite, lookOf } from "./scene";
+import { mechSprite, lookOf, bayPlacement } from "./scene";
 import { cardMini, drawLogo, typeOf, TYPE_COLORS, MW, MH } from "./cardart";
 import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, tag, clip, makerColor, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
 import { drawDeckGrid, drawDeckMix, deckOrder } from "./deckgrid";
@@ -835,11 +835,9 @@ export function drawBay(ctx: CanvasRenderingContext2D, r: Rect): void {
 
 /** The mech of a loadout standing in a bay, as big as fits. */
 function drawMech(ctx: CanvasRenderingContext2D, bay: Rect, color: number, l: Loadout, time: number): void {
-  const spr = mechSprite(color, Math.floor(time * 2) % 2 ? "idle1" : "idle0", lookOf(kitOf(l)));
-  const box = spr.box;
-  const s = Math.max(1, Math.min(3, Math.floor((bay.w - 6) / box.w), Math.floor((bay.h - 10) / box.h)));
-  const dx = Math.round(bay.x + bay.w / 2 - (box.w * s) / 2) - box.x * s;
-  const dy = bay.y + bay.h - 5 - (box.y + box.h) * s;
+  const look = lookOf(kitOf(l));
+  const spr = mechSprite(color, Math.floor(time * 2) % 2 ? "idle1" : "idle0", look);
+  const { s, dx, dy } = bayPlacement(bay, color, look);
   ctx.drawImage(spr.n, dx, dy, spr.buf.w * s, spr.buf.h * s);
 }
 
