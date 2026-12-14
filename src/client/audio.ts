@@ -210,11 +210,12 @@ export const sfx = {
     noise("lowpass", 300, 60, { a: 0.08, d: 1.3, v: 0.7 });
     tone("sine", 55, 30, { a: 0.05, d: 1.2, v: 0.5 });
   },
+  /** The cull warning: a low, quiet two-tone alarm, pitched well down so it warns without piercing. */
   alarm() {
-    if (sample("alarm", 0.3, { pitch: 0.02 })) return;
+    if (sample("alarm", 0.1, { pitch: 0.02, rate: 0.6 })) return;
     for (let i = 0; i < 3; i++) {
-      tone("square", 740, 740, { d: 0.09, v: 0.1 }, i * 0.18);
-      tone("square", 620, 620, { d: 0.07, v: 0.1 }, i * 0.18 + 0.09);
+      tone("triangle", 440, 440, { d: 0.09, v: 0.07 }, i * 0.18);
+      tone("triangle", 370, 370, { d: 0.07, v: 0.07 }, i * 0.18 + 0.09);
     }
   },
   slam() {

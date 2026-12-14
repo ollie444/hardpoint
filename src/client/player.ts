@@ -943,7 +943,6 @@ export class ResolutionPlayer {
         }
         sfx.impact();
         if (first.cause === "destroyed") sfx.explosion(true);
-        sfx.crowd(0.7);
         this.hype = Math.min(1, this.hype + 0.5);
       },
       update: (k) => {
