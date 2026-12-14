@@ -142,7 +142,7 @@ A ninth maker, the duellists: sleek lacquered samurai frames built for melee and
 - **Turning a blade aside:** Parry (this slot, melee strikes deal 0, and each one parried costs its striker 2 and a
   shove; Mk II 3, and ranged hits deal 1 less), Iron Stance (the round: no shoves, and the next melee hit deals 0), the
   Hatamoto's Warding (its Guard turns every melee strike aside that slot) and the Shogun's Deflect (the first melee hit
-  each round deals 0). Riposte Servos make the striker pay 1 (Mk II 2) whenever a melee strike on you deals nothing,
+  each round deals 0, but only until the Shogun moves itself that round). Riposte Servos make the striker pay 1 (Mk II 2) whenever a melee strike on you deals nothing,
   from any of these or from a dodge or shield. Passing Cut is a melee hit, so all of them stop it too.
 
 Frames: Ronin (entry, 4 Structure, Keen Edge), Hatamoto (line, 4, Warding), Shogun (flagship, 6, Deflect and Riposte

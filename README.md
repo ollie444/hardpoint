@@ -98,7 +98,7 @@ The old basics are now the first parts you buy, cheap Circuit Standard modules (
 **Missile Pod** (MISSILE, 2 plates 1–2 away for 2 damage each) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
 
 **Hagane Blade Works** is the duellists' maker: Ronin (entry, Keen Edge), Hatamoto (line, Warding: its Guard turns
-melee strikes aside) and Shogun (flagship, Deflect plus built-in Riposte Servos). Its blades hit hardest while the pilot
+melee strikes aside) and Shogun (flagship, Deflect while it stands its ground, plus built-in Riposte Servos). Its blades hit hardest while the pilot
 is **Untouched** (has lost no Structure this round), and its guards turn melee strikes aside for nothing:
 CLEAN CUT, PARRY (melee deals 0 and the striker takes 2), IRON STANCE, PASSING CUT (dash 2 through a rival's plate) and
 the signature ISSEN. It beats brawlers and loses to guns.

@@ -160,6 +160,15 @@ describe("Hagane Blade Works", () => {
     expect(ofType(r.events, "hits").flatMap((e) => e.hits).filter((h) => h.target === "a").map((h) => h.note ?? "")).toEqual(["block", ""]);
   });
 
+  it("Deflect only holds if the Shogun has not moved yet this round", () => {
+    const s = arena({ a: { at: H(0, 1), frame: "shogun", modules: ["katana"] }, b: { at: H(0, -1), hp: 5 } });
+    const r = run(s, { a: plan(A("step", { dir: 0, dist: 1 })), b: plan(idle, A("jab", { dir: 3 })) });
+    // it stepped up in slot 1, so the jab in slot 2 lands, and the servos stay quiet
+    expect(mech(r.after, "a").hp).toBe(mech(s, "a").hp - 2);
+    expect(mech(r.after, "b").hp).toBe(5);
+    expect(ofType(r.events, "hits").flatMap((e) => e.hits).filter((h) => h.target === "a").map((h) => h.note ?? "")).toEqual([""]);
+  });
+
   it("Warding: a Hatamoto's Guard turns every melee strike that slot aside", () => {
     const s = arena({ a: { at: H(0, 0), frame: "hatamoto", modules: ["katana"] }, b: { at: H(0, -1), hp: 5 }, c: { at: H(0, 1), hp: 5 } });
     const r = run(s, { a: plan(A("guard")), b: plan(A("jab", { dir: 3 })), c: plan(A("jab", { dir: 0 })) });

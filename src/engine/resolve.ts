@@ -1097,7 +1097,7 @@ const leverage = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" 
 /** Pulls: Leverage, or the Shrike's pull-only version. */
 const pullBonus = (m: Mech | undefined): number => (m?.kit?.trait === "leverage" || m?.kit?.trait === "shrike" ? 1 : 0);
 
-/** Does a guard turn this melee hit aside for nothing? Parry and a Hatamoto's Guard hold all slot; Iron Stance and Deflect spend themselves. */
+/** Does a guard turn this melee hit aside for nothing? Parry and a Hatamoto's Guard hold all slot; Iron Stance and Deflect spend themselves; Deflect only holds until the Shogun moves itself. */
 function meleeBlock(c: Ctx, m: Mech): "parry" | "stance" | "deflect" | null {
   if (c.parry.has(m.id)) return "parry";
   if (m.kit?.trait === "warding" && c.guarded.has(m.id)) return "stance";
@@ -1105,7 +1105,7 @@ function meleeBlock(c: Ctx, m: Mech): "parry" | "stance" | "deflect" | null {
     m.st.stanceBlock = false;
     return "stance";
   }
-  if (m.kit?.trait === "deflect" && !m.st.deflectUsed) {
+  if (m.kit?.trait === "deflect" && !m.st.deflectUsed && !m.st.moved[0] && !m.st.moved[1]) {
     m.st.deflectUsed = true;
     return "deflect";
   }
