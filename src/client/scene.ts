@@ -252,20 +252,23 @@ export function mechSprite(colorIndex: number, pose: Pose, look?: Look | string)
 }
 
 /**
- * Where a mech idling in a bay draws: scale `s` and the sprite's top-left. Sized and centred on the box both idle
- * poses share, with the feet planted on the bay floor, so the idle bob crouches the body and never lifts the mech
- * (a hand or tail that hangs below the feet moves with the crouch, so the lowest pixel is no anchor).
+ * Draws a mech idling in a bay and says where it went: scale `s` and the sprite's top-left. Sized and centred on the
+ * box both idle poses share, with the feet row (MECH_OY) standing on the bay floor, so the idle bob crouches the body
+ * and never lifts the mech. A hand or tail that hangs below the feet laps over the floor, clipped to the bay.
  */
-export function bayPlacement(bay: Rect, colorIndex: number, look: Look | string): { s: number; dx: number; dy: number } {
+export function drawInBay(ctx: CanvasRenderingContext2D, bay: Rect, set: SpriteSet, colorIndex: number, look: Look | string): { s: number; dx: number; dy: number } {
   const a = mechSprite(colorIndex, "idle0", look).box, b = mechSprite(colorIndex, "idle1", look).box;
   const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
-  const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + a.h, b.y + b.h);
-  const w = x1 - x0, h = y1 - y0;
+  const w = Math.max(a.x + a.w, b.x + b.w) - x0, h = MECH_OY + 1 - y0;
   const s = Math.max(1, Math.min(3, Math.floor((bay.w - 6) / w), Math.floor((bay.h - 10) / h)));
-  // the feet row is MECH_OY; anything that hangs lower at full crouch still clears the floor line
-  const below = Math.max(0, y1 - (MECH_OY + 1));
   const dx = Math.round(bay.x + bay.w / 2 - (w * s) / 2) - x0 * s;
-  const dy = bay.y + bay.h - 5 - (MECH_OY + 1 + below) * s;
+  const dy = bay.y + bay.h - 5 - (MECH_OY + 1) * s;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(bay.x, bay.y, bay.w, bay.h);
+  ctx.clip();
+  ctx.drawImage(set.n, dx, dy, set.buf.w * s, set.buf.h * s);
+  ctx.restore();
   return { s, dx, dy };
 }
 
