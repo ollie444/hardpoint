@@ -2,7 +2,7 @@
 // lit from the top left, finished with codixel's rim light and selective outline.
 
 import { Buf, bayer, fromHex, hueRamp, mix, rgba, rimLight, selout, toHsl, type RGBA } from "./pix";
-import { drawMechArt, STOCK_LOOK, ART_W, ART_H, type Look, type PoseParams } from "./mechart";
+import { drawMechArt, STOCK_LOOK, ART_W, ART_H, BASE, CX, type Look, type PoseParams } from "./mechart";
 
 // ------------------------------------------------------------------------------------------------ plates
 
@@ -142,8 +142,8 @@ export const POSES: Pose[] = ["idle0", "idle1", "dash", "windup", "strike", "fir
 export const MECH_W = ART_W + 2;
 export const MECH_H = ART_H + 2;
 /** Feet position inside the finished (outlined) sprite. */
-export const MECH_OX = 20;
-export const MECH_OY = 36;
+export const MECH_OX = CX + 1;
+export const MECH_OY = BASE + 2;
 
 export interface MechPalette {
   armor: RGBA[]; // 5 steps

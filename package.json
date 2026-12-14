@@ -20,7 +20,8 @@
     "sim": "tsx tools/sim.ts",
     "balance": "tsx tools/balance.ts",
     "playtest": "tsx tools/playtest.ts",
-    "ailab": "tsx tools/ailab.ts"
+    "ailab": "tsx tools/ailab.ts",
+    "mechsheet": "tsx tools/mechsheet.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
