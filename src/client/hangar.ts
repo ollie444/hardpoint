@@ -602,8 +602,9 @@ export class Hangar {
     y += 9;
     drawText(ctx, `HAND ${k.hand}`, cx, y, C.faint, { font: "mini" });
     y += 9;
+    // the trait in full: the column has room below it, so don't cut long ones (a Shogun's) short
     if (!portrait)
-      for (const line of wrap(`${f.traitName}: ${f.traitText.toUpperCase()}`, cw, "mini").slice(0, 4)) {
+      for (const line of wrap(`${f.traitName}: ${f.traitText.toUpperCase()}`, cw, "mini").slice(0, Math.max(4, Math.floor((L.y + L.h - 4 - y) / 7)))) {
         drawText(ctx, line, cx, y, "#e8b8ff", { font: "mini" });
         y += 7;
       }
