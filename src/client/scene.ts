@@ -251,6 +251,24 @@ export function mechSprite(colorIndex: number, pose: Pose, look?: Look | string)
   return s;
 }
 
+/**
+ * Where a mech idling in a bay draws: scale `s` and the sprite's top-left. Sized and centred on the box both idle
+ * poses share, with the feet planted on the bay floor, so the idle bob crouches the body and never lifts the mech
+ * (a hand or tail that hangs below the feet moves with the crouch, so the lowest pixel is no anchor).
+ */
+export function bayPlacement(bay: Rect, colorIndex: number, look: Look | string): { s: number; dx: number; dy: number } {
+  const a = mechSprite(colorIndex, "idle0", look).box, b = mechSprite(colorIndex, "idle1", look).box;
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x + a.w, b.x + b.w), y1 = Math.max(a.y + a.h, b.y + b.h);
+  const w = x1 - x0, h = y1 - y0;
+  const s = Math.max(1, Math.min(3, Math.floor((bay.w - 6) / w), Math.floor((bay.h - 10) / h)));
+  // the feet row is MECH_OY; anything that hangs lower at full crouch still clears the floor line
+  const below = Math.max(0, y1 - (MECH_OY + 1));
+  const dx = Math.round(bay.x + bay.w / 2 - (w * s) / 2) - x0 * s;
+  const dy = bay.y + bay.h - 5 - (MECH_OY + 1 + below) * s;
+  return { s, dx, dy };
+}
+
 /** Facing right for NE/SE, left for SW/NW; N and S keep the current facing. */
 export function flipFor(dir: number, current: boolean): boolean {
   if (dir === 1 || dir === 2) return false;
