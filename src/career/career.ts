@@ -669,12 +669,12 @@ export function renameFrame(c: Career, uid: number, name: string): void {
 
 /** Each maker's rival personality (exported for the AI lab's career builds). */
 export const PERSONA_OF: Record<string, Personality> = {
-  circuit: "cautious", calder: "sniper", brannock: "brawler", lumen: "sniper", bastion: "cautious", kestrel: "edgehunter", redledger: "brawler", meridian: "cautious",
+  circuit: "cautious", calder: "sniper", brannock: "brawler", lumen: "sniper", bastion: "cautious", kestrel: "edgehunter", redledger: "brawler", meridian: "cautious", hagane: "brawler",
 };
 
 /** The maker that answers each style: its rival in the maker table. */
 const COUNTER: Record<string, Exclude<MakerId, "basic">> = {
-  calder: "bastion", bastion: "calder", brannock: "lumen", lumen: "brannock", kestrel: "redledger", redledger: "kestrel", circuit: "kestrel", meridian: "brannock",
+  calder: "bastion", bastion: "calder", brannock: "lumen", lumen: "brannock", kestrel: "redledger", redledger: "kestrel", circuit: "kestrel", meridian: "brannock", hagane: "lumen",
 };
 
 /**

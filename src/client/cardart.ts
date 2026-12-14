@@ -43,11 +43,12 @@ export const CARD_ICON: Record<CardId, string> = {
   mine: "mine", harpoon: "hook", jam: "zap", repulse: "pulse", disrupt: "zap", singularity: "vortex",
   overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
   reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
+  cut: "katana", parry: "parry", stance: "brace", passcut: "dash", issen: "katana",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
 /** A name that fits the card's banner. */
-const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN", selfdestruct: "SELF DEST" };
+const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN", selfdestruct: "SELF DEST", cut: "CUT", passcut: "PASS CUT", stance: "STANCE" };
 export function shortName(id: CardId, max = CW - 12): string {
   const name = CARDS[id]?.name ?? id.toUpperCase();
   if (measure(name, "mini") <= max) return name;
@@ -64,6 +65,7 @@ export const MAKER_LOGOS: Record<Exclude<MakerId, "basic">, string[]> = {
   kestrel: ["..#..", ".###.", "#####", ".###.", "..#.."],
   redledger: ["..#..", ".###.", "#####", "#####", ".###."],
   meridian: ["#.#.#", ".....", "#.#.#", ".....", "#.#.#"],
+  hagane: ["....#", "...#.", "..#..", "##...", "#...."],
 };
 
 export function drawLogo(ctx: CanvasRenderingContext2D, maker: MakerId, x: number, y: number, color?: string, scale = 1): void {

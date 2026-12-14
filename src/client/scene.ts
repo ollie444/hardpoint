@@ -92,7 +92,7 @@ export function statusOf(m: Mech, round: number): MechStatus {
     marked: m.st.markUntil >= round,
     jammed: m.st.jammed,
     pinned: m.st.pinAt >= round * 2,
-    anchored: m.st.anchorUntil >= round,
+    anchored: m.st.anchorUntil >= round || (m.st.stanceUntil ?? 0) >= round,
     charge: m.st.charge ? m.st.charge.action.kind : null,
     cards: m.cards ? m.cards.hand.length : -1,
     reload: 0,
