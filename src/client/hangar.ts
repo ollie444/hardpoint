@@ -98,6 +98,8 @@ export class Hangar {
   private toastText = "";
   private toastAt = -9;
   private confirmDelete = "";
+  /** The close button was pressed mid-draw: close once the frame is drawn. */
+  private closeAfterDraw = false;
   /** Cards a part has just put in the draft's deck: they glow on the deck tab. */
   private fresh = new Set<CardId>();
 
@@ -127,6 +129,7 @@ export class Hangar {
   }
 
   close(): void {
+    this.closeAfterDraw = false;
     this.seat = null;
     this.draft = null;
     this.tip = null;
@@ -216,7 +219,8 @@ export class Hangar {
       ctx.globalAlpha = 1;
     }
     if (this.tip) drawTip(ctx, this.tip, this.h.view.pointer.x, this.h.view.pointer.y, W, H);
-    if (this.h.view.keys.includes("Escape") && !this.h.typing()) {
+    if (this.closeAfterDraw) this.close();
+    else if (this.h.view.keys.includes("Escape") && !this.h.typing()) {
       if (this.draft) this.draft = null;
       else this.close();
     }
@@ -229,7 +233,8 @@ export class Hangar {
     drawText(ctx, sub, P.x + 16 + measure(title), P.y + 8, C.dim, { font: "mini" });
     const R = this.rules();
     const close = { x: P.x + P.w - 18, y: P.y + 4, w: 14, h: 12 };
-    if (this.h.ui.button(close, "X", { font: "mini", quiet: true })) this.close();
+    // closed after the frame: the rest of this frame still draws from the draft and the seat
+    if (this.h.ui.button(close, "X", { font: "mini", quiet: true })) this.closeAfterDraw = true;
     let x = close.x - 6;
     const chip = (label: string, color: string, tip: Tip) => {
       const w = measure(label, "mini") + 8;
