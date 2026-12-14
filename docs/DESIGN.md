@@ -253,6 +253,12 @@ Shading uses hue-shifted ramps, selective outlines and rim light (techniques fro
 sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
 the last kill, zoom punches and announcer slams.
 
+**Sound.** Effects are short CC0 samples in `public/audio/` (provenance in `public/audio/CREDITS.md`) played
+through WebAudio in `src/client/audio.ts`, each with a little random pitch and volume so repeats don't sound
+identical. They load lazily after the first tap. Many sit on top of a synth layer (sub thumps under explosions
+and hits, chimes under the lock-in and win), and the UI ticks, wind-ups, falls and the announcer stay pure synth.
+Any sample that is missing or hasn't decoded yet falls back to its synth version, so the game is never silent.
+
 **3D view.** With WebGL2 the board is drawn by the stage (`src/client/stage/`): the plates are lit hex
 prisms, the mechs are upright sprites, and the flat view's marks, paths and reticles are painted onto the plate
 tops. Ghosts, badges and effects stand in the air around the mechs; health bars and statuses stay crisp pixel art

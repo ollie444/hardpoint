@@ -187,7 +187,8 @@ src/career    career mode rules: leagues, shop and cart, hangar, fight board, ri
 src/net       protocol, message framing and the authoritative Room (used by the server, online hosts, solo play and career fights)
 src/server    Node HTTP + WebSocket server, Discord OAuth exchange, career saves for Discord players
 src/worker    the same game server for Cloudflare Workers (Durable Objects for rooms and saves)
-src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio
+src/client    canvas renderer, career screens, procedural mech art, juice (shake, hitstop, impact frames), UI, audio (samples layered
+              on WebAudio synth)
 src/vendor    vendored pixelfx effects (MIT)
 tools         balance sim, sprite preview, Playwright scripts
 ```
@@ -197,4 +198,5 @@ modules and prebuilt mechs are data in `src/engine/catalogue.ts`.
 
 ## Licence
 
-Code is MIT (see `LICENSE`). Third-party credits are in `NOTICE.md`.
+Code is MIT (see `LICENSE`). Third-party credits are in `NOTICE.md`; the CC0 sound effects in `public/audio/` are
+credited in `public/audio/CREDITS.md`.
