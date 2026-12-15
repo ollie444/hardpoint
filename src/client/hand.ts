@@ -15,10 +15,10 @@ import { CARDS, cardRules, cardAp, isInstant, isRecal, LURCH, RECAL_REPAIR, type
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
-import { drawText, measure, wrap } from "./gfx/font";
+import { drawText, wrap } from "./gfx/font";
 import { sfx } from "./audio";
 import { badge } from "./telegraph";
-import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS, shortName } from "./cardart";
+import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, lurchCard, LURCH_AMBER, typeOf, TYPE_COLORS, shortName } from "./cardart";
 
 /** What the hand needs from the app. */
 export interface HandHost {
@@ -351,7 +351,8 @@ export class HandUI {
       c.flipped = false;
       c.turn = 0;
       const n = want.get(c.id) ?? 0;
-      if (n > 0) {
+      // a card the RECALIBRATE discarded goes even when it drew another copy of it: that one flies in fresh
+      if (n > 0 && !(recal && c.toss)) {
         want.set(c.id, n - 1);
         c.toss = false;
       } else {
@@ -628,12 +629,14 @@ export class HandUI {
     if (p.pressed) {
       const c = this.cardAt(p.x, p.y);
       if (c) {
-        this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y, t: performance.now() };
+        this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y, t: p.downAt || performance.now() };
         this.consumed = true;
       }
     }
     // a long press that stays put flips the card (touch screens have no right-click)
-    if (this.press && p.down && !this.press.flipped && this.held === null && performance.now() - this.press.t > 450 && Math.hypot(p.x - this.press.x, p.y - this.press.y) <= 4) {
+    // (timed by the pointer's own events, so a slow frame can't turn a long press into a click)
+    const heldFor = (p.down ? performance.now() : p.released ? p.upAt : 0) - (this.press?.t ?? 0);
+    if (this.press && (p.down || p.released) && !this.press.flipped && this.held === null && heldFor > 450 && Math.hypot(p.x - this.press.x, p.y - this.press.y) <= 4) {
       const c = this.cards.find((k) => k.uid === this.press!.uid);
       if (c && this.host.lurchOk()) {
         this.flip(c);
@@ -846,7 +849,8 @@ export class HandUI {
     const lurch = !!c.flipped !== turn > 0.5;
     const id = lurch ? LURCH : c.id;
     const lv = lurch ? 1 : this.host.level(c.id);
-    const img = f < 0.5 ? cardBack() : mini ? cardMini(id, lv) : cardFace(id, lv);
+    // a LURCH is a card played face down: its back, stamped
+    const img = f < 0.5 ? cardBack() : lurch ? (mini ? cardMini(LURCH) : lurchCard(CW, CH, c.id)) : mini ? cardMini(id, lv) : cardFace(id, lv);
     if (glow) {
       const a = 0.55 + 0.35 * Math.sin(this.time * 5);
       ctx.globalAlpha = a;
@@ -868,13 +872,6 @@ export class HandUI {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x, y, dw, dh);
       ctx.globalAlpha = 1;
-    }
-    if (lurch && f >= 0.5 && !mini && dw > 20) {
-      // the card it was flipped from, on a tag over the top edge
-      const t = shortName(c.id, CW - 6), tw = Math.min(dw, measure(t, "mini") + 5);
-      ctx.fillStyle = C.ink;
-      ctx.fillRect(x + dw - tw, y - 4, tw, 8);
-      drawText(ctx, t, x + dw - tw / 2, y - 2, C.gold, { font: "mini", align: "center" });
     }
     if (c.toss && (c.zone === "hand" || c.zone === "discard") && f >= 0.5) {
       // marked to discard: washed red, struck through, labelled
@@ -982,7 +979,7 @@ export class HandUI {
     let x = Math.round(c.x + cw + 4);
     if (x + w > L.W - 4) x = Math.round(c.x - w - 4);
     const y = Math.max(20, Math.round(c.y + ch - h));
-    this.host.ui.panel({ x, y, w, h }, col.frame, "#100e1e");
+    this.host.ui.panel({ x, y, w, h }, c.id === LURCH ? LURCH_AMBER : col.frame, "#100e1e");
     if (head) drawText(ctx, head, x + 6, y + 4, C.gold, { font: "mini" });
     drawText(ctx, def.name + (lv >= 2 ? " MK II" : ""), x + 6, y + top + 4, "#ffffff");
     drawText(ctx, `${ty} - ${ap} AP${ap > 1 ? " (CHARGES)" : ap === 0 ? " (FREE)" : ""}`, x + 6, y + top + 13, col.light, { font: "mini" });

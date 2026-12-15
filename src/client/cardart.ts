@@ -156,6 +156,7 @@ export function gem(ctx: CanvasRenderingContext2D, ap: number, x = 0, y = 0): vo
 
 /** The full card at a level (Mk II cards wear a plus and may cost less). */
 export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
+  if (id === "lurch") return lurchCard();
   const k = `face:${id}:${level}`;
   let c = cache.get(k);
   if (c) return c;
@@ -200,6 +201,7 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
  * "idle" an empty slot (HOLD); "wind" a slot spent winding up; "lock" a slot a charge holds (`label`: the card).
  */
 export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
+  if (id === "lurch") return lurchCard(MW, MH);
   const k = `mini:${id}:${level}:${label ?? ""}`;
   let c = cache.get(k);
   if (c) return c;
@@ -234,6 +236,51 @@ export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level 
       drawText(ctx, String(ap), MW - 4, 3, C.ink, { font: "mini", align: "center" });
     }
   }
+  c = cv;
+  cache.set(k, c);
+  return c;
+}
+
+/** LURCH's amber: the stamp across a face-down card. */
+export const LURCH_AMBER = "#ffb23d";
+
+/**
+ * LURCH is no real card: it's a card played face down, so it is drawn as the card's back, dimmed, with a LURCH stamp
+ * across it. Full size (`from`: the card it was flipped from, named along the top) or slot size.
+ */
+export function lurchCard(w = CW, h = CH, from?: CardId): HTMLCanvasElement {
+  const k = `lurch:${w}x${h}:${from ?? ""}`;
+  let c = cache.get(k);
+  if (c) return c;
+  const [cv, ctx] = canvas(w, h);
+  ctx.drawImage(cardBack(w, h), 0, 0);
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = C.ink;
+  ctx.fillRect(2, 2, w - 4, h - 4);
+  ctx.globalAlpha = 1;
+  const big = h >= CH;
+  const cx = Math.floor(w / 2);
+  if (big && from) {
+    // the card being given up
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(2, 3, w - 4, 8);
+    drawText(ctx, shortName(from, w - 6), cx, 4, C.dim, { font: "mini", align: "center" });
+  }
+  const iy = big ? 14 : 4;
+  icon(ctx, "step", cx - 4, iy + 1, C.ink, 1);
+  icon(ctx, "step", cx - 4, iy, LURCH_AMBER, 1);
+  // the stamp: an ink band edged in amber
+  const by = big ? 26 : 16;
+  ctx.fillStyle = C.ink;
+  ctx.fillRect(1, by, w - 2, 11);
+  ctx.fillStyle = LURCH_AMBER;
+  ctx.fillRect(1, by, w - 2, 1);
+  ctx.fillRect(1, by + 10, w - 2, 1);
+  drawText(ctx, "LURCH", cx, by + 3, LURCH_AMBER, { font: "mini", align: "center" });
+  if (big) {
+    drawText(ctx, "MOVE 1", cx, by + 15, "#ffffff", { font: "mini", align: "center", outline: C.ink });
+    drawText(ctx, "SLOW", cx, by + 23, LURCH_AMBER, { font: "mini", align: "center", outline: C.ink });
+  } else drawText(ctx, "SLOW", cx, by + 15, LURCH_AMBER, { font: "mini", align: "center", outline: C.ink });
   c = cv;
   cache.set(k, c);
   return c;
