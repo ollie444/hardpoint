@@ -82,8 +82,8 @@ import { load, save } from "./store";
 import { HandUI, SD_W } from "./hand";
 import { Cutscene, drawCoach, drawPointer } from "./cutscene";
 import { ArtLayer, preloadPortraits } from "./portraits";
-import { portraitOf } from "../story/script";
-import { CALL_TIME } from "./juice";
+import { portraitOf, CHARACTERS } from "../story/script";
+import { CALL_CPS } from "./juice";
 import { Tutor } from "./tutor";
 import { HEX_W, HEX_H } from "./gfx/sprites";
 
@@ -93,8 +93,6 @@ const REPLAY_SPEED = 0.75;
 const SKIP_HOLD = 0.5;
 /** How far the Self Destruct guard turns on its hinge, in degrees: past upright, so it stands above the switch. */
 const SD_FLIP = 140;
-/** What the announcer shouts before a knockout replay, in turn. */
-const ANNOUNCER = ["LET'S GET A REPLAY OF THAT!", "ROLL THE TAPE!", "WE HAVE GOT TO SEE THAT AGAIN!", "ONE MORE TIME, FOLKS!", "OH, YOU NEED TO SEE THIS!"];
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import type { HubBackdrop } from "./hubbackdrop";
@@ -209,8 +207,6 @@ class App {
    * (and the announcer calls it); `line` is the announcer's call, `lineT` how long it has been up.
    */
   clips: { list: Clip[]; at: number; hold: number; reel: boolean; seq: number | null; intro: number; line: string | null; sub: string; lineT: number } | null = null;
-  /** Announcer calls this match, so the lines take turns. */
-  private calls = 0;
   /** The Self Destruct warning is up. */
   sdAsk = false;
   /** The Self Destruct switch's guard is flipped up (the skull can be pressed), and how far it has turned (0-1). */
@@ -554,7 +550,6 @@ class App {
       this.stopClips();
       this.replayKind = "live";
       this.uiHidden = false;
-      this.calls = 0;
       this.hype = this.hypeBase = 0;
       this.vcam.reset();
       this.scene.tiles.clear();
@@ -564,7 +559,7 @@ class App {
       if (r.match) this.scene.sync(r.resolution ? r.resolution.before : r.match, (id) => this.colorOf(id));
       if (r.phase === "planning") {
         this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
-        this.juice.announce("");
+        this.juice.say("start");
       }
     }
     if (r.phase === "planning") {
@@ -1053,6 +1048,7 @@ class App {
     this.scene.transients = [];
     this.scene.sync(res.before, (id) => this.colorOf(id));
     this.player = new ResolutionPlayer(res, this.scene, this.juice, this.room.seats);
+    this.player.talk = false;
     sfx.click();
   }
 
@@ -1072,6 +1068,7 @@ class App {
     if (!clip) return this.endClips();
     this.scene.sync(clip.res.before, (id) => this.colorOf(id));
     const pl = new ResolutionPlayer(clip.res, this.scene, this.juice, this.room.seats);
+    pl.talk = false;
     pl.seek(pl.eventBeat[clip.from] ?? 1);
     this.scene.particles.clear();
     this.scene.fx.clear();
@@ -1093,10 +1090,12 @@ class App {
     // the announcer calls the first one; the rest just cut in
     c.lineT = 0;
     if (c.at === 0) {
-      c.line = c.reel ? "LET'S RELIVE THE BIG MOMENTS!" : ANNOUNCER[this.calls++ % ANNOUNCER.length];
-      c.sub = c.reel ? "THE HIGHLIGHTS" : clip.cause === "ringout" ? "RIGHT OFF THE EDGE!" : "WHAT A FINISH!";
+      // the band says what it is; the announcer says the rest
+      c.line = c.reel ? "THE HIGHLIGHTS" : what;
+      c.sub = "";
       c.intro = 1.5;
-      this.juice.announce(c.reel ? "" : "hype");
+      this.juice.call = null;
+      this.juice.say(c.reel ? "highlights" : clip.cause === "ringout" ? "ringoutReplay" : "replay");
       sfx.announce();
       sfx.crowd(1);
     } else {
@@ -1107,19 +1106,55 @@ class App {
     this.cine.direct({ victim: track(clip.victim), attacker: clip.attacker ? track(clip.attacker) : null, label, ringout: clip.cause === "ringout" });
   }
 
-  /** The announcer pops up from the bottom right corner for a big moment (FIGHT!, an action replay, the winner). */
+  /**
+   * The announcer reacts to a moment: his portrait slides up in the bottom right corner and what he says types out
+   * in a speech box beside him, like the story's dialogue (the title cards in the middle say only what happened).
+   */
   drawCall(): void {
     const c = this.juice.call;
     if (!c || this.screen !== "room" || this.menuShowing) return;
     const p = portraitOf("announcer", c.mood);
     if (!p) return;
-    const { W, H } = this.view.layout;
+    const { W, H, portrait } = this.view.layout;
     const ease = (k: number) => 1 - Math.pow(1 - k, 3);
-    const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > CALL_TIME - 0.3 ? ease(Math.min(1, (c.t - (CALL_TIME - 0.3)) / 0.3)) : 0;
+    const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > c.dur - 0.3 ? ease(Math.min(1, (c.t - (c.dur - 0.3)) / 0.3)) : 0;
     const k = Math.min(H / 1500, W / 2100);
     const slide = (1 - inK + out) * 360 * k;
     // in from the right, eyes high enough that his chest runs off the bottom of the screen
-    this.art.stand(p, { x: W - 360 * k + slide, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
+    const ex = W - 360 * k + slide;
+    this.art.stand(p, { x: ex, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
+    // his speech box, to his left, low on the screen: it slides in with him and fades with him
+    const px = this.art.pixels();
+    const right = Math.round(ex - 110 * k + slide * 0.2);
+    const bw = Math.min(portrait ? W - 16 : 300, right - 8);
+    const rows = wrap(c.text, bw - 16, "big");
+    const bh = rows.length * 10 + 10;
+    // just above the hand, clear of the cards
+    const A = this.view.layout.arena;
+    const box: Rect = { x: right - bw, y: Math.round(Math.min(A.y + A.h, H - 40) - bh - 8), w: bw, h: bh };
+    px.globalAlpha = Math.min(1, inK * 2) * (1 - out);
+    const ctx = this.view.ctx;
+    this.view.ctx = px;
+    try {
+      this.ui.panel(box, CHARACTERS.announcer.color, "#0f0d1c");
+    } finally {
+      this.view.ctx = ctx;
+    }
+    const name = CHARACTERS.announcer.name;
+    const nw = measure(name) + 12;
+    px.fillStyle = C.ink;
+    px.fillRect(box.x + box.w - nw - 9, box.y - 12, nw + 2, 13);
+    px.fillStyle = CHARACTERS.announcer.color;
+    px.fillRect(box.x + box.w - nw - 8, box.y - 11, nw, 11);
+    drawText(px, name, box.x + box.w - nw - 2, box.y - 9, C.ink);
+    let left = Math.floor(Math.max(0, c.t - 0.12) * CALL_CPS);
+    rows.forEach((r, i) => {
+      if (left <= 0) return;
+      drawText(px, r.slice(0, left), box.x + 8, box.y + 6 + i * 10, "#ffffff");
+      left -= r.length + 1;
+    });
+    px.globalAlpha = 1;
+    this.art.flush();
   }
 
   /** The announcer's call over the first replay: a slanted band slams across and the line is shouted out. */
@@ -1157,7 +1192,7 @@ class App {
     drawText(ctx, shown, Math.round(W / 2 - tw / 2) + shake + Math.round(out * 30), y + 8 + shake, col, { scale, outline: "#07060d", shadow: "#000000" });
     // a tag over the band, and the sub-line under it
     drawText(ctx, "ACTION REPLAY", W / 2, y - 9, C.gold, { font: "mini", align: "center", outline: C.ink });
-    if (t > 0.45) drawText(ctx, c.sub, W / 2, y + bandH + 4, "#ffffff", { align: "center", outline: C.ink });
+    if (t > 0.45 && c.sub) drawText(ctx, c.sub, W / 2, y + bandH + 4, "#ffffff", { align: "center", outline: C.ink });
   }
 
   /** The clip playing has shown its moment: hold on the aftermath a moment, then the next one. */

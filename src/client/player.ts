@@ -1,12 +1,13 @@
 // Plays a resolved round as a short action sequence. The server's event log is turned into timed beats; each
 // beat animates the scene and fires the game-feel hooks (hit-stop, shake, impact frames, slams, sound).
 
-import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring, key, isRecal, CARDS } from "../engine";
+import { type GameEvent, type Hex, type Hit, type Resolution, step, dirIndex, ring, key, isRecal, CARDS } from "../engine";
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
 import { flipFor, mechSprite, visLook } from "./scene";
 import { Juice } from "./juice";
+import { PRIORITY, type CallKind } from "./commentary";
 import { sfx, setSilent } from "./audio";
 import { drawText } from "./gfx/font";
 import { MECH_OX, MECH_OY, DECK, HAZARD } from "./gfx/sprites";
@@ -57,6 +58,13 @@ export class ResolutionPlayer {
   ) {
     for (const m of res.before.mechs) this.points.set(m.id, m.hype?.points ?? 0);
     this.build(res.events);
+  }
+
+  /** The announcer comments as it plays (not on a rewatch or an action replay: he's seen it). */
+  talk = true;
+
+  private say(kind: CallKind, who?: string, by?: string): void {
+    if (this.talk) this.juice.say(kind, { name: who ? this.name(who) : undefined, other: by ? this.name(by) : undefined });
   }
 
   private seat(id: string): Seat | undefined {
@@ -241,6 +249,7 @@ export class ResolutionPlayer {
                 this.damageNumber(m.x, m.y - 30, e.amount, false);
               }
               this.label(p.x, p.y - 20, "MINE!", "#ff8a6a");
+              this.say("mine", e.id);
             },
           });
           break;
@@ -259,6 +268,7 @@ export class ResolutionPlayer {
                 this.scene.terrain.delete(key(e.at));
                 this.scene.particles.smoke(p.x, p.y - 8, 6, "#4a4458", 20);
                 this.label(p.x, p.y - 30, "PILLAR DOWN", "#d8c8a8");
+                this.say("pillar");
                 sfx.explosion();
                 this.juice.shake(0.35);
               } else sfx.clank();
@@ -282,6 +292,7 @@ export class ResolutionPlayer {
           this.moveBeat(e);
           break;
         case "bump":
+          this.beats.push({ dur: 0, start: () => this.say("bump") });
           this.bumpBeat(e);
           break;
         case "strikes":
@@ -293,18 +304,25 @@ export class ResolutionPlayer {
         case "push":
           this.pushBeat(e);
           break;
-        case "hype":
+        case "hype": {
+          const read = e.awards.find((a) => a.kind === "read");
+          if (read) this.beats.push({ dur: 0, start: () => this.say("read", read.on, read.id) });
           this.hypeBeat(e);
           break;
+        }
         case "elim":
           this.elimBeat(e, lastElim);
           break;
         case "cull":
+          if (!e.fell.length) this.beats.push({ dur: 0, start: () => this.say("cull") });
           this.cullBeat(e);
           break;
-        case "draw":
+        case "draw": {
+          const recal = e.draws.find((d) => d.kind === "pass");
+          if (recal) this.beats.push({ dur: 0, start: () => this.say("recal", recal.id) });
           this.drawBeat(e);
           break;
+        }
         case "flag":
           this.beats.push({
             dur: 0.9,
@@ -312,6 +330,7 @@ export class ResolutionPlayer {
               sfx.alarm();
               const half = e.tiles.length < ring(e.ring).length;
               this.setBanner(half ? `CULL WARNING: HALF OF RING ${e.ring}` : `CULL WARNING: RING ${e.ring}`, toCss(HAZARD[4]));
+              this.say("flag");
               for (const h of e.tiles) {
                 const t = this.scene.tiles.get(`${h.q},${h.r}`);
                 if (t && t.state !== "gone") {
@@ -329,11 +348,12 @@ export class ResolutionPlayer {
               this.slot = null;
               sfx.win();
               this.juice.punch(this.juice.focusX, this.juice.focusY, 1);
-              this.juice.announce(e.draw ? "" : "hype");
-              if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 2.4, e.decision ? "THE FINAL BELL SPLITS THE JUDGES" : "NOBODY WALKS AWAY");
+              if (e.draw) this.say("draw");
+              else if (e.winner) this.say(e.decision ? "decision" : "win", e.winner);
+              if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 2.4, e.decision ? "TIED ON STRUCTURE" : undefined);
               else if (e.winner) {
                 const m = this.mech(e.winner);
-                this.juice.slam(this.name(e.winner), this.color(e.winner), 2.4, e.decision ? "WINS ON STRUCTURE AT THE FINAL BELL" : "LAST PILOT STANDING");
+                this.juice.slam(this.name(e.winner), this.color(e.winner), 2.4, e.decision ? "WINS ON STRUCTURE" : "WINS");
                 if (m) for (let k = 0; k < 4; k++) this.scene.particles.sparks(m.x, m.y - 14, 10, this.color(e.winner), 140, -Math.PI / 2, 2.2);
               }
               this.hype = 1;
@@ -803,6 +823,19 @@ export class ResolutionPlayer {
     scene.particles.sparks(c.x, c.y - 8, 6, "#ffffff", 80, ang, 1.4);
   }
 
+  /** The announcer picks the biggest thing in a volley of hits. */
+  private commentHits(hits: Hit[]): void {
+    let best: { kind: CallKind; who: string; by?: string } | null = null;
+    const rank = (k: CallKind) => PRIORITY[k];
+    for (const h of hits) {
+      if (h.hp <= 0) continue; // the knockout speaks for itself
+      const kind: CallKind | null =
+        h.note === "miss" ? "miss" : h.note === "parry" || h.note === "block" ? "parry" : h.note === "self" && h.amount > 0 ? "selfHit" : h.amount > 0 && h.hp === 1 ? "lastLegs" : h.amount >= 2 ? "bigHit" : h.braced ? "guarded" : null;
+      if (kind && (!best || rank(kind) > rank(best.kind))) best = { kind, who: h.target, by: h.src };
+    }
+    if (best) this.say(best.kind, best.who, best.by);
+  }
+
   private hitBeat(e: Extract<GameEvent, { t: "hits" }>): void {
     const max = Math.max(0, ...e.hits.map((h) => h.amount));
     const lethal = e.hits.some((h) => h.hp <= 0);
@@ -810,6 +843,7 @@ export class ResolutionPlayer {
       dur: 0.55,
       start: () => {
         this.juice.hitstop(0.05 + 0.05 * max + (lethal ? 0.06 : 0));
+        this.commentHits(e.hits);
         let kx = 0, ky = 0;
         for (const h of e.hits) {
           const m = this.mech(h.target), src = this.mech(h.src);
@@ -956,7 +990,8 @@ export class ResolutionPlayer {
           }
         }
         const m = this.mech(first.id);
-        const label = e.elims.length > 1 ? "DOUBLE DOWN" : first.cause === "ringout" ? "RING OUT!" : "DESTROYED";
+        const label = e.elims.length > 1 ? "DOUBLE KNOCKOUT" : first.cause === "ringout" ? "RING OUT" : "DESTROYED";
+        this.say(e.elims.length > 1 ? "double" : first.cause === "ringout" ? "ringout" : "destroyed", first.id);
         const sub = e.elims.map((x) => this.name(x.id)).join(" + ");
         this.juice.slam(label, first.cause === "ringout" ? "#ffd23d" : this.color(first.id), final ? 1.5 : 1.15, sub);
         this.juice.hitstop(0.12);
