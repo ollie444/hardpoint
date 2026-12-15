@@ -303,8 +303,8 @@ identical. They load lazily after the first tap. Many sit on top of a synth laye
 and hits, chimes under the lock-in and win), and the UI ticks, wind-ups, falls and the announcer stay pure synth.
 Any sample that is missing or hasn't decoded yet falls back to its synth version, so the game is never silent.
 
-**Music.** Three looping tracks in `public/music/` (made with Suno, all rights reserved, not MIT): HARDPOINT on the
-title, menus and lobbies, Lock It In during matches, and Welcome to the Circuit in the career hub.
+**Music.** Three looping tracks in `public/music/` (made with Suno, all rights reserved, not MIT): Crucible Circuit
+on the title, menus and lobbies, HARDPOINT during matches, and Welcome to the Circuit in the career hub.
 `src/client/music.ts` streams one `<audio>` element through its own gain in the WebAudio graph (so volume works on
 iOS too), starts on the first tap, cross-fades on a change of track (0.8 s out, 1.2 s in) and pauses while the tab
 is hidden. `musicTrack()` in `main.ts` picks the track each frame. The speaker in the top right corner opens the
