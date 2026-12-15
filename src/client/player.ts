@@ -329,6 +329,7 @@ export class ResolutionPlayer {
               this.slot = null;
               sfx.win();
               this.juice.punch(this.juice.focusX, this.juice.focusY, 1);
+              this.juice.announce(e.draw ? "" : "hype");
               if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 2.4, e.decision ? "THE FINAL BELL SPLITS THE JUDGES" : "NOBODY WALKS AWAY");
               else if (e.winner) {
                 const m = this.mech(e.winner);

@@ -44,6 +44,7 @@ import {
   bossesBeaten,
   scoreOf,
   PAR_FIGHTS,
+  LEGENDS,
   type Career,
   type Tally,
 } from "./career";
@@ -475,7 +476,9 @@ describe("fights and rewards", () => {
     expect(c.rep.lumen).toBe(180);
   });
   it("beaten named rivals come back built to counter you", () => {
-    const c = newCareer(1, "T", 0, 5);
+    const c = rich(newCareer(1, "T", 0, 5));
+    c.league = "national";
+    c.fame = LEAGUES.national.floor;
     c.stats.makerUse.calder = 5;
     c.stats.fights = 3;
     c.board = [];
@@ -619,5 +622,48 @@ describe("saves", () => {
     expect(() => migrate({ version: 99, frames: [] })).toThrow(/newer/);
     expect(() => load("{}")).toThrow();
     expect(() => importCode("hello", 1)).toThrow();
+  });
+});
+
+describe("league mechanics", () => {
+  it("grudge matches with named rivals start in the National League", () => {
+    for (const league of ["pit", "regional", "national"] as const) {
+      const c = newCareer(1, "T", 0, 5);
+      c.league = league;
+      c.fame = LEAGUES[league].floor;
+      c.stats.fights = 7;
+      c.board = [];
+      refreshBoard(c);
+      expect(c.board.some((f) => f.kind === "grudge"), league).toBe(league === "national");
+    }
+  });
+
+  it("the Crucible's Hall of Champions offers one legend at a time; beating one pays double fame", () => {
+    const c = rich(newCareer(1, "T", 0, 5));
+    c.league = "crucible";
+    c.fame = LEAGUES.crucible.floor;
+    refreshBoard(c);
+    const hall = c.board.filter((f) => f.kind === "legend");
+    expect(hall.length).toBe(1);
+    expect(hall[0].rivals[0].legend).toBe(LEGENDS[0].id);
+    expect(hall[0].entry).toBe(0);
+    expect(loadoutProblems(hall[0].rivals[0].loadout)).toEqual([]);
+    startFight(c, hall[0].id);
+    const before = c.fame;
+    finishFight(c, 1, tally());
+    expect(c.hall).toEqual([LEGENDS[0].id]);
+    expect(c.fame - before).toBeGreaterThanOrEqual(2 * LEAGUES.crucible.fame);
+    refreshBoard(c);
+    expect(c.board.filter((f) => f.kind === "legend").map((f) => f.rivals[0].legend)).toEqual([LEGENDS[1].id]);
+    c.hall = LEGENDS.map((l) => l.id);
+    refreshBoard(c);
+    expect(c.board.some((f) => f.kind === "legend")).toBe(false);
+  });
+
+  it("there's no Hall below the Crucible", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.league = "national";
+    refreshBoard(c);
+    expect(c.board.some((f) => f.kind === "legend")).toBe(false);
   });
 });

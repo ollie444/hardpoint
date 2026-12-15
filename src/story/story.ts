@@ -36,6 +36,9 @@ export function hubScene(c: Career): string | null {
   if (c.champion) return null;
   const intro = leagueScene(c.league, "intro");
   if (!seen(c, intro)) return intro;
+  // each league's new thing, the first time it's on the board: named rivals (National), the Hall (the Crucible)
+  if (c.board.some((f) => f.kind === "grudge") && !seen(c, "rivals:intro")) return "rivals:intro";
+  if (c.board.some((f) => f.kind === "legend") && !seen(c, "hall:intro")) return "hall:intro";
   const L = LEAGUES[c.league];
   const midway = leagueScene(c.league, "midway");
   if (c.fame >= L.floor + (L.mark - L.floor) / 2 && !seen(c, midway)) return midway;

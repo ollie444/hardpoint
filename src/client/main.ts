@@ -81,6 +81,9 @@ import { type Clip, knockouts, highlights } from "./replays";
 import { load, save } from "./store";
 import { HandUI, SD_W } from "./hand";
 import { Cutscene, drawCoach, drawPointer } from "./cutscene";
+import { ArtLayer, preloadPortraits } from "./portraits";
+import { portraitOf } from "../story/script";
+import { CALL_TIME } from "./juice";
 import { Tutor } from "./tutor";
 import { HEX_W, HEX_H } from "./gfx/sprites";
 
@@ -124,6 +127,8 @@ class App {
   ui: UI;
   scene: Scene;
   juice = new Juice();
+  /** Painted art (portraits, the cutscenes' box) at the screen's full resolution, over the game's canvas. */
+  art: ArtLayer;
   sceneCanvas = document.createElement("canvas");
   sctx: CanvasRenderingContext2D;
   screen: Screen = "title";
@@ -250,7 +255,9 @@ class App {
     this.scene = new Scene(this.view.W, this.view.H);
     this.demo = new DemoMatch(this.scene, (id) => this.colorOf(id));
     this.handUI = this.makeHand();
-    this.story = new Cutscene({ view: this.view, ui: this.ui, pointAt: (name) => this.pointAt(name) });
+    this.art = new ArtLayer(this.view);
+    preloadPortraits();
+    this.story = new Cutscene({ view: this.view, ui: this.ui, layer: this.art, pointAt: (name) => this.pointAt(name) });
     this.tutor = this.makeTutor();
     this.career = new CareerUI({
       view: this.view,
@@ -516,7 +523,10 @@ class App {
       this.scene.fx.clear();
       this.scene.transients = [];
       if (r.match) this.scene.sync(r.resolution ? r.resolution.before : r.match, (id) => this.colorOf(id));
-      if (r.phase === "planning") this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
+      if (r.phase === "planning") {
+        this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
+        this.juice.announce("");
+      }
     }
     if (r.phase === "planning") {
       this.planDeadline = performance.now() + r.planMsLeft;
@@ -599,6 +609,7 @@ class App {
     this.dt = dt;
     this.last = now;
     this.view.beginFrame();
+    this.art.begin();
     // the input that ended a cinematic doesn't also press whatever was underneath
     if (this.swallowPointer) {
       const p = this.view.pointer;
@@ -727,8 +738,10 @@ class App {
     }
     if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
+    // (under the audio panel a scene just waits: its art would cover the panel)
     if (vn) this.story.draw(vn, dt);
-    else if (held && this.story.active) this.story.draw({ pointer: { ...this.view.pointer, pressed: false, released: false, down: false, inside: false }, keys: [] }, 0);
+    if (this.story.active) this.juice.call = null;
+    else this.drawCall();
     if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
     // the broadcast scanlines: over the flat board and the 3D play view; the cinematic cameras and replays have
@@ -1034,6 +1047,7 @@ class App {
       c.line = c.reel ? "LET'S RELIVE THE BIG MOMENTS!" : ANNOUNCER[this.calls++ % ANNOUNCER.length];
       c.sub = c.reel ? "THE HIGHLIGHTS" : clip.cause === "ringout" ? "RIGHT OFF THE EDGE!" : "WHAT A FINISH!";
       c.intro = 1.5;
+      this.juice.announce(c.reel ? "" : "hype");
       sfx.announce();
       sfx.crowd(1);
     } else {
@@ -1042,6 +1056,21 @@ class App {
     }
     if (this.stage === undefined) this.getStage();
     this.cine.direct({ victim: track(clip.victim), attacker: clip.attacker ? track(clip.attacker) : null, label, ringout: clip.cause === "ringout" });
+  }
+
+  /** The announcer pops up from the bottom right corner for a big moment (FIGHT!, an action replay, the winner). */
+  drawCall(): void {
+    const c = this.juice.call;
+    if (!c || this.screen !== "room" || this.menuShowing) return;
+    const p = portraitOf("announcer", c.mood);
+    if (!p) return;
+    const { W, H } = this.view.layout;
+    const ease = (k: number) => 1 - Math.pow(1 - k, 3);
+    const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > CALL_TIME - 0.3 ? ease(Math.min(1, (c.t - (CALL_TIME - 0.3)) / 0.3)) : 0;
+    const k = Math.min(H / 1500, W / 2100);
+    const slide = (1 - inK + out) * 360 * k;
+    // in from the right, eyes high enough that his chest runs off the bottom of the screen
+    this.art.stand(p, { x: W - 360 * k + slide, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
   }
 
   /** The announcer's call over the first replay: a slanted band slams across and the line is shouted out. */

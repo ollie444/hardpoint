@@ -139,3 +139,21 @@ describe("the story's scenes", () => {
     expect(sceneVars(c, "boss:metronome:start").champ).toBe("THE METRONOME");
   });
 });
+
+describe("league mechanics scenes", () => {
+  it("the Crucible's intro is followed by the Hall of Champions' the first time a legend is on the board", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    c.league = "crucible";
+    c.fame = LEAGUES.crucible.floor;
+    c.story.seen.push("league:crucible:intro");
+    refreshBoard(c);
+    expect(hubScene(c)).toBe("hall:intro");
+    markSeen(c, "hall:intro");
+    expect(hubScene(c)).toBe(null);
+  });
+
+  it("every scene's portraits that have art name a file and a mood that exists", () => {
+    for (const ch of Object.values(CHARACTERS)) for (const p of Object.values(ch.art ?? {})) expect(p!.file).toMatch(/\.(webp|png)$/);
+    for (const s of Object.values(SCENES)) for (const [who, , o] of s.lines) if (o?.mood) expect(CHARACTERS[who].art?.[o.mood], `${who} ${o.mood}`).toBeDefined();
+  });
+});

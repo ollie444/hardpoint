@@ -17,19 +17,39 @@ export interface Character {
   name: string;
   /** Name plate and placeholder portrait colour. */
   color: string;
-  /** Which side of the screen their portrait stands on. */
+  /** Which side of the screen their portrait stands on: you on the left, whoever you talk to on the right. */
   side: "left" | "right";
-  /** A portrait image, when there is one (by mood: "" is the default). Until then a placeholder silhouette. */
-  art?: Partial<Record<string, string>>;
+  /** Portrait art by mood ("" is the default; a mood without art uses it). Without any, a placeholder silhouette. */
+  art?: Partial<Record<string, Portrait>>;
+}
+
+/** A character's portrait: a transparent image in public/portraits/, cut off at the bottom (it rises from behind the
+ *  text box). Portraits are drawn at one shared scale and lined up by the eyes, so draw them at matching sizes. */
+export interface Portrait {
+  file: string;
+  /** Which way they look in the file. They're mirrored to face the middle of the screen. */
+  faces: "left" | "right";
+  /** The middle of the eyes, in the file's pixels. */
+  eyes: [x: number, y: number];
+  /** The face, for the coach's little box in the first bout: [x, y, w, h] in the file's pixels. */
+  face: [x: number, y: number, w: number, h: number];
 }
 
 const bossName = (id: string): string => BOSSES.find((b) => b.id === id)?.name ?? id.toUpperCase();
 
 export const CHARACTERS: Record<Speaker, Character> = {
-  you: { name: "{pilot}", color: "#ffffff", side: "left" },
+  you: { name: "{pilot}", color: "#ffffff", side: "left", art: { "": { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] } } },
   // placeholder name until the script names them
-  mechanic: { name: "MECHANIC", color: "#ffb347", side: "right" },
-  announcer: { name: "ANNOUNCER", color: "#33c4ff", side: "right" },
+  mechanic: { name: "MECHANIC", color: "#ffb347", side: "right", art: { "": { file: "mechanic.webp", faces: "right", eyes: [610, 305], face: [460, 140, 330, 330] } } },
+  announcer: {
+    name: "ANNOUNCER",
+    color: "#33c4ff",
+    side: "right",
+    art: {
+      "": { file: "announcer.webp", faces: "left", eyes: [395, 230], face: [270, 90, 330, 330] },
+      hype: { file: "announcer-hype.webp", faces: "left", eyes: [410, 210], face: [290, 70, 330, 330] },
+    },
+  },
   narrator: { name: "", color: "#b8b0d8", side: "right" },
   "boss:gravelking": { name: bossName("boss:gravelking"), color: "#c06a2a", side: "right" },
   "boss:metronome": { name: bossName("boss:metronome"), color: "#d6a944", side: "right" },
@@ -37,8 +57,14 @@ export const CHARACTERS: Record<Speaker, Character> = {
   "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#9a4dff", side: "right" },
 };
 
+/** The portrait for a speaker in a mood, if there's art. */
+export function portraitOf(who: Speaker, mood = ""): Portrait | null {
+  const art = CHARACTERS[who].art;
+  return art?.[mood] ?? art?.[""] ?? null;
+}
+
 export interface LineOpts {
-  /** For portraits with several expressions, once there's art. */
+  /** Which of the speaker's portraits to show (the announcer has "hype"). */
   mood?: string;
   /** Something on screen to point at while the line is up. */
   point?: string;
@@ -124,7 +150,7 @@ const TUTORIAL: Record<string, Scene> = {
   },
   "tut:win": {
     lines: [
-      ["announcer", "RING OUT! TIN CAN DROPS OUT OF THE FIGHT! Your winner... {pilot}!"],
+      ["announcer", "RING OUT! TIN CAN DROPS OUT OF THE FIGHT! Your winner... {pilot}!", { mood: "hype" }],
       ["mechanic", "Hah! You actually did it. First fight, first win."],
       ["you", "Told you. Famous."],
       ["mechanic", "Twelve people saw it. But it's a start. Let's go spend that purse."],
@@ -180,7 +206,7 @@ const LEAGUE_SCENES: Record<string, Scene> = {
   "league:pit:intro": {
     place: "THE PIT.",
     lines: [
-      ["announcer", "Welcome to the Pit! No rules, no refunds, no mercy!"],
+      ["announcer", "Welcome to the Pit! No rules, no refunds, no mercy!", { mood: "hype" }],
       ["mechanic", "Every win gets you fame. Win with style and the crowd gives you more. Lose and they forget you."],
       ["mechanic", "Get famous enough and {champ} has to notice you. He runs this place."],
       ["you", "Then I'll make him notice."],
@@ -196,7 +222,7 @@ const LEAGUE_SCENES: Record<string, Scene> = {
   },
   "league:pit:challenge": {
     lines: [
-      ["announcer", "The crowd wants it! {champ} has accepted a challenge from... {pilot}!"],
+      ["announcer", "The crowd wants it! {champ} has accepted a challenge from... {pilot}!", { mood: "hype" }],
       ["boss:gravelking", "You've made enough noise. Come down to the ring and I'll shut you up myself."],
       ["mechanic", "That's a title bout. One on one. Win it and we're out of this hole."],
       ["mechanic", "Lose it and the crowd turns on you. Get the mech ready first."],
@@ -214,7 +240,7 @@ const LEAGUE_SCENES: Record<string, Scene> = {
   "league:regional:intro": {
     place: "THE REGIONAL LEAGUE.",
     lines: [
-      ["announcer", "Welcome to the Regional League! Tonight's card is stacked, folks!"],
+      ["announcer", "Welcome to the Regional League! Tonight's card is stacked, folks!", { mood: "hype" }],
       ["mechanic", "Bigger crowds, bigger purses. A win's worth ten times the fame now."],
       ["mechanic", "And the makers are watching. Every part maker in the region wants winners flying their gear."],
       ["mechanic", "Fly their parts and win, and they'll like you. Like you enough and you get better parts, discounts... a sponsor."],
@@ -254,9 +280,19 @@ const LEAGUE_SCENES: Record<string, Scene> = {
   "league:national:intro": {
     place: "THE NATIONAL LEAGUE.",
     lines: [
-      ["announcer", "The National League! The brightest lights! The biggest names!"],
+      ["announcer", "The National League! The brightest lights! The biggest names!", { mood: "hype" }],
       ["mechanic", "Every fight's on national broadcast now. Ten times the fame again."],
       ["mechanic", "The pilots here are pros. They scout you and they counter you. Don't get predictable."],
+      ["mechanic", "And they hold grudges. Beat someone here and they'll be back for you."],
+    ],
+  },
+  "rivals:intro": {
+    lines: [
+      ["announcer", "Bad blood on tonight's card! Someone's been asking for {pilot} by name!"],
+      ["mechanic", "That's a GRUDGE MATCH. A named rival, and they've been watching your fights.", { point: "fights" }],
+      ["mechanic", "Beat them and they come back built to counter whatever parts you lean on most."],
+      ["you", "So I keep beating them."],
+      ["mechanic", "Or you keep changing it up. Rivals have long memories."],
     ],
   },
   "league:national:midway": {
@@ -286,6 +322,17 @@ const LEAGUE_SCENES: Record<string, Scene> = {
       ["announcer", "Live from the Crucible, broadcasting to the whole world!"],
       ["mechanic", "This is it. The best pilots alive, and every one of them wants your head."],
       ["mechanic", "Win here and they'll never forget your name."],
+      ["mechanic", "And there's the Hall of Champions. The greatest pilots who ever lived, and their mechs, kept running."],
+    ],
+  },
+  "hall:intro": {
+    place: "THE HALL OF CHAMPIONS.",
+    lines: [
+      ["announcer", "Ladies and gentlemen... the Hall of Champions is OPEN!", { mood: "hype" }],
+      ["announcer", "Legends of the arena, back in the ring for one night only. Who dares?"],
+      ["mechanic", "Every world champion's mech is kept here, and their pilots still fly them in exhibitions.", { point: "fights" }],
+      ["mechanic", "One legend at a time. Beat one and your name goes up beside theirs, and the crowd pays you twice."],
+      ["you", "Then let's make some history."],
     ],
   },
   "league:crucible:midway": {
@@ -298,13 +345,13 @@ const LEAGUE_SCENES: Record<string, Scene> = {
   },
   "league:crucible:challenge": {
     lines: [
-      ["announcer", "The one we've all been waiting for! {champ} defends the world title against {pilot}!"],
+      ["announcer", "The one we've all been waiting for! {champ} defends the world title against {pilot}!", { mood: "hype" }],
       ["boss:nullcrown", "Come. Be forgotten."],
     ],
   },
   "league:crucible:end": {
     lines: [
-      ["announcer", "{pilot} is the champion of the world!"],
+      ["announcer", "{pilot} is the champion of the world!", { mood: "hype" }],
       ["mechanic", "We did it. From a scrap heap to the top of the world."],
     ],
   },
@@ -332,7 +379,7 @@ const BOSS_SCENES: Record<string, Scene> = {
   "boss:gravelking:win": {
     lines: [
       ["boss:gravelking", "...The crown's yours, kid. For what it's worth down here."],
-      ["announcer", "A new champion of the Pit!"],
+      ["announcer", "A new champion of the Pit!", { mood: "hype" }],
     ],
   },
   "boss:gravelking:lose": {

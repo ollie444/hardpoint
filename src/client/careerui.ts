@@ -3,6 +3,7 @@
 
 import {
   bossesBeaten,
+  LEGENDS,
   scoreOf,
   titleDue,
   PAR_FIGHTS,
@@ -177,8 +178,8 @@ const WORKSHOP = "#9d8cff";
 const SLOT_LABEL: Record<string, string> = { head: "HEAD", chassis: "CHASSIS", back: "BACK", armL: "ARM L", armR: "ARM R", legs: "LEGS", generic: "GENERIC" };
 const kindLabel = (f: { kind: string; scrap?: boolean; below?: boolean; league?: string }): string =>
   f.scrap ? "SCRAP BOUT" : f.below ? `${KIND_LABEL[f.kind]} (${f.league?.toUpperCase()}, HALF FAME)` : KIND_LABEL[f.kind];
-const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT" };
-const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold };
+const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT", legend: "HALL OF CHAMPIONS" };
+const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold, legend: "#ffe9a0" };
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
 const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
 
@@ -2292,6 +2293,11 @@ export class CareerUI {
     if (venue) for (const l of wrap(venue.blurb.toUpperCase(), A.w, "mini").slice(0, 2)) (drawText(ctx, l, A.x, y, C.dim, { font: "mini" }), (y += 7));
     if (f.contract) {
       drawText(ctx, `CONTRACT FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`, A.x, y, "#5bff8a", { font: "mini" });
+      y += 8;
+    }
+    const lg = f.kind === "legend" ? LEGENDS.find((l) => l.id === f.rivals[0]?.legend) : undefined;
+    if (lg) {
+      drawText(ctx, `A LEGEND: ${lg.era}. BEAT THEM FOR DOUBLE FAME AND A PLACE IN THE HALL (${c.hall.length}/${LEGENDS.length} BEATEN).`, A.x, y, KIND_COLOR.legend, { font: "mini" });
       y += 8;
     }
     if (!portrait) y = Math.max(y, A.y + 32);

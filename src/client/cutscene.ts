@@ -3,18 +3,22 @@
 // It plays over anything, menus or a fight, and owns the pointer and keys while it's up. Lines can point at
 // something on screen (the draw pile, a hub card): the dim lifts there and an arrow bobs over it.
 //
-// There is no character art yet: each speaker is a coloured silhouette with a little prop (see silhouette()).
+// Speakers with art (story/script.ts) stand either side of the box at full resolution, on the art layer
+// (portraits.ts), rising from behind it; the rest are coloured placeholder silhouettes with a prop (silhouette()).
 
 import { C, shade } from "./ui";
 import type { UI } from "./ui";
 import type { Rect, View } from "./view";
 import { drawText, measure, wrap } from "./gfx/font";
 import { sfx } from "./audio";
-import { CHARACTERS, SCENES, type Line, type Scene, type Speaker } from "../story/script";
+import { CHARACTERS, SCENES, portraitOf, type Line, type Scene, type Speaker } from "../story/script";
+import { type ArtLayer, artSize, faceOf, standRect } from "./portraits";
 
 export interface CutsceneHost {
   view: View;
   ui: UI;
+  /** The full-resolution layer the portraits and the text box go on. */
+  layer: ArtLayer;
   /** The screen rect a line points at (by name), or null when it isn't showing. */
   pointAt(name: string): Rect | null;
 }
@@ -48,6 +52,8 @@ export class Cutscene {
   private cur: Playing | null = null;
   /** The pointer has been up since the scene started: a click that began before it doesn't count. */
   private armed = false;
+  /** Who stands on each side, and for how long (they rise into place). */
+  private sides: Record<"left" | "right", { key: string; t: number } | null> = { left: null, right: null };
 
   constructor(private h: CutsceneHost) {}
 
@@ -79,6 +85,7 @@ export class Cutscene {
     const q = this.queue.shift();
     this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0 } : null;
     this.armed = false;
+    this.sides = { left: null, right: null };
   }
 
   private end(): void {
@@ -142,70 +149,111 @@ export class Cutscene {
     ctx.globalAlpha = 1;
     if (target) drawPointer(ctx, target, p.age);
 
-    // the text box: along the bottom, or the top when the line points at something down there
+    // the text box: along the bottom, or just above what the line points at when that's down there (unless it's
+    // too big to clear: then over it)
     const bw = Math.min(W - 16, 470), bh = portrait ? 62 : 52;
-    const low = !target || target.y + target.h / 2 < H * 0.55;
-    const pw = portrait ? 58 : 74, ph = portrait ? 74 : 94;
-    const box: Rect = { x: Math.round(W / 2 - bw / 2), y: low ? H - bh - 8 : 22, w: bw, h: bh };
+    let by = H - bh - 8;
+    if (target && target.y + target.h / 2 >= H * 0.55 && target.y - 18 - bh >= H * 0.3) by = target.y - 18 - bh;
+    const box: Rect = { x: Math.round(W / 2 - bw / 2), y: Math.round(by), w: bw, h: bh };
 
     // who's on stage: you on the left if you speak in this scene, the latest other speaker on the right
     const lines = p.scene.lines;
     const speaks = (who: Speaker) => lines.some((l) => l[0] === who);
     const right = (() => {
-      for (let i = p.line; i >= 0; i--) if (lines[i][0] !== "you" && lines[i][0] !== "narrator") return lines[i][0];
-      return lines.find((l) => l[0] !== "you" && l[0] !== "narrator")?.[0] ?? null;
+      for (let i = p.line; i >= 0; i--) if (lines[i][0] !== "you" && lines[i][0] !== "narrator") return lines[i];
+      return lines.find((l) => l[0] !== "you" && l[0] !== "narrator") ?? null;
     })();
+    const left = speaks("you") ? ([...lines.slice(0, p.line + 1)].reverse().find((l) => l[0] === "you") ?? lines.find((l) => l[0] === "you")!) : null;
     const talking = p.shown < text.length;
-    const stand = (who: Speaker, side: "left" | "right") => {
+    const layer = this.h.layer;
+    const px = layer.pixels();
+    // the portraits share one scale (smaller on narrow screens, and when the box sits higher), lined up by the eyes
+    const k = Math.min(H / 1400, W / 1900, (box.y - 6) / 820);
+    const eyeY = box.y - 470 * k;
+    const stand = (l: Line, side: "left" | "right") => {
+      const who = l[0];
       const lit = line[0] === who;
+      const key = `${side}:${who}`;
+      // a new face rises into place
+      const was = this.sides[side];
+      if (was?.key === key) was.t += dt;
+      else this.sides[side] = { key, t: 0 };
+      const e = 1 - Math.pow(1 - Math.min(1, this.sides[side]!.t / 0.3), 3);
+      const art = portraitOf(who, l[2]?.mood);
+      if (art) {
+        const s = {
+          x: side === "left" ? box.x + 280 * k : box.x + box.w - 280 * k,
+          y: eyeY + (1 - e) * 240 * k + (lit ? 0 : 3) - (lit && p.t < 0.18 ? Math.sin((p.t / 0.18) * Math.PI) * 2 : 0),
+          k,
+          look: (side === "left" ? "right" : "left") as "left" | "right",
+          lit,
+          alpha: e,
+        };
+        // fade out of the way of what the line points at
+        const size = artSize(art);
+        if (size && target) {
+          const r = standRect(art, size, s);
+          const hit = r.x < target.x + target.w && target.x < r.x + r.w && r.y < target.y + target.h && target.y < Math.min(r.y + r.h, box.y);
+          if (hit) s.alpha *= 0.3;
+        }
+        if (layer.stand(art, s, { x: 0, y: 0, w: W, h: box.y + box.h - 2 })) return;
+      }
+      // no art (yet): the placeholder
+      const pw = portrait ? 58 : 74, ph = portrait ? 74 : 94;
       const x = side === "left" ? box.x + 6 : box.x + box.w - pw - 6;
-      const y = low ? box.y - ph - (lit ? 2 : 0) : box.y + box.h + (lit ? 2 : 0);
-      silhouette(ctx, { x, y, w: pw, h: ph }, who, p.age, lit, lit && talking);
+      silhouette(px, { x, y: box.y - ph - (lit ? 2 : 0) + Math.round((1 - e) * 20), w: pw, h: ph }, who, p.age, lit, lit && talking);
     };
-    if (speaks("you")) stand("you", "left");
+    if (left) stand(left, "left");
+    else this.sides.left = null;
     if (right) stand(right, "right");
+    else this.sides.right = null;
 
     // the place, while the scene's first line is up
-    if (p.scene.place && p.line === 0) drawText(ctx, fillIn(p.scene.place, p.vars), 8, low ? 22 : H - 12, C.dim, { font: "mini" });
+    if (p.scene.place && p.line === 0) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
 
-    ui.panel(box, line[0] === "narrator" ? undefined : CHARACTERS[line[0]].color, "#0f0d1c");
+    // the box and the rest are pixel art, painted over the portraits (the interface draws on the game's canvas,
+    // so it borrows the pixel layer for a moment)
+    v.ctx = px;
+    try {
+      ui.panel(box, line[0] === "narrator" ? undefined : CHARACTERS[line[0]].color, "#0f0d1c");
+    } finally {
+      v.ctx = ctx;
+    }
     const who = CHARACTERS[line[0]];
     if (line[0] !== "narrator") {
       const name = fillIn(who.name, p.vars);
       const nw = measure(name) + 12;
-      const left = who.side === "left";
-      const plate: Rect = { x: left ? box.x + 8 : box.x + box.w - nw - 8, y: low ? box.y - 11 : box.y + box.h - 1, w: nw, h: 11 };
-      // keep the plate clear of the portrait above it
-      if (low) plate.x = left ? box.x + pw + 12 : box.x + box.w - pw - 12 - nw;
-      ctx.fillStyle = C.ink;
-      ctx.fillRect(plate.x - 1, plate.y - 1, plate.w + 2, plate.h + 2);
-      ctx.fillStyle = who.color;
-      ctx.fillRect(plate.x, plate.y, plate.w, plate.h);
-      drawText(ctx, name, plate.x + 6, plate.y + 2, C.ink);
+      const plate: Rect = { x: who.side === "left" ? box.x + 8 : box.x + box.w - nw - 8, y: box.y - 11, w: nw, h: 11 };
+      px.fillStyle = C.ink;
+      px.fillRect(plate.x - 1, plate.y - 1, plate.w + 2, plate.h + 2);
+      px.fillStyle = who.color;
+      px.fillRect(plate.x, plate.y, plate.w, plate.h);
+      drawText(px, name, plate.x + 6, plate.y + 2, C.ink);
     }
     const tw = box.w - 20;
     const rows = wrap(text, tw, "big");
-    let left = Math.floor(p.shown);
+    let rest = Math.floor(p.shown);
     let y = box.y + 8;
     for (const r of rows) {
-      if (left <= 0) break;
-      drawText(ctx, r.slice(0, left), box.x + 10, y, line[0] === "narrator" ? NARRATOR : "#ffffff");
-      left -= r.length + 1;
+      if (rest <= 0) break;
+      drawText(px, r.slice(0, rest), box.x + 10, y, line[0] === "narrator" ? NARRATOR : "#ffffff");
+      rest -= r.length + 1;
       y += 10;
     }
 
     // SKIP, and the blinking arrow once the line is out
     const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 38, h: 10 };
     const overSkip = ptr.inside && ptr.x >= skip.x && ptr.x < skip.x + skip.w && ptr.y >= skip.y && ptr.y < skip.y + skip.h;
-    drawText(ctx, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
+    drawText(px, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
     if (!talking && Math.floor(p.t * 3) % 2 === 0) {
-      ctx.fillStyle = C.gold;
+      px.fillStyle = C.gold;
       const ax = skip.x - 10, ay = skip.y + 3;
-      ctx.fillRect(ax, ay, 5, 1);
-      ctx.fillRect(ax + 1, ay + 1, 3, 1);
-      ctx.fillRect(ax + 2, ay + 2, 1, 1);
+      px.fillRect(ax, ay, 5, 1);
+      px.fillRect(ax + 1, ay + 1, 3, 1);
+      px.fillRect(ax + 2, ay + 2, 1, 1);
     }
     if (overSkip) ui.hot = true;
+    layer.flush();
 
     // input: a click that started before the scene doesn't count
     if (!ptr.down) this.armed = true;
@@ -395,7 +443,14 @@ export function drawCoach(
   const hits = (r: Rect, a: Rect) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h;
   const r = all.find((s) => !keep.some((a) => hits(s, a))) ?? all[0];
   ui.panel(r, CHARACTERS.mechanic.color, "#0f0d1c");
-  silhouette(ctx, { x: r.x + 4, y: r.y + 3, w: 20, h: r.h - 6 }, "mechanic", t, true, false);
+  const fr = { x: r.x + 4, y: r.y + 3, w: 20, h: r.h - 6 };
+  const art = portraitOf("mechanic");
+  const face = art ? faceOf(art, fr.w, fr.h) : null;
+  if (face) {
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(fr.x - 1, fr.y - 1, fr.w + 2, fr.h + 2);
+    ctx.drawImage(face, fr.x, fr.y);
+  } else silhouette(ctx, fr, "mechanic", t, true, false);
   drawText(ctx, fillIn(CHARACTERS.mechanic.name, {}), r.x + 30, r.y + 4, CHARACTERS.mechanic.color, { font: "mini" });
   rows.forEach((l, i) => drawText(ctx, l, r.x + 30, r.y + 11 + i * 7, "#ffffff", { font: "mini" }));
   return r;

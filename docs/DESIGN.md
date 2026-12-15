@@ -303,8 +303,14 @@ state; older saves count as past the tutorials and every scene they've outgrown.
 
 **Story.** Cutscenes are visual-novel dialogue: a box of text, a portrait each side, click (or Space) to go on, Esc
 to skip. Lines live in `src/story/script.ts` as `[speaker, text, {mood, point}]`; `point` names something on screen
-to spotlight (a hand slot, the RECALIBRATE button, the shop). Text and portraits are placeholders for now: the
-script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
+to spotlight (a hand slot, the RECALIBRATE button, the shop). Portraits are painted art in `public/portraits/`
+(transparent WebP or PNG, cut off at the bottom), listed per character and mood in `CHARACTERS` with where the eyes
+and the face are: all share one scale and line up by the eyes, you stand on the left looking right, whoever you
+talk to on the right looking left (art is mirrored as needed), and the speaker is lit while the other is in shadow.
+They're drawn at the screen's full resolution on a canvas over the game's (`src/client/portraits.ts`), with the
+pixel-art text box painted over them so they rise from behind it. Characters without art get a placeholder
+silhouette. The announcer also pops up from the bottom right during matches: calm for FIGHT! and the highlights,
+hyped for an action replay and the winner. Text is a placeholder for now: the script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
 from the save's `story` (scenes seen, tutorial stage): the opening on a new career; per league an intro, a midway
 scene at half way to the mark, the challenge when the title bout goes on the board, and the end once its champion is
 beaten; during a title bout the champion's start, first hit, half Structure, win and lose lines (each once a fight);
@@ -317,8 +323,11 @@ The coach (`src/client/tutor.ts`) lets only the planned card go into the planned
 actions a round, the next card, simultaneous resolution, an empty hand, the shrinking arena, RECALIBRATE and LURCH,
 and the player always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part, and the workshop
 tutorial follows: buy a part, pay, fit it, edit the deck. Then the Pit opens. SKIP TUTORIAL on the hub (and in place
-of forfeit in the first bout) skips both and pays the first bout's prize. The Regional League's intro and the makers
-tab bring in reputation. `src/story/tutorial.test.ts` plays the bout headlessly to keep the script winnable.
+of forfeit in the first bout) skips both and pays the first bout's prize. Each league from the Regional on brings
+something new, with a scene the first time: maker reputation (Regional), grudge matches with named rivals
+(National; none before it), and the Hall of Champions (the Crucible): one-on-one exhibitions against six legends of
+the past (`LEGENDS` in career.ts, placeholder names, builds made from their maker), one at a time, free to enter,
+paying double fame on a win; the career keeps the ones you've beaten in `hall`. `src/story/tutorial.test.ts` plays the bout headlessly to keep the script winnable.
 
 **Dev commands** (press \` in the game, or `hpdev("...")` in the browser console): `BOSS` calls the title bout,
 `BOSSWIN` and `BOSSLOSE` settle it, `SKIP [N]` wins your way through N leagues, `AUTO [FIGHTS] [WIN%]` plays fights from

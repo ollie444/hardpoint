@@ -136,7 +136,7 @@ export interface FitSnapshot {
   deck: CardId[];
 }
 
-export type FightKind = "duel" | "brawl" | "contract" | "grudge" | "title";
+export type FightKind = "duel" | "brawl" | "contract" | "grudge" | "title" | "legend";
 export type ContractGoal = "ringout" | "makercard" | "flawless" | "quick" | "destroy";
 
 export interface Contract {
@@ -157,6 +157,8 @@ export interface RivalSpec {
   mechName?: string;
   /** The league champion's id, in a title bout. */
   boss?: string;
+  /** A legend's id, in the Hall of Champions. */
+  legend?: string;
   /** A scripted rival (the first bout): its plan for each round. */
   script?: Plan[];
 }
@@ -294,6 +296,8 @@ export interface Career {
   finaleSeen?: boolean;
   /** The story: the scenes played, and how far through the tutorials. */
   story: StoryState;
+  /** The Hall of Champions' legends you've beaten, in order. */
+  hall: string[];
 }
 
 /**
@@ -308,6 +312,39 @@ export interface StoryState {
 
 /** Reputation with the makers counts from the Regional League on: in the Pit nobody's watching yet. */
 export const repOpen = (c: Career): boolean => c.league !== "pit";
+
+/** Named rivals (grudge matches) start in the National League: before that nobody's famous enough to hate you. */
+export const rivalsOpen = (c: Career): boolean => LEAGUE_ORDER.indexOf(c.league) >= LEAGUE_ORDER.indexOf("national");
+
+/**
+ * The Hall of Champions, in the Crucible: one-on-one exhibitions against famous mechs from the past, one legend at a
+ * time, in order. Beating one puts your name beside theirs and pays a second win's fame. PLACEHOLDER names and lore
+ * until the script names them; their builds are made from their maker (fixed by `seed`), flown at ace.
+ */
+export interface Legend {
+  id: string;
+  name: string;
+  mech: string;
+  /** When they were famous, for the scouting panel. */
+  era: string;
+  maker: Exclude<MakerId, "basic">;
+  seed: number;
+}
+
+export const LEGENDS: Legend[] = [
+  { id: "legend:ironwidow", name: "IRON WIDOW", mech: "BLACK LACE", era: "WORLD CHAMPION, YEAR 12", maker: "kestrel", seed: 1201 },
+  { id: "legend:dutch", name: "DUTCH HALLORAN", mech: "BIG BERTHA", era: "WORLD CHAMPION, YEAR 19", maker: "brannock", seed: 1902 },
+  { id: "legend:aria", name: "ARIA VOSS", mech: "QUICKSILVER", era: "WORLD CHAMPION, YEAR 23", maker: "calder", seed: 2303 },
+  { id: "legend:monk", name: "THE MONK", mech: "STILL WATER", era: "WORLD CHAMPION, YEAR 31", maker: "bastion", seed: 3104 },
+  { id: "legend:redbaron", name: "RED BARON", mech: "FURNACE KING", era: "WORLD CHAMPION, YEAR 38", maker: "redledger", seed: 3805 },
+  { id: "legend:oracle", name: "ORACLE", mech: "ALL-SEEING", era: "WORLD CHAMPION, YEAR 44", maker: "lumen", seed: 4406 },
+];
+
+/** The next legend in the Hall you haven't beaten (null once you've beaten them all, or before the Crucible). */
+export function nextLegend(c: Career): Legend | null {
+  if (c.league !== "crucible") return null;
+  return LEGENDS.find((l) => !(c.hall ?? []).includes(l.id)) ?? null;
+}
 
 const RIVAL_NAMES = ["VESPER", "OXBLOOD", "HALCYON", "BRAVURA", "PALEHORSE", "SILT", "MAGNA", "CINDERJAW"];
 const PILOT_NAMES = [
@@ -351,6 +388,7 @@ export function newCareer(slot: number, pilot: string, color: number, seed = Dat
     history: [],
     bosses: {},
     story: { seen: [], tutorial: tutorial ? "fight" : "done" },
+    hall: [],
   };
   refreshBoard(c);
   return c;
@@ -878,6 +916,11 @@ function makeFight(c: Career, kind: FightKind, rand: () => number, league: Leagu
     f.rivals = [{ name: b.name, color: colors[0], loadout: { ...b.loadout, skin: b.id }, personality: b.personality, difficulty: b.difficulty, mechName: b.mech, boss: b.id }];
     // the champion called you out: no entry fee
     f.entry = 0;
+  } else if (kind === "legend") {
+    const lg = nextLegend(c)!;
+    f.rivals = [{ name: lg.name, color: colors[0], loadout: makeBuild(mulberry32(lg.seed), "crucible", lg.maker, 1), personality: PERSONA_OF[lg.maker], difficulty: "ace", mechName: lg.mech, legend: lg.id }];
+    // an exhibition: the Hall pays the fee
+    f.entry = 0;
   } else if (kind === "grudge") {
     const r = [...c.rivals].sort((a, b) => a.lastSeen - b.lastSeen)[0];
     f.rivals = [namedSpec(c, r, rand, colors[0])];
@@ -927,8 +970,14 @@ export function refreshBoard(c: Career): void {
   const due = titleDue(c);
   if (due && !c.board.some((f) => f.kind === "title")) c.board.unshift(makeFight(c, "title", rand));
   if (!due) c.board = c.board.filter((f) => f.kind !== "title");
-  const grudgeDue = c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
+  // grudge matches with named rivals from the National League on (older boards lose theirs below it)
+  if (!rivalsOpen(c)) c.board = c.board.filter((f) => f.kind !== "grudge");
+  const grudgeDue = rivalsOpen(c) && c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
   if (grudgeDue) c.board.push(makeFight(c, "grudge", rand));
+  // the Hall of Champions: always one legend waiting in the Crucible, until you've beaten them all
+  const legend = nextLegend(c);
+  c.board = c.board.filter((f) => f.kind !== "legend" || f.rivals[0]?.legend === legend?.id);
+  if (legend && !c.board.some((f) => f.kind === "legend")) c.board.push(makeFight(c, "legend", rand));
   const canContract = repOpen(c) && MAKER_ORDER.some((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
   while (c.board.length < BOARD_SIZE) {
     const contracts = c.board.filter((f) => f.kind === "contract").length;
@@ -1178,6 +1227,14 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       r.rep[f.contract.maker] = (r.rep[f.contract.maker] ?? 0) + got;
     }
   }
+  // the Hall of Champions: beat a legend and the crowd pays you twice
+  const lg = f.kind === "legend" && won ? LEGENDS.find((x) => x.id === f.rivals[0]?.legend) : undefined;
+  if (lg && !c.hall.includes(lg.id)) {
+    c.hall.push(lg.id);
+    c.fame += L.fame;
+    r.fame += L.fame;
+    r.lines.push(`YOU BEAT ${lg.name}. YOUR NAME GOES UP IN THE HALL OF CHAMPIONS (${c.hall.length}/${LEGENDS.length}).`);
+  }
   // named rivals remember
   for (const rs of f.rivals) {
     const nr = rs.rival ? c.rivals.find((x) => x.id === rs.rival) : undefined;
@@ -1354,6 +1411,7 @@ export function migrate(raw: unknown): Career {
   c.stats = { ...freshStats(), ...c.stats };
   // v3 -> v4: the story. A career already under way skips the tutorials and the scenes it's past
   c.story ??= { seen: storyPast(c), tutorial: "done" };
+  c.hall ??= [];
   c.version = SAVE_VERSION;
   return c;
 }
