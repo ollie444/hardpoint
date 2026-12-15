@@ -44,7 +44,7 @@ export const CARD_ICON: Record<CardId, string> = {
   overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
   reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
   cut: "katana", parry: "parry", stance: "brace", passcut: "dash", issen: "katana",
-  lurch: "step",
+  lurch: "lurch",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
@@ -242,8 +242,8 @@ export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level 
 }
 
 /**
- * LURCH is no real card, just a card used in a pinch, so its art is drawn in greyscale: the full card, or the slot's
- * mini.
+ * LURCH is no real card, just a card used in a pinch, so its art is drawn dulled, most of the way to grey: the full
+ * card, or the slot's mini.
  */
 function greyscale(key: string, src: HTMLCanvasElement): HTMLCanvasElement {
   let c = cache.get(key);
@@ -252,8 +252,8 @@ function greyscale(key: string, src: HTMLCanvasElement): HTMLCanvasElement {
   ctx.drawImage(src, 0, 0);
   const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const v = Math.round(0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]);
-    d[i] = d[i + 1] = d[i + 2] = v;
+    const v = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    for (let k = 0; k < 3; k++) d[i + k] = Math.round(v + (d[i + k] - v) * 0.35);
   }
   ctx.putImageData(img, 0, 0);
   c = cv;

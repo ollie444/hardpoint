@@ -874,11 +874,11 @@ export class HandUI {
       ctx.globalAlpha = 1;
     }
     if (lurch && f >= 0.5 && !mini && dw > 20) {
-      // the card it was flipped from, on a tag over the top edge
+      // the card it was flipped from, on a tag over the top edge in that card's colour
       const t = shortName(c.id, CW - 6), tw = Math.min(dw, measure(t, "mini") + 5);
       ctx.fillStyle = C.ink;
       ctx.fillRect(x + dw - tw, y - 4, tw, 8);
-      drawText(ctx, t, x + dw - tw / 2, y - 2, "#d8d4e4", { font: "mini", align: "center" });
+      drawText(ctx, t, x + dw - tw / 2, y - 2, TYPE_COLORS[typeOf(c.id)].light, { font: "mini", align: "center" });
     }
     if (c.toss && (c.zone === "hand" || c.zone === "discard") && f >= 0.5) {
       // marked to discard: washed red, struck through, labelled
