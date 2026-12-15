@@ -26,8 +26,9 @@ import {
   redactState,
   deckProblem,
   sanitizePlan,
-  applyPlanning,
   recalProblem,
+  recalPlan,
+  echoable,
 } from "./index";
 import { allPlans, beliefState, dealRivals, playInstants } from "../ai/ai";
 import { mulberry32 } from "./rng";
@@ -45,6 +46,7 @@ const dash = (dir: number, dist = 1): Action => ({ kind: "dash", dir, dist });
 const swipe = (dir: number): Action => ({ kind: "swipe", dir });
 const missile = (q: number, r: number): Action => ({ kind: "missile", target: { q, r } });
 const plan = (a: Action, b: Action = idle): Plan => [a, b];
+const lurch = (of: string, dir: number): Action => ({ kind: "lurch", of, dir, dist: 1 });
 
 // directions: 0 N (0,-1)  1 NE (1,-1)  2 SE (1,0)  3 S (0,1)  4 SW (-1,1)  5 NW (-1,0)
 
@@ -407,79 +409,90 @@ describe("decks", () => {
     expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "one", n: 1, hand: 1 });
   });
 
-  it("RECALIBRATE discards the marked cards and draws back up at once, during planning", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
+  it("RECALIBRATE takes both actions; at the end of the round it repairs 1, discards the marked cards and draws back up", () => {
+    const s = state({ a: [H(0, 0), 3], b: H(0, 3) });
     const a = mech(s, "a");
     a.cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe"], discard: [] };
-    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe", "missile"] })).toBeNull();
-    expect([...a.cards.hand].sort()).toEqual(["dash", "guard", "guard", "guard"]);
-    expect([...a.cards.discard].sort()).toEqual(["missile", "swipe"]);
-    expect(a.priv.recal).toEqual({ toss: ["swipe", "missile"], drew: 3, at: 0 });
+    // nothing changes during planning
+    const p = sanitizePlan(s, a, recalPlan(["swipe", "missile"]));
+    expect(p).toEqual(recalPlan(["swipe", "missile"]));
+    expect(a.cards.hand).toHaveLength(3);
+    const r = resolveRound(s, { a: recalPlan(["swipe", "missile"]) });
+    const after = mech(r.after, "a");
+    expect(after.hp).toBe(4);
+    expect([...after.cards!.hand].sort()).toEqual(["dash", "guard", "guard", "guard"]);
+    expect([...after.cards!.discard].sort()).toEqual(["missile", "swipe"]);
+    expect(after.st.passes).toBe(1);
+    expect(after.st.recals).toEqual([3]);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toEqual({
+      id: "a", kind: "pass", n: 3, hand: 4, tossed: ["swipe", "missile"], repaired: 1, hp: 4,
+    });
   });
 
-  it("RECALIBRATE spends slot 1, so the new cards play in slot 2; the round ends with the usual draw", () => {
+  it("RECALIBRATE repairs no higher than full Structure, and a plan that also names a card is just the RECALIBRATE", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
-    a.cards = { draw: ["guard", "guard", "swipe", "swipe", "swipe"], hand: ["dash"], discard: [] };
-    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toBeNull();
-    expect(a.cards.hand).toEqual(["dash", "swipe", "swipe", "swipe"]);
-    // whatever the plan asks of slot 1, the RECALIBRATE holds it
-    const p = sanitizePlan(s, a, [dash(3), swipe(3)]);
-    expect(p[0]).toMatchObject({ kind: "idle", recal: true, toss: [], drew: 3 });
-    expect(p[1].kind).toBe("swipe");
-    const r = resolveRound(s, { a: [idle, swipe(3)] });
-    const after = mech(r.after, "a");
-    expect(after.cards!.hand.length).toBe(4); // 3 kept, then the end-of-round draw
-    expect(after.st.passes).toBe(1);
-    expect(after.st.recals).toEqual([{ round: 3, slot: 0 }]);
-    expect(r.plans.a[0]).toMatchObject({ kind: "idle", recal: true });
-    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "one", n: 1 });
+    a.cards = { draw: ["guard"], hand: ["dash", "swipe"], discard: [] };
+    // half a RECALIBRATE claims the other slot too
+    expect(sanitizePlan(s, a, [{ kind: "idle", recal: true }, swipe(3)])).toEqual(recalPlan());
+    expect(sanitizePlan(s, a, [dash(3), { kind: "idle", recal: true, toss: ["dash"] }])).toEqual(recalPlan(["dash"]));
+    const r = resolveRound(s, { a: recalPlan() });
+    expect(mech(r.after, "a").hp).toBe(MAX_HP);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", repaired: 0, n: 1, hand: 3 });
   });
 
-  it("RECALIBRATE: once a round, only cards in hand, a full hand must discard, and it needs a free slot", () => {
+  it("RECALIBRATE only discards cards in the hand, and needs both actions free", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
     a.cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe", "brace"], discard: [] };
     expect(recalProblem(s, a)).toBeNull();
-    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toMatch(/hand full/);
-    expect(applyPlanning(s, "a", { kind: "recal", toss: ["jam"] })).toMatch(/in your hand/);
-    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe", "swipe"] })).toMatch(/in your hand/);
-    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe"] })).toBeNull();
-    expect(applyPlanning(s, "a", { kind: "recal", toss: ["brace"] })).toMatch(/already/);
-    // a plan can't claim a RECALIBRATE it didn't make
-    const b = mech(s, "b");
-    b.cards = { draw: ["guard"], hand: ["dash"], discard: [] };
-    expect(sanitizePlan(s, b, [{ kind: "idle", recal: true, toss: ["dash"] }, idle])[0]).toEqual({ kind: "idle" });
-    // a 3 AP charge from last round holds both slots: nowhere to spend one
-    b.st.charge = { action: { kind: "dash", dir: 0, dist: 1 }, round: 3, slot: 1 };
-    expect(recalProblem(s, b)).toMatch(/no free slot/);
-  });
-
-  it("RECALIBRATE takes the slot a charge from last round leaves free", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
-    const a = mech(s, "a");
-    a.cards = { draw: ["guard", "guard"], hand: ["dash"], discard: [] };
+    expect(sanitizePlan(s, a, recalPlan(["jam", "swipe", "swipe"]))).toEqual(recalPlan(["swipe"]));
+    // a charge from last round holds a slot: no RECALIBRATE, the slot it asked for stays empty
     a.st.charge = { action: { kind: "dash", dir: 0, dist: 1 }, round: 3, slot: 0 };
-    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toBeNull();
-    const p = sanitizePlan(s, a, [idle, dash(3)]);
+    expect(recalProblem(s, a)).toMatch(/both actions/);
+    const p = sanitizePlan(s, a, recalPlan());
     expect(p[0].kind).toBe("wind");
-    expect(p[1]).toMatchObject({ kind: "idle", recal: true });
+    expect(p[1]).toEqual({ kind: "idle" });
+    // so does an AP Instant spent this round
+    a.st.charge = null;
+    a.priv.spent = ["reboot"];
+    expect(recalProblem(s, a)).toMatch(/both actions/);
+    expect(sanitizePlan(s, a, recalPlan()).some((x) => x.recal)).toBe(false);
   });
 
-  it("rivals don't see a RECALIBRATE until the reveal", () => {
+  it("LURCH plays any card in the hand as a 1 plate move, and discards that card", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
-    a.cards = { draw: ["guard", "guard", "guard"], hand: ["dash", "swipe"], discard: ["brace"] };
-    applyPlanning(s, "a", { kind: "recal", toss: ["swipe"] });
-    const theirs = mech(redactState(s, "b"), "a").cards!;
-    expect(theirs.hand).toEqual([HIDDEN, HIDDEN]);
-    expect(theirs.discard).toEqual(["brace"]);
-    expect(theirs.draw).toHaveLength(3);
-    const mine = mech(redactState(s, "a"), "a").cards!;
-    expect(mine.hand).toHaveLength(4);
-    // the reveal shows it: what went, and how many came
-    const r = resolveRound(s, {});
-    expect(r.plans.a[0]).toMatchObject({ kind: "idle", recal: true, toss: ["swipe"], drew: 3 });
+    a.cards = { draw: ["guard"], hand: ["missile", "brace"], discard: [] };
+    const r = resolveRound(s, { a: plan(lurch("missile", 0), lurch("missile", 0)) });
+    expect(r.plans.a[0]).toMatchObject({ kind: "lurch", of: "missile", cost: 1 });
+    // one missile, one LURCH
+    expect(r.plans.a[1].kind).toBe("idle");
+    const after = mech(r.after, "a");
+    expect(after.pos).toEqual(H(0, -1));
+    expect(after.cards!.discard).toEqual(["missile"]);
+    expect([...after.cards!.hand].sort()).toEqual(["brace", "guard"]);
+    expect(after.played.at(-1)).toMatchObject({ card: "lurch" });
+    // not a card that isn't held, and not in classic
+    expect(sanitizePlan(s, a, plan(lurch("swipe", 0)))[0].kind).toBe("idle");
+    expect(sanitizePlan({ ...s, mode: "classic" }, a, plan(lurch("missile", 0)))[0].kind).toBe("idle");
+  });
+
+  it("LURCH is SLOW: it moves after the Strike step, so it can't dodge a strike, and Echo can't repeat it", () => {
+    const s = state({ a: H(0, 0), b: H(0, 1) });
+    mech(s, "a").cards = { draw: [], hand: ["brace", "brace"], discard: [] };
+    const r = resolveRound(s, { a: plan(lurch("brace", 5)), b: plan(swipe(0)) });
+    expect(mech(r.after, "a").hp).toBe(MAX_HP - 2);
+    // it moves before the Effects step: the swipe's shove then takes it one more plate north
+    expect(mech(r.after, "a").pos).toEqual(H(-1, -1));
+    // the move comes after the hits in the log
+    const kinds = r.events.map((e) => e.t);
+    expect(kinds.lastIndexOf("move")).toBeGreaterThan(kinds.indexOf("hits"));
+    // a plain move, by contrast, gets out of the way
+    const s2 = state({ a: H(0, 0), b: H(0, 1) });
+    const r2 = resolveRound(s2, { a: plan(dash(5)), b: plan(swipe(0)) });
+    expect(mech(r2.after, "a").hp).toBe(MAX_HP);
+    expect(echoable(mech(s, "a"), "lurch")).toBe(false);
   });
 
   it("with the top card shown, a pilot sees their own next draw, and only theirs", () => {
@@ -622,26 +635,29 @@ describe("AI planning", () => {
     expect([...d1.hand, ...d1.draw].sort()).toEqual(["guard", "jab", "railshot", "step", "step"]);
   });
 
-  it("doesn't see a rival's RECALIBRATE before the reveal", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
-    const b = mech(s, "b");
-    b.deckList = ["jab", "railshot", "step", "step", "guard"] as Action["kind"][];
-    b.cards = { draw: ["guard", "railshot", "jab"], hand: ["step"], discard: ["step"] };
-    applyPlanning(s, "b", { kind: "recal", toss: [] });
-    expect(b.cards.hand).toHaveLength(4);
-    const seen = beliefState(s, "a", 1).mechs.find((m) => m.id === "b")!;
-    expect(seen.handSize).toBe(1);
+  it("weighs a RECALIBRATE among its plans, with the cards it would discard", () => {
+    const s = state({ a: [H(0, 0), 2], b: H(0, 4) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["swipe", "dash", "brace", "missile"], hand: ["brace"], discard: [] };
+    const plans = allPlans(s, a);
+    expect(plans.some((p) => p[0].recal && p[1].recal)).toBe(true);
+    // a charge holding a slot rules it out
+    a.st.charge = { action: { kind: "dash", dir: 0, dist: 1 }, round: 3, slot: 0 };
+    expect(allPlans(s, a).some((p) => p.some((x) => x.recal))).toBe(false);
   });
 
-  it("RECALIBRATEs with a hand of 1 or none, and not with a good full hand", () => {
+  it("plans a LURCH when it has no move card, flipping the card it would miss least", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
-    a.cards = { draw: ["swipe", "dash", "brace", "missile"], hand: ["dash"], discard: [] };
-    const moves = playInstants(s, "a", (mv) => applyPlanning(s, "a", mv));
-    expect(moves.some((mv) => mv.kind === "recal")).toBe(true);
-    expect(a.cards.hand).toHaveLength(4);
-    const b = mech(s, "b");
-    b.cards = { draw: ["dash", "brace"], hand: ["dash", "swipe", "missile", "brace"], discard: [] };
-    expect(playInstants(s, "b", (mv) => applyPlanning(s, "b", mv))).toEqual([]);
+    a.cards = { draw: [], hand: ["brace", "swipe"], discard: [] };
+    // first from the brace; a second LURCH can then only flip the swipe
+    const lurches = allPlans(s, a).filter((p) => p[0].kind === "lurch").map((p) => p[0]);
+    expect(lurches.length).toBeGreaterThan(0);
+    expect(lurches.every((x) => x.of === "brace")).toBe(true);
+    // and never two from one card
+    expect(allPlans(s, a).some((p) => p[0].kind === "lurch" && p[1].kind === "brace")).toBe(false);
+    // with a move card in hand it moves with that instead
+    a.cards.hand = ["brace", "dash"];
+    expect(allPlans(s, a).some((p) => p.some((x) => x.kind === "lurch"))).toBe(false);
   });
 });

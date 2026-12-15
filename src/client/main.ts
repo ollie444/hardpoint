@@ -25,6 +25,9 @@ import {
   instantProblem,
   recalProblem,
   recalDraws,
+  recalPlan,
+  isRecal,
+  LURCH,
   echoable,
   pinnedIn,
   movesYou,
@@ -132,13 +135,14 @@ class App {
   /**
    * The orders being planned. `slots` holds what the pilot chose for each slot (null: empty); windups, charges and
    * spent Instants are worked out from the match (see draft()). `move` is the card being aimed, `partial` what has
-   * been picked so far for a card that needs several plates. `saved`: the slots as they were when a RECALIBRATE
-   * began to be set up, put back if it's cancelled.
+   * been picked so far for a card that needs several plates; `of`, for a LURCH, the hand card flipped to play it.
+   * `saved`: the slots as they were when a RECALIBRATE was ordered (it fills both), put back if it's taken back.
    */
-  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; partial: Action | null; round: number; sent: string; saved: (Action | null)[] | null } = {
+  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; of: CardId | null; partial: Action | null; round: number; sent: string; saved: (Action | null)[] | null } = {
     slots: [null, null],
     sel: 0,
     move: null,
+    of: null,
     partial: null,
     round: -1,
     sent: "",
@@ -503,7 +507,7 @@ class App {
       this.planDeadline = performance.now() + r.planMsLeft;
       const round = r.match?.round ?? 0;
       if (round !== this.plan.round) {
-        this.plan = { slots: [null, null], sel: 0, move: null, partial: null, round, sent: "", saved: null };
+        this.plan = { slots: [null, null], sel: 0, move: null, of: null, partial: null, round, sent: "", saved: null };
         if ((prev?.phase === "resolving" || prev?.phase === "planning") && this.myMech()?.alive && !this.replaying()) this.juice.slam(`ROUND ${round}`, "#ffffff", 0.9, undefined, 3);
       }
     }
@@ -1271,7 +1275,7 @@ class App {
       slots: () => (this.replaying() ? (this.player!.res.plans[this.you] ?? [null, null]) : this.displaySlots()),
       nextSlot: () => this.targetSlot(),
       level: (id) => cardLevel(this.myMech()?.kit, id),
-      canPlay: (id) => this.canPlay(id),
+      canPlay: (id, of) => this.canPlay(id, of),
       needsAim: (id) => {
         const me = this.myMech();
         if (!me) return false;
@@ -1281,8 +1285,9 @@ class App {
       canAim: (id, x, y) => this.choiceAt(id, x, y) !== null,
       aimFrom: () => this.aimFrom(),
       aimAt: (id, x, y) => this.aimAt(id, x, y),
-      setTargeting: (id) => {
+      setTargeting: (id, of) => {
         this.plan.move = id;
+        this.plan.of = id === LURCH ? (of ?? null) : null;
         this.plan.partial = null;
       },
       aimHint: () => this.aimHint(),
@@ -1294,19 +1299,31 @@ class App {
         const me = this.myMech(), m = this.room?.match;
         return me && m ? recalProblem(m, me) : "no match";
       },
-      recalDone: () => this.myMech()?.priv.recal ?? null,
-      recalSlot: () => {
-        if (!this.myMech() || !this.room?.match) return 0;
-        const f = this.frames();
-        return Math.max(0, [0, 1].findIndex((k) => f[k].open));
-      },
+      recalOn: () => isRecal(this.plan.slots[0]),
       recalDraws: (toss) => {
         const me = this.myMech();
         return me ? recalDraws(me, toss) : 0;
       },
-      beginRecal: () => this.beginRecal(),
-      cancelRecal: () => this.cancelRecal(),
-      confirmRecal: (toss) => this.confirmRecal(toss),
+      setRecal: (on) => (on ? this.beginRecal() : this.cancelRecal()),
+      setToss: (toss) => {
+        if (isRecal(this.plan.slots[0])) this.plan.slots = recalPlan(toss);
+      },
+      // last round's RECALIBRATE, from the resolution that ended it
+      recalLast: () => {
+        const res = this.room?.resolution, m = this.room?.match;
+        if (!res || !m || res.after.round !== m.round) return null;
+        for (const e of res.events) {
+          if (e.t !== "draw") continue;
+          const d = e.draws.find((x) => x.id === this.you && x.kind === "pass");
+          if (d) return { tossed: d.tossed?.length ?? 0, drew: d.n, repaired: d.repaired ?? 0 };
+        }
+        return null;
+      },
+      hp: () => {
+        const me = this.myMech();
+        return me ? { hp: me.hp, max: me.maxHp } : null;
+      },
+      lurchOk: () => this.room?.match?.mode === "cards",
       nextCard: () => {
         const top = this.myMech()?.cards?.draw.at(-1);
         return top && top !== HIDDEN ? top : null;
@@ -1361,7 +1378,7 @@ class App {
       for (let k = 0; k < 2; k++) {
         const a = this.plan.slots[k];
         if (!a) continue;
-        if (!f[k].open || (a.kind !== "idle" && d[k].kind !== a.kind)) this.plan.slots[k] = null;
+        if (!f[k].open || (a.kind !== "idle" && d[k].kind !== a.kind) || (isRecal(a) && !isRecal(d[k]))) this.plan.slots[k] = null;
       }
     }
   }
@@ -1435,16 +1452,19 @@ class App {
     return "";
   }
 
-  /** Can this card go into the next slot right now? */
-  canPlay(id: CardId): boolean {
+  /** Can this card go into the next slot right now? `of`: for a LURCH, the hand card flipped to play it. */
+  canPlay(id: CardId, of?: CardId): boolean {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m || !me.alive) return false;
-    if (isInstant(id)) return m.mode === "cards" && !instantProblem(m, me, id);
+    // a RECALIBRATE needs both actions: no Instant may spend one
+    if (isInstant(id)) return m.mode === "cards" && !instantProblem(m, me, id) && !(isRecal(this.plan.slots[0]) && costOf(me, id) > 0);
     const slot = this.targetSlot();
     if (slot < 0) return false;
-    // copies already planned
-    const used = this.plan.slots.filter((a) => a?.kind === id).length;
-    if (me.cards && (this.handCount().get(id) ?? 0) <= used) return false;
+    const card = id === LURCH ? of : id;
+    if (!card || (id === LURCH && m.mode !== "cards")) return false;
+    // copies already planned, as themselves or flipped
+    const used = this.plan.slots.filter((a) => a && (a.kind === LURCH ? a.of : a.kind) === card).length;
+    if (me.cards && (this.handCount().get(card) ?? 0) <= used) return false;
     const f = this.frames()[slot];
     if (id === "echo" && !echoable(me, f.prev)) return false;
     if (pinnedIn(m, me, slot) && costOf(me, id) - me.priv.discount <= 1 && movesYou(me, { kind: id, of: f.prev ?? undefined })) return false;
@@ -1477,6 +1497,7 @@ class App {
 
   /** Empty a slot. Slot 2 was planned from slot 1's end, so it goes too if it no longer makes sense. */
   clearSlot(s: number): void {
+    if (isRecal(this.plan.slots[s])) return this.cancelRecal();
     this.plan.slots[s] = null;
     this.prune();
     this.plan.sel = this.view.cardMode ? Math.max(0, this.targetSlot()) : s;
@@ -1514,11 +1535,16 @@ class App {
   setSlot(a: Action, sound = true): void {
     const s = this.targetSlot();
     if (s < 0) return;
+    if (a.kind === LURCH) {
+      if (!this.plan.of) return;
+      a = { ...a, of: this.plan.of };
+    }
     this.plan.slots[s] = a;
     if (sound) sfx.select();
     this.prune();
     if (!this.view.cardMode && s === 0 && !this.plan.slots[1]) this.plan.sel = 1;
     this.plan.move = null;
+    this.plan.of = null;
     this.plan.partial = null;
   }
 
@@ -1536,38 +1562,32 @@ class App {
     return !!this.room?.locked.includes(this.you);
   }
 
-  /** The plan as it goes to the room: an empty slot holds (a RECALIBRATE the room already knows about). */
+  /** The plan as it goes to the room: an empty slot holds. */
   outgoing(): Plan {
     return [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE] as Plan;
   }
 
-  /** Setting up a RECALIBRATE: the planned cards go back to the hand (it takes slot 1, and slot 2 was planned from
-   *  slot 1's end), kept aside in case it's cancelled. */
+  /** Order a RECALIBRATE: it fills both slots, so the planned cards go back to the hand, kept aside in case it's
+   *  taken back. Cards marked in the hand ride on slot 1 as its discards. */
   beginRecal(): void {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m || recalProblem(m, me)) return;
     if (!this.plan.saved) this.plan.saved = [...this.plan.slots];
-    this.plan.slots = [null, null];
+    this.plan.slots = recalPlan();
     this.plan.move = null;
+    this.plan.of = null;
     this.plan.partial = null;
     this.plan.sel = 0;
-    sfx.select();
+    sfx.reload();
   }
 
-  /** Back out of setting up a RECALIBRATE: the planned cards return to their slots, if they still fit. */
+  /** Take a RECALIBRATE back: the planned cards return to their slots, if they still fit. */
   cancelRecal(): void {
-    if (this.plan.saved) this.plan.slots = [...this.plan.saved];
+    if (!isRecal(this.plan.slots[0])) return;
+    this.plan.slots = this.plan.saved ? [...this.plan.saved] : [null, null];
     this.plan.saved = null;
     this.prune();
     sfx.unplay();
-  }
-
-  /** RECALIBRATE, for real: the room discards `toss`, draws back up and spends the slot. No taking it back. */
-  confirmRecal(toss: CardId[]): void {
-    this.plan.saved = null;
-    this.plan.slots = [null, null];
-    this.plan.move = null;
-    this.plan.partial = null;
-    this.planning({ kind: "recal", toss: [...toss] });
-    sfx.reload();
   }
 
   sendPlan(): void {
@@ -2639,8 +2659,8 @@ class App {
           "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE (C) SPENDS SLOT 1: DISCARD ANY CARDS YOU MARK AND DRAW BACK UP TO 4 RIGHT AWAY, THEN PLAY THE NEW ONES IN SLOT 2. IT CAN'T BE TAKEN BACK.",
-          "6 RIGHT-CLICK OR ESC PUTS A CARD BACK. CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
+          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4.",
+          "6 RIGHT-CLICK A CARD TO FLIP IT: LURCH, MOVE 1, SLOW (AFTER STRIKES). CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
         ];
     steps.push(
       this.in3d

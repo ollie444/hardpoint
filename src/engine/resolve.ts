@@ -7,8 +7,8 @@
 // the card cycle.
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, distance, dirIndex, opposite, hexesWithin, add } from "./hex";
-import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, WIND } from "./moves";
-import { CARDS, BASIC_CARDS, CLASSIC_CARDS, SELF_DESTRUCT, cardAp, isInstant, type FxKind } from "./carddefs";
+import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, RECAL_REPAIR, WIND, recalPlan } from "./moves";
+import { CARDS, BASIC_CARDS, CLASSIC_CARDS, SELF_DESTRUCT, LURCH, cardAp, isInstant, isSlow, type FxKind } from "./carddefs";
 import { CARD_MODULE } from "./catalogue";
 import { allowedCards, cardLevel } from "./kit";
 import { scoreHype } from "./hype";
@@ -139,7 +139,7 @@ export function freshStatus(hp: number): Status {
 }
 
 export function freshPrivate(): Private {
-  return { discount: 0, strikeUp: 0, siphon: false, instants: [], selfDamage: 0, spent: [], recal: null, top: [], peek: {} };
+  return { discount: 0, strikeUp: 0, siphon: false, instants: [], selfDamage: 0, spent: [], top: [], peek: {} };
 }
 
 function cloneMech(m: Mech): Mech {
@@ -156,13 +156,12 @@ function cloneMech(m: Mech): Mech {
       moved: [...m.st.moved] as [boolean, boolean],
       off: [...m.st.off],
       charge: m.st.charge && { ...m.st.charge, action: cloneAction(m.st.charge.action) },
-      ...(m.st.recals ? { recals: m.st.recals.map((r) => ({ ...r })) } : {}),
+      ...(m.st.recals ? { recals: [...m.st.recals] } : {}),
     },
     priv: {
       ...m.priv,
       instants: [...m.priv.instants],
       spent: [...m.priv.spent],
-      recal: m.priv.recal && { ...m.priv.recal, toss: [...m.priv.recal.toss] },
       ...(m.priv.seen ? { seen: { ...m.priv.seen, discard: [...m.priv.seen.discard] } } : {}),
       top: [...m.priv.top],
       peek: { ...m.priv.peek },
@@ -237,8 +236,13 @@ const hexOf = (v: unknown): Hex | undefined => {
 /** Copies only the fields an action may have, so junk from the network never reaches the resolver. */
 export function normalizeAction(a: unknown): Action {
   const x = a as Record<string, unknown> | null;
-  // an empty slot is just that: a RECALIBRATE is a planning move, never something a plan can claim
-  if (!x || typeof x !== "object" || typeof x.kind !== "string" || !CARDS[x.kind]) return IDLE;
+  if (!x || typeof x !== "object" || typeof x.kind !== "string") return IDLE;
+  // half of a RECALIBRATE: sanitizePlan decides whether it stands
+  if (x.kind === "idle" && x.recal === true) {
+    const toss = Array.isArray(x.toss) ? x.toss.slice(0, 12).filter((c): c is CardId => typeof c === "string" && !!CARDS[c]) : [];
+    return { kind: "idle", recal: true, toss };
+  }
+  if (!CARDS[x.kind]) return IDLE;
   const out: Action = { kind: x.kind };
   if (num(x.dir) !== undefined) out.dir = num(x.dir);
   if (num(x.dist) !== undefined) out.dist = num(x.dist);
@@ -270,20 +274,20 @@ export const costOf = (m: Mech, card: CardId): number => cardAp(card, cardLevel(
 
 /** May Echo repeat this card? */
 export function echoable(m: Mech, card: CardId | null): boolean {
-  if (!card || card === "echo" || !CARDS[card] || isInstant(card)) return false;
+  if (!card || card === "echo" || card === LURCH || !CARDS[card] || isInstant(card)) return false;
   return costOf(m, card) <= (cardLevel(m.kit, "echo") >= 2 ? 2 : 1);
 }
 
 /**
- * What already holds this round's free slots, in the order they were spent during planning: AP Instants (Reboot) and
- * a RECALIBRATE. Each fills the first slot a charge from last round leaves free.
+ * What already holds this round's free slots, in the order they were spent during planning: AP Instants (Reboot).
+ * Each fills the first slot a charge from last round leaves free.
  */
 export function heldActions(m: Mech): Action[] {
-  const out: Action[] = m.priv.spent.map((c) => ({ kind: c, cost: 1 }));
-  const r = m.priv.recal;
-  if (r) out.splice(Math.min(r.at, out.length), 0, { kind: "idle", recal: true, toss: [...r.toss], drew: r.drew });
-  return out;
+  return m.priv.spent.map((c) => ({ kind: c, cost: 1 }));
 }
+
+/** May this pilot RECALIBRATE this round? It takes both actions, so neither may be held by a charge or an Instant. */
+export const canRecal = (s: MatchState, m: Mech): boolean => !!m.cards && lockedSlots(s, m) === 0 && heldActions(m).length === 0;
 
 /**
  * Replaces illegal actions with an empty slot ("idle") and fills in what the plan implies: windup slots, the slots
@@ -307,6 +311,18 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
   }
   const classic = s.mode === "classic";
   const hand = mech.cards ? handCounts(mech.cards.hand) : null;
+  // RECALIBRATE: both actions or nothing. The discards must be in the hand.
+  const asked = [0, 1].map((k) => normalizeAction(raw[k])).find((a) => a.recal);
+  if (asked && hand && canRecal(s, mech)) {
+    const toss: CardId[] = [];
+    for (const c of asked.toss ?? []) {
+      const n = hand.get(c) ?? 0;
+      if (n <= 0) continue;
+      hand.set(c, n - 1);
+      toss.push(c);
+    }
+    return recalPlan(toss);
+  }
   const allowed = classic ? null : mech.kit ? allowedCards(mech.kit) : new Set<CardId>(BASIC_CARDS);
   let missiles = classic ? CLASSIC_MISSILES : Infinity;
   let discount = mech.priv.discount;
@@ -333,12 +349,17 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       // Self Destruct: every mech, any mode, no hand needed; both actions, so the next slot must be free to wind up
       if (a.kind === SELF_DESTRUCT) return k === 0 ? free[1] : true;
       if (classic && (!CLASSIC_CARDS.includes(a.kind) || (a.kind === "missile" && missiles <= 0))) return false;
-      if (allowed && !allowed.has(a.kind)) return false;
-      if (hand) {
+      // LURCH: any card in the hand, flipped
+      if (a.kind === LURCH) {
+        if (classic || !hand || !a.of || (hand.get(a.of) ?? 0) <= 0) return false;
+      } else if (allowed && !allowed.has(a.kind)) return false;
+      if (hand && a.kind !== LURCH) {
         const n = hand.get(a.kind) ?? 0;
         if (n <= 0) return false;
       }
-      if (a.kind === "echo") {
+      if (a.kind === LURCH) {
+        // the card it was flipped from stays as `of`
+      } else if (a.kind === "echo") {
         if (!echoable(mech, prev)) return false;
         a.of = prev!;
       } else delete a.of;
@@ -357,7 +378,8 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       continue;
     }
     const sd = a.kind === SELF_DESTRUCT;
-    if (hand && !sd) hand.set(a.kind, hand.get(a.kind)! - 1);
+    const from = a.kind === LURCH ? a.of! : a.kind;
+    if (hand && !sd) hand.set(from, hand.get(from)! - 1);
     if (a.kind === "missile") missiles--;
     let cost = sd ? 2 : classic ? 1 : costOf(mech, a.kind);
     if (discount > 0 && cost >= 2 && !sd) {
@@ -408,7 +430,7 @@ export function slotFrames(s: MatchState, mech: Mech, plan: Plan): [SlotFrame, S
   const out: SlotFrame[] = [];
   for (let k = 0; k < 2; k++) {
     const a = plan[k];
-    const held = k < locked ? "charge" : a.kind === "wind" ? "wind" : spent > 0 && (isInstant(a.kind) || !!a.recal) ? "spent" : null;
+    const held = k < locked ? "charge" : a.kind === "wind" ? "wind" : spent > 0 && isInstant(a.kind) ? "spent" : null;
     out.push({ origin, movedBefore, prev, open: !held, held });
     if (held === "charge") {
       movedBefore = locked === k + 1 && movesYou(mech, ch!);
@@ -1270,14 +1292,15 @@ interface Walker {
   dozer?: { level: number; pushed: Set<string>; hurt: Set<string> };
 }
 
-function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[]): string[] {
+/** The Move step. `slow`: the SLOW step instead, after the Strike step, for SLOW moves (LURCH) only. */
+function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], slow = false): string[] {
   const walkers: Walker[] = [];
   const teleports: { id: string; to: Hex; card: CardId; level: number; echo: number; from: Hex }[] = [];
   const zips: { id: string; dir: number; reached: boolean }[] = [];
   const fellAll: string[] = [];
   for (const [id, a] of acts) {
     const m = c.byId.get(id)!;
-    if (!movesYou(m, a)) continue;
+    if (!movesYou(m, a) || isSlow(a) !== slow) continue;
     const card = playedCard(a);
     const lv = level(m, card);
     face(m, a);
@@ -1841,6 +1864,13 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
       }
       c.events.push({ t: "hits", hits });
     }
+    // the SLOW step: LURCH and its kind move now, after the blows have landed
+    if (!s.over && [...acts].some(([id, a]) => isSlow(a) && c.byId.get(id)!.alive)) {
+      const hpSlow = hpMap(s);
+      c.beat++;
+      eliminate(c, hpSlow, movePhase(c, acts, [], true));
+      if (s.over) break;
+    }
     const fellFx = effectsPhase(c, acts, q);
     eliminate(c, hpBefore, fellFx);
 
@@ -1897,9 +1927,11 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     for (const card of [...m.priv.instants, ...m.priv.spent]) m.played.push({ round: before.round, slot: -1, card });
     const p = sane[m.id];
     if (p) p.forEach((a, i) => a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && m.played.push({ round: before.round, slot: i, card: a.kind }));
+    if (p && p[0].recal) m.st.recals = [...(m.st.recals ?? []), before.round];
   }
-  // ---- cards: played cards go to the discard pile; the rest of the hand carries over. Then everyone draws 1, up to
-  // their hand limit. (A RECALIBRATE already discarded and drew during planning.)
+  // ---- cards: played cards go to the discard pile (a LURCH discards the card it was flipped from); the rest of the
+  // hand carries over. Then everyone draws 1, up to their hand limit. A RECALIBRATE instead repairs 1, discards what
+  // it marked and draws back up to the limit.
   const draws: DrawEntry[] = [];
   for (const m of s.mechs) {
     const momentum = passive(m, "momentum") >= 2 && m.st.moved[0] && m.st.moved[1] ? 1 : 0;
@@ -1917,15 +1949,27 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     if (!m.cards) continue;
     const d = m.cards;
     const p = sane[m.id];
-    if (p) for (const a of p) if (a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && takeFromHand(d, a.kind)) d.discard.push(a.kind);
+    if (p)
+      for (const a of p) {
+        if (a.kind === "idle" || a.kind === "wind" || isInstant(a.kind)) continue;
+        const card = a.kind === LURCH && a.of ? a.of : a.kind;
+        if (takeFromHand(d, card)) d.discard.push(card);
+      }
     d.discard.push(...m.priv.instants, ...m.priv.spent);
-    const rk = p ? p.findIndex((a) => a.kind === "idle" && a.recal) : -1;
-    if (rk >= 0) {
-      m.st.passes++;
-      m.st.recals = [...(m.st.recals ?? []), { round: before.round, slot: rk }];
-    }
+    const recal = !!p?.[0].recal;
+    if (recal) m.st.passes++;
     if (!m.alive || s.over) continue;
     const limit = handLimit(m);
+    if (recal) {
+      const tossed: CardId[] = [];
+      for (const card of p![0].toss ?? []) if (takeFromHand(d, card)) d.discard.push(card), tossed.push(card);
+      const hp0 = m.hp;
+      m.hp = Math.min(m.maxHp, m.hp + RECAL_REPAIR);
+      const had = d.hand.length;
+      s.rng = drawCards(d, Math.max(0, limit - had), s.rng);
+      draws.push({ id: m.id, kind: "pass", n: d.hand.length - had, hand: d.hand.length, tossed, repaired: m.hp - hp0, hp: m.hp });
+      continue;
+    }
     // Abacus's Warm-up: 2 instead of 1 at the end of rounds 1 and 2
     const warm = m.kit?.trait === "warmup" && s.round <= 2 ? 1 : 0;
     const spare = passive(m, "faulttol") >= 2 ? 1 : 0;

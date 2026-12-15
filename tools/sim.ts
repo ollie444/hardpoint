@@ -53,6 +53,8 @@ const pool: Prebuilt[] =
 if (buildArg !== "basic" && pool.length < pilots) throw new Error(`need at least ${pilots} builds, got ${pool.length}`);
 
 const usage: Record<string, number> = {};
+/** LURCH: the cards flipped to play it. */
+const lurched: Record<string, number> = {};
 const causes = { destroyed: 0, ringout: 0 };
 const rounds: number[] = [];
 const wins: Record<string, number> = {};
@@ -90,7 +92,11 @@ for (let g = 0; g < matches; g++) {
         plans[m.id] = choosePlan(s, m.id, { difficulty, personality: persona[m.id], seed: g * 1000 + s.round * 10 + Number(m.id.slice(1)) });
         aiMs += performance.now() - t0;
         aiCalls++;
-        for (const a of plans[m.id]) usage[a.kind] = (usage[a.kind] ?? 0) + 1;
+        for (const a of plans[m.id]) {
+          const k = a.recal ? "RECALIBRATE" : a.kind;
+          usage[k] = (usage[k] ?? 0) + 1;
+          if (a.kind === "lurch" && a.of) lurched[a.of] = (lurched[a.of] ?? 0) + 1;
+        }
         for (const c of m.priv.instants) usage[c] = (usage[c] ?? 0) + 1;
       }
     const r = resolveRound(s, plans);
@@ -118,6 +124,8 @@ console.log(`${matches} matches, ${pilots} pilots, ${difficulty}, ${mode}, build
 console.log(
   "card usage:",
   Object.fromEntries(Object.entries(usage).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, `${((100 * v) / total).toFixed(1)}%`])),
+  "\nLURCH flipped from:",
+  Object.fromEntries(Object.entries(lurched).sort((a, b) => b[1] - a[1])),
 );
 console.log("eliminations:", causes);
 console.log("rounds: avg", (rounds.reduce((a, b) => a + b, 0) / rounds.length).toFixed(2), "min", Math.min(...rounds), "max", Math.max(...rounds));

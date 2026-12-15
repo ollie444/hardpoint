@@ -1,51 +1,37 @@
 // Planning moves resolve during planning, as they are made: the Instant cards (Overclock, Quick Draw, Forecast and
-// Reboot) and RECALIBRATE. They change the pilot's hand and private state right away, so the server (or the solo
-// room) applies them and sends the pilot their updated view. Rivals see none of it until the reveal: their view of
-// the pilot's piles stays as it was when planning began (Private.seen).
+// Reboot). They change the pilot's hand and private state right away, so the server (or the solo room) applies them
+// and sends the pilot their updated view. Rivals see none of it until the reveal: their view of the pilot's piles
+// stays as it was when planning began (Private.seen). RECALIBRATE is not one of them: it is a plan order that fills
+// both slots and does its work at the end of the round.
 
 import type { CardId, MatchState, Mech } from "./types";
 import { CARDS, cardAp } from "./carddefs";
 import { allowedCards, cardLevel } from "./kit";
 import { drawCards, handCounts, takeFromHand, HIDDEN } from "./cards";
-import { handLimit, lockedSlots, MAX_FREE_INSTANTS } from "./resolve";
+import { canRecal, handLimit, lockedSlots, MAX_FREE_INSTANTS } from "./resolve";
 
 export type PlanningMove =
   /** Play an Instant card from the hand. */
   | { kind: "instant"; card: CardId }
   /** Forecast: the new order of the cards it showed, as indexes into priv.top (top card first). */
-  | { kind: "order"; order: number[] }
-  /**
-   * RECALIBRATE: spend the next free slot (normally slot 1) to discard `toss` from the hand and draw back up to the
-   * hand limit, at once. It shows new cards, so it can't be taken back. Once a round.
-   */
-  | { kind: "recal"; toss: CardId[] };
+  | { kind: "order"; order: number[] };
 
 /** Free slots left this round for cards that cost AP. */
 export function freeSlots(s: MatchState, m: Mech): number {
-  return Math.max(0, 2 - lockedSlots(s, m) - m.priv.spent.length - (m.priv.recal ? 1 : 0));
+  return Math.max(0, 2 - lockedSlots(s, m) - m.priv.spent.length);
 }
 
-/**
- * Why this pilot can't RECALIBRATE right now, or null if they can. With `toss` (the cards to discard), it must also
- * do something: discard a card, or draw at least one.
- */
-export function recalProblem(s: MatchState, m: Mech, toss?: readonly CardId[]): string | null {
+/** Why this pilot can't RECALIBRATE this round, or null if they can. It takes both actions. */
+export function recalProblem(s: MatchState, m: Mech): string | null {
   if (s.mode !== "cards" || !m.cards || !m.alive || s.over) return "no cards in play";
-  if (m.priv.recal) return "already recalibrated this round";
-  if (freeSlots(s, m) < 1) return "no free slot";
-  if (!toss) return null;
-  const left = handCounts(m.cards.hand);
-  for (const c of toss) {
-    const n = left.get(c) ?? 0;
-    if (n <= 0) return "can only discard cards in your hand";
-    left.set(c, n - 1);
-  }
-  if (!toss.length && m.cards.hand.length >= handLimit(m)) return "hand full: mark cards to discard";
-  if (!toss.length && recalDraws(m, 0) === 0) return "no cards left to draw";
+  if (!canRecal(s, m)) return "needs both actions";
   return null;
 }
 
-/** How many cards a RECALIBRATE that discards `toss` would draw (the piles can run short of the limit). */
+/**
+ * How many cards a RECALIBRATE that discards `toss` cards would draw at the end of the round (the piles can run short
+ * of the limit). Nothing else leaves the hand that round: both slots are spent.
+ */
 export function recalDraws(m: Mech, toss: number): number {
   const d = m.cards;
   if (!d) return 0;
@@ -77,20 +63,6 @@ export function applyPlanning(s: MatchState, id: string, mv: PlanningMove): stri
   const pubSnapshot = () => {
     if (!m.priv.seen) m.priv.seen = { hand: d.hand.length, draw: d.draw.length, discard: [...d.discard] };
   };
-  if (mv.kind === "recal") {
-    const toss = Array.isArray(mv.toss) ? mv.toss.filter((c): c is CardId => typeof c === "string").slice(0, 12) : [];
-    const why = recalProblem(s, m, toss);
-    if (why) return why;
-    pubSnapshot();
-    for (const c of toss) if (takeFromHand(d, c)) d.discard.push(c);
-    const had = d.hand.length;
-    s.rng = drawCards(d, Math.max(0, handLimit(m) - d.hand.length), s.rng);
-    const drew = d.hand.length - had;
-    m.priv.recal = { toss, drew, at: m.priv.spent.length };
-    // Forecast's look at the top of the pile: what's left of it
-    m.priv.top = m.priv.top.slice(drew);
-    return null;
-  }
   if (mv.kind === "order") {
     const top = m.priv.top;
     const order = Array.isArray(mv.order) ? mv.order.map(Number) : [];
