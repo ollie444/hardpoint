@@ -255,19 +255,47 @@ and is public.
 
 ## Career
 
-Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. Four leagues, each with a fame mark that
-opens its title bout. The fight board offers duels, brawls, maker contracts, grudge matches with named rivals
-(whose builds counter the maker you use most) and title bouts. Rewards are credits, fame and maker reputation, plus the
-crowd's bonus: 1% of the league's winning purse and fame for every 5 hype, up to 60%, wherever you placed. A flawless
-win or a comeback adds 50 hype, but only with a knockout of your own, so hiding earns neither. On a loss the bonus fame
-softens what you lose and never turns it into a gain; walking out pays none. This replaces the old crowd bonus for
-ring-outs, comebacks and flawless wins;
-losses past the Undercard bring repair bills and, unpaid, a damaged mech (the Undercard's pit crew patches you
-up free, so new pilots learn the loop before it can spiral). While you can't afford any fee on the board, one
-fight becomes a free scrap bout for half pay, so no save can strand itself. The Undercard and Regional champions
-fight at veteran skill, the Prime and Crucible champions at ace. A fight runs in the same `Room` class as solo play
-(`RoomSetup` seats every pilot) and saves at the start of every round, so it resumes after a reload. Saves are
-versioned JSON with a migration step, three slots, and an export code (`HPC1:` + base64).
+Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. The career is a story in four chapters,
+one per league: **The Pit** (an underground ring), the **Regional League**, the **National League** and **The
+Crucible** (the world league). You fight in one league at a time. Fame is kept from league to league, but each
+league's fights are worth ten times the last one's (a win is 100 fame in the Pit, 1,000 in Regional, 10,000 in
+National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 500, 6,500, 75,000 and
+800,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
+with the champion in their own mech (`src/engine/bosses.ts`). Win it to move up a league; lose it and you drop three
+wins' worth of fame and have to earn the shot again. Fame never falls below the league's floor (the mark of the
+league below). Beating the Crucible's champion makes you world champion: the win screen shows the climb as a fame
+chart (log scale), each title bout and the career in numbers, and scores the career by how few fights it took (par
+30). The career then carries on in endless mode, in the Crucible, with no more title bouts.
+
+The marks are set in wins, so the money made on the way (wins pay most, but every fight pays) buys a mech that can
+stand up to that champion; a pilot who loses more gets there later and with more money. `npm run playtest` reports,
+per league, how many fights in the first title bout came, what the pilot brought to it, and how title bouts went.
+
+The fight board offers duels, brawls, maker contracts, grudge matches with named rivals (whose builds counter the
+maker you use most) and the title bout. Rewards are credits, fame and maker reputation, plus the crowd's bonus for
+style: 1% of the league's winning purse for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
+(up to 100%), shared by where you placed. A flawless win or a comeback adds 50 hype, but only with a knockout of your
+own, so hiding earns neither. On an ordinary loss the bonus fame softens what you lose and never turns it into a
+gain; it can't soften a lost title bout, and walking out pays none. Losses past the Pit bring repair bills and, unpaid,
+a damaged mech (the Pit's crew patches you up free, so new pilots learn the loop before it can spiral). While you
+can't afford any fee on the board, one fight becomes a free scrap bout for half pay, so no save can strand itself.
+The Pit and Regional champions fight at veteran skill, the National and Crucible champions at ace.
+
+**Champions' mechs.** Each champion flies a fixed build in a skin of its own (`src/client/gfx/skinsart.ts`): the
+whole mech drawn in the champion's colours instead of a frame with parts, with the pilot's colour kept for the glow.
+Beating a champion unlocks that exact build, skin and all, in the multiplayer hangar's CHAMPIONS tab (as a prebuilt,
+so it flies in prebuilts-only lobbies too, within the cost cap). Unlocks come from any career save, and are also kept
+on the device so deleting the save doesn't take them back. The lock is the client's: the room accepts a champion's
+build id from anyone.
+
+A fight runs in the same `Room` class as solo play (`RoomSetup` seats every pilot) and saves at the start of every
+round, so it resumes after a reload. Saves are versioned JSON with a migration step, three slots, and an export code
+(`HPC1:` + base64). Version 3 moved v2 saves to the new leagues (Undercard to the Pit, Prime to National), keeping how
+far each was toward its mark on the new scale and marking the champions below as beaten.
+
+**Dev commands** (press \` in the game, or `hpdev("...")` in the browser console): `BOSS` calls the title bout,
+`BOSSWIN` and `BOSSLOSE` settle it, `SKIP [N]` wins your way through N leagues, `AUTO [FIGHTS] [WIN%]` plays fights from
+the board at once, `FINALE` shows the win screen, and `MECHS ALL/NONE/EARNED` overrides the champions' unlocks.
 
 ## Multiplayer and saves
 

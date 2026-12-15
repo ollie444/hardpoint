@@ -8,7 +8,7 @@ import {
   redactState,
   redactResolution,
   applyPlanning,
-  prebuilt,
+  anyPrebuilt,
   cleanLoadout,
   garageProblems,
   buildCost,
@@ -189,7 +189,7 @@ export class Room {
           delete target.loadout;
           delete target.mechName;
           if (target === me) target.ready = false;
-          if (target.kind === "ai") this.personas.set(target.id, prebuilt(msg.build)?.personality ?? this.personas.get(target.id) ?? "cautious");
+          if (target.kind === "ai") this.personas.set(target.id, anyPrebuilt(msg.build)?.personality ?? this.personas.get(target.id) ?? "cautious");
         }
         break;
       }
@@ -345,7 +345,7 @@ export class Room {
     this.seats = this.seats.filter((s) => s.kind === "human");
     setup.bots.forEach((b, i) => {
       const id = `ai-${i}-${hashString(b.name).toString(36)}`;
-      this.personas.set(id, b.personality ?? prebuilt(b.build)?.personality ?? "cautious");
+      this.personas.set(id, b.personality ?? anyPrebuilt(b.build)?.personality ?? "cautious");
       if (b.difficulty) this.botDifficulty.set(id, b.difficulty);
       this.seats.push({ id, name: b.name, color: b.color, kind: "ai", connected: true, autopilot: false, build: b.loadout ? "garage" : b.build, loadout: b.loadout, mechName: b.mechName });
     });

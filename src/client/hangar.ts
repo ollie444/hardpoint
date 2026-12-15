@@ -31,6 +31,9 @@ import {
   moduleEnergy,
   prebuilt,
   standardLoadout,
+  BOSSES,
+  bossById,
+  isBossBuild,
   type CardId,
   type Loadout,
 } from "../engine";
@@ -56,12 +59,14 @@ export interface HangarHost {
   builds(): BuildStore;
   /** Your career mechs, within the lobby's caps. */
   careerMechs(): { name: string; pilot: string; loadout: Loadout }[];
+  /** The champions' mechs your careers have unlocked, by build id. */
+  unlockedBosses(): Set<string>;
   editText(r: Rect, initial: string, max: number, done: (v: string) => void): void;
   /** A text field has the keyboard. */
   typing(): boolean;
 }
 
-type Tab = "prebuilts" | "mine" | "career" | "frames";
+type Tab = "prebuilts" | "champions" | "mine" | "career" | "frames";
 
 interface Item {
   key: string;
@@ -72,6 +77,8 @@ interface Item {
   build?: string;
   blurb?: string;
   template?: BuildTemplate;
+  /** A champion's mech you haven't beaten yet: who to beat. */
+  locked?: string;
 }
 
 interface Draft {
@@ -122,7 +129,7 @@ export class Hangar {
       this.sel = mine ? `mine:${mine.name}` : `career:${s.mechName ?? ""}`;
     } else {
       const b = s?.build ?? "standard";
-      this.tab = b.startsWith("frame:") ? "frames" : "prebuilts";
+      this.tab = b.startsWith("frame:") ? "frames" : isBossBuild(b) ? "champions" : "prebuilts";
       this.sel = `std:${b}`;
     }
     this.scroll.list = 0;
@@ -158,10 +165,11 @@ export class Hangar {
   }
 
   /** Why this build can't be flown in this lobby, or null. */
-  private flyProblem(it: { loadout: Loadout; build?: string }): string | null {
+  private flyProblem(it: { loadout: Loadout; build?: string; locked?: string }): string | null {
     const R = this.rules();
     const cost = buildCost(it.loadout);
     if (R.cap > 0 && cost > R.cap) return `COSTS ${fmt(cost)} CR: THE HOST'S CAP IS ${fmt(R.cap)}`;
+    if (it.locked) return it.locked;
     if (it.build) return null;
     if (!R.open) return "THE HOST ALLOWS PREBUILTS ONLY";
     const p = garageProblems(it.loadout, R.mkCap, R.energyCap, R.tierCap, R.cap);
@@ -171,8 +179,17 @@ export class Hangar {
   // ------------------------------------------------------------------------------------------ the lists
 
   private items(tab: Tab): Item[] {
+    if (tab === "champions") {
+      const have = this.h.unlockedBosses();
+      return BOSSES.map((bo) => {
+        const b = bo.id;
+        const l = standardLoadout(b)!;
+        const open = have.has(b);
+        return { key: `std:${b}`, name: open ? buildName(b) : `${buildName(b)} (LOCKED)`, sub: `${bo.name}'S ${frameLine(l)}`, loadout: l, build: b, blurb: bossById(b)!.blurb, locked: open ? undefined : `BEAT ${bo.name} IN CAREER` };
+      });
+    }
     if (tab === "prebuilts")
-      return STANDARD_BUILDS.filter((b) => !b.startsWith("frame:")).map((b) => {
+      return STANDARD_BUILDS.filter((b) => !b.startsWith("frame:") && !isBossBuild(b)).map((b) => {
         const pb = prebuilt(b);
         const l = standardLoadout(b) ?? bareLoadout("journeyman");
         return { key: `std:${b}`, name: buildName(b), sub: frameLine(l), loadout: l, build: b, blurb: pb?.blurb ?? "The league's stock Journeyman and the basic deck." };
@@ -260,8 +277,10 @@ export class Hangar {
     // tabs
     const mine = this.h.builds().list();
     const career = forBot ? [] : this.h.careerMechs();
+    const champs = this.h.unlockedBosses().size;
     const tabs: [Tab, string][] = [
       ["prebuilts", "PREBUILTS"],
+      ["champions", `CHAMPIONS ${champs}/${BOSSES.length}`],
       ["mine", `MY BUILDS ${mine.length}`],
       ...(career.length ? ([["career", `CAREER ${career.length}`]] as [Tab, string][]) : []),
       ["frames", "STOCK FRAMES"],
@@ -353,6 +372,14 @@ export class Hangar {
     const bay: Rect = { x: I.x + 6, y: I.y + 6, w: 92, h: 104 };
     drawBay(ctx, bay);
     drawMech(ctx, bay, color, l, this.h.time());
+    if (it.locked) {
+      // a champion's mech you haven't earned: in shadow, with a padlock
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(bay.x, bay.y, bay.w, bay.h);
+      ctx.globalAlpha = 1;
+      drawText(ctx, "LOCKED", bay.x + bay.w / 2, bay.y + bay.h / 2 - 3, C.hazard, { align: "center" });
+    }
     let x = bay.x + bay.w + 8;
     const tw = I.x + I.w - 8 - x;
     let y = I.y + 7;
@@ -391,7 +418,7 @@ export class Hangar {
       }]);
       else btns.push(["DELETE", { color: C.hazard }, () => (this.confirmDelete = it.template!.name)]);
       btns.push(["EDIT", { color: GREEN }, () => this.startDraft({ name: it.template!.name, loadout: it.loadout, from: it.template!.name })]);
-    } else btns.push(["EDIT A COPY", { color: GREEN }, () => this.startDraft({ name: copyName(it.name), loadout: it.loadout })]);
+    } else if (!it.build || !isBossBuild(it.build)) btns.push(["EDIT A COPY", { color: GREEN }, () => this.startDraft({ name: copyName(it.name), loadout: it.loadout })]);
     btns.push([forBot ? "GIVE TO BOT" : "FLY THIS", { color: GOLD, selected: !why, disabled: !!why }, () => this.fly(it)]);
     let bx = I.x + I.w - 6;
     for (let i = btns.length - 1; i >= 0; i--) {

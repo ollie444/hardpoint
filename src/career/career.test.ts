@@ -41,10 +41,13 @@ import {
   cartTotal,
   LEAGUES,
   BOARD_SIZE,
+  bossesBeaten,
+  scoreOf,
+  PAR_FIGHTS,
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS } from "../engine";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -61,7 +64,7 @@ describe("a new career", () => {
     expect(c.board.length).toBe(BOARD_SIZE);
     expect(c.rivals.length).toBe(3);
     for (const f of c.board) {
-      expect(f.league).toBe("undercard");
+      expect(f.league).toBe("pit");
       expect(f.rivals.length).toBeGreaterThan(0);
       for (const r of f.rivals) expect(loadoutProblems(r.loadout)).toEqual([]);
       expect(f.rivals.every((r) => r.color !== c.color)).toBe(true);
@@ -70,7 +73,7 @@ describe("a new career", () => {
   it("has no title bout until the fame mark", () => {
     const c = newCareer(1, "T", 0, 1);
     expect(c.board.some((f) => f.kind === "title")).toBe(false);
-    c.fame = LEAGUES.undercard.mark;
+    c.fame = LEAGUES.pit.mark;
     refreshBoard(c);
     expect(c.board[0].kind).toBe("title");
   });
@@ -257,15 +260,16 @@ describe("fights and rewards", () => {
     const before = c.credits;
     const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
     expect(r.won).toBe(true);
-    expect(c.credits).toBe(before + LEAGUES.undercard.pay[0]);
-    expect(r.fame).toBe(30);
+    expect(c.credits).toBe(before + LEAGUES.pit.pay[0]);
+    expect(r.fame).toBe(LEAGUES.pit.fame);
+    expect(c.history.at(-1)).toMatchObject({ fame: LEAGUES.pit.fame, league: "pit", won: true });
     expect(r.salvage.length).toBeGreaterThan(0);
     expect(c.pending).toBeNull();
     expect(c.board.length).toBe(BOARD_SIZE);
     expect(c.board.some((f) => f.id === duel.id)).toBe(false);
     takeSalvage(c, r.salvage[0]);
   });
-  it("hype pays a share of the winning purse and fame, up to 60%", () => {
+  it("hype pays a share of the winning purse (up to 60%) and of its fame (up to 100%)", () => {
     const fight = (over: Partial<Tally>, place = 1) => {
       const c = newCareer(1, "T", 0, 5);
       c.fame = 60;
@@ -277,12 +281,13 @@ describe("fights and rewards", () => {
       return r;
     };
     const hype = (points: number, kos = 1) => ({ points, hits: 0, reads: 0, kos, ringouts: 0 });
-    const L = LEAGUES.undercard;
+    const L = LEAGUES.pit;
     const quiet = fight({});
     expect([quiet.hype.points, quiet.hype.credits, quiet.hype.fame]).toEqual([0, 0, 0]);
     const loud = fight({ hype: hype(100) });
-    expect([loud.hype.bonus, loud.hype.credits, loud.fame - quiet.fame]).toEqual([0.2, Math.round(L.pay[0] * 0.2), Math.round(L.fame * 0.2)]);
+    expect([loud.hype.bonus, loud.hype.credits, loud.fame - quiet.fame]).toEqual([0.2, Math.round(L.pay[0] * 0.2), Math.round(L.fame * 0.33)]);
     expect(fight({ hype: hype(5000) }).hype.bonus).toBe(0.6);
+    expect(fight({ hype: hype(5000) }).fame).toBe(L.fame * 2);
     // a flawless win or a comeback is a show only if you knocked someone out
     expect(fight({ minHp: 4, hype: hype(100) }).hype.points).toBe(150);
     expect(fight({ minHp: 1, hype: hype(100) }).hype.points).toBe(150);
@@ -296,28 +301,28 @@ describe("fights and rewards", () => {
     expect(epic.fame).toBeLessThanOrEqual(0);
   });
 
-  it("a loss in the Undercard costs fame but the pit crew patches you up free", () => {
+  it("a loss in the Pit costs fame but the pit crew patches you up free", () => {
     const c = newCareer(1, "T", 0, 5);
-    c.fame = 12;
+    c.fame = 120;
     const duel = c.board.find((f) => f.rivals.length === 1)!;
     startFight(c, duel.id);
     const r = finishFight(c, 2, tally())!;
     expect(r.lost).toBe(true);
-    expect(c.fame).toBe(7);
+    expect(c.fame).toBe(120 - LEAGUES.pit.fameLoss);
     expect(r.bill).toBe(0);
     expect(frameOf(c)!.bills).toBe(0);
   });
-  it("a loss past the Undercard costs fame, never below the floor, and leaves a repair bill", () => {
+  it("a loss past the Pit costs fame, never below the floor, and leaves a repair bill", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
-    c.fame = 160;
+    c.fame = 600;
     c.credits = 500;
     refreshBoard(c);
     const duel = c.board.find((f) => f.rivals.length === 1)!;
     startFight(c, duel.id);
     const r = finishFight(c, 2, tally())!;
     expect(r.lost).toBe(true);
-    expect(c.fame).toBe(150);
+    expect(c.fame).toBe(LEAGUES.regional.floor);
     const f = frameOf(c)!;
     expect(f.bills).toBe(1);
     expect(f.owed).toBe(80);
@@ -332,7 +337,7 @@ describe("fights and rewards", () => {
   });
   it("a broke pilot always has a free scrap bout, for half pay", () => {
     const c = newCareer(1, "T", 0, 5);
-    c.league = "prime";
+    c.league = "national";
     c.fame = 500;
     c.credits = 1000;
     refreshBoard(c);
@@ -341,7 +346,7 @@ describe("fights and rewards", () => {
     ensureScrapBout(c);
     const s = c.board.find((f) => f.scrap)!;
     expect(s.entry).toBe(0);
-    expect(c.board.filter((f) => !f.below).length).toBe(BOARD_SIZE);
+    expect(c.board.length).toBe(BOARD_SIZE);
     expect(fightProblem(c, s.id)).toBeNull();
     startFight(c, s.id);
     const r = finishFight(c, 1, tally())!;
@@ -349,9 +354,17 @@ describe("fights and rewards", () => {
     // flush again: the safety net goes
     expect(c.board.some((f) => f.scrap)).toBe(false);
   });
+  it("fame is worth ten times more in each league, and the marks climb with it", () => {
+    for (let i = 1; i < LEAGUE_ORDER.length; i++) {
+      const L = LEAGUES[LEAGUE_ORDER[i]], below = LEAGUES[LEAGUE_ORDER[i - 1]];
+      expect(L.fame).toBe(below.fame * 10);
+      expect(L.floor).toBe(below.mark);
+      expect(L.mark).toBeGreaterThan(L.floor);
+    }
+  });
   it("the first two champions fight at veteran skill, the last two at ace", () => {
     const c = newCareer(1, "T", 0, 5);
-    for (const [league, skill] of [["undercard", "veteran"], ["regional", "veteran"], ["prime", "ace"], ["crucible", "ace"]] as const) {
+    for (const [league, skill] of [["pit", "veteran"], ["regional", "veteran"], ["national", "ace"], ["crucible", "ace"]] as const) {
       c.league = league;
       c.fame = LEAGUES[league].mark;
       c.board = [];
@@ -359,39 +372,78 @@ describe("fights and rewards", () => {
       expect(c.board.find((f) => f.kind === "title")!.rivals[0].difficulty).toBe(skill);
     }
   });
-  it("a title win promotes, and the champion's league is the last", () => {
+  it("the title bout is a free duel with the league's champion in their own mech", () => {
     const c = newCareer(1, "T", 0, 5);
-    c.fame = 160;
+    expect(c.board.some((f) => f.kind === "title")).toBe(false);
+    c.fame = LEAGUES.pit.mark;
+    c.credits = 0;
+    refreshBoard(c);
+    const t = c.board.find((f) => f.kind === "title")!;
+    const boss = bossOf("pit");
+    expect(t.entry).toBe(0);
+    expect(t.rivals).toHaveLength(1);
+    expect(t.rivals[0]).toMatchObject({ name: boss.name, mechName: boss.mech, boss: boss.id });
+    expect(t.rivals[0].loadout.skin).toBe(boss.id);
+    expect(kitOf(t.rivals[0].loadout).skin).toBe(boss.id);
+    expect(fightProblem(c, t.id)).toBeNull();
+  });
+  it("a title win promotes and unlocks the champion's mech; the Crucible's crowns you", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.fame = LEAGUES.pit.mark;
     refreshBoard(c);
     const t = c.board.find((f) => f.kind === "title")!;
     startFight(c, t.id);
     const r = finishFight(c, 1, tally())!;
     expect(r.promoted).toBe("regional");
     expect(c.league).toBe("regional");
-    expect(c.board.every((f) => f.league === "regional" || (f.below && f.league === "undercard"))).toBe(true);
+    expect(c.board.every((f) => f.league === "regional")).toBe(true);
+    expect(bossesBeaten(c).map((b) => b.id)).toEqual(["boss:gravelking"]);
+    expect(c.bosses.pit).toEqual({ tries: 1, beatenAt: 1 });
     c.league = "crucible";
-    c.fame = 2000;
+    c.fame = LEAGUES.crucible.mark;
     c.credits = 1000;
     refreshBoard(c);
     const final = c.board.find((f) => f.kind === "title")!;
     startFight(c, final.id);
     expect(finishFight(c, 1, tally())!.champion).toBe(true);
     expect(c.champion).toBe(true);
+    expect(c.champAt).toBe(2);
+    expect(scoreOf(c)).toMatchObject({ fights: 2, grade: "S" });
+    // endless mode: the board fills with Crucible fights and no more title bouts
+    expect(c.board.length).toBe(BOARD_SIZE);
+    expect(c.board.some((f) => f.kind === "title")).toBe(false);
+    const f = c.board[0];
+    startFight(c, f.id);
+    finishFight(c, 1, tally());
+    expect(c.champAt).toBe(2);
+    expect(c.fame).toBeGreaterThan(LEAGUES.crucible.mark);
   });
-  it("a fight from the league below pays its own rate, gives half its fame, and never calls your title bout", () => {
+  it("losing the title bout is a big fall, and the champion waits until you earn the shot again", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
-    c.fame = 440;
-    c.credits = 500;
+    c.fame = LEAGUES.regional.mark + 200;
+    c.credits = 1000;
     refreshBoard(c);
-    const below = c.board.find((f) => f.below)!;
-    expect(below.league).toBe("undercard");
-    startFight(c, below.id);
-    const r = finishFight(c, 1, tally())!;
-    expect(r.credits).toBe(120);
-    // half of 30 is 15, but only 9 fits under the mark of 450
-    expect(r.fame).toBe(9);
-    expect(c.fame).toBe(449);
+    const t = c.board.find((f) => f.kind === "title")!;
+    startFight(c, t.id);
+    const r = finishFight(c, 2, tally({ hype: { points: 5000, hits: 0, reads: 0, kos: 1, ringouts: 0 } }))!;
+    expect(r.lost).toBe(true);
+    // three wins' worth, and the crowd can't soften it
+    expect(c.fame).toBe(LEAGUES.regional.mark + 200 - LEAGUES.regional.bossLoss);
+    expect(c.league).toBe("regional");
+    expect(c.board.some((f) => f.kind === "title")).toBe(false);
+    expect(c.bosses.regional).toEqual({ tries: 1 });
+    expect(bossesBeaten(c)).toEqual([]);
+  });
+  it("scores a champion by how few fights it took", () => {
+    const c = newCareer(1, "T", 0, 5);
+    expect(scoreOf(c)).toBeNull();
+    const at = (n: number) => ((c.champAt = n), scoreOf(c)!);
+    expect(at(PAR_FIGHTS).grade).toBe("S");
+    expect(at(PAR_FIGHTS).points).toBe(100_000);
+    expect(at(PAR_FIGHTS * 2).points).toBe(50_000);
+    expect(at(PAR_FIGHTS * 4).grade).toBe("D");
+    expect(at(1).points).toBe(150_000);
   });
   it("contracts pay out when their goal is met", () => {
     const c = newCareer(1, "T", 0, 11);
@@ -450,7 +502,7 @@ describe("rival builds", () => {
     for (const maker of MAKER_ORDER) {
       if (maker === "circuit") continue;
       for (let k = 0; k < 10; k++) {
-        const l = makeBuild(rand, "undercard", maker);
+        const l = makeBuild(rand, "pit", maker);
         const parts = l.slots.filter(Boolean);
         expect(parts.length).toBeLessThanOrEqual(1);
         for (const e of parts) expect(MODULES[e!.module].energy).toBe(1);
@@ -509,7 +561,7 @@ describe("saves", () => {
     raw.version = 1;
     raw.frames[0].deck = ["dash", "dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
     const back = migrate(raw);
-    expect(back.version).toBe(2);
+    expect(back.version).toBe(3);
     expect(back.modules.map((m) => m.id).sort()).toEqual(["armblade", "bracingstruts", "jumpjets", "missilepod"]);
     // the Journeyman's 2 energy fits the two it used most: Jump Jets, then the first of the 2-copy cards
     const fitted = back.frames[0].slots.filter((u) => u !== null).map((u) => back.modules.find((m) => m.uid === u)!.id);
@@ -529,6 +581,25 @@ describe("saves", () => {
     const back = migrate(raw);
     expect(energyUsed(back, frameOf(back)!)).toBeLessThanOrEqual(2);
     expect(loadoutProblems(loadoutOf(back))).toEqual([]);
+  });
+  it("a v2 save moves to the new leagues, keeping how far it was toward its mark", () => {
+    const c = newCareer(1, "OLD", 0, 5);
+    const raw = JSON.parse(serialize(c));
+    raw.version = 2;
+    raw.league = "prime";
+    raw.fame = 725; // halfway from the old Prime floor (450) to its mark (1000)
+    delete raw.history;
+    delete raw.bosses;
+    raw.stats = { fights: 20, wins: 12, losses: 8, ringouts: 3, titles: 2, makerUse: {} };
+    raw.board = [{ ...raw.board[0], league: "undercard", below: true }];
+    const back = migrate(raw);
+    expect(back.league).toBe("national");
+    const L = LEAGUES.national;
+    expect(back.fame).toBe(Math.round((L.floor + L.mark) / 2));
+    expect(bossesBeaten(back).map((b) => b.league)).toEqual(["pit", "regional"]);
+    expect(back.board.every((f) => f.league === "national" && !f.below)).toBe(true);
+    expect(back.stats.earned).toBe(0);
+    expect(back.history).toEqual([]);
   });
   it("refuses newer saves and junk", () => {
     expect(() => migrate({ version: 99, frames: [] })).toThrow(/newer/);

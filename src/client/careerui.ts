@@ -2,6 +2,12 @@
 // Drawn immediate-mode on the match canvas; every rule lives in src/career, this file only shows it and calls it.
 
 import {
+  bossesBeaten,
+  scoreOf,
+  titleDue,
+  PAR_FIGHTS,
+  fameText,
+  favouriteMaker,
   type Career,
   type Fight,
   type Rewards,
@@ -108,7 +114,7 @@ import type { View, Rect } from "./view";
 import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
-import { mechSprite, drawInBay } from "./scene";
+import { mechSprite, drawInBay, drawPortrait } from "./scene";
 import { anchorsFor, type Look } from "./gfx/mechart";
 import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem, cardMini, MW, MH } from "./cardart";
@@ -116,6 +122,14 @@ import { drawDeckGrid, deckOrder } from "./deckgrid";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
 import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
 import { sfx } from "./audio";
+import { load as lsLoad, save as lsSave } from "./store";
+import { BOSSES, bossOf, LEAGUE_ORDER, type League } from "../engine";
+
+/** Champions beaten on this device, so their mechs stay unlocked if the career that beat them is deleted. */
+const UNLOCKS_KEY = "hp.unlocks";
+/** A dev override for testing the hangar: "all" or "none". */
+export const UNLOCKS_DEV_KEY = "hp.unlocks.dev";
+const LEAGUE_COLOR: Record<League, string> = { pit: "#c06a2a", regional: "#d6a944", national: "#e2dbc6", crucible: "#9a4dff" };
 
 export interface CareerHost {
   view: View;
@@ -129,7 +143,7 @@ export interface CareerHost {
   exit(): void;
 }
 
-type Page = "slots" | "new" | "hub" | "results";
+type Page = "slots" | "new" | "hub" | "results" | "finale";
 /** The hub's home, and the screens its cards open. */
 type Tab = "home" | "workshop" | "makers" | "fights" | "log";
 
@@ -241,6 +255,34 @@ export class CareerUI {
     }
   }
 
+  /** The champions' mechs your careers (or this device) have unlocked for multiplayer, by build id. */
+  unlockedBosses(): Set<string> {
+    const dev = lsLoad(UNLOCKS_DEV_KEY);
+    if (dev === "all") return new Set(BOSSES.map((b) => b.id));
+    if (dev === "none") return new Set();
+    const out = new Set<string>();
+    try {
+      for (const id of JSON.parse(lsLoad(UNLOCKS_KEY) ?? "[]") as string[]) if (BOSSES.some((b) => b.id === id)) out.add(id);
+    } catch {
+      /* a bad key unlocks nothing */
+    }
+    if (this.store.state === "ready") for (let s = 1; s <= SAVE_SLOTS; s++) for (const b of bossesBeaten(this.read(s) ?? ({ bosses: {} } as Career))) out.add(b.id);
+    return out;
+  }
+
+  /** Remember the champions this career has beaten on this device. */
+  private keepUnlocks(c: Career): void {
+    const have = new Set<string>();
+    try {
+      for (const id of JSON.parse(lsLoad(UNLOCKS_KEY) ?? "[]") as string[]) have.add(id);
+    } catch {
+      /* start again */
+    }
+    const n = have.size;
+    for (const b of bossesBeaten(c)) have.add(b.id);
+    if (have.size !== n) lsSave(UNLOCKS_KEY, JSON.stringify([...have]));
+  }
+
   /** Mechs from your careers that an Open Garage with these caps allows (damage doesn't come along). */
   garageMechs(mkCap: number, energyCap: number, tierCap = 3): { name: string; pilot: string; loadout: Loadout }[] {
     if (this.store.state !== "ready") return [];
@@ -258,6 +300,7 @@ export class CareerUI {
 
   persist(): void {
     if (!this.career) return;
+    this.keepUnlocks(this.career);
     // spending can leave you short of every fee: then a scrap bout appears
     if (!this.career.pending) ensureScrapBout(this.career);
     this.store.set(this.career.slot, serialize(this.career));
@@ -280,6 +323,8 @@ export class CareerUI {
     this.resumeAsk = !!c.pending;
     // a fight that ended while the tab was closed: settle it now
     if (c.pending?.outcome) this.settle();
+    // crowned, but the champion's screen never showed (the tab closed on the results)
+    else if (c.champion && !c.finaleSeen && c.champAt !== undefined) this.page = "finale";
   }
 
   private toast(text: string): void {
@@ -370,6 +415,13 @@ export class CareerUI {
     this.resumeAsk = !!this.career?.pending;
   }
 
+  /** The champion's screen: the fame chart, the title bouts, the score. */
+  showFinale(): void {
+    if (!this.career) return;
+    this.page = "finale";
+    this.resumeAsk = false;
+  }
+
   /** Show a fight's results (the dev commands settle fights without playing them). */
   showResults(r: Rewards): void {
     this.rewards = r;
@@ -414,6 +466,7 @@ export class CareerUI {
     if (this.page === "slots") this.drawSlots();
     else if (this.page === "new") this.drawNew();
     else if (this.page === "results") this.drawResults();
+    else if (this.page === "finale") this.drawFinale();
     else this.drawHub();
     if (this.drag?.live && this.career && this.page === "hub" && this.tab === "workshop") {
       this.tip = null;
@@ -666,8 +719,8 @@ export class CareerUI {
     rx -= measure(cr) + 10;
     const fameW = portrait ? 50 : 70;
     this.bar(rx - fameW, 10, fameW, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
-    drawText(ctx, `FAME ${c.fame}/${L.mark}`, rx, 3, "#e8b8ff", { font: "mini", align: "right" });
-    if (!portrait) drawText(ctx, `${L.name}${c.champion ? " CHAMPION" : ""}`, rx - fameW - 10, 4, C.dim, { align: "right" });
+    drawText(ctx, c.champion ? `FAME ${fameText(c.fame)}` : `FAME ${fameText(c.fame)}/${fameText(L.mark)}`, rx, 3, "#e8b8ff", { font: "mini", align: "right" });
+    if (!portrait) drawText(ctx, c.champion ? "WORLD CHAMPION: ENDLESS" : `CH.${L.chapter} ${L.name}`, rx - fameW - 10, 4, c.champion ? C.gold : C.dim, { align: "right" });
     // where you are, and the way back to the hub
     if (this.tab === "home") drawText(ctx, "HUB", 8, 24, "#ffffff");
     else {
@@ -946,7 +999,7 @@ export class CareerUI {
     }
     if (c.board.length > shown.length) drawText(ctx, `AND ${c.board.length - shown.length} MORE`, F.x + 10, y, C.faint, { font: "mini" });
     const fy = F.y + F.h - foot + 4;
-    drawText(ctx, c.champion ? "LEAGUE CHAMPION" : `TITLE BOUT AT ${L.mark} FAME`, F.x + 8, fy, C.dim, { font: "mini" });
+    drawText(ctx, c.champion ? "WORLD CHAMPION: ENDLESS MODE" : titleDue(c) ? `${L.champion} IS WAITING FOR YOU` : `${L.champion} NOTICES YOU AT ${fameText(L.mark)} FAME`, F.x + 8, fy, titleDue(c) ? C.gold : C.dim, { font: "mini" });
     this.bar(F.x + 8, fy + 8, F.w - 16, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
     if (this.ui.button({ x: F.x + 8, y: F.y + F.h - 28, w: F.w - 16, h: 20 }, "PICK A FIGHT >", { color: C.gold, selected: true })) {
       took = true;
@@ -1988,7 +2041,7 @@ export class CareerUI {
     }
     const mine = myThreat(c);
     const L = LEAGUES[c.league];
-    drawText(ctx, `${L.name}: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${L.fame} FAME. TITLE BOUT AT ${L.mark} FAME.`, A.x, A.y, C.dim, { font: "mini" });
+    drawText(ctx, c.champion ? `ENDLESS: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE.` : `${L.name}: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE. ${L.champion} AT ${fameText(L.mark)} FAME.`, A.x, A.y, C.dim, { font: "mini" });
     let y = A.y + 10;
     const portrait = this.h.view.layout.portrait;
     const rh = portrait ? 36 : 30;
@@ -2040,7 +2093,7 @@ export class CareerUI {
       const P = { x: A.x + (i % cols) * (cw + 6), y: y + Math.floor(i / cols) * (ch + 4), w: cw, h: ch };
       this.ui.panel(P, PILOT_COLORS[rv.color], "#100e1e");
       const fr = FRAMES[rv.loadout.frame];
-      const spr = mechSprite(rv.color, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", rv.loadout.frame);
+      const spr = mechSprite(rv.color, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", rv.loadout.skin ? { frame: rv.loadout.frame, fits: [], scorch: 0, skin: rv.loadout.skin } : rv.loadout.frame);
       ctx.drawImage(spr.n, P.x + 4, P.y + 2);
       const tx = P.x + spr.buf.w + 6;
       drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
@@ -2113,7 +2166,8 @@ export class CareerUI {
     };
     drawText(ctx, c.pilot, left.x + 8, y, PILOT_COLORS[c.color]);
     y += 12;
-    line("LEAGUE", LEAGUES[c.league].name.replace(" CHAMPIONSHIP", ""));
+    line("LEAGUE", c.champion ? "WORLD CHAMPION" : LEAGUES[c.league].name);
+    line("FAME", fameText(c.fame), "#e8b8ff");
     line("FIGHTS", `${c.stats.fights}`);
     line("WINS - LOSSES", `${c.stats.wins} - ${c.stats.losses}`);
     line("RING-OUTS", `${c.stats.ringouts}`);
@@ -2128,8 +2182,9 @@ export class CareerUI {
       }
       const next = nextLeague(c.league);
       y += 4;
-      if (next) for (const l of wrap(`NEXT: ${LEAGUES[next].name}. BEAT ${LEAGUES[c.league].champion} IN A TITLE BOUT.`, left.w - 16, "mini")) (drawText(ctx, l, left.x + 8, y, C.faint, { font: "mini" }), (y += 7));
+      if (next && !c.champion) for (const l of wrap(`NEXT: ${LEAGUES[next].name}. BEAT ${LEAGUES[c.league].champion} IN A TITLE BOUT.`, left.w - 16, "mini")) (drawText(ctx, l, left.x + 8, y, C.faint, { font: "mini" }), (y += 7));
     }
+    if (c.champion && c.champAt !== undefined && this.ui.button({ x: left.x + 8, y: left.y + left.h - 22, w: left.w - 16, h: 16 }, "CHAMPION'S RECORD", { font: "mini", color: C.gold, selected: true })) this.showFinale();
     const right: Rect = portrait ? { x: A.x, y: A.y + 100, w: A.w, h: A.h - 100 } : { x: A.x + 176, y: A.y, w: A.w - 176, h: A.h };
     this.ui.panel(right, undefined, "#100e1e");
     drawText(ctx, "LOG", right.x + 6, right.y + 5, C.dim, { font: "mini" });
@@ -2168,7 +2223,7 @@ export class CareerUI {
     }
     for (const l of wrap(parts.join(",  "), w, "mini")) (drawText(ctx, l, x, y, C.text, { font: "mini" }), (y += 8));
     drawText(ctx, `CROWD BONUS +${Math.round(h.bonus * 100)}%`, x, y, C.dim, { font: "mini" });
-    drawText(ctx, `+${h.credits} CR, +${h.fame} FAME`, x + w, y, C.gold, { font: "mini", align: "right" });
+    drawText(ctx, `+${h.credits} CR, ${h.fame >= 0 ? "+" : ""}${fameText(h.fame)} FAME`, x + w, y, C.gold, { font: "mini", align: "right" });
     return y + 9;
   }
 
@@ -2179,7 +2234,7 @@ export class CareerUI {
     const w = Math.min(300, W - 16), h = Math.min(H - 30, 250);
     const P = { x: Math.round(W / 2 - w / 2), y: Math.max(22, Math.round(H / 2 - h / 2)), w, h };
     this.ui.panel(P, r.won ? C.gold : C.hazard, "#100e1e");
-    const title = r.won ? (r.fight.kind === "title" ? "TITLE WON" : "VICTORY") : r.lost ? "DEFEAT" : `PLACED ${ordinal(r.place)}`;
+    const title = r.champion ? "WORLD CHAMPION" : r.won ? (r.fight.kind === "title" ? "CHAMPION BEATEN" : "VICTORY") : r.lost ? "DEFEAT" : `PLACED ${ordinal(r.place)}`;
     drawText(ctx, title, P.x + w / 2, P.y + 8, r.won ? C.gold : r.lost ? C.hazard : "#ffffff", { align: "center", scale: 2 });
     let y = P.y + 30;
     const line = (k: string, v: string, col = "#ffffff") => {
@@ -2190,7 +2245,7 @@ export class CareerUI {
     line("PURSE", `+${r.credits} CR`, C.gold);
     // the crowd's share is added below, so these are the fight's own
     const fame = r.fame - r.hype.fame;
-    line("FAME", `${fame >= 0 ? "+" : ""}${fame}`, fame >= 0 ? "#e8b8ff" : C.hazard);
+    line("FAME", `${fame >= 0 ? "+" : ""}${fameText(fame)}  (${fameText(c.fame)})`, fame >= 0 ? "#e8b8ff" : C.hazard);
     y = this.drawHype(r, P.x + 12, y + 2, w - 24) + 3;
     for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
     if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);
@@ -2234,11 +2289,171 @@ export class CareerUI {
         y += 17;
       }
     }
-    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, "BACK TO THE HUB", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
-      this.page = "hub";
+    const crowned = r.champion;
+    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, crowned ? "CLAIM THE CROWN >" : "BACK TO THE HUB", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
+      this.page = crowned ? "finale" : "hub";
       this.tab = "home";
       this.rewards = null;
     }
+  }
+
+  // ------------------------------------------------------------------------------------------ the champion
+
+  /** The win screen: the climb as a fame chart, the four title bouts, the score, and on into endless mode. */
+  private drawFinale(): void {
+    const c = this.career!, ctx = this.ctx;
+    const { W, H } = this.h.view.layout;
+    const portrait = this.h.view.layout.portrait;
+    this.header(`CAREER // ${c.pilot}`);
+    const P: Rect = { x: 6, y: 20, w: W - 12, h: H - 24 };
+    this.ui.panel(P, C.gold, "#100e1e");
+    const score = scoreOf(c);
+    const n = score?.fights ?? c.stats.fights;
+    drawText(ctx, "WORLD CHAMPION", P.x + P.w / 2, P.y + 6, C.gold, { align: "center", scale: 2 });
+    drawText(ctx, `${c.pilot} TOOK THE CRUCIBLE IN ${n} MATCHES`, P.x + P.w / 2, P.y + 24, "#ffffff", { font: "mini", align: "center" });
+    const top = P.y + 36, foot = P.y + P.h - 24;
+    const rw = portrait ? P.w - 16 : Math.min(150, Math.floor(P.w * 0.32));
+    const lw = portrait ? P.w - 16 : P.w - 24 - rw;
+    const bossH = 44;
+    const chartH = portrait ? Math.min(120, Math.floor((foot - top) * 0.36)) : foot - top - bossH - 6;
+    const chart: Rect = { x: P.x + 8, y: top, w: lw, h: chartH };
+    this.fameChart(chart, c);
+    const bosses: Rect = { x: P.x + 8, y: chart.y + chart.h + 6, w: lw, h: bossH };
+    this.bossRow(bosses, c);
+    const R: Rect = portrait ? { x: P.x + 8, y: bosses.y + bosses.h + 6, w: rw, h: foot - 4 - (bosses.y + bosses.h + 6) } : { x: P.x + P.w - 8 - rw, y: top, w: rw, h: foot - 4 - top };
+    this.scoreCard(R, c);
+    const br = { x: P.x + P.w / 2 - 90, y: foot, w: 180, h: 18 };
+    if (this.ui.button(br, c.finaleSeen ? "BACK TO THE HUB" : "CONTINUE IN ENDLESS MODE >", { color: C.gold, selected: true })) {
+      c.finaleSeen = true;
+      this.persist();
+      this.page = "hub";
+      this.tab = "home";
+    }
+  }
+
+  /** Fame over the career, on a log scale (each league is worth ten times the last), with every title bout marked. */
+  private fameChart(R: Rect, c: Career): void {
+    const ctx = this.ctx;
+    this.ui.panel(R, undefined, "#0b0a16");
+    drawText(ctx, "FAME", R.x + 4, R.y + 3, "#e8b8ff", { font: "mini" });
+    const end = c.champAt ?? c.stats.fights;
+    // the history may have been trimmed: its first entry is fight (fights - length + 1)
+    const first = c.stats.fights - c.history.length + 1;
+    const pts = c.history.map((e, i) => ({ ...e, n: first + i })).filter((e) => e.n <= end && e.n >= 1);
+    if (pts.length < 2) {
+      drawText(ctx, "NO FIGHT HISTORY: THIS CAREER STARTED BEFORE THE CHART DID.", R.x + R.w / 2, R.y + R.h / 2, C.faint, { font: "mini", align: "center" });
+      return;
+    }
+    const G: Rect = { x: R.x + 26, y: R.y + 12, w: R.w - 32, h: R.h - 22 };
+    const maxF = Math.max(...pts.map((p) => p.fame), 1000);
+    const lo = 1, hi = Math.log10(maxF + 10);
+    const yOf = (f: number) => Math.round(G.y + G.h - ((Math.log10(Math.max(0, f) + 10) - lo) / (hi - lo)) * G.h);
+    const x0 = pts[0].n - 1;
+    const xOf = (k: number) => Math.round(G.x + ((k - x0) / Math.max(1, end - x0)) * G.w);
+    // league bands, a shade each, named along the bottom
+    for (const lg of LEAGUE_ORDER) {
+      const inL = pts.filter((p) => p.league === lg);
+      if (!inL.length) continue;
+      const a = xOf(inL[0].n - 1), b = xOf(inL[inL.length - 1].n);
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = LEAGUE_COLOR[lg];
+      ctx.fillRect(a, G.y, Math.max(1, b - a), G.h);
+      ctx.globalAlpha = 1;
+      const name = LEAGUES[lg].name.replace("THE ", "").replace(" LEAGUE", "");
+      if (b - a > measure(name, "mini") + 2) drawText(ctx, name, Math.round((a + b) / 2), G.y + G.h + 3, LEAGUE_COLOR[lg], { font: "mini", align: "center" });
+    }
+    // gridlines at each power of ten
+    for (let f = 100; f <= maxF * 1.01; f *= 10) {
+      const y = yOf(f);
+      ctx.fillStyle = "#221e33";
+      ctx.fillRect(G.x, y, G.w, 1);
+      drawText(ctx, f >= 1e6 ? `${f / 1e6}M` : f >= 1000 ? `${f / 1000}K` : `${f}`, G.x - 3, y - 2, C.faint, { font: "mini", align: "right" });
+    }
+    // the climb
+    let px = xOf(x0), py = yOf(0);
+    ctx.fillStyle = "#e8b8ff";
+    for (const p of pts) {
+      const nx = xOf(p.n), ny = yOf(p.fame);
+      pixLine(ctx, px, py, nx, ny);
+      px = nx;
+      py = ny;
+    }
+    // title bouts: a gold diamond for a win, a red cross for a loss
+    for (const p of pts) {
+      if (p.kind !== "title") continue;
+      const x = xOf(p.n), y = yOf(p.fame);
+      ctx.fillStyle = p.won ? C.gold : C.hazard;
+      if (p.won) {
+        ctx.fillRect(x - 1, y - 2, 3, 5);
+        ctx.fillRect(x - 2, y - 1, 5, 3);
+      } else for (let k = -2; k <= 2; k++) (ctx.fillRect(x + k, y + k, 1, 1), ctx.fillRect(x + k, y - k, 1, 1));
+    }
+  }
+
+  /** The four champions: their mechs, and how many tries each took. */
+  private bossRow(R: Rect, c: Career): void {
+    const ctx = this.ctx;
+    const w = Math.floor((R.w - 3 * 4) / 4);
+    BOSSES.forEach((b, i) => {
+      const r: Rect = { x: R.x + i * (w + 4), y: R.y, w, h: R.h };
+      const rec = c.bosses[b.league];
+      this.ui.panel(r, LEAGUE_COLOR[b.league], "#100e1e");
+      const look = { frame: b.loadout.frame, fits: [], scorch: 0, skin: b.id };
+      drawPortrait(ctx, mechSprite(c.color, Math.floor(this.h.time() * 2 + i) % 2 ? "idle1" : "idle0", look), r.x + 2, r.y + 2, 34, r.h - 4);
+      const tx = r.x + 38, tw = r.w - 40;
+      drawText(ctx, clip(b.name, tw, "mini"), tx, r.y + 5, LEAGUE_COLOR[b.league], { font: "mini" });
+      drawText(ctx, clip(LEAGUES[b.league].name, tw, "mini"), tx, r.y + 13, C.dim, { font: "mini" });
+      const beat = rec?.beatenAt;
+      drawText(ctx, beat ? `MATCH ${beat}` : beat === 0 ? "BEATEN" : "-", tx, r.y + 24, "#ffffff", { font: "mini" });
+      drawText(ctx, rec ? `${rec.tries} ${rec.tries === 1 ? "TRY" : "TRIES"}` : "", tx, r.y + 32, rec && rec.tries === 1 ? "#5bff8a" : C.text, { font: "mini" });
+    });
+  }
+
+  /** The score, its grade, and the career in numbers. */
+  private scoreCard(R: Rect, c: Career): void {
+    const ctx = this.ctx;
+    const sc = scoreOf(c);
+    this.ui.panel(R, C.gold, "#100e1e");
+    let y = R.y + 6;
+    drawText(ctx, "SCORE", R.x + 8, y, C.dim, { font: "mini" });
+    if (sc) {
+      drawText(ctx, sc.grade, R.x + R.w - 10, y, sc.grade === "S" ? C.gold : "#ffffff", { scale: 3, align: "right" });
+      drawText(ctx, sc.points.toLocaleString("en-US"), R.x + 8, y + 9, C.gold, { scale: 2 });
+      y += 28;
+      drawText(ctx, `${sc.fights} MATCHES. PAR IS ${PAR_FIGHTS}.`, R.x + 8, y, C.text, { font: "mini" });
+      y += 11;
+    }
+    const line = (k: string, v: string, col = "#ffffff") => {
+      if (y > R.y + R.h - 8) return;
+      drawText(ctx, k, R.x + 8, y, C.dim, { font: "mini" });
+      drawText(ctx, clip(v, R.w / 2, "mini"), R.x + R.w - 8, y, col, { font: "mini", align: "right" });
+      y += 9;
+    };
+    const st = c.stats;
+    const titles = Object.values(c.bosses).reduce((k, b) => k + (b?.tries ?? 0), 0);
+    const fav = favouriteMaker(c);
+    line("WINS - LOSSES", `${st.wins} - ${st.losses}`);
+    line("TITLE BOUTS", `${titles}`);
+    line("RING-OUTS", `${st.ringouts}`);
+    line("BEST HYPE", `${st.bestHype}`, C.gold);
+    line("LONGEST WIN STREAK", `${st.bestRun}`);
+    line("CREDITS WON", `${st.earned.toLocaleString("en-US")} CR`, C.gold);
+    line("PEAK FAME", fameText(Math.max(c.fame, ...c.history.map((e) => e.fame))), "#e8b8ff");
+    line("FAVOURITE MAKER", fav ? MAKERS[fav as Exclude<MakerId, "basic">].short : "CIRCUIT");
+    line("MECH", frameOf(c)?.name ?? "-");
+  }
+}
+
+/** A one-pixel line in the current fill colour. */
+function pixLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (let k = 0; k < 2000; k++) {
+    ctx.fillRect(x0, y0, 1, 1);
+    if (x0 === x1 && y0 === y1) return;
+    const e2 = 2 * err;
+    if (e2 >= dy) (err += dy), (x0 += sx);
+    if (e2 <= dx) (err += dx), (y0 += sy);
   }
 }
 

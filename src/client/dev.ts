@@ -12,8 +12,14 @@ import {
   loadoutOf,
   addRep,
   cancelCart,
+  titleDue,
+  fameText,
   LEAGUES,
+  type Fight,
+  type Rewards,
 } from "../career/career";
+import { save as lsSave } from "./store";
+import { UNLOCKS_DEV_KEY } from "./careerui";
 import { BASIC_DECK, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId, hypeValue } from "../engine";
 import type { Room } from "../net/room";
 import type { CareerUI } from "./careerui";
@@ -27,6 +33,8 @@ export interface DevHost {
 const HELP = [
   "CAREER: CR <N>  FAME <N>  LEAGUE <NAME/NEXT>  REP <MAKER/ALL> <N>  UNLOCK  SPONSOR <MAKER>",
   "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
+  "STORY:  BOSS (CALL THE TITLE BOUT)  BOSSWIN  BOSSLOSE  SKIP [LEAGUES]  AUTO [FIGHTS] [WIN%]",
+  "        FINALE (WIN SCREEN)  MECHS <ALL/NONE/EARNED> (CHAMPION MECHS IN MULTIPLAYER)",
   "MATCH:  WIN  LOSE  HP <N>  KILL <NAME>  NOW (RESOLVE THE ROUND)",
   "OTHER:  HELP  PARTS  FRAMES",
 ];
@@ -134,23 +142,80 @@ export function runDev(host: DevHost, line: string): string[] {
       case "fightlose": {
         const k = needCareer();
         if (k.pending) return ["FINISH OR FORFEIT THE FIGHT IN PROGRESS FIRST"];
-        cancelCart(k);
         const f = k.board[Math.max(0, num(0, 1) - 1)];
         if (!f) return ["NO SUCH FIGHT ON THE BOARD"];
-        k.credits += f.entry; // the fee is waived for a dev result
-        const started = startFight(k, f.id, 1234);
-        if (typeof started === "string") return [started.toUpperCase()];
-        const l = loadoutOf(k);
-        const hp = kitStructure(kitOf(l), l.damaged ?? 0);
-        const win = cmd === "fightwin";
-        const t: Tally = { ringouts: win ? f.rivals.length : 0, destroyed: 0, minHp: win ? hp : 0, startHp: hp, rounds: 6, played: [] };
-        // enough hype to fill in the summary
-        const n = win ? f.rivals.length : 0;
-        t.hype = { hits: 3 + n, reads: 2, kos: n, ringouts: n, points: hypeValue("hit") * (1 + n) + hypeValue("read") * 2 + hypeValue("ringout") * n };
-        const r = finishFight(k, win ? 1 : f.rivals.length + 1, t);
+        const r = devFight(k, f, cmd === "fightwin");
         ui.persist();
-        if (r) ui.showResults(r);
-        return [win ? "WON IT" : "LOST IT"];
+        if (typeof r === "string") return [r.toUpperCase()];
+        ui.showResults(r);
+        return [cmd === "fightwin" ? "WON IT" : "LOST IT"];
+      }
+      // ---------------------------------------------------------------------------- the story
+      case "boss": {
+        const k = needCareer();
+        if (k.champion) return ["ALREADY WORLD CHAMPION: THERE IS NO TITLE BOUT IN ENDLESS MODE"];
+        k.fame = Math.max(k.fame, LEAGUES[k.league].mark);
+        refreshBoard(k);
+        return done(`${LEAGUES[k.league].champion} is waiting: title bout on the board`);
+      }
+      case "bosswin":
+      case "bosslose": {
+        const k = needCareer();
+        if (k.pending) return ["FINISH OR FORFEIT THE FIGHT IN PROGRESS FIRST"];
+        if (k.champion) return ["ALREADY WORLD CHAMPION"];
+        const r = bossFight(k, cmd === "bosswin");
+        ui.persist();
+        if (typeof r === "string") return [r.toUpperCase()];
+        ui.showResults(r);
+        return [cmd === "bosswin" ? `BEAT ${r.fight.rivals[0].name}` : `LOST TO ${r.fight.rivals[0].name}`];
+      }
+      case "skip": {
+        // beat this league's champion (and the next n-1), with a few wins first so the fame chart has a climb
+        const k = needCareer();
+        if (k.pending) return ["FINISH OR FORFEIT THE FIGHT IN PROGRESS FIRST"];
+        let last: Rewards | string = "already world champion";
+        for (let i = 0; i < Math.max(1, num(0, 1)) && !k.champion; i++) {
+          for (let j = 0; j < 40 && !titleDue(k); j++) devFight(k, k.board.find((f) => f.kind !== "title") ?? k.board[0], true);
+          last = bossFight(k, true);
+        }
+        ui.persist();
+        if (typeof last === "string") return [last.toUpperCase()];
+        ui.showResults(last);
+        return done(k.champion ? "world champion" : `now in ${LEAGUES[k.league].name}, ${fameText(k.fame)} fame`);
+      }
+      case "auto": {
+        // play n fights from the board at once, won at the given rate, taking the title bout whenever it's up
+        const k = needCareer();
+        if (k.pending) return ["FINISH OR FORFEIT THE FIGHT IN PROGRESS FIRST"];
+        const n = Math.max(1, Math.min(500, num(0, 20)));
+        const rate = Math.max(0, Math.min(100, num(1, 70))) / 100;
+        let w = 0, played = 0;
+        const crowned = k.champion;
+        for (; played < n; played++) {
+          const f = k.board.find((x) => x.kind === "title") ?? k.board.find((x) => x.entry <= k.credits) ?? k.board[0];
+          const win = Math.random() < rate;
+          const r = devFight(k, f, win);
+          if (typeof r === "string") return [r.toUpperCase()];
+          if (win) w++;
+          if (!crowned && k.champion) {
+            played++;
+            break;
+          }
+        }
+        ui.persist();
+        if (!crowned && k.champion) ui.showFinale();
+        return done(`${played} fights, ${w} won. ${LEAGUES[k.league].name}, ${fameText(k.fame)} fame, ${k.credits} cr`);
+      }
+      case "finale": {
+        const k = needCareer();
+        if (!k.champion) return ["NOT WORLD CHAMPION YET. TRY SKIP 4 OR AUTO 200"];
+        ui.showFinale();
+        return ["THE CHAMPION'S SCREEN"];
+      }
+      case "mechs": {
+        const v = args[0] === "all" || args[0] === "none" ? args[0] : "";
+        lsSave(UNLOCKS_DEV_KEY, v);
+        return [v ? `CHAMPION MECHS: ${v.toUpperCase()}` : "CHAMPION MECHS: THE ONES YOUR CAREERS EARNED"];
       }
       // ---------------------------------------------------------------------------- match
       case "win":
@@ -180,6 +245,30 @@ export function runDev(host: DevHost, line: string): string[] {
   } catch (e) {
     return [String((e as Error).message ?? e).toUpperCase()];
   }
+}
+
+/** Settle a fight from the board as a win or a loss without playing it (the entry fee is waived). */
+function devFight(k: Career, f: Fight, win: boolean): Rewards | string {
+  cancelCart(k);
+  k.credits += f.entry;
+  const started = startFight(k, f.id, 1234);
+  if (typeof started === "string") return started;
+  const l = loadoutOf(k);
+  const hp = kitStructure(kitOf(l), l.damaged ?? 0);
+  const t: Tally = { ringouts: win ? f.rivals.length : 0, destroyed: 0, minHp: win ? hp : 0, startHp: hp, rounds: 6, played: [] };
+  // enough hype to fill in the summary
+  const n = win ? f.rivals.length : 0;
+  t.hype = { hits: 3 + n, reads: 2, kos: n, ringouts: n, points: hypeValue("hit") * (1 + n) + hypeValue("read") * 2 + hypeValue("ringout") * n };
+  return finishFight(k, win ? 1 : f.rivals.length + 1, t) ?? "no fight to settle";
+}
+
+/** Call the title bout if it isn't up yet, and settle it. */
+function bossFight(k: Career, win: boolean): Rewards | string {
+  if (!titleDue(k)) k.fame = LEAGUES[k.league].mark;
+  refreshBoard(k);
+  const f = k.board.find((x) => x.kind === "title");
+  if (!f) return "no title bout";
+  return devFight(k, f, win);
 }
 
 function maker(s: string | undefined): Exclude<MakerId, "basic"> {

@@ -269,6 +269,7 @@ class App {
         const s = this.room?.settings;
         return s ? this.career.garageMechs(s.mkCap, s.energyCap, s.tierCap ?? 3) : [];
       },
+      unlockedBosses: () => this.career.unlockedBosses(),
       editText: (r, initial, max, done) => this.editText(r, initial, max, done),
       typing: () => !!this.input,
     });

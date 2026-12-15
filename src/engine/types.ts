@@ -67,6 +67,8 @@ export interface Kit {
   energyUsed: number;
   /** Malfunction chance (0 to 1) for a Damaged frame's modules; 0 when repaired. */
   faulty: number;
+  /** A champion's skin: how it looks, nothing else. */
+  skin?: string;
 }
 
 /** A multi-AP card waiting to go off. Public: everyone sees what is coming, and where. */
