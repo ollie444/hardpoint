@@ -38,7 +38,8 @@ export class View {
   H = 360;
   scale = 2;
   layout!: Layout;
-  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false, wheel: 0 };
+  /** `downAt`/`upAt`: when the last press and release happened (ms), whatever the frame rate. */
+  pointer = { x: -1, y: -1, down: false, pressed: false, released: false, moved: false, inside: false, rightPressed: false, wheel: 0, downAt: 0, upAt: 0 };
   /** Exact pointer position (not rounded to a pixel), for smooth camera drags. */
   fine = { x: -1, y: -1 };
   /** Right or middle button held: camera drags. */
@@ -101,6 +102,7 @@ export class View {
       if (this.touches.size > 1) return;
       pressId = e.pointerId;
       this.pointer.down = true;
+      this.pointer.downAt = performance.now();
       this.pendingPress = true;
     });
     canvas.addEventListener("pointermove", (e) => {
@@ -124,6 +126,7 @@ export class View {
       }
       if (!this.pointer.down || e.pointerId !== pressId) return;
       this.pointer.down = false;
+      this.pointer.upAt = performance.now();
       this.pendingRelease = true;
       if (e.pointerType !== "mouse") this.pointer.inside = false; // no hover on touch
     };

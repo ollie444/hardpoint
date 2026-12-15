@@ -27,10 +27,12 @@
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",
     "peerjs": "^1.5.5",
+    "three": "^0.181.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/three": "^0.181.0",
     "@types/ws": "^8.18.2",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",

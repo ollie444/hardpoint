@@ -97,6 +97,8 @@ const SD_FLIP = 140;
 const ANNOUNCER = ["LET'S GET A REPLAY OF THAT!", "ROLL THE TAPE!", "WE HAVE GOT TO SEE THAT AGAIN!", "ONE MORE TIME, FOLKS!", "OH, YOU NEED TO SEE THIS!"];
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
+import type { HubBackdrop } from "./hubbackdrop";
+import { loadoutOf } from "../career/career";
 import { runDev, type DevHost } from "./dev";
 
 type Screen = "title" | "online" | "connecting" | "room" | "error" | "career";
@@ -178,6 +180,9 @@ class App {
   cine = new Cinematic();
   /** The 3D stage: made the first time it's needed; null where WebGL2 can't run it. */
   stage: Stage | null | undefined = undefined;
+  /** The career hub's hangar backdrop: three.js, fetched the first time the hub opens. Null where it can't run. */
+  hub: HubBackdrop | null | undefined = undefined;
+  private hubLoading = false;
   /** Play in 3D (the stage draws the board) or on the flat pixel board. Saved per browser. */
   view3d = load("hp.view3d") !== "0";
   /** The idle cinematic: after a while with no input the broadcast cameras take over (kept between visits). */
@@ -345,6 +350,40 @@ class App {
     this.juice.focusX = this.view.W / 2;
     this.juice.focusY = this.view.H / 2;
     if (this.stage) this.sizeStage(this.stage);
+    if (this.hub) this.sizeHub(this.hub);
+  }
+
+  sizeHub(hb: HubBackdrop): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 4), v = this.view;
+    hb.resize((v.W * v.scale) / dpr, (v.H * v.scale) / dpr, dpr);
+  }
+
+  /** The career hub shows the pilot's mech in its hangar bay; everything else keeps the backdrop match. */
+  hubBackdrop(): HubBackdrop | null {
+    const c = this.career.career;
+    const want = this.screen === "career" && this.career.page === "hub" && !!c;
+    if (!want) {
+      if (this.hub) this.hub.canvas.style.display = "none";
+      return null;
+    }
+    if (this.hub === undefined && !this.hubLoading) {
+      this.hubLoading = true;
+      import("./hubbackdrop")
+        .then(({ createHubBackdrop }) => {
+          const hb = createHubBackdrop();
+          if (hb) {
+            Object.assign(hb.canvas.style, { position: "fixed", left: "0", top: "0", zIndex: "0", pointerEvents: "none" });
+            this.view.canvas.parentElement?.insertBefore(hb.canvas, this.view.canvas);
+            this.sizeHub(hb);
+          }
+          this.hub = hb;
+        })
+        .catch(() => (this.hub = null));
+    }
+    if (!this.hub) return null;
+    this.hub.setMech(loadoutOf(c), c.color);
+    this.hub.canvas.style.display = "block";
+    return this.hub;
   }
 
   /** The cinematic stage, made on first use and laid exactly under the game canvas. */
@@ -675,7 +714,9 @@ class App {
     }
     if (this.clips) this.clipTick(fdt);
     // behind the menus, the AI match plays on
-    if (this.menuShowing) this.demo.tick(gdt);
+    const hub = this.hubBackdrop();
+    this.career.veil = hub ? 0.4 : 0.88;
+    if (this.menuShowing && !hub) this.demo.tick(gdt);
     this.scene.update(gdt);
     this.idleAnim();
 
@@ -684,14 +725,22 @@ class App {
     this.scene.marks.clear();
     const ov: Overlays = { flat: [], ground: [], air: [] };
     if (!bare) this.boardMarks(ov);
-    if (glA < 1) {
+    if (!hub && glA < 1) {
       this.scene.drawBackground(this.sctx, L.W, L.H);
       this.scene.draw(this.sctx, (c) => {
         for (const o of ov.flat) o(c);
         if (!bare) this.scene.drawHud(c);
       });
     }
-    if (stage && glA > 0) {
+    if (hub) {
+      // the hangar canvas lies under the game canvas: clear this one through to it
+      if (this.stage) this.stage.canvas.style.display = "none";
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.restore();
+      hub.render(dt);
+    } else if (stage && glA > 0) {
       stage.canvas.style.display = "block";
       // the 3D view: marks and paths painted on the deck, ghosts, badges and health bars standing in the air
       const play = this.m3 > 0 || cine;

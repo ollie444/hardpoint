@@ -595,9 +595,12 @@ export class CareerUI {
 
   // ------------------------------------------------------------------------------------------ drawing
 
+  /** How much of what's behind the career screens shows through: the hub's hangar more than the backdrop match. */
+  veil = 0.88;
+
   draw(): void {
     const { W, H } = this.h.view.layout, ctx = this.h.view.ctx;
-    ctx.globalAlpha = 0.88;
+    ctx.globalAlpha = this.veil;
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
@@ -1155,7 +1158,11 @@ export class CareerUI {
   private card(r: Rect, accent: string, title: string, icon: string, sub: string): boolean {
     const ctx = this.ctx;
     const hover = this.ui.hover(r);
+    // the hub's cards are glass over the hangar backdrop: the bay shows through, the text stays solid
+    ctx.save();
+    ctx.globalAlpha = this.veil < 0.88 ? 0.72 : 1;
     this.ui.panel(r, accent, hover ? "#1d1838" : C.panel);
+    ctx.restore();
     if (hover) {
       this.ui.hot = true;
       ctx.fillStyle = accent;
