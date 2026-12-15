@@ -33,6 +33,8 @@ export interface MatchExtras {
   venue?: string;
   /** Arena radius; default by head count (radiusFor). */
   radius?: number;
+  /** Each pilot sees the top card of their own draw pile. Default off here; rooms turn it on (Settings.peek). */
+  peek?: boolean;
 }
 
 /**
@@ -102,6 +104,7 @@ export function newMatch(
     rng,
     objectSeq: 0,
     mechs,
+    ...(extras.peek ? { peek: true } : {}),
   };
   dealOpening(s);
   startRound(s);

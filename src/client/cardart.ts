@@ -195,20 +195,24 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
 }
 
 /**
- * The small card in an order slot. "idle" is RECALIBRATE (`label`: what it discards); "wind" a slot spent winding up;
- * "lock" a slot a charge holds (`label`: the card).
+ * The small card in an order slot. "recal" is a slot a RECALIBRATE spent (`label`: what it did, like "-1 +3");
+ * "idle" an empty slot (HOLD); "wind" a slot spent winding up; "lock" a slot a charge holds (`label`: the card).
  */
-export function cardMini(id: CardId | "idle" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
+export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
   const k = `mini:${id}:${level}:${label ?? ""}`;
   let c = cache.get(k);
   if (c) return c;
   const [cv, ctx] = canvas(MW, MH);
-  if (id === "idle" || id === "wind" || id === "lock") {
-    frame(ctx, MW, MH, id === "idle" ? "#3a3456" : "#5a4a8a", "#141126");
-    icon(ctx, id === "idle" ? "recal" : id, Math.round(MW / 2 - 5), 8, id === "idle" ? "#9fd8ff" : "#ffffff", 1);
-    drawText(ctx, id === "idle" ? "RECAL" : id === "wind" ? "WINDUP" : "CHARGE", MW / 2, 21, id === "idle" ? "#9fd8ff" : "#ffffff", { font: "mini", align: "center" });
-    if (id === "idle") drawText(ctx, label ?? "DRAW UP", MW / 2, 29, label ? "#ff8a6a" : C.dim, { font: "mini", align: "center" });
-    else if (label) drawText(ctx, label, MW / 2, 29, C.gold, { font: "mini", align: "center" });
+  if (id === "recal") {
+    frame(ctx, MW, MH, "#2c5a78", "#0f1a2a");
+    icon(ctx, "recal", Math.round(MW / 2 - 5), 7, "#9fd8ff", 1);
+    drawText(ctx, "RECAL", MW / 2, 19, "#9fd8ff", { font: "mini", align: "center" });
+    if (label) drawText(ctx, label, MW / 2, 28, "#ffffff", { font: "mini", align: "center" });
+  } else if (id === "idle" || id === "wind" || id === "lock") {
+    frame(ctx, MW, MH, id === "idle" ? "#2a2640" : "#5a4a8a", "#141126");
+    icon(ctx, id, Math.round(MW / 2 - 5), 8, id === "idle" ? C.dim : "#ffffff", 1);
+    drawText(ctx, id === "idle" ? "HOLD" : id === "wind" ? "WINDUP" : "CHARGE", MW / 2, 21, id === "idle" ? C.dim : "#ffffff", { font: "mini", align: "center" });
+    if (label) drawText(ctx, label, MW / 2, 29, C.gold, { font: "mini", align: "center" });
   } else {
     const t = TYPE_COLORS[typeOf(id)];
     frame(ctx, MW, MH, t.frame, "#17142a");

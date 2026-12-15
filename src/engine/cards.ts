@@ -1,5 +1,5 @@
-// Decks. Every pilot fights with a deck: each round they draw a hand, play cards into their action slots (or PASS),
-// and discard the rest. What each card does is in carddefs.ts and resolve.ts; this file only moves cards between
+// Decks. Every pilot fights with a deck: they hold a hand, play cards from it into their action slots, and draw at
+// the end of each round. What each card does is in carddefs.ts and resolve.ts; this file only moves cards between
 // piles.
 
 import type { CardId } from "./types";
@@ -9,7 +9,8 @@ export const HIDDEN = "hidden" as const;
 export type CardSlot = CardId | typeof HIDDEN;
 
 export interface Deck {
-  /** Top of the pile is the end of the array. The order is secret, even from the owner. */
+  /** Top of the pile is the end of the array. The order is secret, even from the owner (bar the top card, when the
+   *  match shows it: MatchState.peek). */
   draw: CardSlot[];
   /** Secret from rivals. */
   hand: CardSlot[];
@@ -98,11 +99,15 @@ export function handAllows(hand: readonly CardSlot[], plays: readonly CardId[]):
   return true;
 }
 
-/** What `viewer` may see of a deck: the draw order is always hidden, and so is a rival's hand except peeked cards. */
-export function redactDeck(d: Deck, own: boolean, peek: readonly CardId[] = []): Deck {
+/**
+ * What `viewer` may see of a deck: the draw order is hidden (but for the top card, to its owner, with `top`), and so
+ * is a rival's hand except peeked cards.
+ */
+export function redactDeck(d: Deck, own: boolean, peek: readonly CardId[] = [], top = false): Deck {
   const shown = [...peek];
+  const last = d.draw.length - 1;
   return {
-    draw: d.draw.map(() => HIDDEN),
+    draw: d.draw.map((c, i) => (own && top && i === last ? c : HIDDEN)),
     hand: own
       ? [...d.hand]
       : d.hand.map((c) => {

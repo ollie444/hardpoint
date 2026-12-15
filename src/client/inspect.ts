@@ -222,7 +222,7 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
     row[p.slot] = p.card;
     byRound.set(p.round, row);
   }
-  // slots they played nothing in were RECALIBRATEs
+  // slots they played nothing in: a RECALIBRATE spent it, or they held
   const last = Math.max(...byRound.keys());
   const rounds = Array.from({ length: last }, (_, i) => last - i).filter((r) => r <= m.round);
   const colW = 112, rowH = 11;
@@ -237,7 +237,8 @@ function drawPlayed(ctx: CanvasRenderingContext2D, mech: Mech, m: MatchState, x:
     row.forEach((c, s) => {
       const bx = cx + 16 + s * 46;
       if (!c) {
-        drawText(ctx, "RECAL", bx + 12, cy + 2, C.faint, { font: "mini" });
+        const recal = mech.st.recals?.some((x) => x.round === rd && x.slot === s);
+        drawText(ctx, recal ? "RECAL" : "HOLD", bx + 12, cy + 2, recal ? "#9fd8ff" : C.faint, { font: "mini" });
         return;
       }
       const t = TYPE_COLORS[typeOf(c)];

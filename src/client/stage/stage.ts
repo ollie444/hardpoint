@@ -724,7 +724,7 @@ export class Stage {
       if (!at) break;
       this.drawMechCell(scene, m, at[0] + 32, at[1] + 42);
       const foot = toWorld(m.x, m.y + 2, ox, oy, m.z);
-      push(foot, m.alpha, at, 64, 48, 32, 42, m.status.reload * 0.6, m.alive && !m.falling ? 1 : 0.6);
+      push(foot, m.alpha, at, 64, 48, 32, 42, m.status.recal * 0.6, m.alive && !m.falling ? 1 : 0.6);
     }
     // mines and barriers
     for (const ob of scene.objects.values()) {
@@ -777,7 +777,7 @@ export class Stage {
     for (const m of scene.mechs.values()) {
       if (n >= 6 || !m.visible || !m.alive || m.falling) continue;
       const w = toWorld(m.x, m.y, ox, oy, 14 + m.z);
-      ml.set([w[0], w[1], w[2], 0.32 + m.flash * 1.5 + m.status.reload], n * 4);
+      ml.set([w[0], w[1], w[2], 0.32 + m.flash * 1.5 + m.status.recal], n * 4);
       mlc.set(lin(rgbOf(fromHex(m.color))), n * 3);
       n++;
     }

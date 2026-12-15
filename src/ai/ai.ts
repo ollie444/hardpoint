@@ -35,6 +35,10 @@ import {
   CLASSIC_MISSILES,
   freshPrivate,
   instantProblem,
+  recalProblem,
+  recalDraws,
+  heldActions,
+  handLimit,
   HIDDEN,
   aimOf,
   roughDir,
@@ -199,8 +203,8 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
 }
 
 /**
- * Plans worth trying for a mech: every card it may play (and RECALIBRATE) in each free slot, aimed at plates near rivals
- * for the cards that pick plates. Charges and Instants already paid for hold their slots.
+ * Plans worth trying for a mech: every card it may play (or nothing) in each free slot, aimed at plates near rivals
+ * for the cards that pick plates. Charges, Instants already paid for and a RECALIBRATE hold their slots.
  */
 export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const b = boardOf(s);
@@ -209,9 +213,9 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const locked = lockedSlots(s, m);
   const fixed: (Action | null)[] = [null, null];
   for (let k = 0; k < locked; k++) fixed[k] = WIND;
-  for (const c of m.priv.spent) {
+  for (const a of heldActions(m)) {
     const k = fixed.indexOf(null);
-    if (k >= 0) fixed[k] = { kind: c };
+    if (k >= 0) fixed[k] = a;
   }
   let origin0 = m.pos;
   let moved0 = m.st.lastMoved;
@@ -282,14 +286,21 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   return out;
 }
 
+/** A rival's hand size and discard pile as the table sees them this round: as they were when planning began, before
+ *  any Instant or RECALIBRATE it has made since (those show at the reveal). */
+function seenOf(m: Mech): { hand: number; discard: CardId[] } {
+  const seen = m.priv.seen;
+  return seen ? { hand: seen.hand, discard: seen.discard } : { hand: m.cards?.hand.length ?? 0, discard: m.cards?.discard ?? [] };
+}
+
 /** The match as `me` knows it: its own hand and choices, its draw pile in an order it can't know (bar the cards a
- *  Forecast showed it on top), and rivals whose hands and choices are unknown. */
+ *  Forecast, or the match's face-up top card, showed it), and rivals whose hands and choices are unknown. */
 export function beliefState(s: MatchState, me: string, seed = s.round, count = false, cheat = false): MatchState {
-  if (cheat) return { ...s, mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed) : { ...m, priv: freshPrivate() })) };
+  if (cheat) return { ...s, mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed, !!s.peek) : { ...m, priv: freshPrivate() })) };
   return {
     ...s,
     mechs: s.mechs.map((m) =>
-      m.id === me ? hideDraw(m, seed) : { ...m, cards: undefined, handSize: m.cards?.hand.length, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList },
+      m.id === me ? hideDraw(m, seed, !!s.peek) : { ...m, cards: undefined, handSize: m.cards ? seenOf(m).hand : undefined, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList },
     ),
   };
 }
@@ -302,7 +313,7 @@ export function dealRivals(real: MatchState, s: MatchState, me: string, rand: ()
     mechs: s.mechs.map((m) => {
       const r = real.mechs.find((x) => x.id === m.id)!;
       if (m.id === me || !m.alive || !r.cards) return m;
-      return { ...m, cards: { ...dealOne(real, me, r, rand), discard: [...r.cards.discard] } };
+      return { ...m, cards: { ...dealOne(real, me, r, rand), discard: [...seenOf(r).discard] } };
     }),
   };
 }
@@ -317,7 +328,7 @@ function dealOne(real: MatchState, me: string, r: Mech, rand: () => number): { h
     if (i >= 0) known.push(...pool.splice(i, 1));
   }
   shuffleIn(pool, rand);
-  const n = Math.max(0, Math.min((r.cards?.hand.length ?? 0) - known.length, pool.length));
+  const n = Math.max(0, Math.min(seenOf(r).hand - known.length, pool.length));
   return { hand: [...known, ...pool.slice(0, n)], draw: pool.slice(n) };
 }
 
@@ -387,7 +398,7 @@ function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => nu
         const sum = pr.w.reduce((a, b) => a + b, 0);
         let roll = rand() * sum, k = 0;
         while (k < pr.w.length - 1 && (roll -= pr.w[k]) > 0) k++;
-        return { ...m, cards: { ...pr.hands[k], discard: [...real.mechs.find((x) => x.id === m.id)!.cards!.discard] } };
+        return { ...m, cards: { ...pr.hands[k], discard: [...seenOf(real.mechs.find((x) => x.id === m.id)!).discard] } };
       }),
     });
   return out;
@@ -397,18 +408,18 @@ function inferRivals(real: MatchState, s: MatchState, me: string, rand: () => nu
 function unplayed(m: Mech): CardId[] | undefined {
   if (!m.deckList || !m.cards) return m.deckList;
   const left = [...m.deckList];
-  for (const c of m.cards.discard) {
+  for (const c of seenOf(m).discard) {
     const i = left.indexOf(c);
     if (i >= 0) left.splice(i, 1);
   }
   return left.length ? left : m.deckList;
 }
 
-function hideDraw(m: Mech, seed: number): Mech {
+function hideDraw(m: Mech, seed: number, peek = false): Mech {
   if (!m.cards || m.cards.draw.length < 2) return m;
   const draw = [...m.cards.draw];
-  // the top of the pile is the end of the array; cards a Forecast showed stay where it put them
-  const cut = draw.length - Math.min(draw.length, m.priv.top.length);
+  // the top of the pile is the end of the array; cards a Forecast showed (or the face-up top card) stay put
+  const cut = draw.length - Math.min(draw.length, Math.max(m.priv.top.length, peek ? 1 : 0));
   const rand = mulberry32(seed ^ 0x2c1b3c6d);
   for (let i = cut - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -581,29 +592,20 @@ export interface AiOptions {
 }
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
-  return chooseToss(real, id, planFor(real, id, opt));
+  return planFor(real, id, opt);
 }
 
 /**
  * RECALIBRATE: what the AI discards before it draws back up. A card goes when a fresh draw is likely better: it's
- * worth clearly less than the deck's average card, or it's a spare copy of a below-average one; never the hand's last
- * way to move or to hit.
+ * worth clearly less than the deck's average card, or it's a spare copy of a below-average one.
  */
-export function chooseToss(s: MatchState, id: string, plan: Plan): Plan {
-  const m = s.mechs.find((x) => x.id === id);
-  const k = plan.findIndex((a) => a.kind === "idle");
-  if (!m?.cards || s.mode !== "cards" || k < 0) return plan;
-  const left = m.cards.hand.filter((c): c is CardId => c !== HIDDEN);
-  for (const a of plan) {
-    const i = a.kind === "idle" || a.kind === "wind" ? -1 : left.indexOf(a.kind);
-    if (i >= 0) left.splice(i, 1);
-  }
-  if (!left.length) return plan;
-  const deck = m.deckList?.length ? m.deckList : left;
+export function chooseToss(m: Mech, hand: CardId[]): CardId[] {
+  if (!hand.length) return [];
+  const deck = m.deckList?.length ? m.deckList : hand;
   const avg = deck.reduce((t, c) => t + topValue(m, c, deck), 0) / deck.length;
-  const keep = [...left];
+  const keep = [...hand];
   const toss: CardId[] = [];
-  for (const c of [...left].sort((a, b) => topValue(m, a, deck) - topValue(m, b, deck))) {
+  for (const c of [...hand].sort((a, b) => topValue(m, a, deck) - topValue(m, b, deck))) {
     const i = keep.indexOf(c);
     const rest = keep.filter((_, j) => j !== i);
     // clearly below a fresh draw goes; so does a spare copy of a below-average card
@@ -612,10 +614,28 @@ export function chooseToss(s: MatchState, id: string, plan: Plan): Plan {
     keep.splice(i, 1);
     toss.push(c);
   }
-  if (!toss.length) return plan;
-  const out: Plan = [plan[0], plan[1]];
-  out[k] = { kind: "idle", toss };
-  return out;
+  return toss;
+}
+
+/**
+ * Should the AI RECALIBRATE now (it spends a slot, so only when the hand is in trouble)? With 1 card or none; with 2
+ * and nothing to hit with; or stranded on a plate that drops with no way to move. Returns the move, with its discards.
+ */
+function recalMove(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
+  const when = policy.recal ?? "low";
+  if (when === "never" || recalProblem(s, m)) return null;
+  const hand = m.cards!.hand.filter((c): c is CardId => c !== HIDDEN);
+  const strike = hand.some((c) => CARDS[c]?.phase === "strike");
+  const move = hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
+  const flagged = s.flagged.some((h) => h.q === m.pos.q && h.r === m.pos.r);
+  const cullOn = s.flagged.length > 0 || s.maxRing < s.radius;
+  const stranded = !move && (flagged || (cullOn && ringOf(m.pos) >= s.maxRing - 1));
+  const low = hand.length <= (when === "empty" ? 0 : 1);
+  const want = low || (when === "low" && ((hand.length <= 2 && !strike) || stranded));
+  if (!want) return null;
+  const toss = chooseToss(m, hand);
+  if (recalDraws(m, toss.length) === 0) return null;
+  return recalProblem(s, m, toss) ? null : { kind: "recal", toss };
 }
 
 function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
@@ -839,6 +859,9 @@ export interface InstantPolicy {
   /** Lab: when to play Overclock. "strike" (shipped): Structure 3+ and a strike or a 2+ AP card in hand to use it on;
    *  "always": whenever Structure is 3+; "never". */
   overclock?: "strike" | "always" | "never";
+  /** Lab: when to RECALIBRATE. "low" (shipped): 1 card or none, 2 with no strike, or stranded with no move card;
+   *  "empty": only with no cards; "never". */
+  recal?: "low" | "empty" | "never";
 }
 
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
@@ -864,7 +887,8 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
 /**
  * Instant cards the AI plays before it plans, one at a time against the live state: Forecast (then the best card
  * on top), Quick Draw when the hand runs low, Overclock when there is a strike to use it on and Structure can spare it,
- * Reboot when the hand has nothing to hit with. `apply` plays a move and returns an error or null.
+ * Reboot when the hand has nothing to hit with. Then a RECALIBRATE if the hand still needs one. `apply` plays a move
+ * and returns an error or null.
  */
 export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null, policy?: InstantPolicy): PlanningMove[] {
   const m = s.mechs.find((x) => x.id === id);
@@ -881,6 +905,8 @@ export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove
       if (!apply(ord)) done.push(ord);
     }
   }
+  const rc = recalMove(s, m, policy);
+  if (rc && !apply(rc)) done.push(rc);
   return done;
 }
 

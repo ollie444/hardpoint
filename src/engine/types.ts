@@ -3,16 +3,16 @@ import type { Deck } from "./cards";
 
 /** A card names what it plays. The basic four are always available; modules add the rest. */
 export type CardId = string;
-/** Kept for older call sites: a card id, or "idle" for RECALIBRATE. */
+/** Kept for older call sites: a card id, or "idle" for an empty slot. */
 export type MoveId = CardId;
 
 /** "cards": every pilot fights from a deck. "classic": the four basic moves every round, missile once a round. */
 export type GameMode = "cards" | "classic";
 
 /**
- * One slot's order. `kind` is a card id, "idle" (RECALIBRATE: play nothing, discard any cards, then draw back up to
- * the hand limit) or "wind" (a slot spent charging a multi-AP card; players
- * never choose it). The other fields are the card's aim, whichever it needs.
+ * One slot's order. `kind` is a card id, "idle" (an empty slot: HOLD, or the slot a RECALIBRATE spent, with `recal`
+ * set) or "wind" (a slot spent charging a multi-AP card; players never choose it). The other fields are the card's
+ * aim, whichever it needs.
  */
 export interface Action {
   kind: string;
@@ -30,8 +30,13 @@ export interface Action {
   x?: number;
   /** Echo: the card being repeated. */
   of?: CardId;
-  /** RECALIBRATE ("idle"): hand cards to discard before drawing back up. Only cards the plan doesn't play. */
+  /**
+   * The slot a RECALIBRATE spent ("idle"). The resolver fills these in from the pilot's planning (players can't send
+   * them), and they are public from the reveal: the cards it discarded and how many it drew.
+   */
+  recal?: boolean;
   toss?: CardId[];
+  drew?: number;
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
 }
@@ -55,7 +60,7 @@ export interface Kit {
   /** Passive id to level. */
   passives: Record<string, number>;
   trait: string | null;
-  /** Hand limit: the opening hand, and what RECALIBRATE or an empty hand draws back up to. */
+  /** Hand limit: the opening hand, and what RECALIBRATE draws back up to. */
   hand: number;
   modules: { id: string; mk: number }[];
   energy: number;
@@ -111,10 +116,10 @@ export interface Status {
   off: string[];
   /** The card that resolved in the last slot, for Echo. */
   last: CardId | null;
-  /** Clean reloads this match: rounds ended with an empty hand, which draws back up to the limit for free. */
-  reloads: number;
-  /** Rounds that ended with a RECALIBRATE (an empty slot), which also draws back up to the limit. */
+  /** RECALIBRATEs this match. */
   passes: number;
+  /** Where each RECALIBRATE went: its round and the slot it spent. Public once the round resolves. */
+  recals?: { round: number; slot: number }[];
   /** The last round this mech lost Structure (0: never). A mech is Untouched in any other round. */
   scar?: number;
   /** Iron Stance: holds until the end of this round (0: none). */
@@ -141,6 +146,16 @@ export interface Private {
   selfDamage: number;
   /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
   spent: CardId[];
+  /**
+   * RECALIBRATE, once it has gone off this round: the cards it discarded, how many it drew, and `at`, how many
+   * spent Instants came before it (it fills the first free slot after them).
+   */
+  recal: { toss: CardId[]; drew: number; at: number } | null;
+  /**
+   * What rivals see of this pilot's piles this round: their sizes (and the face-up discard pile) as planning began.
+   * Set by the first planning move that changes them, so an Instant or a RECALIBRATE shows only at the reveal.
+   */
+  seen?: { hand: number; draw: number; discard: CardId[] };
   /** Forecast: the top of the draw pile, top card first, face up for the owner. */
   top: CardId[];
   /** Predictive Suite: cards seen in each rival's hand this round. */
@@ -232,6 +247,8 @@ export interface MatchState {
   over: boolean;
   winner: string | null;
   draw: boolean;
+  /** Each pilot sees the top card of their own draw pile (a lobby option). */
+  peek?: boolean;
   /** Seeded RNG state for shuffles and malfunctions. The rules use no other randomness. */
   rng: number;
   /** Counter for object placement order. */
@@ -318,21 +335,18 @@ export type GameEvent =
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }
   | { t: "end"; winner: string | null; draw: boolean; decision?: boolean }
-  /**
-   * End of round draws. "clean": the hand was empty, so it refills to the limit for free. "pass": a RECALIBRATE (an
-   * empty slot), which discards the cards in `tossed` and refills to the limit. "one": the steady draw of 1 card.
-   * Discard piles are face up, so what was tossed is public.
-   */
+  /** End of round draws: everyone still fighting draws 1 (some kit draws more), up to their hand limit. */
   | { t: "draw"; draws: DrawEntry[] };
 
 export interface DrawEntry {
   id: string;
+  /** "one": the end-of-round draw. "clean" and "pass" are only in replays from before RECALIBRATE went off at once. */
   kind: "clean" | "pass" | "one";
   /** Cards drawn. */
   n: number;
   /** Hand size after the draw. */
   hand: number;
-  /** RECALIBRATE: the cards discarded before the draw. */
+  /** Old replays: a RECALIBRATE's discards. */
   tossed?: CardId[];
 }
 

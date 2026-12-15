@@ -45,6 +45,8 @@ export interface Settings {
   costCap?: number;
   /** Online rooms: shown in the public room list (true) or joined by code only. */
   listed?: boolean;
+  /** Card mode: each pilot sees the top card of their own draw pile. Unset means on. */
+  peek?: boolean;
 }
 
 export interface RoomView {

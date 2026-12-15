@@ -26,9 +26,10 @@ import {
   redactState,
   deckProblem,
   sanitizePlan,
-
+  applyPlanning,
+  recalProblem,
 } from "./index";
-import { allPlans, beliefState, dealRivals } from "../ai/ai";
+import { allPlans, beliefState, dealRivals, playInstants } from "../ai/ai";
 import { mulberry32 } from "./rng";
 
 const H = (q: number, r: number): Hex => ({ q, r });
@@ -381,7 +382,7 @@ describe("decks", () => {
   it("keeps the hand between rounds and draws 1 a round, up to the limit", () => {
     let s = newMatch(["a", "b"], 3);
     expect(mech(s, "a").cards!.hand.length).toBe(4);
-    // a full hand that plays nothing draws nothing: PASS refills, but there is nothing to refill
+    // a full hand that plays nothing draws nothing
     s = resolveRound(s, { a: plan(idle, idle), b: plan(idle, idle) }).after;
     expect(mech(s, "a").cards!.hand.length).toBe(4);
     expect(mech(s, "a").cards!.discard.length).toBe(0);
@@ -398,64 +399,98 @@ describe("decks", () => {
     expect(d).toMatchObject({ kind: "one", n: 1, hand: 3 });
   });
 
-  it("an empty hand at the end of the round reloads for free (a clean reload)", () => {
+  it("an empty hand at the end of the round draws 1, like any other (no free reload)", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace", "brace"], hand: ["dash", "missile"], discard: [] };
     const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
-    const a = mech(r.after, "a");
-    expect(a.cards!.hand.length).toBe(4);
-    expect(a.st.reloads).toBe(1);
-    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "clean", n: 4 });
+    expect(mech(r.after, "a").cards!.hand.length).toBe(1);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "one", n: 1, hand: 1 });
   });
 
-  it("RECALIBRATE (an empty slot) draws back up to the limit", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
-    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace"], hand: ["dash", "missile", "swipe"], discard: [] };
-    const r = resolveRound(s, { a: plan(dash(3), idle) });
-    const a = mech(r.after, "a");
-    expect(a.cards!.hand.length).toBe(4);
-    expect(a.st.passes).toBe(1);
-    expect(a.st.reloads).toBe(0);
-    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 2 });
-  });
-
-  it("RECALIBRATE discards the cards it chose first, then draws back up", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
-    mech(s, "a").cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe", "brace"], discard: [] };
-    const r = resolveRound(s, { a: plan(dash(3), { kind: "idle", toss: ["swipe", "brace"] }) });
-    const c = mech(r.after, "a").cards!;
-    expect([...c.discard].sort()).toEqual(["brace", "dash", "swipe"]);
-    expect([...c.hand].sort()).toEqual(["guard", "guard", "guard", "missile"]);
-    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 3, hand: 4, tossed: ["swipe", "brace"] });
-  });
-
-  it("RECALIBRATE can't discard what the plan plays or the hand doesn't hold", () => {
+  it("RECALIBRATE discards the marked cards and draws back up at once, during planning", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
     a.cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe"], discard: [] };
-    const p = sanitizePlan(s, a, [dash(3), { kind: "idle", toss: ["dash", "swipe", "swipe", "jam", "nonsense"] }]);
-    expect(p[1]).toEqual({ kind: "idle", toss: ["swipe"] });
-    // no RECALIBRATE, no discards
-    expect(sanitizePlan(s, a, [dash(3), missile(0, 3)]).some((x) => x.kind === "idle")).toBe(false);
+    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe", "missile"] })).toBeNull();
+    expect([...a.cards.hand].sort()).toEqual(["dash", "guard", "guard", "guard"]);
+    expect([...a.cards.discard].sort()).toEqual(["missile", "swipe"]);
+    expect(a.priv.recal).toEqual({ toss: ["swipe", "missile"], drew: 3, at: 0 });
   });
 
-  it("discarding the whole hand on a RECALIBRATE is not a clean reload", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
-    mech(s, "a").cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "swipe"], discard: [] };
-    const r = resolveRound(s, { a: plan(dash(3), { kind: "idle", toss: ["swipe"] }) });
-    const a = mech(r.after, "a");
-    expect(a.st.reloads).toBe(0);
-    expect(a.st.passes).toBe(1);
-    expect(a.cards!.hand).toHaveLength(4);
-    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", tossed: ["swipe"] });
-  });
-
-  it("discards ride on the first idle slot, from either slot's request", () => {
+  it("RECALIBRATE spends slot 1, so the new cards play in slot 2; the round ends with the usual draw", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
-    a.cards = { draw: ["guard", "guard"], hand: ["dash", "swipe", "brace"], discard: [] };
-    const p = sanitizePlan(s, a, [idle, { kind: "idle", toss: ["brace"] }]);
-    expect(p).toEqual([{ kind: "idle", toss: ["brace"] }, { kind: "idle" }]);
+    a.cards = { draw: ["guard", "guard", "swipe", "swipe", "swipe"], hand: ["dash"], discard: [] };
+    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toBeNull();
+    expect(a.cards.hand).toEqual(["dash", "swipe", "swipe", "swipe"]);
+    // whatever the plan asks of slot 1, the RECALIBRATE holds it
+    const p = sanitizePlan(s, a, [dash(3), swipe(3)]);
+    expect(p[0]).toMatchObject({ kind: "idle", recal: true, toss: [], drew: 3 });
+    expect(p[1].kind).toBe("swipe");
+    const r = resolveRound(s, { a: [idle, swipe(3)] });
+    const after = mech(r.after, "a");
+    expect(after.cards!.hand.length).toBe(4); // 3 kept, then the end-of-round draw
+    expect(after.st.passes).toBe(1);
+    expect(after.st.recals).toEqual([{ round: 3, slot: 0 }]);
+    expect(r.plans.a[0]).toMatchObject({ kind: "idle", recal: true });
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "one", n: 1 });
+  });
+
+  it("RECALIBRATE: once a round, only cards in hand, a full hand must discard, and it needs a free slot", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard", "guard", "guard", "guard"], hand: ["dash", "missile", "swipe", "brace"], discard: [] };
+    expect(recalProblem(s, a)).toBeNull();
+    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toMatch(/hand full/);
+    expect(applyPlanning(s, "a", { kind: "recal", toss: ["jam"] })).toMatch(/in your hand/);
+    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe", "swipe"] })).toMatch(/in your hand/);
+    expect(applyPlanning(s, "a", { kind: "recal", toss: ["swipe"] })).toBeNull();
+    expect(applyPlanning(s, "a", { kind: "recal", toss: ["brace"] })).toMatch(/already/);
+    // a plan can't claim a RECALIBRATE it didn't make
+    const b = mech(s, "b");
+    b.cards = { draw: ["guard"], hand: ["dash"], discard: [] };
+    expect(sanitizePlan(s, b, [{ kind: "idle", recal: true, toss: ["dash"] }, idle])[0]).toEqual({ kind: "idle" });
+    // a 3 AP charge from last round holds both slots: nowhere to spend one
+    b.st.charge = { action: { kind: "dash", dir: 0, dist: 1 }, round: 3, slot: 1 };
+    expect(recalProblem(s, b)).toMatch(/no free slot/);
+  });
+
+  it("RECALIBRATE takes the slot a charge from last round leaves free", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard", "guard"], hand: ["dash"], discard: [] };
+    a.st.charge = { action: { kind: "dash", dir: 0, dist: 1 }, round: 3, slot: 0 };
+    expect(applyPlanning(s, "a", { kind: "recal", toss: [] })).toBeNull();
+    const p = sanitizePlan(s, a, [idle, dash(3)]);
+    expect(p[0].kind).toBe("wind");
+    expect(p[1]).toMatchObject({ kind: "idle", recal: true });
+  });
+
+  it("rivals don't see a RECALIBRATE until the reveal", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard", "guard", "guard"], hand: ["dash", "swipe"], discard: ["brace"] };
+    applyPlanning(s, "a", { kind: "recal", toss: ["swipe"] });
+    const theirs = mech(redactState(s, "b"), "a").cards!;
+    expect(theirs.hand).toEqual([HIDDEN, HIDDEN]);
+    expect(theirs.discard).toEqual(["brace"]);
+    expect(theirs.draw).toHaveLength(3);
+    const mine = mech(redactState(s, "a"), "a").cards!;
+    expect(mine.hand).toHaveLength(4);
+    // the reveal shows it: what went, and how many came
+    const r = resolveRound(s, {});
+    expect(r.plans.a[0]).toMatchObject({ kind: "idle", recal: true, toss: ["swipe"], drew: 3 });
+  });
+
+  it("with the top card shown, a pilot sees their own next draw, and only theirs", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) }, { peek: true });
+    mech(s, "a").cards = { draw: ["guard", "missile"], hand: ["dash"], discard: [] };
+    mech(s, "b").cards = { draw: ["swipe", "brace"], hand: ["dash"], discard: [] };
+    const view = redactState(s, "a");
+    expect(mech(view, "a").cards!.draw).toEqual([HIDDEN, "missile"]);
+    expect(mech(view, "b").cards!.draw).toEqual([HIDDEN, HIDDEN]);
+    // off: nothing shown
+    expect(mech(redactState({ ...s, peek: false }, "a"), "a").cards!.draw).toEqual([HIDDEN, HIDDEN]);
   });
 
   it("reshuffles the discard pile when the draw pile runs out, and never loses a card", () => {
@@ -585,5 +620,28 @@ describe("AI planning", () => {
     expect(d1).toEqual(deal(s2));
     expect(d1.hand.length).toBe(2);
     expect([...d1.hand, ...d1.draw].sort()).toEqual(["guard", "jab", "railshot", "step", "step"]);
+  });
+
+  it("doesn't see a rival's RECALIBRATE before the reveal", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const b = mech(s, "b");
+    b.deckList = ["jab", "railshot", "step", "step", "guard"] as Action["kind"][];
+    b.cards = { draw: ["guard", "railshot", "jab"], hand: ["step"], discard: ["step"] };
+    applyPlanning(s, "b", { kind: "recal", toss: [] });
+    expect(b.cards.hand).toHaveLength(4);
+    const seen = beliefState(s, "a", 1).mechs.find((m) => m.id === "b")!;
+    expect(seen.handSize).toBe(1);
+  });
+
+  it("RECALIBRATEs with a hand of 1 or none, and not with a good full hand", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["swipe", "dash", "brace", "missile"], hand: ["dash"], discard: [] };
+    const moves = playInstants(s, "a", (mv) => applyPlanning(s, "a", mv));
+    expect(moves.some((mv) => mv.kind === "recal")).toBe(true);
+    expect(a.cards.hand).toHaveLength(4);
+    const b = mech(s, "b");
+    b.cards = { draw: ["dash", "brace"], hand: ["dash", "swipe", "missile", "brace"], discard: [] };
+    expect(playInstants(s, "b", (mv) => applyPlanning(s, "b", mv))).toEqual([]);
   });
 });

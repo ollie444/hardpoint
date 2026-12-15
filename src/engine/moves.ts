@@ -1,4 +1,4 @@
-// Small shared rules: the basic moves, RECALIBRATE (an idle slot), and how an action reads in a log. Cards themselves are in carddefs.ts.
+// Small shared rules: the basic moves, empty slots (HOLD, or one a RECALIBRATE spent), and how an action reads in a log. Cards themselves are in carddefs.ts.
 
 import type { Action, CardId, GameMode } from "./types";
 import { CARDS, CLASSIC_CARDS, cardAp } from "./carddefs";
@@ -26,11 +26,17 @@ export function cardRules(id: CardId, level = 1, mode: GameMode = "cards"): stri
 /** Kept for older call sites. */
 export const moveRules = (id: CardId, mode: GameMode = "cards"): string => cardRules(id, 1, mode);
 
-/** What an idle slot is called: in card mode it recalibrates (discard, draw back up); classic has no deck. */
-export const idleName = (mode: GameMode = "cards"): string => (mode === "classic" ? "HOLD" : "RECALIBRATE");
+/** What an empty slot is called: the mech holds still. (`mode` is kept for older call sites.) */
+export const idleName = (_mode: GameMode = "cards"): string => "HOLD";
+
+/** The name of RECALIBRATE, the move every card pilot has: spend a slot to discard any cards and draw back up now. */
+export const RECAL_NAME = "RECALIBRATE";
+
+/** Is this the slot a RECALIBRATE spent? */
+export const isRecal = (a: Action | null | undefined): boolean => !!a && a.kind === "idle" && !!a.recal;
 
 export function actionLabel(a: Action, mode: GameMode = "cards"): string {
-  if (a.kind === "idle") return idleName(mode);
+  if (a.kind === "idle") return a.recal ? RECAL_NAME : idleName(mode);
   if (a.kind === "wind") return "WINDUP";
   const def = CARDS[a.kind];
   if (!def) return idleName(mode);
