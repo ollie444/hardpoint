@@ -175,15 +175,14 @@ export class ResolutionPlayer {
         this.reveal = true;
         sfx.reveal();
         this.juice.slam("REVEAL", "#ffffff", 0.8, undefined, 2);
-        // a RECALIBRATE made during planning shows now: what went and what came, over the pilot
+        // a RECALIBRATE: both slots, so it shows at the reveal; its work comes at the end of the round
         let i = 0;
         for (const [id, plan] of Object.entries(this.res.plans)) {
-          const a = plan.find((x) => isRecal(x));
           const m = this.mech(id);
-          if (!a || !m) continue;
+          if (!isRecal(plan[0]) || !m) continue;
           m.status.recal = 1;
           this.scene.particles.ring(m.x, m.y - 10, "#9fd8ff", 70, 0.3, 2);
-          this.label(m.x, m.y - 46 - (i++ % 2) * 9, `RECALIBRATED ${a.toss?.length ? `-${a.toss.length} ` : ""}+${a.drew ?? 0}`, "#9fd8ff");
+          this.label(m.x, m.y - 46 - (i++ % 2) * 9, "RECALIBRATING", "#9fd8ff");
         }
       },
       end: () => (this.reveal = false),
@@ -471,15 +470,24 @@ export class ResolutionPlayer {
     });
   }
 
-  /** End-of-round draws: hand counts update. */
+  /** End-of-round draws: hand counts update. A RECALIBRATE pays out here: the repair, and the cards it swapped. */
   private drawBeat(e: Extract<GameEvent, { t: "draw" }>): void {
+    const recals = e.draws.filter((d) => d.kind === "pass");
     this.beats.push({
-      dur: 0.05,
+      dur: recals.length ? 0.9 : 0.05,
       start: () => {
         for (const d of e.draws) {
           const m = this.mech(d.id);
-          if (m) m.status.cards = d.hand;
+          if (!m) continue;
+          m.status.cards = d.hand;
+          if (d.kind !== "pass") continue;
+          if (d.hp !== undefined) m.hp = d.hp;
+          m.status.recal = 1;
+          this.scene.particles.ring(m.x, m.y - 10, "#9fd8ff", 70, 0.3, 2);
+          if (d.repaired) this.label(m.x, m.y - 46, `+${d.repaired} REPAIR`, "#8affc4");
+          this.label(m.x, m.y - 37, `${d.tossed?.length ? `-${d.tossed.length} ` : ""}+${d.n} CARDS`, "#9fd8ff");
         }
+        if (recals.length) sfx.reload();
       },
     });
   }

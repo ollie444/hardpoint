@@ -55,9 +55,11 @@ over to another if that one closes. So the host should keep their tab open: when
   card fills that many slots, resolves in the last one and can run on into the next round, where everyone sees it
   charging. 0 AP Instants resolve at once, during planning. Cards you don't play **stay in your hand**. At the end
   of each round you draw 1 card, and that's the only free draw: an empty hand stays empty. **RECALIBRATE** is how a
-  hand refills: it spends your first free action slot (normally slot 1) to discard any cards you mark and draw back
-  up to your hand limit **right away**, during planning, so you can play a new card in slot 2. It shows you new
-  cards, so once confirmed it can't be taken back; once a round. Rivals see it at the reveal. By default each pilot
+  hand refills: an order that takes **both** actions (so not in a round where a charge or an Instant holds one). At
+  the end of the round it repairs 1 Structure, discards the cards you marked and draws back up to your hand limit,
+  instead of the usual draw of 1. **LURCH**: any card can be flipped (right-click, or a long press on a touch screen)
+  and played as LURCH, 1 AP, move 1 plate, **SLOW**. SLOW moves happen after the Strike step, so they can't dodge a
+  strike; the flipped card is discarded like any played card. By default each pilot
   also sees the **top card of their own deck**, face up on the draw pile (the host can turn this off in the lobby:
   NEXT CARD SHOWN / HIDDEN). Your hand is secret but its size is public; your deck list, discard pile and every
   card you have played are public.
@@ -68,7 +70,7 @@ When everyone has locked in (or the timer runs out), the orders are revealed and
 player has no turn timer; an online host can set one (15 to 60 seconds) or turn it off, and the host can start
 once every other pilot in the lobby has readied up (opening the hangar takes your ready back). Each
 slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
-at once) and **Effects** (shoves, pulls, mines).
+at once) and **Effects** (shoves, pulls, mines). SLOW moves (LURCH) go between Strike and Effects.
 
 **Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers: the stock Journeyman, 9 entry
 frames (600 CR, walk-in), 8 line frames (1,400 CR, Customer) and 8 flagships (3,500 CR, Partner; Energy 5, 6
@@ -155,11 +157,13 @@ and your two order slots beside it. Hover a card to lift it and read its full ru
 - Drag a card onto a glowing plate, or click the card and then the plate. A curved arrow shows where it will go.
 - Guard and Brace need no plate: drag one up out of your hand, or click it and then click above your hand.
 - Right-click or `Esc` puts a held card back. Click a card in a slot to take it back.
-- RECALIBRATE takes two steps, because it can't be undone. The button (or `C`) opens it: your planned cards go back
-  to your hand, slot 1 shows what it will spend, and each card gets an X tab. Click cards (or press their number) to
-  mark them to discard, then CONFIRM (or `C` again). `Esc`, a right-click or CANCEL backs out with your plan intact.
-  The new cards arrive edged in blue and slot 1 stays spent for the round.
-- `1`–`4` pick up a card (Guard and Brace play at once), `C` opens RECALIBRATE, `Backspace` takes back the last card, `Enter` locks in.
+- Right-click a card in your hand (or press `F` over it, or hold it on a touch screen) to flip it to LURCH; again to
+  flip it back. Play it like any move card.
+- RECALIBRATE (the button or `C`) fills both slots: your planned cards go back to your hand and each card gets an X
+  tab. Click cards (or press their number) to mark them to discard. Nothing happens until the round ends: at the next
+  deal the marked cards go to the discard pile, then the new ones fly in edged in blue. `C`, `Esc`, CANCEL RECAL or a
+  click on either slot takes it back with your plan intact.
+- `1`–`4` pick up a card (Guard and Brace play at once), `F` flips a card, `C` orders RECALIBRATE, `Backspace` takes back the last card, `Enter` locks in.
 
 **Classic.** Pick a move in the right-hand panel (`1`–`4`), tap a glowing plate, then `Enter` to lock in. `Tab`
 switches slot and `Backspace` clears it.

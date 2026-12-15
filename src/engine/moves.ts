@@ -1,4 +1,5 @@
-// Small shared rules: the basic moves, empty slots (HOLD, or one a RECALIBRATE spent), and how an action reads in a log. Cards themselves are in carddefs.ts.
+// Small shared rules: the basic moves, empty slots (HOLD, or a RECALIBRATE, which fills both), and how an action reads
+// in a log. Cards themselves are in carddefs.ts.
 
 import type { Action, CardId, GameMode } from "./types";
 import { CARDS, CLASSIC_CARDS, cardAp } from "./carddefs";
@@ -29,11 +30,18 @@ export const moveRules = (id: CardId, mode: GameMode = "cards"): string => cardR
 /** What an empty slot is called: the mech holds still. (`mode` is kept for older call sites.) */
 export const idleName = (_mode: GameMode = "cards"): string => "HOLD";
 
-/** The name of RECALIBRATE, the move every card pilot has: spend a slot to discard any cards and draw back up now. */
+/** The name of RECALIBRATE, the order every card pilot has: both actions, then at the end of the round repair 1,
+ *  discard any cards and draw back up to the hand limit. */
 export const RECAL_NAME = "RECALIBRATE";
 
-/** Is this the slot a RECALIBRATE spent? */
+/** Structure a RECALIBRATE repairs. */
+export const RECAL_REPAIR = 1;
+
+/** Is this (half of) a RECALIBRATE? */
 export const isRecal = (a: Action | null | undefined): boolean => !!a && a.kind === "idle" && !!a.recal;
+
+/** A RECALIBRATE as a plan: both slots, the discards on the first. */
+export const recalPlan = (toss: CardId[] = []): [Action, Action] => [{ kind: "idle", recal: true, toss: [...toss] }, { kind: "idle", recal: true }];
 
 export function actionLabel(a: Action, mode: GameMode = "cards"): string {
   if (a.kind === "idle") return a.recal ? RECAL_NAME : idleName(mode);

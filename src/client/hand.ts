@@ -1,21 +1,21 @@
 // The hand, card-game style. Cards sit in an arc along the bottom of the screen; hovering lifts one and shows its
 // full rules. Click a card and then a glowing plate, or drag it onto the plate (a curved arrow follows the pointer).
 // Cards that need no target (Brace) play when clicked and then confirmed above the hand, or dragged up out of it.
-// Right-click or Esc puts a held card back. Played cards fly into the two order slots; click one to take it back.
-// Cards you don't play stay in your hand, and each round ends with a draw of 1. RECALIBRATE is set up in two steps,
-// because it can't be taken back: the button opens it (slot 1 shows what it will spend, every card grows a discard
-// tab), then CONFIRM sends it: the marked cards go, fresh ones fly in edged in blue, and slot 1 stays spent. Cards
-// that stay in hand stay put: only the new cards fly in. When the match shows it, the top card of the draw pile lies
-// face up on the pile.
+// Right-click or Esc puts a held card back; right-click a card in hand to flip it to LURCH (move 1, SLOW), and again
+// to flip it back. Played cards fly into the two order slots; click one to take it back. Cards you don't play stay in
+// your hand, and each round ends with a draw of 1. RECALIBRATE is an order that fills both slots: while it's planned,
+// a click on a card marks it to discard. Nothing happens until the round ends; at the next deal the marked cards go
+// first, then the new ones fly in edged in blue. When the match shows it, the top card of the draw pile lies face up
+// on the pile.
 //
 // The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
 // moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
 
-import { CARDS, cardRules, cardAp, isInstant, isRecal, type Action, type CardId } from "../engine";
+import { CARDS, cardRules, cardAp, isInstant, isRecal, LURCH, RECAL_REPAIR, type Action, type CardId } from "../engine";
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
-import { drawText, wrap } from "./gfx/font";
+import { drawText, measure, wrap } from "./gfx/font";
 import { sfx } from "./audio";
 import { badge } from "./telegraph";
 import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS, shortName } from "./cardart";
@@ -44,8 +44,8 @@ export interface HandHost {
   nextSlot(): number;
   /** The level of one of my cards (Mk II cards are level 2). */
   level(id: CardId): number;
-  /** Can this card be played right now (AP, Echo, Instant limits)? */
-  canPlay(id: CardId): boolean;
+  /** Can this card be played right now (AP, Echo, Instant limits)? `of`: for a LURCH, the card flipped to play it. */
+  canPlay(id: CardId, of?: CardId): boolean;
   /** Does it need a plate (or several) picked on the board? */
   needsAim(id: CardId): boolean;
   /** Is there a plate to pick at this screen point? */
@@ -54,8 +54,8 @@ export interface HandHost {
   aimAt(id: CardId, x: number, y: number): "done" | "step" | null;
   /** Where a card's aim starts on screen: my mech, or the plate an earlier slot leaves it on. */
   aimFrom(): { x: number; y: number } | null;
-  /** Show (or clear) the glowing plates for a card about to be played. */
-  setTargeting(id: CardId | null): void;
+  /** Show (or clear) the glowing plates for a card about to be played (`of`: the card a LURCH is flipped from). */
+  setTargeting(id: CardId | null, of?: CardId): void;
   /** A hint for the current aiming step, if the card needs more than one. */
   aimHint(): string;
   /** Play a card that needs no aim. */
@@ -64,20 +64,22 @@ export interface HandHost {
   topCards(): CardId[];
   reorder(order: number[]): void;
   unplay(slot: number): void;
-  /** Why RECALIBRATE can't be used right now (already used, no free slot), or null if it can. */
+  /** Why RECALIBRATE can't be ordered this round (a charge or an Instant holds a slot), or null if it can. */
   recalProblem(): string | null;
-  /** This round's RECALIBRATE, once it has gone off: what it discarded and how many it drew. */
-  recalDone(): { toss: CardId[]; drew: number } | null;
-  /** The slot a RECALIBRATE takes: the first one nothing holds yet (slot 1 unless a charge holds it). */
-  recalSlot(): number;
-  /** How many cards a RECALIBRATE that discards `toss` cards would draw. */
+  /** Is a RECALIBRATE planned (both slots)? */
+  recalOn(): boolean;
+  /** Order a RECALIBRATE (the planned cards come back to the hand), or take it back. */
+  setRecal(on: boolean): void;
+  /** The cards the planned RECALIBRATE discards. */
+  setToss(toss: CardId[]): void;
+  /** How many cards a RECALIBRATE that discards `toss` cards would draw at the end of the round. */
   recalDraws(toss: number): number;
-  /** Start setting up a RECALIBRATE: the planned cards go back to the hand. */
-  beginRecal(): void;
-  /** Back out before confirming: the planned cards return. */
-  cancelRecal(): void;
-  /** Send it: discard `toss`, draw back up, spend the slot. Can't be undone. */
-  confirmRecal(toss: CardId[]): void;
+  /** Last round's RECALIBRATE, if I made one: what it discarded, drew and repaired. */
+  recalLast(): { tossed: number; drew: number; repaired: number } | null;
+  /** My Structure. */
+  hp(): { hp: number; max: number } | null;
+  /** Can cards be flipped to LURCH (card matches)? */
+  lurchOk(): boolean;
   /** The top card of my draw pile, when the match shows it (null when hidden, or the pile is empty). */
   nextCard(): CardId | null;
   /** My hand limit: what RECALIBRATE draws back up to. */
@@ -114,15 +116,19 @@ interface VCard {
   flash: number;
   /** Fresh from a RECALIBRATE: a blue edge, fading. */
   fresh?: number;
-  /** Marked to discard by the RECALIBRATE being set up. */
+  /** Marked to discard by the planned RECALIBRATE. */
   toss?: boolean;
+  /** Flipped to LURCH (right-click). */
+  flipped?: boolean;
+  /** The flip turning over, 1 to 0. */
+  turn?: number;
   landed: boolean;
 }
 
 const LIFT = 14; // how far a hovered card rises
 const SINK = 12; // how far a card marked to discard drops
 const TOSS_RED = "#ff6a5a";
-/** RECALIBRATE's colour: its button, the slot it spends, the edge on the cards it draws. */
+/** RECALIBRATE's colour: its button, the slots it fills, the edge on the cards it draws. */
 export const RECAL_BLUE = "#9fd8ff";
 const HOVER_SPREAD = 9; // how far its neighbours step aside
 /** The Self Destruct switch beside RECALIBRATE (and LOCK IN, in the classic panel). */
@@ -138,7 +144,9 @@ export class HandUI {
   /** The card being aimed or dragged. */
   private held: number | null = null;
   private heldMode: "click" | "drag" = "click";
-  private press: { uid: number; x: number; y: number; ox: number; oy: number } | null = null;
+  /** A press on a hand card: where, when (ms, real time), and whether holding it flipped the card (a long press is a
+   *  right-click). */
+  private press: { uid: number; x: number; y: number; ox: number; oy: number; t: number; flipped?: boolean } | null = null;
   private hover: number | null = null;
   /** Shown pile counts: they tick as cards land, and settle on the real counts when nothing is moving. */
   drawShown = 0;
@@ -146,13 +154,8 @@ export class HandUI {
   private pilePop = { draw: 0, discard: 0 };
   private slotFlash = [0, 0];
   private time = 0;
-  /** Setting up a RECALIBRATE: cards can be marked to discard, and CONFIRM sends it. */
-  recalMode = false;
-  /** RECALIBRATE confirmed, waiting for the room to deal: the marked cards keep their marks until they leave. */
-  private recalSent = false;
-  private recalSentAt = 0;
-  /** The round whose RECALIBRATE has been dealt in (so its fresh cards are edged once). */
-  private recalDealt = -1;
+  /** What last round's RECALIBRATE did, said over the hand for a moment as the next deal shows it. */
+  private recalSaid: { text: string; until: number } | null = null;
   /** True on a frame where the hand used the pointer, so nothing underneath should react to it. */
   consumed = false;
 
@@ -260,6 +263,16 @@ export class HandUI {
     return this.host.needsAim(id);
   }
 
+  /** A RECALIBRATE is planned: cards in hand can be marked to discard. */
+  get recalMode(): boolean {
+    return this.host.recalOn();
+  }
+
+  /** What playing this card does: the card itself, or LURCH when it's flipped. */
+  private playOf(c: VCard): CardId {
+    return c.flipped ? LURCH : c.id;
+  }
+
   // ------------------------------------------------------------------------------------------ sync
 
   private spawn(id: CardId, order: number, from: Rect, delay: number, zone: Zone = "hand"): VCard {
@@ -326,21 +339,24 @@ export class HandUI {
     this.shownRound = h.round();
     this.drop();
     const leaving = this.discardAll(["slot"]);
-    this.recalMode = false;
-    this.recalSent = false;
-    for (const c of this.cards) c.toss = false;
+    const recal = h.recalLast();
     const hand = h.hand();
-    // cards still in hand keep their place; anything the new hand no longer holds goes to the discard pile
+    // cards still in hand keep their place; anything the new hand no longer holds goes to the discard pile (cards a
+    // RECALIBRATE marked go, and the unmarked copies stay)
     const want = new Map<CardId, number>();
     for (const c of hand) want.set(c, (want.get(c) ?? 0) + 1);
-    const staying = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
+    const staying = this.cards.filter((c) => c.zone === "hand").sort((a, b) => Number(!!a.toss) - Number(!!b.toss) || a.order - b.order);
     let gone = 0;
     for (const c of staying) {
+      c.flipped = false;
+      c.turn = 0;
       const n = want.get(c.id) ?? 0;
-      if (n > 0) want.set(c.id, n - 1);
-      else {
+      if (n > 0) {
+        want.set(c.id, n - 1);
+        c.toss = false;
+      } else {
         c.zone = "discard";
-        c.delay = leaving * 0.06 + gone++ * 0.06;
+        c.delay = leaving * 0.06 + gone++ * (recal ? 0.12 : 0.06);
         c.launched = false;
       }
     }
@@ -359,7 +375,17 @@ export class HandUI {
     }
     let order = Math.max(-1, ...this.cards.filter((c) => c.zone === "hand").map((c) => c.order));
     let k = 0;
-    for (const [id, n] of want) for (let i = 0; i < n; i++) this.spawn(id, ++order, this.drawPile(), t + k++ * 0.09);
+    // after a RECALIBRATE: a beat between the discards leaving and the new cards, which come edged in blue
+    if (recal && gone) t += 0.3;
+    for (const [id, n] of want)
+      for (let i = 0; i < n; i++) {
+        const c = this.spawn(id, ++order, this.drawPile(), t + k++ * (recal ? 0.13 : 0.09));
+        if (recal) c.fresh = 1;
+      }
+    if (recal) {
+      const parts = [recal.repaired ? `REPAIRED ${recal.repaired}` : "", recal.tossed ? `DISCARDED ${recal.tossed}` : "", `DREW ${recal.drew}`].filter(Boolean);
+      this.recalSaid = { text: `RECALIBRATED: ${parts.join(", ")}`, until: this.time + 4 };
+    }
   }
 
   /** Cards that only count, not fly (a big reshuffle moves more cards than we draw). */
@@ -367,21 +393,14 @@ export class HandUI {
 
   /** Make the pictures agree with the plan: each played card in its slot, everything else in hand. */
   private reconcile(): void {
-    const h = this.host;
-    const done = h.recalDone();
-    // the RECALIBRATE went off: deal its cards in (the marked ones leave first), edged in blue
-    const dealing = !!done && this.recalDealt !== h.round();
-    if (dealing) {
-      this.recalDealt = h.round();
-      this.recalMode = false;
-    }
-    this.reconcileCards(dealing);
-    // dealt, or the room said no (it shows why): either way the hand is free again
-    if (dealing || (this.recalSent && !done && this.time - this.recalSentAt > 3)) this.recalSent = false;
-    // setting up can't outlive its chance: a used or blocked RECALIBRATE, or no longer able to plan
-    if (this.recalMode && (!this.live() || h.recalProblem())) this.recalMode = false;
-    if (!this.recalMode && !this.recalSent) for (const c of this.cards) c.toss = false;
+    this.reconcileCards();
     for (const c of this.cards) if (c.toss && c.zone !== "hand") c.toss = false;
+    // marks belong to a planned RECALIBRATE; they ride on its first slot
+    if (!this.recalMode) for (const c of this.cards) c.toss = false;
+    else if (!this.host.locked()) {
+      const now = this.tossed(), was = this.host.slots()[0]?.toss ?? [];
+      if (now.join() !== was.join()) this.host.setToss(now);
+    }
   }
 
   /** The cards marked to discard, in hand order. */
@@ -394,6 +413,17 @@ export class HandUI {
     if (c.uid === this.held) this.drop();
     if (c.toss) sfx.unplay();
     else sfx.select();
+    this.host.setToss(this.tossed());
+    this.consumed = true;
+  }
+
+  /** Flip a hand card to LURCH, or back. */
+  private flip(c: VCard): void {
+    if (!this.host.lurchOk() || this.recalMode || c.zone !== "hand") return;
+    if (c.uid === this.held) this.drop();
+    c.flipped = !c.flipped;
+    c.turn = 1;
+    sfx.card();
     this.consumed = true;
   }
 
@@ -402,37 +432,24 @@ export class HandUI {
     return this.live() && this.recalMode;
   }
 
-  /** Open the RECALIBRATE set-up (if it can be used). */
-  private openRecal(): void {
-    if (this.recalMode || this.recalSent || this.host.recalProblem()) return;
-    this.drop();
-    this.recalMode = true;
-    this.host.beginRecal();
+  /** Order a RECALIBRATE (if it can be), or take it back. */
+  private toggleRecal(): void {
+    if (this.recalMode) {
+      for (const c of this.cards) c.toss = false;
+      this.host.setRecal(false);
+    } else {
+      if (this.host.recalProblem()) return;
+      this.drop();
+      for (const c of this.cards) c.flipped = false;
+      this.host.setRecal(true);
+    }
     this.consumed = true;
   }
 
-  private cancelRecal(): void {
-    if (!this.recalMode) return;
-    this.recalMode = false;
-    for (const c of this.cards) c.toss = false;
-    this.host.cancelRecal();
-    this.consumed = true;
-  }
-
-  /** What CONFIRM would do: cards marked, cards drawn. Null when it would do nothing. */
-  private recalPreview(): { toss: number; draw: number } | null {
+  /** What the planned RECALIBRATE will do at the end of the round: cards discarded, cards drawn. */
+  private recalPreview(): { toss: number; draw: number } {
     const toss = this.tossed().length;
-    const draw = this.host.recalDraws(toss);
-    return toss || draw ? { toss, draw } : null;
-  }
-
-  private confirmRecal(): void {
-    if (!this.recalMode || !this.recalPreview()) return;
-    this.recalMode = false;
-    this.recalSent = true;
-    this.recalSentAt = this.time;
-    this.host.confirmRecal(this.tossed());
-    this.consumed = true;
+    return { toss, draw: this.host.recalDraws(toss) };
   }
 
   /** The tab above a hand card that marks it to discard (drawn over every card, so it's never hidden). */
@@ -447,9 +464,8 @@ export class HandUI {
     return list.find((c) => inRect(this.tabRect(c), x, y)) ?? null;
   }
 
-  /** `recal`: a RECALIBRATE just went off, so its discards leave one by one and its cards arrive edged in blue. */
-  private reconcileCards(recal = false): void {
-    // the hand itself can change mid-round: Instants leave it, Reboot, Overclock and RECALIBRATE draw into it
+  private reconcileCards(): void {
+    // the hand itself can change mid-round: Instants leave it, Reboot, Overclock and Quick Draw draw into it
     const want = new Map<CardId, number>();
     for (const c of this.host.hand()) want.set(c, (want.get(c) ?? 0) + 1);
     const have = this.cards.filter((c) => c.zone === "hand" || c.zone === "slot");
@@ -464,32 +480,32 @@ export class HandUI {
       if (n > (want.get(c.id) ?? 0)) {
         if (c.uid === this.held) this.drop();
         c.zone = "discard";
-        c.delay = recal ? gone++ * 0.08 : 0;
+        c.delay = gone++ * 0.06;
         c.launched = false;
         c.toss = false;
       }
     }
     let k = 0;
-    const start = recal ? 0.2 + gone * 0.08 : 0.1;
-    for (const [id, n] of want)
-      for (let i = seen.get(id) ?? 0; i < n; i++) {
-        const c = this.spawn(id, ++order, this.drawPile(), start + k++ * (recal ? 0.12 : 0.09));
-        if (recal) c.fresh = 1;
-      }
+    for (const [id, n] of want) for (let i = seen.get(id) ?? 0; i < n; i++) this.spawn(id, ++order, this.drawPile(), 0.1 + k++ * 0.09);
     const slots = this.host.slots();
     for (let s = 0; s < 2; s++) {
       const a = slots[s];
-      const want = a && CARDS[a.kind] && !isInstant(a.kind) ? a.kind : null;
+      // a LURCH is played with the card it was flipped from, showing its LURCH side
+      const lurch = a?.kind === LURCH;
+      const want = lurch ? (a!.of ?? null) : a && CARDS[a.kind] && !isInstant(a.kind) ? a.kind : null;
       const cur = this.cards.find((c) => c.zone === "slot" && c.slot === s);
-      if (cur && cur.id !== want) {
+      if (cur && (cur.id !== want || !!cur.flipped !== lurch)) {
         cur.zone = "hand";
         cur.slot = -1;
         sfx.unplay();
       }
-      if (want && !(cur && cur.id === want)) {
-        const pick = this.cards.filter((c) => c.zone === "hand" && c.id === want).sort((x, y) => (x.uid === this.held ? -1 : y.uid === this.held ? 1 : x.order - y.order))[0];
+      if (want && !(cur && cur.id === want && !!cur.flipped === lurch)) {
+        const rank = (c: VCard) => (c.uid === this.held ? 0 : !!c.flipped === lurch ? 1 : 2);
+        const pick = this.cards.filter((c) => c.zone === "hand" && c.id === want).sort((x, y) => rank(x) - rank(y) || x.order - y.order)[0];
         if (pick) {
           if (pick.uid === this.held) this.drop();
+          if (!!pick.flipped !== lurch) pick.turn = 1;
+          pick.flipped = lurch;
           pick.zone = "slot";
           pick.slot = s;
           pick.delay = 0;
@@ -539,7 +555,8 @@ export class HandUI {
   private pickUp(c: VCard, mode: "click" | "drag"): void {
     this.held = c.uid;
     this.heldMode = mode;
-    this.host.setTargeting(this.needsTarget(c.id) ? c.id : null);
+    const play = this.playOf(c);
+    this.host.setTargeting(this.needsTarget(play) ? play : null, c.id);
     sfx.select();
   }
 
@@ -551,10 +568,12 @@ export class HandUI {
   /** Try to play the held card at the pointer. True if it was played. */
   private release(x: number, y: number): "done" | "step" | null {
     const c = this.heldCard();
-    if (!c || (this.firstEmpty() < 0 && !isInstant(c.id))) return null;
+    if (!c) return null;
+    const play = this.playOf(c);
+    if (this.firstEmpty() < 0 && !isInstant(play)) return null;
     if (!this.aboveHand(y)) return null;
-    if (this.needsTarget(c.id)) {
-      const r = this.host.aimAt(c.id, x, y);
+    if (this.needsTarget(play)) {
+      const r = this.host.aimAt(play, x, y);
       if (r === "done") {
         this.held = null;
         this.press = null;
@@ -562,7 +581,7 @@ export class HandUI {
       return r;
     }
     this.drop();
-    this.host.playFree(c.id);
+    this.host.playFree(play);
     return "done";
   }
 
@@ -571,14 +590,13 @@ export class HandUI {
     this.hover = null;
     if (this.host.planning()) {
       for (const k of v.keys) {
-        // setting up a RECALIBRATE: Enter does nothing (CONFIRM can't be taken back, so it wants its own press)
-        if (k === "Enter" && !this.host.locked() && !this.recalMode && !this.recalSent) {
+        if (k === "Enter" && !this.host.locked()) {
           this.host.lock();
           this.drop();
         } else if (k === "Escape" && this.host.locked() && this.held === null) this.host.unlock();
       }
     }
-    if (!this.live() || this.recalSent) {
+    if (!this.live()) {
       if (this.held !== null) this.drop();
       if (p.inside && !p.down) {
         const c = this.cardAt(p.x, p.y);
@@ -588,7 +606,10 @@ export class HandUI {
     }
     if (this.recalMode) return this.recalInput();
     const slotFree = this.firstEmpty() >= 0;
-    const canPlay = (id: CardId) => (slotFree || isInstant(id)) && this.host.canPlay(id);
+    const canPlay = (c: VCard) => {
+      const id = this.playOf(c);
+      return (slotFree || isInstant(id)) && this.host.canPlay(id, c.id);
+    };
     // cancel
     if (p.rightPressed && this.held !== null) {
       this.drop();
@@ -596,17 +617,33 @@ export class HandUI {
       this.consumed = true;
       return;
     }
+    // right-click a card: flip it to LURCH and back
+    if (p.rightPressed) {
+      const c = this.cardAt(p.x, p.y);
+      if (c) {
+        this.flip(c);
+        return;
+      }
+    }
     if (p.pressed) {
       const c = this.cardAt(p.x, p.y);
       if (c) {
-        this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y };
+        this.press = { uid: c.uid, x: p.x, y: p.y, ox: p.x - c.x, oy: p.y - c.y, t: performance.now() };
         this.consumed = true;
       }
     }
-    // a press that moves becomes a drag
-    if (this.press && p.down && this.held !== this.press.uid && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 4) {
+    // a long press that stays put flips the card (touch screens have no right-click)
+    if (this.press && p.down && !this.press.flipped && this.held === null && performance.now() - this.press.t > 450 && Math.hypot(p.x - this.press.x, p.y - this.press.y) <= 4) {
       const c = this.cards.find((k) => k.uid === this.press!.uid);
-      if (c && canPlay(c.id)) this.pickUp(c, "drag");
+      if (c && this.host.lurchOk()) {
+        this.flip(c);
+        this.press.flipped = true;
+      }
+    }
+    // a press that moves becomes a drag
+    if (this.press && !this.press.flipped && p.down && this.held !== this.press.uid && Math.hypot(p.x - this.press.x, p.y - this.press.y) > 4) {
+      const c = this.cards.find((k) => k.uid === this.press!.uid);
+      if (c && canPlay(c)) this.pickUp(c, "drag");
       else this.press = null;
     }
     if (p.released) {
@@ -617,11 +654,14 @@ export class HandUI {
         else if (r === "step") this.heldMode = "click";
         this.press = null;
         this.consumed = true;
+      } else if (this.press?.flipped) {
+        this.press = null;
+        this.consumed = true;
       } else if (this.press) {
         // a click on a card: pick it up (or put it back if it was the one in hand)
         const c = this.cards.find((k) => k.uid === this.press!.uid);
         if (c && this.held === c.uid) this.drop();
-        else if (c && canPlay(c.id)) this.pickUp(c, "click");
+        else if (c && canPlay(c)) this.pickUp(c, "click");
         this.press = null;
         this.consumed = true;
       } else if (this.held !== null) {
@@ -634,17 +674,22 @@ export class HandUI {
       const c = this.cardAt(p.x, p.y);
       if (c) this.hover = c.uid;
     }
-    // keyboard: 1-n pick up a card (cards that need no target play at once), C opens RECALIBRATE, Enter locks in
+    // keyboard: 1-n pick up a card (cards that need no target play at once), F flips the card under the pointer,
+    // C orders RECALIBRATE, Enter locks in
     for (const k of v.keys) {
       const n = Number(k);
       const list = this.cards.filter((c) => c.zone === "hand").sort((a, b) => a.order - b.order);
-      if (Number.isInteger(n) && n >= 1 && n <= list.length && canPlay(list[n - 1].id)) {
+      if (Number.isInteger(n) && n >= 1 && n <= list.length && canPlay(list[n - 1])) {
         const c = list[n - 1];
         if (this.held === c.uid) this.drop();
-        else if (!this.needsTarget(c.id)) {
+        else if (!this.needsTarget(this.playOf(c))) {
           this.drop();
-          this.host.playFree(c.id);
+          this.host.playFree(this.playOf(c));
         } else this.pickUp(c, "click");
+      }
+      if (k === "f" || k === "F") {
+        const c = this.heldCard() ?? this.cardAt(p.x, p.y);
+        if (c) this.flip(c);
       }
       if (k === "Escape" && this.held !== null) {
         this.drop();
@@ -653,22 +698,17 @@ export class HandUI {
       }
       if (k === "Backspace") {
         const slots = this.host.slots();
-        const s = slots[1] && !isRecal(slots[1]) ? 1 : slots[0] && !isRecal(slots[0]) ? 0 : -1;
+        const s = slots[1] ? 1 : slots[0] ? 0 : -1;
         if (s >= 0) this.host.unplay(s);
       }
-      if (k === "c" || k === "C") this.openRecal();
+      if (k === "c" || k === "C") this.toggleRecal();
     }
   }
 
-  /** Setting up a RECALIBRATE: a click (or its number, or X over it) marks a card to discard; C confirms; Esc or a
-   *  right-click backs out. */
+  /** A RECALIBRATE is planned: a click (or its number, or X over it) marks a card to discard; C or Esc takes the
+   *  RECALIBRATE back. */
   private recalInput(): void {
     const v = this.host.view, p = v.pointer;
-    if (p.rightPressed) {
-      this.cancelRecal();
-      sfx.unplay();
-      return;
-    }
     if (p.pressed) {
       const c = this.tabAt(p.x, p.y) ?? this.cardAt(p.x, p.y);
       if (c) this.toggleToss(c);
@@ -685,12 +725,12 @@ export class HandUI {
         const c = this.cardAt(p.x, p.y);
         if (c) this.toggleToss(c);
       }
-      if (k === "Escape") {
-        this.cancelRecal();
+      if (k === "Escape" || k === "c" || k === "C") {
+        this.toggleRecal();
         v.keys.length = 0;
         return;
       }
-      if (k === "c" || k === "C") this.confirmRecal();
+      if (k === "Backspace") this.toggleRecal();
     }
   }
 
@@ -755,6 +795,7 @@ export class HandUI {
       c.face += Math.sign(wantFace - c.face) * Math.min(Math.abs(wantFace - c.face), dt * 4.5);
       c.flash = Math.max(0, c.flash - dt * 5);
       if (c.fresh !== undefined && c.launched && c.face >= 1) c.fresh = Math.max(0, c.fresh - dt * 0.45);
+      if (c.turn) c.turn = Math.max(0, c.turn - dt * 5);
       if (c.zone === "slot") {
         if (!c.landed && Math.hypot(tx - c.x, ty - c.y) < 2 && c.s < ts + 0.05) {
           c.landed = true;
@@ -796,12 +837,16 @@ export class HandUI {
     const cx = c.x + CW / 2, cy = c.y + CH / 2;
     // the flip: squash horizontally, swap faces at the middle
     const f = c.face;
-    const sx = Math.max(0.06, Math.abs(f * 2 - 1));
+    // flipping to LURCH (or back) turns the card over the same way
+    const turn = c.turn ?? 0;
+    const sx = Math.max(0.06, Math.abs(f * 2 - 1)) * Math.max(0.06, Math.abs(turn * 2 - 1));
     const dw = Math.max(1, Math.round(w * sx)), dh = Math.round(h);
     const x = Math.round(cx - dw / 2), y = Math.round(cy - dh / 2);
-    const mini = c.zone === "slot" && c.s < MW / CW + 0.04 && f > 0.99;
-    const lv = this.host.level(c.id);
-    const img = f < 0.5 ? cardBack() : mini ? cardMini(c.id, lv) : cardFace(c.id, lv);
+    const mini = c.zone === "slot" && c.s < MW / CW + 0.04 && f > 0.99 && turn === 0;
+    const lurch = !!c.flipped !== turn > 0.5;
+    const id = lurch ? LURCH : c.id;
+    const lv = lurch ? 1 : this.host.level(c.id);
+    const img = f < 0.5 ? cardBack() : mini ? cardMini(id, lv) : cardFace(id, lv);
     if (glow) {
       const a = 0.55 + 0.35 * Math.sin(this.time * 5);
       ctx.globalAlpha = a;
@@ -824,7 +869,14 @@ export class HandUI {
       ctx.fillRect(x, y, dw, dh);
       ctx.globalAlpha = 1;
     }
-    if (c.toss && c.zone === "hand" && f >= 0.5) {
+    if (lurch && f >= 0.5 && !mini && dw > 20) {
+      // the card it was flipped from, on a tag over the top edge
+      const t = shortName(c.id, CW - 6), tw = Math.min(dw, measure(t, "mini") + 5);
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(x + dw - tw, y - 4, tw, 8);
+      drawText(ctx, t, x + dw - tw / 2, y - 2, C.gold, { font: "mini", align: "center" });
+    }
+    if (c.toss && (c.zone === "hand" || c.zone === "discard") && f >= 0.5) {
       // marked to discard: washed red, struck through, labelled
       ctx.globalAlpha = 0.38;
       ctx.fillStyle = TOSS_RED;
@@ -917,7 +969,7 @@ export class HandUI {
   }
 
   /** A card's full rules beside a point: (x, y) is the card's top-left, w its width. */
-  private tooltip(ctx: CanvasRenderingContext2D, c: { id: CardId; x: number; y: number }, head?: string, cw = CW, ch = CH): void {
+  private tooltip(ctx: CanvasRenderingContext2D, c: { id: CardId; x: number; y: number }, head?: string, cw = CW, ch = CH, foot?: string): void {
     const L = this.host.view.layout;
     const def = CARDS[c.id], ty = typeOf(c.id), col = TYPE_COLORS[ty];
     const lv = this.host.level(c.id);
@@ -926,7 +978,7 @@ export class HandUI {
     const rules = wrap(cardRules(c.id, lv).toUpperCase(), w - 10, "mini");
     const flavour = wrap(def.flavour.toUpperCase(), w - 10, "mini");
     const top = head ? 9 : 0;
-    const h = top + 22 + rules.length * 7 + 4 + flavour.length * 7 + 4;
+    const h = top + 22 + rules.length * 7 + 4 + flavour.length * 7 + 4 + (foot ? 9 : 0);
     let x = Math.round(c.x + cw + 4);
     if (x + w > L.W - 4) x = Math.round(c.x - w - 4);
     const y = Math.max(20, Math.round(c.y + ch - h));
@@ -937,6 +989,7 @@ export class HandUI {
     rules.forEach((l, i) => drawText(ctx, l, x + 6, y + top + 22 + i * 7, C.text, { font: "mini" }));
     const fy = y + top + 22 + rules.length * 7 + 4;
     flavour.forEach((l, i) => drawText(ctx, l, x + 6, fy + i * 7, C.dim, { font: "mini" }));
+    if (foot) drawText(ctx, foot, x + 6, fy + flavour.length * 7 + 3, C.gold, { font: "mini" });
   }
 
   /** A plain panel of wrapped lines over the hand, anchored above `r` (a button). */
@@ -974,6 +1027,7 @@ export class HandUI {
     const planning = h.planning();
     const rep = h.replay();
     const setting = this.recalMode && live;
+    const recalPlanned = this.recalMode && planning && !rep;
     // the strip
     ctx.globalAlpha = 0.86;
     ctx.fillStyle = "#0b0a15";
@@ -998,7 +1052,7 @@ export class HandUI {
       ctx.fillStyle = C.ink;
       ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
       ctx.drawImage(cardMini(next, h.level(next)), r.x, r.y);
-      // setting up a RECALIBRATE: this is the first card it would draw
+      // a RECALIBRATE planned: this is the first card it will draw
       if (setting) {
         ctx.globalAlpha = 0.5 + 0.3 * Math.sin(this.time * 5);
         ctx.strokeStyle = RECAL_BLUE;
@@ -1022,11 +1076,12 @@ export class HandUI {
     // order slots
     const slots = h.slots();
     const first = this.firstEmpty();
-    const recalAt = h.recalSlot();
+    const pv = this.recalPreview();
+    const lim = h.limit();
     for (let s = 0; s < 2; s++) {
       const r = this.slotRect(s);
       const playing = rep && rep.slot === s;
-      const ghost = setting && s === recalAt;
+      const ghost = recalPlanned && isRecal(slots[s]);
       const nextSlot = live && !this.recalMode && s === first;
       ctx.fillStyle = C.ink;
       ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
@@ -1044,14 +1099,9 @@ export class HandUI {
       }
       const a = slots[s];
       const filled = this.cards.some((c) => c.zone === "slot" && c.slot === s);
-      if (ghost) {
-        // what CONFIRM will spend: the slot, shown before it's gone
-        const pv = this.recalPreview();
-        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.time * 5);
-        ctx.drawImage(cardMini("recal", 1, pv ? `${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}` : "?"), r.x, r.y);
-        ctx.globalAlpha = 1;
-      } else if (isRecal(a)) {
-        const label = `${a!.toss?.length ? `-${a!.toss.length} ` : ""}+${a!.drew ?? 0}`;
+      if (isRecal(a)) {
+        // RECALIBRATE fills both: slot 1 says what it does to the hand, slot 2 the repair (both at the round's end)
+        const label = s === 0 ? (ghost ? `${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}` : `-${a!.toss?.length ?? 0}`) : `+${RECAL_REPAIR} HP`;
         ctx.drawImage(cardMini("recal", 1, label), r.x, r.y);
       } else if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);
       else if (a && (a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
@@ -1064,10 +1114,9 @@ export class HandUI {
         ctx.globalAlpha = 1;
       }
       const over = inRect(r, p.x, p.y) && p.inside;
-      // a spent RECALIBRATE says what it was, and that it stays
-      if (over && isRecal(a) && planning && !rep) this.slotNote = s;
-      // take a played card back (a windup, a charge or a RECALIBRATE can't be)
-      if (live && !this.recalMode && a && a.kind !== "wind" && a.kind !== "lock" && a.kind !== "idle" && !isInstant(a.kind) && this.held === null) {
+      if (over && ghost) this.slotNote = s;
+      // take a played card (or a RECALIBRATE) back; a windup or a charge can't be
+      if (live && a && a.kind !== "wind" && a.kind !== "lock" && (a.kind !== "idle" || isRecal(a)) && !isInstant(a.kind) && this.held === null) {
         if (ui.hover(r)) ui.hot = true;
         if (ui.clicked(r)) {
           h.unplay(s);
@@ -1089,11 +1138,12 @@ export class HandUI {
         this.drawCard(ctx, c, null, false);
         continue;
       }
-      const can = c.zone === "hand" && (first >= 0 || isInstant(c.id)) && h.canPlay(c.id);
+      const play = this.playOf(c);
+      const can = c.zone === "hand" && (first >= 0 || isInstant(play)) && h.canPlay(play, c.id);
       const playable = live && can && this.held === null && c.face >= 1;
-      this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && ((!live && planning) || (live && !can) || this.recalSent));
+      this.drawCard(ctx, c, playable || c.uid === this.held ? color : null, c.zone === "hand" && ((!live && planning) || (live && !can)));
     }
-    // setting up a RECALIBRATE: a tab on each card marks it to discard
+    // a RECALIBRATE planned: a tab on each card marks it to discard
     if (this.tossing()) {
       for (const c of this.cards.filter((k) => k.zone === "hand" && k.launched && k.uid !== this.held && k.delay <= 0).sort((a, b) => a.order - b.order)) {
         const r = this.tabRect(c), over = inRect(r, p.x, p.y) && p.inside;
@@ -1115,9 +1165,9 @@ export class HandUI {
     // aiming
     const held = this.heldCard();
     if (held && live) {
-      const target = this.needsTarget(held.id);
+      const target = this.needsTarget(this.playOf(held));
       if (target && this.aboveHand(p.y) && (this.heldMode === "click" || p.down)) {
-        const ok = h.canAim(held.id, p.x, p.y);
+        const ok = h.canAim(this.playOf(held), p.x, p.y);
         // the arrow leaves the mech that will act, not the card
         const o = h.aimFrom() ?? { x: held.x + CW / 2, y: held.y + 2 };
         this.drawArrow(ctx, o.x, o.y, p.x, p.y, ok ? color : "#d8d4e4");
@@ -1154,52 +1204,40 @@ export class HandUI {
     }
 
     // hint, buttons
-    const done = h.recalDone();
     const why = h.recalProblem();
-    const lim = h.limit();
-    const slotWord = `SLOT ${recalAt + 1}`;
+    const said = this.recalSaid && this.time < this.recalSaid.until ? this.recalSaid.text : "";
+    const recalNow = `AT ROUND END: REPAIR ${RECAL_REPAIR}${pv.toss ? `, DISCARD ${pv.toss}` : ""}, DRAW ${pv.draw}`;
     let hint = "";
+    let blue = setting;
     if (rep) hint = rep.reveal ? "ORDERS REVEALED" : rep.slot !== null ? `SLOT ${rep.slot + 1} RESOLVING` : "RESOLVING";
     else if (!planning) hint = h.idleText();
-    else if (h.locked()) hint = "LOCKED IN. WAITING FOR THE OTHER PILOTS.";
-    else if (this.recalSent) hint = "RECALIBRATING...";
-    else if (setting) {
-      const pv = this.recalPreview();
-      hint = !pv
-        ? `HAND FULL: TAP CARDS TO DISCARD, THEN CONFIRM. ${slotWord} IS SPENT, NO TAKE-BACKS`
-        : pv.toss
-          ? `DISCARD ${pv.toss}, DRAW ${pv.draw}. CONFIRM TO DO IT NOW: ${slotWord} IS SPENT, NO TAKE-BACKS`
-          : `TAP CARDS TO DISCARD, OR JUST CONFIRM TO DRAW ${pv.draw}. ${slotWord} IS SPENT, NO TAKE-BACKS`;
-    } else if (held) hint = this.needsTarget(held.id) ? h.aimHint() || "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
-    else {
+    else if (h.locked()) hint = recalPlanned ? `LOCKED IN. ${recalNow}.` : "LOCKED IN. WAITING FOR THE OTHER PILOTS.";
+    else if (setting) hint = pv.toss ? `RECALIBRATING. ${recalNow}` : `RECALIBRATING: CLICK CARDS TO DISCARD. ${recalNow}`;
+    else if (held) hint = this.needsTarget(this.playOf(held)) ? h.aimHint() || "PICK A GLOWING PLATE. RIGHT-CLICK TO CANCEL" : "CLICK ABOVE YOUR HAND TO PLAY IT";
+    else if (said) {
+      hint = said;
+      blue = true;
+    } else {
       const left = this.cards.filter((c) => c.zone === "hand").length;
-      if (first < 0) hint = done ? `RECALIBRATED. LOCK IN WHEN READY.` : "BOTH SLOTS SET. LOCK IN WHEN READY.";
+      if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
       else if (left === 0) hint = why ? "HAND EMPTY. LOCK IN TO HOLD." : `HAND EMPTY: RECALIBRATE TO DRAW ${lim}, OR LOCK IN TO HOLD`;
-      else if (done) hint = `NEW CARDS IN. PLAY ONE INTO SLOT ${first + 1}`;
-      else hint = why ? `PLAY A CARD INTO SLOT ${first + 1}` : `PLAY A CARD INTO SLOT ${first + 1}, OR RECALIBRATE`;
+      else hint = `PLAY A CARD INTO SLOT ${first + 1}. ${this.portrait ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT`;
     }
     if (this.portrait) {
       const lx = this.slotRect(1).x + MW + 6, rx = this.recalRect().x - 6;
-      wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, setting ? RECAL_BLUE : C.dim, { font: "mini", align: "center" }));
-    } else drawText(ctx, hint, this.handBand().cx, this.handBand().top - LIFT - 20 - (held ? 12 : 0), setting ? RECAL_BLUE : "#ffffff", { font: "mini", align: "center", outline: C.ink });
+      wrap(hint, rx - lx, "mini").slice(0, 4).forEach((l, i) => drawText(ctx, l, (lx + rx) / 2, S.y + 8 + i * 8, blue ? RECAL_BLUE : C.dim, { font: "mini", align: "center" }));
+    } else drawText(ctx, hint, this.handBand().cx, this.handBand().top - LIFT - 20 - (held ? 12 : 0), blue ? RECAL_BLUE : "#ffffff", { font: "mini", align: "center", outline: C.ink });
 
     let recalHover = false;
     if (!rep && planning) {
       if (h.locked()) {
         if (ui.button(this.lockRect(), "UNLOCK", { color: C.dim, font: "mini" })) h.unlock();
-      } else if (setting) {
-        // set-up: CANCEL where RECALIBRATE was, CONFIRM where LOCK IN was
-        if (ui.button(this.recalRect(), "CANCEL", { color: C.dim, font: "mini", hotkey: this.portrait ? undefined : "ESC" })) this.cancelRecal();
-        const pv = this.recalPreview();
-        const label = pv ? `CONFIRM${this.portrait ? "" : ` ${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}`}` : "CONFIRM";
-        if (ui.button(this.lockRect(), label, { color: RECAL_BLUE, selected: !!pv, disabled: !pv, font: this.portrait ? "big" : "mini", hotkey: this.portrait ? undefined : "C" })) this.confirmRecal();
-        if (ui.hover(this.lockRect())) recalHover = true;
       } else {
-        const lit = !why && !this.recalSent && this.cards.filter((c) => c.zone === "hand").length <= 1;
-        const label = done ? "RECALIBRATED" : "RECALIBRATE";
-        if (ui.button(this.recalRect(), label, { color: RECAL_BLUE, font: "mini", disabled: !!why || this.recalSent, selected: lit && Math.sin(this.time * 4) > 0, hotkey: this.portrait || why ? undefined : "C" })) this.openRecal();
+        const lit = !why && !setting && this.cards.filter((c) => c.zone === "hand").length <= 1;
+        const label = setting ? (this.portrait ? "CANCEL" : "CANCEL RECAL") : "RECALIBRATE";
+        if (ui.button(this.recalRect(), label, { color: RECAL_BLUE, font: "mini", disabled: !!why && !setting, selected: setting || (lit && Math.sin(this.time * 4) > 0), hotkey: this.portrait || why ? undefined : "C" })) this.toggleRecal();
         recalHover = inRect(this.recalRect(), p.x, p.y) && p.inside;
-        if (ui.button(this.lockRect(), "LOCK IN", { color, selected: !this.recalSent, disabled: this.recalSent, font: this.portrait ? "big" : "mini" })) {
+        if (ui.button(this.lockRect(), "LOCK IN", { color, selected: true, font: this.portrait ? "big" : "mini" })) {
           h.lock();
           this.drop();
         }
@@ -1208,29 +1246,22 @@ export class HandUI {
 
     // over everything: what the pointer is on
     const tip = held ?? this.cards.find((c) => c.uid === this.hover);
-    if (tip && !setting && (!held || this.heldMode === "click" || !this.aboveHand(p.y))) this.tooltip(ctx, tip);
-    else if (next && nextHover) this.tooltip(ctx, { id: next, ...this.nextRect() }, "NEXT CARD YOU DRAW", MW, MH);
+    if (tip && !setting && (!held || this.heldMode === "click" || !this.aboveHand(p.y))) {
+      const flipped = !!tip.flipped;
+      const canFlip = live && h.lurchOk() && tip.zone === "hand";
+      const how = this.portrait ? "HOLD" : "RIGHT-CLICK";
+      const foot = canFlip ? (flipped ? `${how}: FLIP BACK` : `${how}: FLIP TO LURCH`) : undefined;
+      this.tooltip(ctx, { ...tip, id: this.playOf(tip) }, flipped ? `FLIPPED ${CARDS[tip.id]?.name ?? ""}` : undefined, CW, CH, foot);
+    } else if (next && nextHover) this.tooltip(ctx, { id: next, ...this.nextRect() }, "NEXT CARD YOU DRAW", MW, MH);
     else if (recalHover && !rep && planning && !h.locked()) {
-      const r = setting ? this.lockRect() : this.recalRect();
-      const lines = done
-        ? [`SPENT ${slotWord}: DISCARDED ${done.toss.length}, DREW ${done.drew}.`, "ONCE A ROUND. IT CAN'T BE TAKEN BACK."]
-        : why === "no free slot"
-          ? ["NO FREE SLOT THIS ROUND: A CHARGE OR AN INSTANT HOLDS BOTH."]
-          : [
-              `SPEND ${slotWord} TO DISCARD ANY CARDS YOU CHOOSE, THEN DRAW BACK UP TO ${lim}, RIGHT NOW.`,
-              recalAt === 0 ? "PLAY THE NEW CARDS IN SLOT 2 THIS ROUND." : "SLOT 1 IS CHARGING, SO THE NEW CARDS WAIT FOR NEXT ROUND.",
-              "IT SHOWS YOU NEW CARDS, SO ONCE CONFIRMED IT CAN'T BE TAKEN BACK.",
-              "",
-              "YOU DRAW 1 A ROUND, AND NO MORE: RECALIBRATE IS HOW A HAND REFILLS.",
-            ];
-      this.note(ctx, r, "RECALIBRATE", lines, RECAL_BLUE);
-    } else if (this.slotNote >= 0 && done) {
-      const r = this.slotRect(this.slotNote);
-      this.note(ctx, r, "RECALIBRATED", [`DISCARDED ${done.toss.length}, DREW ${done.drew}. THIS SLOT IS SPENT FOR THE ROUND.`], RECAL_BLUE);
+      const lines = why && !setting ? ["NEEDS BOTH ACTIONS FREE: A CHARGE OR AN INSTANT HOLDS ONE."] : ["TAKES BOTH ACTIONS.", `AT ROUND END: REPAIR ${RECAL_REPAIR}, DISCARD THE CARDS YOU MARK, DRAW UP TO ${lim}.`];
+      this.note(ctx, this.recalRect(), "RECALIBRATE", lines, RECAL_BLUE);
+    } else if (this.slotNote >= 0 && recalPlanned) {
+      this.note(ctx, this.slotRect(this.slotNote), "RECALIBRATE", [`${recalNow}.`, live ? "CLICK TO TAKE IT BACK." : ""].filter(Boolean), RECAL_BLUE);
     }
     this.slotNote = -1;
   }
 
-  /** The slot under the pointer that a RECALIBRATE spent, to explain it this frame (-1: none). */
+  /** The RECALIBRATE slot under the pointer, to explain it this frame (-1: none). */
   private slotNote = -1;
 }

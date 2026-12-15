@@ -72,7 +72,7 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
       } else plans[m.id] = choosePlan(s, m.id, { difficulty: p.skill === "noob" ? "rookie" : p.skill, personality: p.personality, seed: pseed });
       const kinds = plans[m.id].map((a) => a.kind);
       // a round spent recalibrating isn't an idle one
-      if (!m.priv.recal && (!kinds.length || kinds.every((k) => k === "idle"))) idle[m.id]++;
+      if (!plans[m.id][0].recal && (!kinds.length || kinds.every((k) => k === "idle"))) idle[m.id]++;
       for (const k of kinds) if (k !== "idle") played[m.id][k] = (played[m.id][k] ?? 0) + 1;
     }
     const r = resolveRound(s, plans);
