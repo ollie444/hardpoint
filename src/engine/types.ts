@@ -245,6 +245,9 @@ export interface MatchState {
   draw: boolean;
   /** Each pilot sees the top card of their own draw pile (a lobby option). */
   peek?: boolean;
+  /** A scripted match (the career's first bout): the round whose end first flags the outer ring, in place of the
+   *  usual firstFlagRound. */
+  cullFrom?: number;
   /** Seeded RNG state for shuffles and malfunctions. The rules use no other randomness. */
   rng: number;
   /** Counter for object placement order. */

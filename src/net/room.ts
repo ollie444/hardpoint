@@ -50,11 +50,15 @@ export function cleanName(raw: unknown, fallback = "PILOT"): string {
   return s || fallback;
 }
 
-/** A room set up in advance: the career's fights run in a solo room with every seat, build and venue chosen. */
+/** The seat id of a set-up room's bot: its place in the list and its name. Scripted matches name their mechs by it. */
+export const botSeatId = (i: number, name: string): string => `ai-${i}-${hashString(name).toString(36)}`;
+
+/** A room set up in advance: the career's fights run in a solo room with every seat, build and venue chosen. A bot
+ *  with a `script` plays its plan for each round (round 1 first) instead of thinking. */
 export interface RoomSetup {
   settings?: Partial<Settings>;
   /** Rivals (and the player's own mech, under `you`). */
-  bots: { name: string; color: number; build: string; loadout?: Loadout; mechName?: string; personality?: Personality; difficulty?: Difficulty }[];
+  bots: { name: string; color: number; build: string; loadout?: Loadout; mechName?: string; personality?: Personality; difficulty?: Difficulty; script?: Plan[] }[];
   you?: { color?: number; loadout?: Loadout; mechName?: string; build?: string };
   /** Start straight away instead of showing the lobby. */
   autostart?: boolean;
@@ -75,6 +79,8 @@ export class Room {
   onPlanning: ((m: MatchState) => void) | null = null;
   onResolved: ((r: Resolution) => void) | null = null;
   private botDifficulty = new Map<string, Difficulty>();
+  /** Scripted bots: their plan for each round. */
+  private scripts = new Map<string, Plan[]>();
   private match: MatchState | null = null;
   private plans = new Map<string, Plan>();
   private deadline = 0;
@@ -343,8 +349,10 @@ export class Room {
     this.setup = setup;
     Object.assign(this.settings, setup.settings ?? {});
     this.seats = this.seats.filter((s) => s.kind === "human");
+    this.scripts.clear();
     setup.bots.forEach((b, i) => {
-      const id = `ai-${i}-${hashString(b.name).toString(36)}`;
+      const id = botSeatId(i, b.name);
+      if (b.script) this.scripts.set(id, b.script);
       this.personas.set(id, b.personality ?? anyPrebuilt(b.build)?.personality ?? "cautious");
       if (b.difficulty) this.botDifficulty.set(id, b.difficulty);
       this.seats.push({ id, name: b.name, color: b.color, kind: "ai", connected: true, autopilot: false, build: b.loadout ? "garage" : b.build, loadout: b.loadout, mechName: b.mechName });
@@ -475,6 +483,8 @@ export class Room {
   }
 
   private aiPlan(id: string): Plan {
+    const script = this.scripts.get(id);
+    if (script) return structuredClone(script[this.match!.round - 1] ?? [{ kind: "idle" }, { kind: "idle" }]);
     const seat = this.seat(id);
     const difficulty = seat?.kind === "human" ? "veteran" : this.botDifficulty.get(id) ?? this.settings.difficulty;
     // Instants first: they change the hand the plan is built from

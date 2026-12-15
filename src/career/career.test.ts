@@ -112,7 +112,8 @@ describe("the cart", () => {
     expect(checkout(c)).toBeNull();
     expect(c.credits).toBe(credits - 200);
     expect(cartOf(c)).toEqual([]);
-    expect(c.rep.brannock).toBe(20);
+    // reputation doesn't count in the Pit
+    expect(c.rep.brannock).toBe(0);
     expect(f.slots[0]).toBe(uid);
     expect(c.cartRestore).toBeUndefined();
   });
@@ -165,7 +166,17 @@ describe("the shop and the hangar", () => {
     expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
     expect(f.deck.filter((x) => x === "ram").length).toBe(2);
     expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    expect(c.rep.brannock).toBe(0);
+  });
+  it("reputation counts from the Regional League on", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    expect(addRep(c, "brannock", 40)).toBe(0);
+    c.rep.calder = 700;
+    expect(sponsorOffers(c)).toEqual([]);
+    c.league = "regional";
+    expect(buyModule(c, "tusk")).toBeNull();
     expect(c.rep.brannock).toBe(20);
+    expect(sponsorOffers(c)).toContain("calder");
   });
   it("refuses partner parts, wrong slots and too much energy", () => {
     const c = rich(newCareer(1, "T", 0, 3));
@@ -192,6 +203,7 @@ describe("the shop and the hangar", () => {
   });
   it("standing opens partner parts and discounts them", () => {
     const c = rich(newCareer(1, "T", 0, 3));
+    c.league = "regional";
     addRep(c, "brannock", 300);
     expect(standing(c, "brannock")).toBe("partner");
     expect(buyModule(c, "clamps")).toBeNull();
@@ -200,6 +212,7 @@ describe("the shop and the hangar", () => {
   });
   it("sponsors halve their rival's reputation", () => {
     const c = newCareer(1, "T", 0, 3);
+    c.league = "regional";
     c.rep.calder = 700;
     expect(sponsorOffers(c)).toContain("calder");
     expect(acceptSponsor(c, "calder")).toBeNull();
@@ -447,6 +460,7 @@ describe("fights and rewards", () => {
   });
   it("contracts pay out when their goal is met", () => {
     const c = newCareer(1, "T", 0, 11);
+    c.league = "regional";
     c.rep.lumen = 100;
     for (let k = 0; k < 20 && !c.board.some((f) => f.contract); k++) {
       c.board = [];
@@ -561,7 +575,7 @@ describe("saves", () => {
     raw.version = 1;
     raw.frames[0].deck = ["dash", "dash", "dash", "swipe", "swipe", "missile", "missile", "brace", "brace"];
     const back = migrate(raw);
-    expect(back.version).toBe(3);
+    expect(back.version).toBe(4);
     expect(back.modules.map((m) => m.id).sort()).toEqual(["armblade", "bracingstruts", "jumpjets", "missilepod"]);
     // the Journeyman's 2 energy fits the two it used most: Jump Jets, then the first of the 2-copy cards
     const fitted = back.frames[0].slots.filter((u) => u !== null).map((u) => back.modules.find((m) => m.uid === u)!.id);

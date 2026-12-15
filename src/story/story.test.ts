@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { newCareer, finishFight, startFight, migrate, serialize, refreshBoard, LEAGUES, type Career, type Tally } from "../career/career";
+import { newMatch } from "../engine";
+import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars } from "./story";
+import { SCENES, CHARACTERS } from "./script";
+
+const tally = (): Tally => ({ ringouts: 0, destroyed: 1, minHp: 4, startHp: 4, rounds: 4, played: [] });
+
+/** Play every scene the hub asks for, the way the career screens do. */
+function drain(c: Career): string[] {
+  const out: string[] = [];
+  for (let id = hubScene(c); id; id = hubScene(c)) {
+    out.push(id);
+    markSeen(c, id);
+  }
+  return out;
+}
+
+describe("the story's scenes", () => {
+  it("every scene names real speakers and has lines", () => {
+    for (const [id, s] of Object.entries(SCENES)) {
+      expect(s.lines.length, id).toBeGreaterThan(0);
+      for (const [who] of s.lines) expect(CHARACTERS[who], `${id}: ${who}`).toBeDefined();
+    }
+  });
+
+  it("a new career opens on the workshop scene, with the first bout the only fight", () => {
+    const c = newCareer(1, "ACE", 0, 7, true);
+    expect(c.story.tutorial).toBe("fight");
+    expect(c.board).toHaveLength(1);
+    expect(c.board[0].tutorial).toBe(true);
+    expect(drain(c)).toEqual(["opening"]);
+  });
+
+  it("winning the first bout moves on to the workshop, then the Pit opens", () => {
+    const c = newCareer(1, "ACE", 0, 7, true);
+    markSeen(c, "opening");
+    startFight(c, c.board[0].id);
+    finishFight(c, 1, tally());
+    expect(c.story.tutorial).toBe("workshop");
+    expect(c.credits).toBeGreaterThanOrEqual(200);
+    expect(c.board.length).toBeGreaterThan(1);
+    expect(c.board.some((f) => f.tutorial)).toBe(false);
+    expect(drain(c)).toEqual([]);
+    c.story.tutorial = "done";
+    expect(drain(c)).toEqual(["league:pit:intro"]);
+  });
+
+  it("each league: intro, the champion halfway to the mark, the challenge, then the end and the next intro", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    expect(drain(c)).toEqual(["league:pit:intro"]);
+    c.fame = LEAGUES.pit.mark / 2;
+    expect(drain(c)).toEqual(["league:pit:midway"]);
+    c.fame = LEAGUES.pit.mark;
+    expect(drain(c)).toEqual(["league:pit:challenge"]);
+    // a big jump plays both, in order
+    const d = newCareer(2, "ACE", 0, 7);
+    markSeen(d, "league:pit:intro");
+    d.fame = LEAGUES.pit.mark;
+    expect(drain(d)).toEqual(["league:pit:midway", "league:pit:challenge"]);
+    // beat the champion
+    refreshBoard(c);
+    const title = c.board.find((f) => f.kind === "title")!;
+    startFight(c, title.id);
+    finishFight(c, 1, tally());
+    expect(c.league).toBe("regional");
+    expect(drain(c)).toEqual(["league:pit:end", "league:regional:intro"]);
+  });
+
+  it("the Crucible's end and the finale wait for the champion's screen", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    for (const l of ["pit", "regional", "national", "crucible"] as const) c.bosses[l] = { tries: 1, beatenAt: 10 };
+    c.league = "crucible";
+    c.champion = true;
+    expect(drain(c)).toEqual(["league:pit:end", "league:regional:end", "league:national:end"]);
+    expect(finaleScenes(c)).toEqual(["league:crucible:end", "finale"]);
+    markSeen(c, "league:crucible:end");
+    expect(finaleScenes(c)).toEqual(["finale"]);
+  });
+
+  it("a title bout: the start, the champion's first hit, half Structure, then the end", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    c.fame = LEAGUES.pit.mark;
+    drain(c);
+    refreshBoard(c);
+    const title = c.board.find((f) => f.kind === "title")!;
+    startFight(c, title.id);
+    c.pending!.you = "me";
+    const m = newMatch(["me", "boss"], 1);
+    const play = () => {
+      const id = fightScene(c, m);
+      if (id) markBeat(c, id);
+      return id;
+    };
+    expect(play()).toBe("boss:gravelking:start");
+    expect(play()).toBe(null);
+    const boss = m.mechs[1];
+    boss.hp = boss.maxHp - 1;
+    expect(play()).toBe("boss:gravelking:hit");
+    boss.hp = Math.floor(boss.maxHp / 2);
+    expect(play()).toBe("boss:gravelking:half");
+    expect(play()).toBe(null);
+    m.over = true;
+    m.winner = "boss";
+    expect(play()).toBe("boss:gravelking:lose");
+    expect(play()).toBe(null);
+  });
+
+  it("the first bout: a scene as each round starts, and one for the win", () => {
+    const c = newCareer(1, "ACE", 0, 7, true);
+    startFight(c, c.board[0].id);
+    c.pending!.you = "me";
+    const m = newMatch(["me", "tin"], 1);
+    expect(fightScene(c, m)).toBe("tut:r1");
+    markBeat(c, "tut:r1");
+    expect(fightScene(c, m)).toBe(null);
+    m.round = 4;
+    expect(fightScene(c, m)).toBe("tut:r4");
+    m.over = true;
+    m.winner = "me";
+    expect(fightScene(c, m)).toBe("tut:win");
+  });
+
+  it("a career from before the story skips the tutorials and what it has lived through", () => {
+    const c = newCareer(1, "OLD", 0, 7);
+    c.league = "national";
+    c.bosses = { pit: { tries: 1, beatenAt: 3 }, regional: { tries: 2, beatenAt: 9 } };
+    const raw = JSON.parse(serialize(c));
+    raw.version = 3;
+    delete raw.story;
+    const back = migrate(raw);
+    expect(back.story.tutorial).toBe("done");
+    expect(drain(back)).toEqual(["league:national:intro"]);
+  });
+
+  it("fills in the player and the league", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    expect(sceneVars(c, "league:pit:end")).toMatchObject({ pilot: "ACE", champ: "GRAVEL KING", next: "REGIONAL LEAGUE" });
+    expect(sceneVars(c, "boss:metronome:start").champ).toBe("THE METRONOME");
+  });
+});

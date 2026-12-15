@@ -51,8 +51,10 @@ import {
   type Boss,
 } from "../engine";
 import type { Difficulty, Personality } from "../ai/ai";
+import type { Plan } from "../engine";
+import { TUTORIAL_RIVAL, TUTORIAL_RIVAL_LOADOUT, TUTORIAL_VENUE, RIVAL_SCRIPT } from "../story/tutorial";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_SLOTS = 3;
 export const saveKey = (slot: number): string => `hp.career.${slot}`;
 
@@ -155,6 +157,8 @@ export interface RivalSpec {
   mechName?: string;
   /** The league champion's id, in a title bout. */
   boss?: string;
+  /** A scripted rival (the first bout): its plan for each round. */
+  script?: Plan[];
 }
 
 export interface Fight {
@@ -169,6 +173,8 @@ export interface Fight {
   scrap?: boolean;
   /** A fight from the league below: its pay, half its fame, and no progress toward your own title bout. */
   below?: boolean;
+  /** The scripted first bout of a new career. */
+  tutorial?: boolean;
 }
 
 export interface NamedRival {
@@ -212,6 +218,8 @@ export interface PendingFight {
   elims?: string[][];
   /** Set when the match is over, before the rewards are taken. */
   outcome?: { winner: string | null; draw: boolean };
+  /** The story scenes this fight has played (a title bout's start, the champion's first hit...). */
+  beats?: string[];
 }
 
 export interface Stats {
@@ -284,7 +292,22 @@ export interface Career {
   champAt?: number;
   /** The champion's screen has been shown. */
   finaleSeen?: boolean;
+  /** The story: the scenes played, and how far through the tutorials. */
+  story: StoryState;
 }
+
+/**
+ * Where the story stands. A new career starts at "fight": the scripted first bout is the only thing on offer. Then
+ * "workshop": buy a part, fit it, edit the deck. Then "done": the Pit is open. Careers from before the story start at
+ * "done", with the scenes they're past already marked seen.
+ */
+export interface StoryState {
+  seen: string[];
+  tutorial: "fight" | "workshop" | "done";
+}
+
+/** Reputation with the makers counts from the Regional League on: in the Pit nobody's watching yet. */
+export const repOpen = (c: Career): boolean => c.league !== "pit";
 
 const RIVAL_NAMES = ["VESPER", "OXBLOOD", "HALCYON", "BRAVURA", "PALEHORSE", "SILT", "MAGNA", "CINDERJAW"];
 const PILOT_NAMES = [
@@ -293,8 +316,9 @@ const PILOT_NAMES = [
 ];
 const MECH_NAMES = ["OLD FAITHFUL", "SCRAPHEAP", "THE KETTLE", "NIGHT SHIFT", "LUCKY STRIKE", "BIG IRON", "LOW TIDE", "HAYWIRE", "SUNDAY BEST", "HARD LUCK"];
 
-/** A fresh career: a stock Journeyman, the basic deck and a little money. */
-export function newCareer(slot: number, pilot: string, color: number, seed = Date.now()): Career {
+/** A fresh career: a stock Journeyman, the basic deck and a little money. With `tutorial`, the story starts at the
+ *  opening scene and the scripted first bout; without, the Pit is open from the start. */
+export function newCareer(slot: number, pilot: string, color: number, seed = Date.now(), tutorial = false): Career {
   const rand = mulberry32(seed);
   const makers = shuffled(MAKER_ORDER.filter((m) => m !== "circuit"), rand);
   const c: Career = {
@@ -326,6 +350,7 @@ export function newCareer(slot: number, pilot: string, color: number, seed = Dat
     rng: seed >>> 0,
     history: [],
     bosses: {},
+    story: { seen: [], tutorial: tutorial ? "fight" : "done" },
   };
   refreshBoard(c);
   return c;
@@ -369,7 +394,7 @@ export const atLeast = (s: Standing, need: Standing): boolean => STANDING_ORDER.
 
 /** Reputation gained with a maker, halved with your sponsor's rival. */
 export function addRep(c: Career, maker: string, n: number): number {
-  if (!(maker in c.rep)) return 0;
+  if (!(maker in c.rep) || !repOpen(c)) return 0;
   const sponsorRival = c.sponsor ? MAKERS[c.sponsor].rival : null;
   const got = maker === sponsorRival ? Math.floor(n / 2) : n;
   c.rep[maker] += got;
@@ -377,7 +402,8 @@ export function addRep(c: Career, maker: string, n: number): number {
 }
 
 /** Makers who'd sponsor you: 700 reputation. */
-export const sponsorOffers = (c: Career): Exclude<MakerId, "basic">[] => MAKER_ORDER.filter((m) => m !== "circuit" && m !== c.sponsor && (c.rep[m] ?? 0) >= STANDING_REP.sponsor);
+export const sponsorOffers = (c: Career): Exclude<MakerId, "basic">[] =>
+  repOpen(c) ? MAKER_ORDER.filter((m) => m !== "circuit" && m !== c.sponsor && (c.rep[m] ?? 0) >= STANDING_REP.sponsor) : [];
 
 export function acceptSponsor(c: Career, maker: Exclude<MakerId, "basic">): string | null {
   if (!sponsorOffers(c).includes(maker)) return "they haven't made an offer";
@@ -528,10 +554,14 @@ export function moduleRole(id: string): Role {
   return phase === "strike" ? "attack" : phase === "move" ? "move" : phase === "guard" ? "block" : "utility";
 }
 
+/** Why a part or frame is locked by standing. In the Pit, makers aren't dealing in standing yet. */
+const standingLock = (c: Career, need: Standing): string =>
+  `needs ${need === "sponsor" ? "their sponsorship" : need.toUpperCase()} standing${repOpen(c) ? "" : " (from the REGIONAL LEAGUE)"}`;
+
 export function shopModules(c: Career): ShopItem[] {
   return Object.values(MODULES).map((def) => {
     const st = standing(c, def.maker);
-    const locked = atLeast(st, def.standing) ? null : `needs ${def.standing === "sponsor" ? "their sponsorship" : def.standing.toUpperCase()} standing`;
+    const locked = atLeast(st, def.standing) ? null : standingLock(c, def.standing);
     return { id: def.id, price: priceFor(c, def.maker, modulePrice(def)), locked };
   });
 }
@@ -670,7 +700,7 @@ export function sellModule(c: Career, uid: number): string | null {
 export function shopFrames(c: Career): ShopItem[] {
   return FRAME_ORDER.map((id) => FRAMES[id])
     .filter((f) => f.id !== "journeyman")
-    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), f.standing) ? null : `needs ${f.standing.toUpperCase()} standing` }));
+    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), f.standing) ? null : standingLock(c, f.standing) }));
 }
 
 export function buyFrame(c: Career, id: string): string | null {
@@ -885,6 +915,12 @@ export const titleDue = (c: Career): boolean => c.fame >= LEAGUES[c.league].mark
 
 /** Fill the board back up to six fights: the title bout when it's earned, a grudge match now and then, contracts. */
 export function refreshBoard(c: Career): void {
+  // a new career's first bout is the only fight until it's won
+  if (c.story?.tutorial === "fight") {
+    if (!c.board.some((f) => f.tutorial)) c.board = [tutorialFight(c)];
+    return;
+  }
+  c.board = c.board.filter((f) => !f.tutorial);
   const rand = rng(c);
   // you fight in one league at a time
   c.board = c.board.filter((f) => f.league === c.league && !f.below);
@@ -893,7 +929,7 @@ export function refreshBoard(c: Career): void {
   if (!due) c.board = c.board.filter((f) => f.kind !== "title");
   const grudgeDue = c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
   if (grudgeDue) c.board.push(makeFight(c, "grudge", rand));
-  const canContract = MAKER_ORDER.some((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
+  const canContract = repOpen(c) && MAKER_ORDER.some((m) => m !== "circuit" && atLeast(standing(c, m), "customer"));
   while (c.board.length < BOARD_SIZE) {
     const contracts = c.board.filter((f) => f.kind === "contract").length;
     const roll = rand();
@@ -903,11 +939,39 @@ export function refreshBoard(c: Career): void {
   ensureScrapBout(c, rand);
 }
 
+/** Skip the tutorials: the first bout's purse is paid as if it was won, and the Pit opens. */
+export function skipTutorial(c: Career): void {
+  if (c.story.tutorial === "done") return;
+  if (c.story.tutorial === "fight") {
+    if (c.pending?.fight.tutorial) c.pending = null;
+    c.credits += LEAGUES.pit.pay[0];
+  }
+  c.story.tutorial = "done";
+  for (const id of ["opening", "ws:intro", "ws:shop", "ws:pay", "ws:fit", "ws:deck", "ws:done"]) if (!c.story.seen.includes(id)) c.story.seen.push(id);
+  refreshBoard(c);
+  note(c, "SKIPPED THE TUTORIALS.");
+}
+
+/** The scripted first bout: TIN CAN, one on one, in a small Pit (the match itself is built by tutorialMatch). */
+export function tutorialFight(c: Career): Fight {
+  const color = otherColors(c)[0];
+  return {
+    id: c.nextFight++,
+    kind: "duel",
+    league: "pit",
+    venue: TUTORIAL_VENUE,
+    entry: 0,
+    tutorial: true,
+    rivals: [{ name: TUTORIAL_RIVAL.name, mechName: TUTORIAL_RIVAL.mechName, color, loadout: structuredClone(TUTORIAL_RIVAL_LOADOUT), personality: "cautious", difficulty: "rookie", script: structuredClone(RIVAL_SCRIPT) }],
+  };
+}
+
 /**
  * Never strand a broke pilot: while you can't afford any fight on the board, one ordinary fight becomes a free
  * scrap bout for half pay. It goes again once you can pay the fee.
  */
 export function ensureScrapBout(c: Career, given?: () => number): void {
+  if (c.story?.tutorial === "fight") return;
   const broke = c.credits < LEAGUES[c.league].entry;
   if (!broke) {
     c.board = c.board.filter((f) => !f.scrap || f.league !== c.league);
@@ -1161,11 +1225,13 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     const makers = [...new Set(parts.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
     r.salvage.push({ kind: "credits", credits: Math.round(L.pay[0] * 0.4) });
     if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
-    if (makers.length) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
+    if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
   }
   note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
   c.board = c.board.filter((x) => x.id !== f.id);
   c.pending = null;
+  // the first bout won: on to the workshop
+  if (f.tutorial && c.story.tutorial === "fight") c.story.tutorial = "workshop";
   refreshBoard(c);
   return r;
 }
@@ -1236,7 +1302,7 @@ export function fightSetup(c: Career, p: PendingFight) {
   const fr = frameOf(c)!;
   return {
     settings: { mode: "cards" as const, venue: f.venue, garage: "open" as const },
-    bots: f.rivals.map((r) => ({ name: r.name, color: r.color, build: "garage", loadout: r.loadout, mechName: r.mechName, personality: r.personality, difficulty: r.difficulty })),
+    bots: f.rivals.map((r) => ({ name: r.name, color: r.color, build: "garage", loadout: r.loadout, mechName: r.mechName, personality: r.personality, difficulty: r.difficulty, script: r.script })),
     you: { color: c.color, loadout: loadoutOf(c), mechName: fr.name },
     autostart: true,
     seed: p.seed,
@@ -1286,8 +1352,21 @@ export function migrate(raw: unknown): Career {
   c.history ??= [];
   c.bosses ??= {};
   c.stats = { ...freshStats(), ...c.stats };
+  // v3 -> v4: the story. A career already under way skips the tutorials and the scenes it's past
+  c.story ??= { seen: storyPast(c), tutorial: "done" };
   c.version = SAVE_VERSION;
   return c;
+}
+
+/** The scenes a career from before the story has already lived through: the tutorials, and every league it has left. */
+function storyPast(c: Career): string[] {
+  const seen = ["opening", "league:pit:intro"];
+  for (const l of LEAGUE_ORDER) {
+    if (c.bosses[l]?.beatenAt === undefined) break;
+    seen.push(`league:${l}:intro`, `league:${l}:midway`, `league:${l}:challenge`, `league:${l}:end`, "rep:makers");
+  }
+  if (c.champion) seen.push("finale");
+  return seen;
 }
 
 /** v2 leagues and their fame marks, to carry an old career's fame over to the new scale. */

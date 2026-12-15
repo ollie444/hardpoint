@@ -17,7 +17,9 @@ import {
   LEAGUES,
   type Fight,
   type Rewards,
+  skipTutorial,
 } from "../career/career";
+import { SCENES } from "../story/script";
 import { save as lsSave } from "./store";
 import { UNLOCKS_DEV_KEY } from "./careerui";
 import { BASIC_DECK, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId, hypeValue } from "../engine";
@@ -28,6 +30,8 @@ export interface DevHost {
   career: CareerUI;
   /** The room of a local fight on screen, if any. */
   room(): Room | null;
+  /** Play a story scene now. */
+  play(id: string): void;
 }
 
 const HELP = [
@@ -35,6 +39,7 @@ const HELP = [
   "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
   "STORY:  BOSS (CALL THE TITLE BOUT)  BOSSWIN  BOSSLOSE  SKIP [LEAGUES]  AUTO [FIGHTS] [WIN%]",
   "        FINALE (WIN SCREEN)  MECHS <ALL/NONE/EARNED> (CHAMPION MECHS IN MULTIPLAYER)",
+  "        SCENE <ID> (PLAY ONE)  SCENES (LIST)  STORY [RESET]  TUTORIAL <FIGHT/WORKSHOP/DONE>",
   "MATCH:  WIN  LOSE  HP <N>  KILL <NAME>  NOW (RESOLVE THE ROUND)",
   "OTHER:  HELP  PARTS  FRAMES",
 ];
@@ -211,6 +216,36 @@ export function runDev(host: DevHost, line: string): string[] {
         if (!k.champion) return ["NOT WORLD CHAMPION YET. TRY SKIP 4 OR AUTO 200"];
         ui.showFinale();
         return ["THE CHAMPION'S SCREEN"];
+      }
+      case "scene": {
+        const id = Object.keys(SCENES).find((k) => k === args[0]) ?? Object.keys(SCENES).find((k) => k.startsWith(args[0] ?? "~"));
+        if (!id) return ["NO SUCH SCENE. TRY: SCENES"];
+        host.play(id);
+        return [`PLAYING ${id.toUpperCase()}`];
+      }
+      case "scenes":
+        return chunk(Object.keys(SCENES).join(" "), 100);
+      case "story": {
+        const k = needCareer();
+        if (args[0] === "reset") {
+          k.story.seen = [];
+          if (k.pending) k.pending.beats = [];
+          return done("every scene unseen: they play again as they come up");
+        }
+        return [`TUTORIAL: ${k.story.tutorial.toUpperCase()}. ${k.story.seen.length} SCENES SEEN: ${k.story.seen.join(" ").toUpperCase()}`.slice(0, 200)];
+      }
+      case "tutorial": {
+        const k = needCareer();
+        if (k.pending) return ["FINISH OR FORFEIT THE FIGHT IN PROGRESS FIRST"];
+        const want = args[0] ?? "";
+        if (want === "done" || want === "skip") skipTutorial(k);
+        else if (want === "fight" || want === "workshop") {
+          k.story.tutorial = want;
+          k.story.seen = k.story.seen.filter((id) => !id.startsWith("ws:") && id !== "opening" && id !== "league:pit:intro");
+          if (want === "fight") k.board = [];
+          refreshBoard(k);
+        } else return ["TUTORIAL FIGHT, WORKSHOP OR DONE"];
+        return done(`tutorial: ${k.story.tutorial}`);
       }
       case "mechs": {
         const v = args[0] === "all" || args[0] === "none" ? args[0] : "";

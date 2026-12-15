@@ -281,7 +281,8 @@ The fight board offers duels, brawls, maker contracts, grudge matches with named
 maker you use most) and the title bout. Rewards are credits, fame and maker reputation, plus the crowd's bonus for
 style: 1% of the league's winning purse for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
 (up to 100%), shared by where you placed. A flawless win or a comeback adds 50 hype, but only with a knockout of your
-own, so hiding earns neither. On an ordinary loss the bonus fame softens what you lose and never turns it into a
+own, so hiding earns neither. Maker reputation only counts from the Regional League on (a tutorial there brings it
+in): in the Pit there are no contracts, sponsors or partner deals, and the shop sells only walk-in parts. On an ordinary loss the bonus fame softens what you lose and never turns it into a
 gain; it can't soften a lost title bout, and walking out pays none. Losses past the Pit bring repair bills and, unpaid,
 a damaged mech (the Pit's crew patches you up free, so new pilots learn the loop before it can spiral). While you
 can't afford any fee on the board, one fight becomes a free scrap bout for half pay, so no save can strand itself.
@@ -297,11 +298,33 @@ build id from anyone.
 A fight runs in the same `Room` class as solo play (`RoomSetup` seats every pilot) and saves at the start of every
 round, so it resumes after a reload. Saves are versioned JSON with a migration step, three slots, and an export code
 (`HPC1:` + base64). Version 3 moved v2 saves to the new leagues (Undercard to the Pit, Prime to National), keeping how
-far each was toward its mark on the new scale and marking the champions below as beaten.
+far each was toward its mark on the new scale and marking the champions below as beaten. Version 4 added the story
+state; older saves count as past the tutorials and every scene they've outgrown.
+
+**Story.** Cutscenes are visual-novel dialogue: a box of text, a portrait each side, click (or Space) to go on, Esc
+to skip. Lines live in `src/story/script.ts` as `[speaker, text, {mood, point}]`; `point` names something on screen
+to spotlight (a hand slot, the RECALIBRATE button, the shop). Text and portraits are placeholders for now: the
+script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
+from the save's `story` (scenes seen, tutorial stage): the opening on a new career; per league an intro, a midway
+scene at half way to the mark, the challenge when the title bout goes on the board, and the end once its champion is
+beaten; during a title bout the champion's start, first hit, half Structure, win and lose lines (each once a fight);
+and the finale after the Crucible. The player (`src/client/cutscene.ts`) is an overlay that takes the input from the
+screen under it, so scenes play in fights too.
+
+**Tutorials.** A new career starts with the opening, then only the fight board is open, with one fight on it: a
+scripted five-round duel (`src/story/tutorial.ts`) with fixed decks, a fixed rival plan and the cull from round 2.
+The coach (`src/client/tutor.ts`) lets only the planned card go into the planned plate, so it walks through two
+actions a round, the next card, simultaneous resolution, an empty hand, the shrinking arena, RECALIBRATE and LURCH,
+and the player always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part, and the workshop
+tutorial follows: buy a part, pay, fit it, edit the deck. Then the Pit opens. SKIP TUTORIAL on the hub (and in place
+of forfeit in the first bout) skips both and pays the first bout's prize. The Regional League's intro and the makers
+tab bring in reputation. `src/story/tutorial.test.ts` plays the bout headlessly to keep the script winnable.
 
 **Dev commands** (press \` in the game, or `hpdev("...")` in the browser console): `BOSS` calls the title bout,
 `BOSSWIN` and `BOSSLOSE` settle it, `SKIP [N]` wins your way through N leagues, `AUTO [FIGHTS] [WIN%]` plays fights from
-the board at once, `FINALE` shows the win screen, and `MECHS ALL/NONE/EARNED` overrides the champions' unlocks.
+the board at once, `FINALE` shows the win screen, `MECHS ALL/NONE/EARNED` overrides the champions' unlocks, `SCENE <ID>`
+plays a cutscene (`SCENES` lists them), `STORY RESET` forgets the scenes seen, and `TUTORIAL FIGHT/WORKSHOP/DONE`
+jumps the tutorials.
 
 ## Multiplayer and saves
 

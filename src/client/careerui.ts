@@ -72,7 +72,13 @@ import {
   ROLE_NAMES,
   type Role,
   ensureScrapBout,
+  skipTutorial,
+  repOpen,
 } from "../career/career";
+import { tutorialMatch, TUTORIAL_RIVAL } from "../story/tutorial";
+import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
+import { botSeatId } from "../net/room";
+import { drawCoach, drawPointer } from "./cutscene";
 import {
   type CardId,
   type MatchState,
@@ -141,7 +147,15 @@ export interface CareerHost {
   /** Run a fight in a local room; the hooks see every round. */
   fight(setup: RoomSetup, pilot: string, hooks: { onPlanning(m: MatchState): void; onResolved(r: Resolution): void }): void;
   exit(): void;
+  /** Play a story scene over the screen. */
+  story(id: string, vars: Record<string, string>, done?: () => void): void;
+  /** A story scene is playing (or waiting to). */
+  storyBusy(): boolean;
 }
+
+/** The workshop tutorial, step by step: what's on screen and in the save says which step you're at. */
+type WsStep = "intro" | "shop" | "pay" | "fit" | "deck" | "edit" | "done";
+const WS_SCENE: Record<WsStep, string | null> = { intro: "ws:intro", shop: "ws:shop", pay: "ws:pay", fit: "ws:fit", deck: "ws:deck", edit: null, done: "ws:done" };
 
 type Page = "slots" | "new" | "hub" | "results" | "finale";
 /** The hub's home, and the screens its cards open. */
@@ -223,6 +237,10 @@ export class CareerUI {
   store: CareerStore = new LocalCareerStore();
   /** Parsed saves, by slot, while their text is unchanged (the slots page reads them every frame). */
   private parsed = new Map<number, { raw: string; c: Career | null }>();
+  /** Where things were drawn this frame, by name: the tutorials point at them. */
+  private marks = new Map<string, Rect>();
+  /** The workshop tutorial: the deck as it stood once the new part was fitted, to see it edited. */
+  private wsDeckBase: string | null = null;
   private lastProblem = "";
 
   constructor(private h: CareerHost) {}
@@ -355,6 +373,8 @@ export class CareerUI {
     c.pending!.you = this.h.playerId;
     c.pending!.tally = { ringouts: 0, destroyed: 0, minHp: hp, startHp: hp, rounds: 0, played: [] };
     c.pending!.elims = [];
+    // the first bout is scripted: its match is laid out in advance
+    if (f.tutorial) c.pending!.match = tutorialMatch(this.h.playerId, botSeatId(0, f.rivals[0].name), l);
     this.persist();
     this.launch();
   }
@@ -400,6 +420,134 @@ export class CareerUI {
         this.persist();
       },
     });
+  }
+
+  // ------------------------------------------------------------------------------------------ the story
+
+  /** Is the fight in progress the scripted first bout? */
+  inTutorialFight(): boolean {
+    return !!this.career?.pending?.fight.tutorial;
+  }
+
+  /** The story's scene for this moment of a career fight (marked as played), or null. */
+  fightBeat(m: MatchState): string | null {
+    const c = this.career;
+    if (!c) return null;
+    const id = fightScene(c, m);
+    if (!id) return null;
+    markBeat(c, id);
+    this.persist();
+    return id;
+  }
+
+  sceneVars(id: string): Record<string, string> {
+    const c = this.career;
+    return c ? sceneVars(c, id, frameOf(c)?.name ?? "") : {};
+  }
+
+  /** Something drawn on the career screens this frame, by name, for a story line to point at. */
+  pointAt(name: string): Rect | null {
+    return this.marks.get(name) ?? null;
+  }
+
+  private mark(name: string, r: Rect): void {
+    this.marks.set(name, { ...r });
+  }
+
+  /** Why a tab can't be opened yet (the tutorials, the Pit's makers), or null. */
+  private lockOf(to: Tab): string | null {
+    const c = this.career;
+    if (!c || to === "home") return null;
+    const t = c.story.tutorial;
+    if (t === "fight" && to !== "fights") return "win your first fight first";
+    if (t === "workshop" && to === "fights") return "finish up in the workshop first";
+    if (to === "makers" && !repOpen(c)) return "the makers deal with you from the Regional League";
+    return null;
+  }
+
+  /** The workshop tutorial's step. */
+  private wsStep(c: Career): WsStep {
+    const f = frameOf(c)!;
+    const sig = [...f.deck].sort().join(",");
+    const fitted = f.slots.some((u) => {
+      const m = moduleOf(c, u);
+      return !!m && m.unpaid === undefined;
+    });
+    if (fitted && !cartOf(c).length) {
+      this.wsDeckBase ??= sig;
+      if (sig !== this.wsDeckBase) return "done";
+      if (this.tab !== "workshop") return "intro";
+      return this.shelf === "deck" && this.fitting === null ? "edit" : "deck";
+    }
+    this.wsDeckBase = null;
+    if (this.tab !== "workshop") return "intro";
+    if (cartOf(c).length) return "pay";
+    return c.modules.length ? "fit" : "shop";
+  }
+
+  /** The scene due on the career screens now, if any. */
+  private dueScene(c: Career): string | null {
+    if (this.page === "finale") return finaleScenes(c)[0] ?? null;
+    if (this.page !== "hub" || this.resumeAsk) return null;
+    if (c.story.tutorial === "workshop") {
+      const step = this.wsStep(c);
+      const id = WS_SCENE[step];
+      if (step === "done" && id && seen(c, id)) {
+        c.story.tutorial = "done";
+        this.persist();
+        return hubScene(c);
+      }
+      return id && !seen(c, id) ? id : null;
+    }
+    if (this.tab === "makers" && repOpen(c) && !seen(c, "rep:makers")) return "rep:makers";
+    return hubScene(c);
+  }
+
+  /** What the coach says on the hub during the tutorials, and what it points at. */
+  private coachNow(c: Career): { text: string; at: Rect | null } | null {
+    const t = c.story.tutorial;
+    if (t === "fight") {
+      if (c.pending) return null;
+      if (this.tab === "home") return { text: "YOUR FIRST FIGHT IS ON THE BOARD. OPEN FIGHTS.", at: this.pointAt("fights") };
+      if (this.tab !== "fights") return { text: "BACK TO THE HUB.", at: this.pointAt("hub") };
+      if (this.scout === null) return { text: "CLICK THE FIGHT TO SCOUT IT.", at: this.pointAt("row") };
+      return { text: `THAT'S ${TUTORIAL_RIVAL.name}, A PIT REGULAR. PRESS FIGHT.`, at: this.pointAt("fight") };
+    }
+    if (t !== "workshop") return null;
+    const step = this.wsStep(c);
+    if (step === "intro") return this.tab === "home" ? { text: "OPEN THE WORKSHOP.", at: this.pointAt("workshop") } : { text: "BACK TO THE HUB, THEN THE WORKSHOP.", at: this.pointAt("hub") };
+    if (step === "shop") return { text: "DRAG A PART YOU CAN AFFORD ONTO YOUR MECH, OR PRESS ITS PRICE.", at: this.pointAt("shop") };
+    if (step === "pay") return { text: "PAY FOR IT.", at: this.pointAt("pay") };
+    if (step === "fit") return { text: "DRAG YOUR NEW PART ONTO A HARDPOINT (IT'S UNDER YOUR PARTS).", at: this.pointAt("hardpoints") };
+    if (step === "deck") return { text: "PRESS EDIT ON YOUR DECK.", at: this.pointAt("deck") };
+    if (step === "edit") return { text: "PUT A CARD IN OR TAKE ONE OUT.", at: this.pointAt("shop") };
+    return null;
+  }
+
+  /** Every frame on the career screens: play the scene that's due, or coach the tutorial step. */
+  private storyTick(): void {
+    const c = this.career;
+    if (!c || (this.page !== "hub" && this.page !== "finale")) return;
+    if (!this.h.storyBusy()) {
+      const id = this.dueScene(c);
+      if (id) {
+        markSeen(c, id);
+        this.persist();
+        this.h.story(id, this.sceneVars(id));
+        return;
+      }
+    }
+    if (this.h.storyBusy() || this.page !== "hub" || this.resumeAsk || this.leaveAsk !== null || this.repairAsk !== null) return;
+    const coach = this.coachNow(c);
+    if (!coach) return;
+    const t = this.h.time();
+    if (coach.at) drawPointer(this.ctx, coach.at, t);
+    const { W, H, portrait } = this.h.view.layout;
+    // along the bottom (centred, else to one side of what it points at), else up top
+    drawCoach(this.ctx, this.ui, W, coach.text, t, (w, h) => {
+      const y = H - h - (portrait ? 14 : 4);
+      return [[W / 2 - w / 2, y], [W - w - 6, y], [6, y], [W / 2 - w / 2, 40]];
+    }, coach.at);
   }
 
   /** The match is over and its replay has played: take the rewards. */
@@ -453,6 +601,7 @@ export class CareerUI {
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     this.tip = null;
+    this.marks.clear();
     const ptr = this.h.view.pointer;
     if (ptr.pressed) this.pinned = null;
     // a press on a part turns into a drag once the pointer moves
@@ -474,6 +623,7 @@ export class CareerUI {
       if (ptr.released) this.finishDrag();
     }
     if (ptr.released || !ptr.down) this.drag = null;
+    this.storyTick();
     this.drawToast();
     const { W: w, H: h } = this.h.view.layout, p = this.h.view.pointer;
     if (this.tip && p.inside) drawTip(ctx, this.tip, p.x, p.y, w, h);
@@ -693,7 +843,7 @@ export class CareerUI {
     for (const l of lines) for (const w of wrap(l, bw, "mini")) (drawText(ctx, w, x, y, C.dim, { font: "mini" }), (y += 7));
     y += 6;
     if (this.ui.button({ x, y, w: bw, h: 18 }, "SIGN THE CONTRACT", { color: C.gold, selected: true })) {
-      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor);
+      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor, Date.now(), true);
       this.career = c;
       this.persist();
       this.enter(c);
@@ -724,6 +874,7 @@ export class CareerUI {
     // where you are, and the way back to the hub
     if (this.tab === "home") drawText(ctx, "HUB", 8, 24, "#ffffff");
     else {
+      this.mark("hub", { x: 6, y: 20, w: 46, h: 14 });
       if (this.ui.button({ x: 6, y: 20, w: 46, h: 14 }, "< HUB", { font: "mini", color: C.gold })) this.leave("home");
       const trail = this.trail();
       let tx = 58;
@@ -736,6 +887,19 @@ export class CareerUI {
     }
     const exitR = portrait ? { x: W - 40, y: 20, w: 34, h: 14 } : { x: W - 72, y: 20, w: 66, h: 14 };
     if (this.ui.button(exitR, portrait ? "EXIT" : "SAVE AND EXIT", { font: "mini", quiet: true })) this.leave("exit");
+    if (c.story.tutorial !== "done" && !c.pending) {
+      const key = "skiptutorial";
+      const sr = { x: exitR.x - 76, y: 20, w: 70, h: 14 };
+      if (this.ui.button(sr, this.confirm === key ? "SURE?" : "SKIP TUTORIAL", { font: "mini", quiet: true })) {
+        if (this.confirm !== key) this.confirm = key;
+        else {
+          this.confirm = "";
+          skipTutorial(c);
+          this.persist();
+          this.go("home");
+        }
+      }
+    }
     if (!this.career) return;
     const area: Rect = { x: 6, y: 40, w: W - 12, h: H - 44 };
     if (this.tab === "home") this.drawHome(area);
@@ -825,6 +989,13 @@ export class CareerUI {
   }
 
   private go(to: Tab | "exit"): void {
+    const locked = to === "exit" ? null : this.lockOf(to);
+    if (locked) {
+      this.leaveAsk = null;
+      this.toast(locked);
+      sfx.clank();
+      return;
+    }
     this.leaveAsk = null;
     this.fitting = null;
     this.scout = null;
@@ -855,9 +1026,24 @@ export class CareerUI {
     drawText(ctx, `${kindLabel(f)} AT ${VENUES[f.venue]?.name ?? f.venue}`, P.x + w / 2, P.y + 20, "#ffffff", { font: "mini", align: "center" });
     const round = c.pending!.match?.round;
     drawText(ctx, round ? `SAVED AT THE START OF ROUND ${round}` : "NOT STARTED YET", P.x + w / 2, P.y + 29, C.dim, { font: "mini", align: "center" });
-    drawText(ctx, "WALKING AWAY COUNTS AS A LOSS.", P.x + w / 2, P.y + 38, C.faint, { font: "mini", align: "center" });
+    const tut = !!c.pending!.fight.tutorial;
+    drawText(ctx, tut ? "YOUR FIRST BOUT. THE MECHANIC IS WAITING." : "WALKING AWAY COUNTS AS A LOSS.", P.x + w / 2, P.y + 38, C.faint, { font: "mini", align: "center" });
     const bw = Math.floor((w - 18) / 2);
     if (this.ui.button({ x: P.x + 6, y: P.y + h - 26, w: bw, h: 18 }, "RESUME", { color: C.gold, selected: true })) this.launch();
+    if (tut) {
+      const key = "skiptutorial";
+      if (this.ui.button({ x: P.x + 12 + bw, y: P.y + h - 26, w: bw, h: 18 }, this.confirm === key ? "SURE?" : "SKIP TUTORIAL", { font: "mini" })) {
+        if (this.confirm !== key) this.confirm = key;
+        else {
+          this.confirm = "";
+          skipTutorial(c);
+          this.persist();
+          this.resumeAsk = false;
+          this.go("home");
+        }
+      }
+      return;
+    }
     const key = "forfeit";
     if (this.ui.button({ x: P.x + 12 + bw, y: P.y + h - 26, w: bw, h: 18 }, this.confirm === key ? "SURE?" : "FORFEIT", { font: "mini", color: C.hazard })) {
       if (this.confirm !== key) this.confirm = key;
@@ -942,6 +1128,26 @@ export class CareerUI {
     this.workshopCard(WS);
     this.makersCard(MK);
     this.recordCard(RC);
+    this.mark("workshop", WS);
+    this.mark("makers", MK);
+    const cards: [Rect, Tab][] = [[F, "fights"], [WS, "workshop"], [MK, "makers"], [RC, "log"]];
+    for (const [r, tab] of cards) {
+      const why = this.lockOf(tab);
+      if (why) this.lockOver(r, why);
+    }
+  }
+
+  /** A hub card that can't be opened yet: dimmed, with a padlock and why. */
+  private lockOver(r: Rect, why: string): void {
+    const ctx = this.ctx;
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.globalAlpha = 1;
+    const lines = wrap(why.toUpperCase(), r.w - 20, "mini");
+    const y = Math.round(r.y + r.h / 2 - (lines.length * 7 + 12) / 2);
+    drawIcon(ctx, "lock", Math.round(r.x + r.w / 2 - 4), y, C.dim);
+    lines.forEach((l, i) => drawText(ctx, l, r.x + r.w / 2, y + 13 + i * 7, C.dim, { font: "mini", align: "center" }));
   }
 
   /** A hub card: big title and icon; lights up under the pointer. True when clicked. */
@@ -1001,6 +1207,7 @@ export class CareerUI {
     const fy = F.y + F.h - foot + 4;
     drawText(ctx, c.champion ? "WORLD CHAMPION: ENDLESS MODE" : titleDue(c) ? `${L.champion} IS WAITING FOR YOU` : `${L.champion} NOTICES YOU AT ${fameText(L.mark)} FAME`, F.x + 8, fy, titleDue(c) ? C.gold : C.dim, { font: "mini" });
     this.bar(F.x + 8, fy + 8, F.w - 16, c.champion ? 1 : (c.fame - L.floor) / Math.max(1, L.mark - L.floor), "#d15cff");
+    this.mark("fights", { x: F.x + 8, y: F.y + F.h - 28, w: F.w - 16, h: 20 });
     if (this.ui.button({ x: F.x + 8, y: F.y + F.h - 28, w: F.w - 16, h: 20 }, "PICK A FIGHT >", { color: C.gold, selected: true })) {
       took = true;
       this.go("fights");
@@ -1117,6 +1324,8 @@ export class CareerUI {
     this.drawDeckPanel(PD, f);
     this.drawReceipt(P3);
     this.drawShop(R);
+    this.mark("shop", R);
+    this.mark("hardpoints", P2);
   }
 
   /** The mech as built in its bay. Marks one hardpoint, if given. */
@@ -1339,6 +1548,7 @@ export class CareerUI {
     const count = `${f.deck.length}/${MAX_DECK}`;
     drawText(ctx, count, P.x + 39, P.y + 5, why ? C.hazard : "#ffffff", { font: "mini" });
     const br = { x: P.x + P.w - 48, y: P.y + 3, w: 44, h: 11 };
+    this.mark("deck", br);
     if (this.ui.button(br, on ? "EDITING" : "EDIT >", { font: "mini", color: C.gold, selected: on || blink })) open();
     // beside the count: what's wrong, what's new, or the mix by type
     let mx = P.x + 45 + measure(count, "mini");
@@ -1430,6 +1640,7 @@ export class CareerUI {
     // the total rides on the button
     const total = cartTotal(c), short = total - c.credits;
     const label = short > 0 ? `${short} CR SHORT` : `PAY ${total} CR`;
+    this.mark("pay", { x: P.x + 4, y: P.y + P.h - 20, w: P.w - 8, h: 16 });
     if (this.ui.button({ x: P.x + 4, y: P.y + P.h - 20, w: P.w - 8, h: 16 }, label, { color: short > 0 ? C.hazard : C.gold, selected: short <= 0, disabled: short > 0 })) this.pay();
   }
 
@@ -2047,6 +2258,7 @@ export class CareerUI {
     const rh = portrait ? 36 : 30;
     for (const f of c.board) {
       const r = { x: A.x, y, w: A.w, h: rh - 3 };
+      if (!this.marks.has("row")) this.mark("row", r);
       if (this.row(r, false, KIND_COLOR[f.kind])) this.scout = f.id;
       const pilots = f.rivals.length + 1;
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${pilots})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind]);
@@ -2130,6 +2342,7 @@ export class CareerUI {
     if (this.ui.button({ x: A.x, y: by, w: 70, h: 16 }, "BACK", { font: "mini" })) this.scout = null;
     const why = fightProblem(c, f.id);
     if (why) drawText(ctx, why.toUpperCase(), A.x + A.w - 132, by + 5, C.hazard, { font: "mini", align: "right" });
+    this.mark("fight", { x: A.x + A.w - 126, y: by, w: 126, h: 16 });
     if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.pickFight(f.id);
   }
 
