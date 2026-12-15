@@ -226,6 +226,7 @@ await wait(500);
 s = await state();
 check(s.plan[0]?.kind === "lurch" && s.plan[0].of === target.id, "slot 1 holds the LURCH, played with that card");
 check(s.cards.some((c) => c.zone === "slot" && c.flipped && c.id === target.id), "the card sits in the slot, LURCH side up");
+await wait(1200);
 await shot("10-lurch-slot");
 const posBefore = s.pos;
 await page.keyboard.press("Enter");

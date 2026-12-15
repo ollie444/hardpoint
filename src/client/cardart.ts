@@ -44,7 +44,7 @@ export const CARD_ICON: Record<CardId, string> = {
   overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
   reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
   cut: "katana", parry: "parry", stance: "brace", passcut: "dash", issen: "katana",
-  lurch: "step",
+  lurch: "lurch",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
@@ -155,7 +155,8 @@ export function gem(ctx: CanvasRenderingContext2D, ap: number, x = 0, y = 0): vo
 }
 
 /** The full card at a level (Mk II cards wear a plus and may cost less). */
-export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
+export function cardFace(id: CardId, level = 1, raw = false): HTMLCanvasElement {
+  if (id === "lurch" && !raw) return greyscale("grey:face:lurch", cardFace(id, 1, true));
   const k = `face:${id}:${level}`;
   let c = cache.get(k);
   if (c) return c;
@@ -199,7 +200,8 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
  * The small card in an order slot. "recal" is half of a RECALIBRATE (`label`: what it will do, like "-1 +3");
  * "idle" an empty slot (HOLD); "wind" a slot spent winding up; "lock" a slot a charge holds (`label`: the card).
  */
-export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
+export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string, raw = false): HTMLCanvasElement {
+  if (id === "lurch" && !raw) return greyscale(`grey:mini:lurch:${label ?? ""}`, cardMini(id, 1, label, true));
   const k = `mini:${id}:${level}:${label ?? ""}`;
   let c = cache.get(k);
   if (c) return c;
@@ -236,6 +238,26 @@ export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level 
   }
   c = cv;
   cache.set(k, c);
+  return c;
+}
+
+/**
+ * LURCH is no real card, just a card used in a pinch, so its art is drawn dulled, most of the way to grey: the full
+ * card, or the slot's mini.
+ */
+function greyscale(key: string, src: HTMLCanvasElement): HTMLCanvasElement {
+  let c = cache.get(key);
+  if (c) return c;
+  const [cv, ctx] = canvas(src.width, src.height);
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    for (let k = 0; k < 3; k++) d[i + k] = Math.round(v + (d[i + k] - v) * 0.35);
+  }
+  ctx.putImageData(img, 0, 0);
+  c = cv;
+  cache.set(key, c);
   return c;
 }
 
