@@ -3,6 +3,7 @@
 
 import { Buf, bayer, fromHex, hueRamp, mix, rgba, rimLight, selout, toHsl, type RGBA } from "./pix";
 import { drawMechArt, STOCK_LOOK, ART_W, ART_H, BASE, CX, type Look, type PoseParams } from "./mechart";
+import { SKIN_ART } from "./skinsart";
 
 // ------------------------------------------------------------------------------------------------ plates
 
@@ -172,6 +173,9 @@ export const PARAMS: Record<Pose, PoseParams> = {
 };
 
 export function mechBuf(p: MechPalette, pose: Pose, look: Look = STOCK_LOOK): Buf {
+  // a champion's skin brings its own armour and steel; the glow stays the pilot's
+  const sk = look.skin ? SKIN_ART[look.skin] : undefined;
+  if (sk) p = { armor: sk.armor.map((c) => fromHex(c)), steel: sk.steel.map((c) => fromHex(c)), glow: p.glow };
   const raw = drawMechArt(p, PARAMS[pose], look);
   const lit = rimLight(raw, [p.armor, p.steel]);
   return selout(lit, p.steel[2], INK);

@@ -4,6 +4,7 @@ export * from "./moves";
 export * from "./carddefs";
 export * from "./catalogue";
 export * from "./kit";
+export * from "./bosses";
 export * from "./hype";
 export * from "./venues";
 export * from "./targets";

@@ -1,0 +1,97 @@
+// When the story's scenes play. Pure rules on the career save, so they can be tested without a screen: the career
+// screens ask hubScene() whenever nothing is playing, the arena asks fightScene() between rounds of a career fight,
+// and the champion's screen plays finaleScenes() first.
+//
+// Each league's scenes, in order:
+//   intro      on reaching the league (the Pit's plays once the tutorials are done)
+//   midway     fame halfway from the league's floor to its mark: the champion takes note
+//   challenge  fame at the mark: the title bout is on
+//   (the title bout: start, the champion's first hit, the champion at half Structure, and the win or the loss)
+//   end        back at the hub after winning the title bout; the next league's intro follows
+// and after the Crucible's end, the finale, then the champion's screen.
+
+import { LEAGUES, nextLeague, titleDue, type Career } from "../career/career";
+import { LEAGUE_ORDER, bossById, type League, type MatchState } from "../engine";
+import { SCENES, bossScene, leagueScene } from "./script";
+
+export const seen = (c: Career, id: string): boolean => c.story.seen.includes(id);
+
+export function markSeen(c: Career, id: string): void {
+  if (!c.story.seen.includes(id)) c.story.seen.push(id);
+}
+
+/** The scene the career screens should play now, if any. The workshop tutorial's scenes are the hub's own (they follow
+ *  what's on screen); this covers the opening and the leagues. */
+export function hubScene(c: Career): string | null {
+  const st = c.story;
+  if (st.tutorial === "fight") return seen(c, "opening") ? null : "opening";
+  if (st.tutorial === "workshop") return null;
+  // a title won: that league's end, then (below) the next one's intro
+  for (const l of LEAGUE_ORDER) {
+    if (c.bosses[l]?.beatenAt === undefined) break;
+    // the Crucible's end plays on the champion's screen, before the finale
+    if (l === "crucible") break;
+    if (!seen(c, leagueScene(l, "end"))) return leagueScene(l, "end");
+  }
+  if (c.champion) return null;
+  const intro = leagueScene(c.league, "intro");
+  if (!seen(c, intro)) return intro;
+  // each league's new thing, the first time it's on the board: named rivals (National), the Hall (the Crucible)
+  if (c.board.some((f) => f.kind === "grudge") && !seen(c, "rivals:intro")) return "rivals:intro";
+  if (c.board.some((f) => f.kind === "legend") && !seen(c, "hall:intro")) return "hall:intro";
+  const L = LEAGUES[c.league];
+  const midway = leagueScene(c.league, "midway");
+  if (c.fame >= L.floor + (L.mark - L.floor) / 2 && !seen(c, midway)) return midway;
+  const challenge = leagueScene(c.league, "challenge");
+  if (titleDue(c) && !seen(c, challenge)) return challenge;
+  return null;
+}
+
+/** Before the champion's screen: the Crucible's end and the finale, the ones not seen yet. */
+export function finaleScenes(c: Career): string[] {
+  return [leagueScene("crucible", "end"), "finale"].filter((id) => !seen(c, id));
+}
+
+/**
+ * The scene to play now in a career fight, between rounds (call it only when no replay is running). The first bout
+ * has one as each round begins and one for the win; a title bout has the champion's start, first hit, half
+ * Structure, and the win or the loss. Each plays once a fight: the caller marks it with markBeat.
+ */
+export function fightScene(c: Career, m: MatchState): string | null {
+  const p = c.pending;
+  if (!p) return null;
+  const beats = p.beats ?? [];
+  const fresh = (id: string) => (SCENES[id] && !beats.includes(id) ? id : null);
+  const you = p.you ?? "";
+  if (p.fight.tutorial) {
+    if (m.over) return m.winner === you ? fresh("tut:win") : null;
+    return fresh(`tut:r${m.round}`);
+  }
+  if (p.fight.kind !== "title") return null;
+  const bossId = p.fight.rivals[0]?.boss;
+  const boss = m.mechs.find((x) => x.id !== you);
+  if (!bossId || !boss) return null;
+  if (m.over) return fresh(bossScene(bossId, m.winner === you && !m.draw ? "win" : "lose"));
+  const start = fresh(bossScene(bossId, "start"));
+  if (start) return start;
+  if (boss.hp < boss.maxHp) {
+    const hit = fresh(bossScene(bossId, "hit"));
+    if (hit) return hit;
+  }
+  if (boss.hp * 2 <= boss.maxHp) return fresh(bossScene(bossId, "half"));
+  return null;
+}
+
+export function markBeat(c: Career, id: string): void {
+  const p = c.pending;
+  if (p && !(p.beats ??= []).includes(id)) p.beats.push(id);
+}
+
+/** What a scene's {words} stand for: the player, and the league it belongs to (a league's end names the next one). */
+export function sceneVars(c: Career, id: string, mech = ""): Record<string, string> {
+  const lm = /^league:(\w+):/.exec(id);
+  const bm = /^(boss:\w+):/.exec(id);
+  const l: League = (lm && lm[1] in LEAGUES ? (lm[1] as League) : bm ? bossById(bm[1])?.league : undefined) ?? c.league;
+  const next = nextLeague(l);
+  return { pilot: c.pilot, mech, champ: LEAGUES[l].champion, league: LEAGUES[l].name, next: next ? LEAGUES[next].name : "" };
+}

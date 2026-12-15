@@ -66,6 +66,8 @@ export interface Kit {
   energyUsed: number;
   /** Malfunction chance (0 to 1) for a Damaged frame's modules; 0 when repaired. */
   faulty: number;
+  /** A champion's skin: how it looks, nothing else. */
+  skin?: string;
 }
 
 /** A multi-AP card waiting to go off. Public: everyone sees what is coming, and where. */
@@ -243,6 +245,9 @@ export interface MatchState {
   draw: boolean;
   /** Each pilot sees the top card of their own draw pile (a lobby option). */
   peek?: boolean;
+  /** A scripted match (the career's first bout): the round whose end first flags the outer ring, in place of the
+   *  usual firstFlagRound. */
+  cullFrom?: number;
   /** Seeded RNG state for shuffles and malfunctions. The rules use no other randomness. */
   rng: number;
   /** Counter for object placement order. */

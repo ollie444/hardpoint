@@ -201,7 +201,7 @@ const mechCache = new Map<string, SpriteSet>();
 /** A mech's look from its kit: frame, fitted parts, and scorch from damage. */
 export function lookOf(kit: Kit | undefined, scorch = 0): Look {
   if (!kit) return { ...STOCK_LOOK, scorch };
-  return { frame: kit.frame, fits: fitsOf(kit.frame, kit.modules), scorch: Math.max(scorch, kit.faulty > 0 ? 1 : 0) };
+  return { frame: kit.frame, fits: fitsOf(kit.frame, kit.modules), scorch: Math.max(scorch, kit.faulty > 0 ? 1 : 0), ...(kit.skin ? { skin: kit.skin } : {}) };
 }
 
 /** A head-and-shoulders crop of a sprite in a w×h box: centred across, from the top of the sprite down. */

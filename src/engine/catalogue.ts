@@ -260,6 +260,8 @@ export interface Loadout {
   deck: CardId[];
   /** Unpaid repair bills (0-2): -1 Structure each, and modules turn faulty. */
   damaged?: number;
+  /** A champion's own look (a boss id), drawn instead of the frame and its parts. Only the champions' prebuilts carry one. */
+  skin?: string;
 }
 
 export interface Prebuilt {

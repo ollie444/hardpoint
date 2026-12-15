@@ -3,7 +3,7 @@
 // Usage: npm run balance -- [duel|brawl] [games=12] [skill=veteran] [builds=all] [shards=4]
 //   duel:  every pair of builds plays `games` duels (seats swapped half the time), across every venue in turn.
 //   brawl: `games` x builds 4-pilot brawls; every build sits in the same number, against varied company.
-//   builds: prebuilt, examples, all, a comma list of build ids, league:<undercard|regional|prime|crucible> (each
+//   builds: prebuilt, examples, all, a comma list of build ids, league:<pit|regional|national|crucible> (each
 //           maker's rival build for that league, so within a tier cap), or ladder:<maker> (one maker's build in
 //           each league, so across tiers).
 // TWEAK='{"frames":{"rampart":{"structure":5}},"modules":{...},"decks":{"gatehouse":[["fortify",2]]}}' tries

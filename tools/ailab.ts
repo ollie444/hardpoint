@@ -23,7 +23,7 @@ import { choosePlan, playInstants, type Personality } from "../src/ai/ai";
 import { makeBuild, PERSONA_OF } from "../src/career/career";
 import { VARIANTS } from "./ailab/variants";
 
-/** CAREER=undercard|regional|prime|crucible|all: instead of the prebuilts, play rival builds from the career's own
+/** CAREER=pit|regional|national|crucible|all: instead of the prebuilts, play rival builds from the career's own
  *  generator (3 per maker per league, fixed), with their maker's personality. */
 function careerBuilds(which: string): { id: string; personality: Personality; loadout: Loadout }[] {
   const leagues = which === "all" ? LEAGUE_ORDER : [which as League];

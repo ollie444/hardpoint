@@ -80,6 +80,10 @@ export interface HandHost {
   hp(): { hp: number; max: number } | null;
   /** Can cards be flipped to LURCH (card matches)? */
   lurchOk(): boolean;
+  /** May cards be marked to discard while a RECALIBRATE is planned? (Not in the scripted first bout.) */
+  tossOk?(): boolean;
+  /** Someone else (the first bout's coach) is saying what to do next: drop the idle planning hint. */
+  coached?(): boolean;
   /** The top card of my draw pile, when the match shows it (null when hidden, or the pile is empty). */
   nextCard(): CardId | null;
   /** My hand limit: what RECALIBRATE draws back up to. */
@@ -410,6 +414,7 @@ export class HandUI {
   }
 
   private toggleToss(c: VCard): void {
+    if (this.host.tossOk?.() === false) return;
     c.toss = !c.toss;
     if (c.uid === this.held) this.drop();
     if (c.toss) sfx.unplay();
@@ -430,7 +435,7 @@ export class HandUI {
 
   /** May cards be marked to discard right now? */
   private tossing(): boolean {
-    return this.live() && this.recalMode;
+    return this.live() && this.recalMode && this.host.tossOk?.() !== false;
   }
 
   /** Order a RECALIBRATE (if it can be), or take it back. */
@@ -527,6 +532,37 @@ export class HandUI {
   /** A card is in hand being aimed. */
   get holding(): boolean {
     return this.held !== null;
+  }
+
+  /** The card being aimed, as it plays (LURCH when it's flipped), or null. */
+  heldId(): CardId | null {
+    const c = this.heldCard();
+    return c ? this.playOf(c) : null;
+  }
+
+  /** Where a hand card rests (the first copy of `id`, or with "flipped" the first flipped card), for the tutorial's
+   *  pointer. Null when there's none in hand. */
+  cardRect(id: CardId | "flipped"): Rect | null {
+    const spots = this.handSpots(this.held);
+    const c = this.cards
+      .filter((k) => k.zone === "hand" && k.uid !== this.held && (id === "flipped" ? k.flipped : k.id === id && !k.flipped))
+      .sort((a, b) => a.order - b.order)[0];
+    const p = c && spots.get(c.uid);
+    return p ? { x: p.x, y: p.y, w: CW, h: CH } : null;
+  }
+
+  /** Is any card in hand flipped to LURCH? */
+  anyFlipped(): boolean {
+    return this.cards.some((c) => c.zone === "hand" && c.flipped);
+  }
+
+  /** The cards in hand, all together. */
+  handRect(): Rect | null {
+    const spots = [...this.handSpots(this.held).values()];
+    if (!spots.length) return null;
+    const x0 = Math.min(...spots.map((p) => p.x)), x1 = Math.max(...spots.map((p) => p.x)) + CW;
+    const y0 = Math.min(...spots.map((p) => p.y));
+    return { x: x0, y: y0, w: x1 - x0, h: Math.min(CH, this.host.view.layout.H - y0 - 2) };
   }
 
   /** Is a hand card at this point (cards rise into the board when hovered)? */
@@ -1221,7 +1257,7 @@ export class HandUI {
     else if (said) {
       hint = said;
       blue = true;
-    } else {
+    } else if (!h.coached?.()) {
       const left = this.cards.filter((c) => c.zone === "hand").length;
       if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
       else if (left === 0) hint = why ? "HAND EMPTY. LOCK IN TO HOLD." : `HAND EMPTY: RECALIBRATE TO DRAW ${lim}, OR LOCK IN TO HOLD`;

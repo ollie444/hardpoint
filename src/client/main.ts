@@ -80,6 +80,12 @@ import { ViewCam } from "./viewcam";
 import { type Clip, knockouts, highlights } from "./replays";
 import { load, save } from "./store";
 import { HandUI, SD_W } from "./hand";
+import { Cutscene, drawCoach, drawPointer } from "./cutscene";
+import { ArtLayer, preloadPortraits } from "./portraits";
+import { portraitOf } from "../story/script";
+import { CALL_TIME } from "./juice";
+import { Tutor } from "./tutor";
+import { HEX_W, HEX_H } from "./gfx/sprites";
 
 /** Action replays play at this speed: slow enough to see the blow, quick enough to keep the show moving. */
 const REPLAY_SPEED = 0.75;
@@ -123,6 +129,8 @@ class App {
   ui: UI;
   scene: Scene;
   juice = new Juice();
+  /** Painted art (portraits, the cutscenes' box) at the screen's full resolution, over the game's canvas. */
+  art: ArtLayer;
   sceneCanvas = document.createElement("canvas");
   sctx: CanvasRenderingContext2D;
   screen: Screen = "title";
@@ -227,6 +235,12 @@ class App {
   inspect: string | null = null;
   private inspectWas: string | null = null;
   career: CareerUI;
+  /** The story's scenes: they play over anything. */
+  story: Cutscene;
+  /** The first bout's coach. */
+  tutor: Tutor;
+  /** Self Destruct pressed in the first bout: the mechanic has words. */
+  private sdJokes = 0;
   /** The room on screen is a career fight. */
   careerFight = false;
   /** Lobby: the hangar, where a seat picks or designs what it flies. */
@@ -246,6 +260,10 @@ class App {
     this.scene = new Scene(this.view.W, this.view.H);
     this.demo = new DemoMatch(this.scene, (id) => this.colorOf(id));
     this.handUI = this.makeHand();
+    this.art = new ArtLayer(this.view);
+    preloadPortraits();
+    this.story = new Cutscene({ view: this.view, ui: this.ui, layer: this.art, pointAt: (name) => this.pointAt(name) });
+    this.tutor = this.makeTutor();
     this.career = new CareerUI({
       view: this.view,
       ui: this.ui,
@@ -264,6 +282,8 @@ class App {
       },
       // Discord players have no title screen: back to the activity's lobby
       exit: () => (this.discordMe ? this.joinDiscordRoom() : (this.screen = "title")),
+      story: (id, vars, done) => this.story.play(id, vars, done),
+      storyBusy: () => this.story.active,
     });
     const app = this;
     this.hangar = new Hangar({
@@ -278,6 +298,7 @@ class App {
         const s = this.room?.settings;
         return s ? this.career.garageMechs(s.mkCap, s.energyCap, s.tierCap ?? 3) : [];
       },
+      unlockedBosses: () => this.career.unlockedBosses(),
       editText: (r, initial, max, done) => this.editText(r, initial, max, done),
       typing: () => !!this.input,
     });
@@ -484,6 +505,7 @@ class App {
   /** Out of a career fight, back to the career screens (the fight stays saved until it ends). */
   leaveCareerFight(): void {
     const over = this.room?.phase === "over";
+    this.story.clear();
     this.conn?.close();
     this.conn = null;
     this.room = null;
@@ -540,7 +562,10 @@ class App {
       this.scene.fx.clear();
       this.scene.transients = [];
       if (r.match) this.scene.sync(r.resolution ? r.resolution.before : r.match, (id) => this.colorOf(id));
-      if (r.phase === "planning") this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
+      if (r.phase === "planning") {
+        this.juice.slam("FIGHT!", C.gold, 1.2, `ROUND ${r.match?.round ?? 1}`);
+        this.juice.announce("");
+      }
     }
     if (r.phase === "planning") {
       this.planDeadline = performance.now() + r.planMsLeft;
@@ -623,6 +648,7 @@ class App {
     this.dt = dt;
     this.last = now;
     this.view.beginFrame();
+    this.art.begin();
     // the input that ended a cinematic doesn't also press whatever was underneath
     if (this.swallowPointer) {
       const p = this.view.pointer;
@@ -635,6 +661,8 @@ class App {
     }
     // the audio panel owns the pointer and keys: hide them from everything drawn under it
     const held = this.audioPanel ? this.holdInput() : null;
+    // a story scene owns them too (the audio panel, opened over it, comes first)
+    const vn = !held && this.story.active ? this.holdInput() : null;
     setMusic(this.musicTrack());
     // left the room mid-replay (out of a career fight, back to the title): the cameras come home
     if (this.clips && (this.screen !== "room" || !this.room)) {
@@ -759,6 +787,10 @@ class App {
     }
     if (this.screen === "room" && (!bare || this.clips)) this.drawReplayBar(dt);
     this.juice.drawSlams(ctx, L.W, L.H);
+    // (under the audio panel a scene just waits: its art would cover the panel)
+    if (vn) this.story.draw(vn, dt);
+    if (this.story.active) this.juice.call = null;
+    else this.drawCall();
     if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
     // the broadcast scanlines: over the flat board and the 3D play view; the cinematic cameras and replays have
@@ -1064,6 +1096,7 @@ class App {
       c.line = c.reel ? "LET'S RELIVE THE BIG MOMENTS!" : ANNOUNCER[this.calls++ % ANNOUNCER.length];
       c.sub = c.reel ? "THE HIGHLIGHTS" : clip.cause === "ringout" ? "RIGHT OFF THE EDGE!" : "WHAT A FINISH!";
       c.intro = 1.5;
+      this.juice.announce(c.reel ? "" : "hype");
       sfx.announce();
       sfx.crowd(1);
     } else {
@@ -1072,6 +1105,21 @@ class App {
     }
     if (this.stage === undefined) this.getStage();
     this.cine.direct({ victim: track(clip.victim), attacker: clip.attacker ? track(clip.attacker) : null, label, ringout: clip.cause === "ringout" });
+  }
+
+  /** The announcer pops up from the bottom right corner for a big moment (FIGHT!, an action replay, the winner). */
+  drawCall(): void {
+    const c = this.juice.call;
+    if (!c || this.screen !== "room" || this.menuShowing) return;
+    const p = portraitOf("announcer", c.mood);
+    if (!p) return;
+    const { W, H } = this.view.layout;
+    const ease = (k: number) => 1 - Math.pow(1 - k, 3);
+    const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > CALL_TIME - 0.3 ? ease(Math.min(1, (c.t - (CALL_TIME - 0.3)) / 0.3)) : 0;
+    const k = Math.min(H / 1500, W / 2100);
+    const slide = (1 - inK + out) * 360 * k;
+    // in from the right, eyes high enough that his chest runs off the bottom of the screen
+    this.art.stand(p, { x: W - 360 * k + slide, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
   }
 
   /** The announcer's call over the first replay: a slanted band slams across and the line is shouted out. */
@@ -1149,6 +1197,13 @@ class App {
     this.scene.transients = [];
   }
 
+  /** The LAST TURN button, while it shows (planning, with a round behind you). */
+  lastTurnRect(): Rect | null {
+    const r = this.room, A = this.view.layout.arena;
+    if (!r || r.phase !== "planning" || !this.history.length || this.bare || this.replaying()) return null;
+    return { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
+  }
+
   /**
    * While a replay plays: a quiet hint that holding the left button (or space) anywhere plays it at 2x. While
    * planning: a button to watch the last round again.
@@ -1158,8 +1213,8 @@ class App {
     if (!r || r.phase === "lobby" || this.inspect || this.showHelp) return;
     const playing = this.replaying();
     if (!playing) {
-      if (r.phase !== "planning" || !this.history.length || this.bare) return;
-      const rr = { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
+      const rr = this.lastTurnRect();
+      if (!rr) return;
       if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
       if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
       return;
@@ -1346,6 +1401,7 @@ class App {
       unplay: (s) => this.clearSlot(s),
       recalProblem: () => {
         const me = this.myMech(), m = this.room?.match;
+        if (this.tutorOn && !this.tutor.allowRecal()) return "not yet: do what the mechanic says";
         return me && m ? recalProblem(m, me) : "no match";
       },
       recalOn: () => isRecal(this.plan.slots[0]),
@@ -1372,7 +1428,9 @@ class App {
         const me = this.myMech();
         return me ? { hp: me.hp, max: me.maxHp } : null;
       },
-      lurchOk: () => this.room?.match?.mode === "cards",
+      lurchOk: () => this.room?.match?.mode === "cards" && (!this.tutorOn || this.tutor.allowFlip()),
+      tossOk: () => !this.tutorOn,
+      coached: () => this.tutorOn,
       nextCard: () => {
         const top = this.myMech()?.cards?.draw.at(-1);
         return top && top !== HIDDEN ? top : null;
@@ -1461,7 +1519,8 @@ class App {
     if (!me || !m || slot < 0) return [];
     if (this.missileSpent(slot) && card === "missile") return [];
     const f = this.frames()[slot];
-    return aimChoices(boardOf(m), me, card, f.origin, f.movedBefore, this.plan.partial, card === "echo" ? f.prev : null);
+    const all = aimChoices(boardOf(m), me, card, f.origin, f.movedBefore, this.plan.partial, card === "echo" ? f.prev : null);
+    return this.tutorOn ? all.filter((c) => this.tutor.allowChoice(card, c.action)) : all;
   }
 
   choiceAt(card: CardId, x: number, y: number): Choice | null {
@@ -1505,6 +1564,7 @@ class App {
   canPlay(id: CardId, of?: CardId): boolean {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m || !me.alive) return false;
+    if (this.tutorOn && !this.tutor.allowCard(id)) return false;
     // a RECALIBRATE needs both actions: no Instant may spend one
     if (isInstant(id)) return m.mode === "cards" && !instantProblem(m, me, id) && !(isRecal(this.plan.slots[0]) && costOf(me, id) > 0);
     const slot = this.targetSlot();
@@ -1621,6 +1681,7 @@ class App {
   beginRecal(): void {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m || recalProblem(m, me)) return;
+    if (this.tutorOn && !this.tutor.allowRecal()) return;
     if (!this.plan.saved) this.plan.saved = [...this.plan.slots];
     this.plan.slots = recalPlan();
     this.plan.move = null;
@@ -1640,6 +1701,11 @@ class App {
   }
 
   sendPlan(): void {
+    // the first bout locks in only the plan the mechanic asked for
+    if (this.tutorOn && !this.tutor.allowLock()) {
+      sfx.clank();
+      return;
+    }
     // a volley with a plate or more picked already fires as it stands: locking in or running out of time doesn't lose it
     const part = this.plan.partial;
     if (part?.targets?.length) this.setSlot(part, false);
@@ -1649,6 +1715,107 @@ class App {
     this.conn?.send({ type: "plan", plan });
     this.plan.sent = JSON.stringify(plan);
     sfx.lock();
+  }
+
+  // ------------------------------------------------------------------------------------------ the story
+
+  /** The first bout, planning: the coach is on. */
+  get tutorOn(): boolean {
+    return this.careerFight && this.career.inTutorialFight() && this.room?.phase === "planning" && !!this.myMech()?.alive && !this.replaying() && !this.locked();
+  }
+
+  /** Between rounds of a career fight (no replay running): the story's scene for this moment, if it has one. */
+  storyBeats(): void {
+    const m = this.room?.match;
+    if (!this.careerFight || !m || this.story.active || this.replaying()) return;
+    const id = this.career.fightBeat(m);
+    if (!id) return;
+    this.handUI.cancel();
+    this.story.play(id, this.career.sceneVars(id));
+  }
+
+  makeTutor(): Tutor {
+    return new Tutor({
+      round: () => this.room?.match?.round ?? 0,
+      slots: () => this.plan.slots,
+      targetSlot: () => this.targetSlot(),
+      origin: (slot) => this.frames()[slot].origin,
+      held: () => this.handUI.heldId(),
+      flipped: () => this.handUI.anyFlipped(),
+      recalOn: () => isRecal(this.plan.slots[0]),
+      cardRect: (id) => this.handUI.cardRect(id),
+      handRect: () => this.handUI.handRect(),
+      plateRect: (h) => this.plateRect(h),
+      playRect: () => {
+        const p = this.aimFrom();
+        return p ? { x: p.x - 10, y: p.y - 14, w: 20, h: 20 } : null;
+      },
+      lockRect: () => this.handUI.lockRect(),
+      recalRect: () => this.handUI.recalRect(),
+    });
+  }
+
+  /** A plate's outline on screen, flat or in 3D (its six corners), or null when it can't be placed. */
+  plateOutline(h: Hex): { x: number; y: number }[] | null {
+    const c = this.scene.hexToScreen(h);
+    const corners = [[-HEX_W / 2, 0], [-HEX_W / 4, -HEX_H / 2], [HEX_W / 4, -HEX_H / 2], [HEX_W / 2, 0], [HEX_W / 4, HEX_H / 2], [-HEX_W / 4, HEX_H / 2]];
+    if (!this.in3d) return corners.map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy + 2 }));
+    const pts = corners.map(([dx, dy]) => this.hudAt({ x: c.x + dx, y: c.y + dy - 2, z: 0 }));
+    return pts.every((p) => !!p) ? pts.map((p) => ({ x: p!.x, y: p!.y + 2 })) : null;
+  }
+
+  /** A plate's box on screen, flat or in 3D. */
+  plateRect(h: Hex): Rect | null {
+    const pts = this.plateOutline(h);
+    if (!pts) return null;
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    const x = Math.round(Math.min(...xs)), y = Math.round(Math.min(...ys));
+    return { x, y, w: Math.round(Math.max(...xs)) - x, h: Math.round(Math.max(...ys)) - y };
+  }
+
+  /** What a story line can point at, by name. */
+  pointAt(name: string): Rect | null {
+    if (this.screen === "career") return this.career.pointAt(name);
+    if (this.screen !== "room" || !this.handActive()) return null;
+    const hu = this.handUI;
+    if (name === "slots") {
+      const a = hu.slotRect(0), b = hu.slotRect(1);
+      return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: Math.max(a.h, b.h) };
+    }
+    if (name === "drawpile") return hu.drawPile();
+    if (name === "hand") return hu.handRect();
+    if (name === "recal") return hu.recalRect();
+    if (name === "lock") return hu.lockRect();
+    if (name === "flagged") {
+      const rs = (this.room?.match?.flagged ?? []).map((h) => this.plateRect(h)).filter((r): r is Rect => !!r);
+      if (!rs.length) return null;
+      const x0 = Math.min(...rs.map((r) => r.x)), y0 = Math.min(...rs.map((r) => r.y));
+      return { x: x0, y: y0, w: Math.max(...rs.map((r) => r.x + r.w)) - x0, h: Math.max(...rs.map((r) => r.y + r.h)) - y0 };
+    }
+    return null;
+  }
+
+  /** The coach's box and its arrow, while you plan the first bout. */
+  drawTutor(): void {
+    const now = this.tutor.now();
+    if (!now) return;
+    const ctx = this.view.ctx, L = this.view.layout, t = this.scene.time;
+    const mark = now.mark ? this.plateOutline(now.mark) : null;
+    if (mark) {
+      ctx.beginPath();
+      mark.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = C.ink;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = Math.floor(t * 4) % 2 ? C.gold : "#ffffff";
+      ctx.stroke();
+    }
+    if (now.at) drawPointer(ctx, now.at, t);
+    // up top, below LAST TURN if it's in the way, else just above the hand
+    const A = L.arena, x = (w: number) => L.W / 2 - w / 2;
+    drawCoach(ctx, this.ui, L.W, now.text, t, (w, h) => [[x(w), A.y + (L.portrait ? 2 : 4)], [x(w), A.y + 23], [x(w), A.y + A.h - h - 4]], now.at, [now.mark ? this.plateRect(now.mark) : null, this.lastTurnRect()]);
   }
 
   // ------------------------------------------------------------------------------------------ screens
@@ -1686,6 +1853,8 @@ class App {
     this.drawSelfDestruct();
     this.ui.muted = false;
     if (this.sdAsk) this.drawSelfDestructAsk();
+    this.storyBeats();
+    if (this.tutorOn && !this.story.active && !this.showHelp && !this.inspect) this.drawTutor();
     this.inspectClicks();
     if (this.inspect) {
       const opened = this.inspect !== this.inspectWas;
@@ -1784,8 +1953,15 @@ class App {
         this.sdGuard = false;
         sfx.clank();
       } else if (this.ui.zone(R) && open) {
-        this.sdAsk = true;
         this.ui.consume();
+        if (this.career.inTutorialFight()) {
+          // not in the first bout: the mechanic has words
+          this.sdGuard = false;
+          sfx.clank();
+          this.story.play(this.sdJokes++ ? "tut:sd2" : "tut:sd1", this.career.sceneVars("tut:sd1"));
+          return;
+        }
+        this.sdAsk = true;
         sfx.alarm();
       }
     }
@@ -2054,6 +2230,7 @@ class App {
     const host: DevHost = {
       career: this.career,
       room: () => (this.conn?.local && this.screen === "room" ? (this.conn as LocalConnection).room : null),
+      play: (id) => this.story.play(id, this.career.sceneVars(id)),
     };
     const out = runDev(host, line);
     const at = performance.now();

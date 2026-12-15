@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { Buf, fromHex } from "../src/client/gfx/pix";
 import { mechBuf, mechPalette, POSES, type Pose } from "../src/client/gfx/sprites";
 import { fitsOf, type Look } from "../src/client/gfx/mechart";
-import { FRAMES, FRAME_ORDER, MODULES, PREBUILTS, EXAMPLE_BUILDS } from "../src/engine";
+import { FRAMES, FRAME_ORDER, MODULES, PREBUILTS, EXAMPLE_BUILDS, BOSSES } from "../src/engine";
 import { PILOT_COLORS } from "../src/net/protocol";
 import { drawText } from "./sheetfont";
 import { png, blit } from "./png";
@@ -29,7 +29,16 @@ const loadoutLooks = [...PREBUILTS, ...EXAMPLE_BUILDS].map((p) => ({
   look: { frame: p.loadout.frame, fits: fitsOf(p.loadout.frame, p.loadout.slots.filter(Boolean).map((e) => ({ id: e!.module, mk: e!.mk }))), scorch: 0 },
 }));
 
-if (mode === "frames") {
+if (mode === "skins" || mode === "bosses") {
+  // the champions' skins: every pose of each, or each next to the frame it's built on
+  BOSSES.forEach((bo, i) => {
+    const look: Look = { frame: bo.loadout.frame, fits: [], scorch: 0, skin: bo.id };
+    if (mode === "bosses") {
+      cells.push({ label: bo.mech, sub: bo.name, look, pose: "idle0", color: i % 6 });
+      cells.push({ label: "scorched", sub: bo.name, look: { ...look, scorch: 2 }, pose: "idle0", color: (i + 3) % 6 });
+    } else for (const p of POSES) cells.push({ label: p, sub: bo.mech, look, pose: p, color: i % 6 });
+  });
+} else if (mode === "frames") {
   FRAME_ORDER.forEach((f, i) => cells.push({ label: FRAMES[f].name, sub: `${FRAMES[f].maker} T${FRAMES[f].tier}`, look: { frame: f, fits: [], scorch: 0 }, pose: "idle0", color: i % 6 }));
 } else if (mode === "loadouts") {
   loadoutLooks.forEach((l, i) => cells.push({ ...l, pose: "idle0", color: i % 6 }));

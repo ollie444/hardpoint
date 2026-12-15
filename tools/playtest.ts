@@ -72,6 +72,7 @@ import {
   kitStructure,
   mulberry32,
   type League,
+  buildCost,
 } from "../src/engine";
 import type { Personality } from "../src/ai/ai";
 import { playMatch, type Skill } from "./headless";
@@ -102,6 +103,9 @@ interface FightLog {
   idle: number;
   /** Cards in the deck from fitted parts, and how many of the parts' cards are missing from it. */
   deadParts: number;
+  /** What the mech flown would cost in the shop, and the credits in hand before the fight. */
+  cost: number;
+  had: number;
 }
 
 interface CareerLog {
@@ -130,7 +134,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
   const rand = mulberry32(seed ^ 0x2545f491);
   const c = newCareer(1, `${persona}-${maker}`.toUpperCase(), 0, seed);
   const log: CareerLog = {
-    persona, maker, seed, fights: [], reached: { undercard: 0 }, titleTries: {}, maxStreak: 0, repairsPaid: 0,
+    persona, maker, seed, fights: [], reached: { pit: 0 }, titleTries: {}, maxStreak: 0, repairsPaid: 0,
     spent: { modules: 0, frames: 0, upgrades: 0, entry: 0 }, longestStall: 0, stuck: null, cardsPlayed: {},
     endFrame: "", endMk: 1, endModules: [], sponsor: null, events: [],
   };
@@ -191,7 +195,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
     log.fights.push({
       n, league: fight.league, kind: fight.kind, pilots: fight.rivals.length + 1, place, credits: c.credits, fame: c.fame,
       owed: f.owed, damaged, threat: threatOf(lo), rivalThreat: Math.max(...fight.rivals.map((x) => threatOf(x.loadout))),
-      rounds: st.rounds, idle: st.idle[you] ?? 0, deadParts: deadPartCards(c),
+      rounds: st.rounds, idle: st.idle[you] ?? 0, deadParts: deadPartCards(c), cost: buildCost(lo), had: before.credits,
     });
     if (c.champion) break;
   }
@@ -484,7 +488,7 @@ function report(logs: CareerLog[], secs: number): void {
     if (!ls.length) continue;
     console.log(`== ${persona.toUpperCase()} (${ls.length} careers)`);
     const at = (k: League | "champion") => ls.map((l) => l.reached[k]).filter((x): x is number => x !== undefined);
-    for (const k of ["regional", "prime", "crucible", "champion"] as const) {
+    for (const k of ["regional", "national", "crucible", "champion"] as const) {
       const xs = at(k);
       console.log(`  reached ${k.padEnd(9)} ${pct(xs.length, ls.length).padStart(4)}   median fight ${median(xs) ?? "-"}`);
     }
@@ -508,6 +512,23 @@ function report(logs: CareerLog[], secs: number): void {
       console.log(`    ${MAKERS[m].short.padEnd(10)} won ${pct(mf.filter((f) => f.place === 1).length, mf.length).padStart(4)} of ${String(mf.length).padStart(3)}  ended ${best.join(",")}  ${ml[0].endFrame} mk${ml[0].endMk} [${ml[0].endModules.join(" ")}]`);
     }
     console.log("");
+  }
+  // the title bouts: what the pilot brought to each champion, and how it went
+  console.log("title bouts (first try: fights into the league, mech's shop value + credits in hand; then win rate over all tries):");
+  for (const persona of PERSONAS) {
+    const ls = logs.filter((l) => l.persona === persona);
+    if (!ls.length) continue;
+    const cols = LEAGUE_ORDER.map((lg) => {
+      const firsts = ls.map((l) => {
+        const k = l.fights.findIndex((f) => f.league === lg && f.kind === "title");
+        if (k < 0) return null;
+        const start = l.fights.findIndex((f) => f.league === lg);
+        return { n: k - start + 1, worth: l.fights[k].cost + l.fights[k].had };
+      }).filter((x): x is { n: number; worth: number } => !!x);
+      const all = ls.flatMap((l) => l.fights.filter((f) => f.league === lg && f.kind === "title"));
+      return `${lg} ${firsts.length ? `${median(firsts.map((x) => x.n))}f ${median(firsts.map((x) => x.worth))}cr ` : ""}${pct(all.filter((f) => f.place === 1).length, all.length)} (${all.length})`;
+    });
+    console.log(`  ${persona.padEnd(11)} ${cols.join("   ")}`);
   }
   // win rate by league and persona
   console.log("win rate by league:");

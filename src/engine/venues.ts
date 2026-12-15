@@ -4,7 +4,7 @@
 import { hexesWithin, type Hex } from "./hex";
 import type { TerrainKind } from "./types";
 
-export type League = "undercard" | "regional" | "prime" | "crucible";
+export type League = "pit" | "regional" | "national" | "crucible";
 
 export interface Venue {
   id: string;
@@ -27,7 +27,7 @@ const walls = (hs: Hex[]) => hs.map((at) => ({ at, kind: "wall" as const }));
 const pillars = (hs: Hex[]) => hs.map((at) => ({ at, kind: "pillar" as const }));
 
 export const VENUES: Record<string, Venue> = {
-  pit: { id: "pit", name: "THE PIT", league: "undercard", blurb: "Open deck. Nowhere to hide.", terrain: [], voids: [] },
+  pit: { id: "pit", name: "THE PIT", league: "pit", blurb: "Open deck. Nowhere to hide.", terrain: [], voids: [] },
   pillars: {
     id: "pillars", name: "PILLAR HALL", league: "regional", blurb: "Six pillars to duck behind, until they break.",
     terrain: pillars(pts("3,0 0,3 -3,3 -3,0 0,-3 3,-3")), voids: [],
@@ -38,11 +38,11 @@ export const VENUES: Record<string, Venue> = {
     voids: hexesWithin(5).filter((h) => Math.abs(h.q) <= 1 && Math.abs(h.r + h.q / 2) > 0.5),
   },
   brokenring: {
-    id: "brokenring", name: "BROKEN RING", league: "prime", blurb: "Six holes waiting for a shove.",
+    id: "brokenring", name: "BROKEN RING", league: "national", blurb: "Six holes waiting for a shove.",
     terrain: [], voids: pts("2,1 -1,3 -3,2 -2,-1 1,-3 3,-2"),
   },
   gate: {
-    id: "gate", name: "THE GATE", league: "prime", blurb: "A wall down the middle with one gap.",
+    id: "gate", name: "THE GATE", league: "national", blurb: "A wall down the middle with one gap.",
     terrain: walls(hexesWithin(5).filter((h) => h.q === 0 && Math.abs(h.r) >= 2)), voids: [],
   },
   crucible: {
@@ -52,7 +52,7 @@ export const VENUES: Record<string, Venue> = {
 };
 
 export const VENUE_ORDER = ["pit", "pillars", "causeway", "brokenring", "gate", "crucible"];
-export const LEAGUE_ORDER: League[] = ["undercard", "regional", "prime", "crucible"];
+export const LEAGUE_ORDER: League[] = ["pit", "regional", "national", "crucible"];
 
 /** Venues a league's fight board draws from: its own and every earlier league's. */
 export function venuesFor(league: League): Venue[] {

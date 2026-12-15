@@ -4,6 +4,7 @@
 import { Buf, type RGBA, fromHex, mix, bayer } from "./pix";
 import { FRAMES, MODULES, MAKERS, hardpointType, type Hardpoint } from "../../engine";
 import { FRAME_ART, type FrameArt, type Pt } from "./framesart";
+import { SKIN_ART } from "./skinsart";
 
 /** The raw buffer (before the outline adds a pixel each side). */
 export const ART_W = 52;
@@ -18,16 +19,20 @@ export interface Fit {
   mk: number;
 }
 
-/** What a mech looks like: its frame, the parts on it, and how battered it is (0-2). */
+/** What a mech looks like: its frame, the parts on it, and how battered it is (0-2). A champion's skin replaces the lot. */
 export interface Look {
   frame: string;
   fits: Fit[];
   scorch: number;
+  skin?: string;
 }
 
 export const STOCK_LOOK: Look = { frame: "journeyman", fits: [], scorch: 0 };
 
-export const lookKey = (l: Look): string => `${l.frame}|${l.fits.map((f) => `${f.hp}:${f.id}:${f.mk}`).join(",")}|${l.scorch}`;
+export const lookKey = (l: Look): string => `${l.skin ?? l.frame}|${l.fits.map((f) => `${f.hp}:${f.id}:${f.mk}`).join(",")}|${l.scorch}`;
+
+/** The art a look is drawn from: a champion's skin, or its frame. */
+export const artKey = (l: Look): string => (l.skin && SKIN_ART[l.skin] ? l.skin : l.frame);
 
 /** Which hardpoint each module sits in: kits list their modules in hardpoint order. */
 export function fitsOf(frame: string, modules: readonly { id: string; mk: number }[]): Fit[] {
@@ -76,7 +81,7 @@ export interface Geometry {
   anchors: Record<string, [number, number]>;
 }
 
-const artOf = (frame: string): FrameArt => FRAME_ART[frame] ?? FRAME_ART.journeyman;
+const artOf = (frame: string): FrameArt => FRAME_ART[frame] ?? SKIN_ART[frame]?.art ?? FRAME_ART.journeyman;
 
 /** A leg's rows with the crouch taken out at the knee. */
 function legRows(art: FrameArt, crouch: number): string[] {
@@ -149,6 +154,12 @@ interface MakerPal {
   lit: RGBA;
 }
 
+/** A champion's colours for M, K, m and L. */
+const skinPal = (skin: string): MakerPal => {
+  const [a, b, d] = SKIN_ART[skin].colors.map((c) => fromHex(c));
+  return { main: a, accent: b, dark: d, lit: mix(a, WHITE, 0.35) };
+};
+
 const makerPal = (id: string): MakerPal => {
   const m = MAKERS[id as keyof typeof MAKERS] ?? MAKERS.circuit;
   const [a, b, d] = m.colors.map((c) => fromHex(c));
@@ -213,12 +224,16 @@ function paint(b: Buf, rows: readonly string[], x: number, y: number, ink: Ink, 
 export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   const b = new Buf(ART_W, ART_H);
   const S = p.steel, A = p.armor;
-  const g = geometry(look.frame, P);
+  const key = artKey(look);
+  const skinned = key !== look.frame;
+  const g = geometry(key, P);
   const { art, hipY } = g;
   const c = P.crouch;
-  const fit = (hp: string) => look.fits.find((f) => f.hp === hp);
-  const backs = look.fits.filter((f) => f.hp === "back");
-  const frameMaker = makerPal(FRAMES[look.frame]?.maker ?? "circuit");
+  // a champion's skin is drawn whole: no parts on it
+  const fits = skinned ? [] : look.fits;
+  const fit = (hp: string) => fits.find((f) => f.hp === hp);
+  const backs = fits.filter((f) => f.hp === "back");
+  const frameMaker = skinned ? skinPal(key) : makerPal(FRAMES[look.frame]?.maker ?? "circuit");
   const ink: Ink = { p, m: frameMaker, fire: P.pod, dim: 0 };
   const far: Ink = { ...ink, dim: 1 };
 
@@ -226,7 +241,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   if (art.rear) paint(b, art.rear.art, g.ox + art.rear.at[0], g.oy + art.rear.at[1], art.rear.lit ? ink : far);
   if (backs[1]) backModule(b, backs[1], g.anchors.back2, P, S);
   if (backs[0]) backModule(b, backs[0], g.anchors.back, P, S);
-  else if (FRAMES[look.frame]?.hardpoints.includes("back")) stockPod(b, p, g.anchors.back, P);
+  else if (!skinned && FRAMES[look.frame]?.hardpoints.includes("back")) stockPod(b, p, g.anchors.back, P);
   const armL = fit("armL");
   if (armL) farArm(b, armL, g.anchors.armL, P, S);
 
@@ -246,7 +261,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   if (legsFit) legModule(b, legsFit, g, fx, bl, S);
 
   // --- generic modules: housings on the hip rack
-  look.fits.filter((f) => f.hp === "generic").forEach((f, i) => hipBox(b, f, i ? g.anchors.generic2 : g.anchors.generic));
+  fits.filter((f) => f.hp === "generic").forEach((f, i) => hipBox(b, f, i ? g.anchors.generic2 : g.anchors.generic));
 
   // --- torso, cockpit and all
   paint(b, art.torso, g.ox, g.oy, ink);
@@ -265,7 +280,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   // --- front arm and what it holds
   frontArm(b, fit("armR"), g, P, ink);
 
-  if (look.scorch > 0) scorch(b, look.scorch, look.frame);
+  if (look.scorch > 0) scorch(b, look.scorch, key);
   return b;
 }
 

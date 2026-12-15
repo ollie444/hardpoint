@@ -12,6 +12,9 @@ interface Slam {
   scale: number;
 }
 
+/** Seconds the announcer's portrait stays up. */
+export const CALL_TIME = 1.9;
+
 export class Juice {
   trauma = 0;
   kickX = 0;
@@ -71,8 +74,17 @@ export class Juice {
     this.slams.push({ text, sub, color, t: 0, dur, scale });
   }
 
+  /** The announcer's portrait popping up in the corner (the app draws it), and for how long it has been up. */
+  call: { mood: "" | "hype"; t: number } | null = null;
+
+  /** The announcer pops up for a big moment: calm ("") or hyped. */
+  announce(mood: "" | "hype"): void {
+    this.call = { mood, t: 0 };
+  }
+
   /** Real dt in, game dt out (0 during hit-stop, scaled in slow motion). */
   step(dt: number): number {
+    if (this.call && (this.call.t += dt) > CALL_TIME) this.call = null;
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.kickX *= Math.pow(0.0005, dt);
     this.kickY *= Math.pow(0.0005, dt);

@@ -1904,7 +1904,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
       events.push({ t: "cull", ring: r, tiles, fell: fellMechs.map((m) => m.id) });
       eliminate(c, hpBefore, fellMechs.map((m) => m.id));
     }
-    if (!s.over && (dropped || s.round >= firstFlagRound(s.radius))) {
+    if (!s.over && (dropped || s.round >= (s.cullFrom ?? firstFlagRound(s.radius)))) {
       const next = nextCull(s);
       if (next) {
         s.flagged = next.tiles;

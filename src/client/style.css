@@ -39,3 +39,10 @@ html, body {
   border-radius: 0;
   z-index: 10;
 }
+#art {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+}

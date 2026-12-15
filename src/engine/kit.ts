@@ -22,7 +22,9 @@ import {
   prebuilt,
   cardTier,
   type Loadout,
+  type Prebuilt,
 } from "./catalogue";
+import { BOSS_PREBUILTS, bossById } from "./bosses";
 
 export const HAND_SIZE = 4;
 export const MIN_DECK = 8;
@@ -70,6 +72,7 @@ export function kitOf(l: Loadout): Kit {
     energy,
     energyUsed: used,
     faulty,
+    ...(l.skin && bossById(l.skin) ? { skin: l.skin } : {}),
   };
 }
 
@@ -166,17 +169,26 @@ export function bareLoadout(frame: string, mk = 1): Loadout {
  * What a seat can fly in a Standard lobby: "basic" (the stock Journeyman), a prebuilt, or another stock frame
  * ("frame:<id>") with no modules and the basic deck.
  */
-export const STANDARD_BUILDS: string[] = ["basic", ...PREBUILTS.map((p) => p.id), ...FRAME_ORDER.filter((f) => f !== "journeyman").map((f) => `frame:${f}`)];
+export const STANDARD_BUILDS: string[] = [
+  "basic",
+  ...PREBUILTS.map((p) => p.id),
+  ...FRAME_ORDER.filter((f) => f !== "journeyman").map((f) => `frame:${f}`),
+  // the champions' mechs: the career unlocks them, in its own hangar list
+  ...BOSS_PREBUILTS.map((p) => p.id),
+];
+
+/** A prebuilt, an example build or a champion's mech, by id. */
+export const anyPrebuilt = (id: string): Prebuilt | undefined => prebuilt(id) ?? BOSS_PREBUILTS.find((p) => p.id === id);
 
 export function standardLoadout(build: string): Loadout | undefined {
   if (build.startsWith("frame:")) return FRAMES[build.slice(6)] ? bareLoadout(build.slice(6)) : undefined;
-  return prebuilt(build)?.loadout;
+  return anyPrebuilt(build)?.loadout;
 }
 
 export function buildName(build: string): string {
   if (build === "basic") return "STOCK";
   if (build.startsWith("frame:")) return `${(FRAMES[build.slice(6)]?.name ?? "?").toUpperCase()} (STOCK)`;
-  return prebuilt(build)?.name ?? build.toUpperCase();
+  return anyPrebuilt(build)?.name ?? build.toUpperCase();
 }
 
 /** Copies only the fields a loadout may have, so junk from the network never reaches the engine. Null if malformed. */
