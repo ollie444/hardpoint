@@ -346,7 +346,6 @@ export class CareerUI {
         if (me) {
           t.minHp = Math.min(t.minHp, Math.max(0, me.hp));
           t.played = me.played.map((x) => x.card);
-          t.reloads = me.st.reloads ?? 0;
           if (me.hype) t.hype = { ...me.hype };
         }
         if (r.after.over) {
@@ -2191,7 +2190,7 @@ export class CareerUI {
     line("PURSE", `+${r.credits} CR`, C.gold);
     // the crowd's share is added below, so these are the fight's own
     const fame = r.fame - r.hype.fame;
-    line(`FAME${r.reloadBonus ? ` (CLEAN RELOAD x${r.reloads} +${Math.round(r.reloadBonus * 100)}%)` : ""}`, `${fame >= 0 ? "+" : ""}${fame}`, fame >= 0 ? "#e8b8ff" : C.hazard);
+    line("FAME", `${fame >= 0 ? "+" : ""}${fame}`, fame >= 0 ? "#e8b8ff" : C.hazard);
     y = this.drawHype(r, P.x + 12, y + 2, w - 24) + 3;
     for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
     if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);

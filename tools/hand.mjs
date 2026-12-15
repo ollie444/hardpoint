@@ -150,10 +150,13 @@ await wait(500);
 s = await state();
 check(!s.slots[1], "clicking a played card takes it back");
 check(s.cards.filter((c) => c.zone === "hand").length === 3, "and it returns to the hand");
+// C opens RECALIBRATE's set-up (tools/recal.mjs drives the rest); Esc backs out with the plan intact
 await page.keyboard.press("c");
 await wait(300);
-s = await state();
-check(s.slots[1] === "idle", "C recalibrates the open slot");
+check(await page.evaluate(() => window.__hp.handUI.recalMode), "C opens the RECALIBRATE set-up");
+await page.keyboard.press("Escape");
+await wait(300);
+check(!(await page.evaluate(() => window.__hp.handUI.recalMode)), "Esc backs out of it");
 
 // lock in and watch the discard
 await page.keyboard.press("Enter");

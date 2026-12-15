@@ -80,11 +80,11 @@ export interface MechStatus {
   charge: CardId | null;
   /** Cards in hand (public), or -1 when the mode has no cards. */
   cards: number;
-  /** A clean reload's gold glow, 1 fading to 0. */
-  reload: number;
+  /** A RECALIBRATE's blue ring at the reveal, 1 fading to 0. */
+  recal: number;
 }
 
-export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, pinned: false, anchored: false, charge: null, cards: -1, reload: 0 };
+export const NO_STATUS: MechStatus = { plating: 0, marked: false, jammed: false, pinned: false, anchored: false, charge: null, cards: -1, recal: 0 };
 
 export function statusOf(m: Mech, round: number): MechStatus {
   return {
@@ -95,7 +95,7 @@ export function statusOf(m: Mech, round: number): MechStatus {
     anchored: m.st.anchorUntil >= round || (m.st.stanceUntil ?? 0) >= round,
     charge: m.st.charge ? m.st.charge.action.kind : null,
     cards: m.cards ? m.cards.hand.length : -1,
-    reload: 0,
+    recal: 0,
   };
 }
 
@@ -403,7 +403,7 @@ export class Scene {
     }
     for (const m of this.mechs.values()) {
       if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 6);
-      if (m.status.reload > 0) m.status.reload = Math.max(0, m.status.reload - dt * 0.7);
+      if (m.status.recal > 0) m.status.recal = Math.max(0, m.status.recal - dt * 0.7);
       if (m.jitter > 0) m.jitter = Math.max(0, m.jitter - dt);
       if (m.poseHold > 0) {
         m.poseHold -= dt;
@@ -721,15 +721,15 @@ export class Scene {
         for (let i = 0; i < n; i++) {
           ctx.fillStyle = "#07060d";
           ctx.fillRect(cx0 + i * (cw + gap) - 1, cy - 1, cw + 2, 7);
-          ctx.fillStyle = m.status.reload > 0 && Math.floor(this.time * 10) % 2 ? "#ffd23d" : n <= 1 ? "#ff8a6a" : "#d8d0f0";
+          ctx.fillStyle = m.status.recal > 0 && Math.floor(this.time * 10) % 2 ? "#9fd8ff" : n <= 1 ? "#ff8a6a" : "#d8d0f0";
           ctx.fillRect(cx0 + i * (cw + gap), cy, cw, 5);
         }
       }
-      if (m.status.reload > 0) {
-        // the clean reload's gold ring
-        const r = 10 + (1 - m.status.reload) * 18;
-        ctx.globalAlpha = Math.max(0, m.status.reload);
-        ctx.strokeStyle = "#ffd23d";
+      if (m.status.recal > 0) {
+        // a RECALIBRATE's blue ring
+        const r = 10 + (1 - m.status.recal) * 18;
+        ctx.globalAlpha = Math.max(0, m.status.recal);
+        ctx.strokeStyle = "#9fd8ff";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.ellipse(at.x, at.y, r, r * 0.5, 0, 0, Math.PI * 2);

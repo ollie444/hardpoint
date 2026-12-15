@@ -1,7 +1,7 @@
 // Plays a resolved round as a short action sequence. The server's event log is turned into timed beats; each
 // beat animates the scene and fires the game-feel hooks (hit-stop, shake, impact frames, slams, sound).
 
-import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring, key, CARDS } from "../engine";
+import { type GameEvent, type Hex, type Resolution, step, dirIndex, ring, key, isRecal, CARDS } from "../engine";
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
@@ -175,6 +175,16 @@ export class ResolutionPlayer {
         this.reveal = true;
         sfx.reveal();
         this.juice.slam("REVEAL", "#ffffff", 0.8, undefined, 2);
+        // a RECALIBRATE made during planning shows now: what went and what came, over the pilot
+        let i = 0;
+        for (const [id, plan] of Object.entries(this.res.plans)) {
+          const a = plan.find((x) => isRecal(x));
+          const m = this.mech(id);
+          if (!a || !m) continue;
+          m.status.recal = 1;
+          this.scene.particles.ring(m.x, m.y - 10, "#9fd8ff", 70, 0.3, 2);
+          this.label(m.x, m.y - 46 - (i++ % 2) * 9, `RECALIBRATED ${a.toss?.length ? `-${a.toss.length} ` : ""}+${a.drew ?? 0}`, "#9fd8ff");
+        }
       },
       end: () => (this.reveal = false),
     });
@@ -461,31 +471,15 @@ export class ResolutionPlayer {
     });
   }
 
-  /** End-of-round draws: hand counts update, and a clean reload gets its moment. */
+  /** End-of-round draws: hand counts update. */
   private drawBeat(e: Extract<GameEvent, { t: "draw" }>): void {
-    const clean = e.draws.filter((d) => d.kind === "clean");
     this.beats.push({
-      dur: clean.length ? 0.9 : 0.05,
+      dur: 0.05,
       start: () => {
-        e.draws.forEach((d, i) => {
+        for (const d of e.draws) {
           const m = this.mech(d.id);
-          if (!m) return;
-          m.status.cards = d.hand;
-          // RECALIBRATE: what went (discards are public) and what came back
-          if (d.kind === "pass" && d.n > 0) this.label(m.x, m.y - 46 - (i % 2) * 9, d.tossed?.length ? `RECAL -${d.tossed.length} +${d.n}` : `RECAL +${d.n}`, "#9fd8ff");
-        });
-        if (!clean.length) return;
-        sfx.reload();
-        clean.forEach((d, i) => {
-          const m = this.mech(d.id);
-          if (!m) return;
-          m.status.reload = 1;
-          m.flash = 0.8;
-          this.scene.particles.ring(m.x, m.y - 10, "#ffd23d", 80, 0.35, 3);
-          this.scene.particles.sparks(m.x, m.y - 20, 18, "#ffd23d", 120, -Math.PI / 2, 2);
-          this.label(m.x, m.y - 46 - (i % 2) * 9, "CLEAN RELOAD", "#ffd23d");
-        });
-        this.setBanner(clean.length === 1 ? `${this.name(clean[0].id)}: CLEAN RELOAD` : "CLEAN RELOAD", "#ffd23d");
+          if (m) m.status.cards = d.hand;
+        }
       },
     });
   }

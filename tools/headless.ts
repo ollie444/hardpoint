@@ -31,8 +31,7 @@ export interface MatchStats {
   groups: string[][];
   /** Per pilot and card: hits that landed on a rival, and the damage they did. */
   landed: Record<string, Record<string, { hits: number; dmg: number }>>;
-  /** Per pilot: clean reloads (an empty hand refilled for free) and RECALIBRATEs. */
-  reloads: Record<string, number>;
+  /** Per pilot: RECALIBRATEs. */
   passes: Record<string, number>;
   state: MatchState;
 }
@@ -72,7 +71,8 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
         plans[m.id] = pick ?? choosePlan(s, m.id, { difficulty: "rookie", personality: p.personality, seed: pseed });
       } else plans[m.id] = choosePlan(s, m.id, { difficulty: p.skill === "noob" ? "rookie" : p.skill, personality: p.personality, seed: pseed });
       const kinds = plans[m.id].map((a) => a.kind);
-      if (!kinds.length || kinds.every((k) => k === "idle")) idle[m.id]++;
+      // a round spent recalibrating isn't an idle one
+      if (!m.priv.recal && (!kinds.length || kinds.every((k) => k === "idle"))) idle[m.id]++;
       for (const k of kinds) if (k !== "idle") played[m.id][k] = (played[m.id][k] ?? 0) + 1;
     }
     const r = resolveRound(s, plans);
@@ -89,7 +89,6 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
     s = r.after;
     for (const m of s.mechs) minHp[m.id] = Math.min(minHp[m.id], Math.max(0, m.hp));
   }
-  const reloads = Object.fromEntries(s.mechs.map((m) => [m.id, m.st.reloads]));
   const passes = Object.fromEntries(s.mechs.map((m) => [m.id, m.st.passes]));
-  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, landed, groups, reloads, passes, state: s };
+  return { winner: s.winner ?? null, draw: !!s.draw || !s.winner, rounds: s.round - 1, out, played, minHp, startHp, idle, landed, groups, passes, state: s };
 }

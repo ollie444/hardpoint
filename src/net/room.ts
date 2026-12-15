@@ -69,7 +69,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0 };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -153,6 +153,7 @@ export class Room {
         if (isHost && this.phase === "lobby") {
           const s = msg.settings ?? {};
           if (typeof s.listed === "boolean") this.settings.listed = s.listed;
+          if (typeof s.peek === "boolean") this.settings.peek = s.peek;
           // 0: no turn timer (the round resolves once every pilot has locked in)
           if (typeof s.planSeconds === "number") this.settings.planSeconds = s.planSeconds <= 0 ? 0 : Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
@@ -424,7 +425,7 @@ export class Room {
       seed,
       {},
       this.settings.mode,
-      { loadouts, venue },
+      { loadouts, venue, peek: this.settings.peek !== false },
     );
     this.resolution = null;
     this.beginPlanning();

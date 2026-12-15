@@ -311,7 +311,7 @@ export const sfx = {
     if (!sample("unplay", 0.35, { pitch: 0.08 })) noise("bandpass", 900, 2600, { a: 0.003, d: 0.08, v: 0.16 }, 1.5);
     tone("square", jit(700), 440, { d: 0.05, v: 0.08 });
   },
-  /** A clean reload: a rising chime and the riffle of a fresh hand. */
+  /** RECALIBRATE: a rising chime and the riffle of a fresh hand. */
   reload() {
     [523, 659, 784, 1046].forEach((f, i) => tone("triangle", f, f * 1.01, { d: 0.12, v: 0.16 }, i * 0.07));
     tone("square", 1568, 1568, { d: 0.25, v: 0.07 }, 0.3);
