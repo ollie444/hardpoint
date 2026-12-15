@@ -603,7 +603,7 @@ export class CareerUI {
       drawText(ctx, `SLOT ${s}`, x + 8, y + 5, C.faint, { font: "mini" });
       if (c) {
         drawText(ctx, c.pilot, x + 8, y + 13, "#ffffff");
-        drawText(ctx, `${LEAGUES[c.league].name}${c.champion ? "  CHAMPION" : ""}  ${c.fame} FAME  ${c.credits} CR  ${c.stats.wins}-${c.stats.losses}`, x + 8, y + 24, C.dim, { font: "mini" });
+        drawText(ctx, `${c.champion ? "WORLD CHAMPION" : LEAGUES[c.league].name}  ${fameText(c.fame)} FAME  ${c.credits} CR  ${c.stats.wins}-${c.stats.losses}`, x + 8, y + 24, C.dim, { font: "mini" });
         if (c.pending) drawText(ctx, "FIGHT IN PROGRESS", x + 8, y + 32, C.hazard, { font: "mini" });
       } else drawText(ctx, this.bad[s] ? "DAMAGED SAVE (KEPT ASIDE)" : "EMPTY", x + 8, y + 15, this.bad[s] ? C.hazard : C.dim);
       const by = y + 26, bh = 13;
@@ -2315,7 +2315,7 @@ export class CareerUI {
     const rw = portrait ? P.w - 16 : Math.min(150, Math.floor(P.w * 0.32));
     const lw = portrait ? P.w - 16 : P.w - 24 - rw;
     const bossH = 44;
-    const chartH = portrait ? Math.min(120, Math.floor((foot - top) * 0.36)) : foot - top - bossH - 6;
+    const chartH = portrait ? Math.min(240, Math.floor((foot - top) * 0.45)) : foot - top - bossH - 6;
     const chart: Rect = { x: P.x + 8, y: top, w: lw, h: chartH };
     this.fameChart(chart, c);
     const bosses: Rect = { x: P.x + 8, y: chart.y + chart.h + 6, w: lw, h: bossH };

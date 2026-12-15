@@ -41,6 +41,7 @@ import {
   fixDeck,
   loadoutProblems,
   venuesFor,
+  VENUES,
   mulberry32,
   hashString,
   isInstant,
@@ -87,14 +88,14 @@ export interface LeagueInfo {
 }
 
 const league = (id: League, name: string, chapter: number, entry: number, pay: [number, number, number], fame: number, bill: number, floor: number, mark: number): LeagueInfo => ({
-  id, name, chapter, entry, pay, fame, fameLoss: Math.round(fame * 0.25), bossLoss: fame * 3, bill, floor, mark, champion: bossOf(id).name,
+  id, name, chapter, entry, pay, fame, fameLoss: Math.round(fame * 0.2), bossLoss: fame * 3, bill, floor, mark, champion: bossOf(id).name,
 });
 
 export const LEAGUES: Record<League, LeagueInfo> = {
   pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 500),
   regional: league("regional", "REGIONAL LEAGUE", 2, 50, [300, 140, 60], 1_000, 80, 500, 6_500),
-  national: league("national", "NATIONAL LEAGUE", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 75_000),
-  crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 75_000, 800_000),
+  national: league("national", "NATIONAL LEAGUE", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 70_000),
+  crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 70_000, 650_000),
 };
 
 /** Fame with thousands separators, as the screens show it. */
@@ -1162,7 +1163,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
     if (makers.length) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
   }
-  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${f.venue.toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${r.fame} FAME, ${r.hype.points} HYPE.`);
+  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
   c.board = c.board.filter((x) => x.id !== f.id);
   c.pending = null;
   refreshBoard(c);
