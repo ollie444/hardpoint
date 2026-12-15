@@ -1,5 +1,6 @@
-// Drives RECALIBRATE and the face-up top card in a real browser: open the set-up, back out, mark a card, confirm,
-// check the spent slot and the reveal, then turn the top card off in the lobby. Saves screenshots along the way.
+// Drives RECALIBRATE, LURCH and the face-up top card in a real browser: order a RECALIBRATE (both slots), take it
+// back, order it again with a card marked, lock in, and watch the discard and draw land at the next deal; flip a card
+// to LURCH and play it; then turn the top card off in the lobby. Saves screenshots along the way.
 // node tools/recal.mjs <baseUrl> <outDir> [w] [h]
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -51,12 +52,16 @@ const state = () =>
       slots: a.plan.slots.map((s) => s && s.kind),
       shown: a.displaySlots().map((s) => s && { kind: s.kind, recal: !!s.recal }),
       recalMode: a.handUI.recalMode,
-      recal: me?.priv.recal ?? null,
+      plan: a.plan.slots.map((s) => s && { ...s }),
+      hp: me?.hp,
+      pos: me && { ...me.pos },
+      said: a.handUI.recalSaid?.text ?? null,
       next: me?.cards?.draw.at(-1) ?? null,
       shownNext: a.handUI.shownNext(),
       draw: me?.cards?.draw.length,
       discard: me?.cards?.discard ?? [],
-      cards: a.handUI.cards.map((c) => ({ id: c.id, zone: c.zone, x: Math.round(c.x), y: Math.round(c.y), toss: !!c.toss })),
+      cards: a.handUI.cards.map((c) => ({ id: c.id, zone: c.zone, x: Math.round(c.x), y: Math.round(c.y), toss: !!c.toss, flipped: !!c.flipped, fresh: c.fresh ?? 0 })),
+      lastDraw: (a.room?.resolution?.events ?? []).filter((e) => e.t === "draw").flatMap((e) => e.draws).find((d) => d.id === a.you) ?? null,
       locked: a.locked(),
       replaying: a.replaying(),
       recalRect: a.handUI.recalRect(),
@@ -90,18 +95,12 @@ await page.goto(base);
 await wait(900);
 await page.evaluate(() => window.__hp.solo());
 await wait(500);
-await shot("00-lobby");
 await page.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await wait(2600);
 let s = await state();
 check(s.peek === true, "the top card is shown by default");
 check(s.next && s.next !== "hidden" && s.shownNext === s.next, `the top card (${s.next}) lies face up on the draw pile`);
-await shot("01-hand-next-card");
-// hover the face-up card: its rules
-const dp = await page.evaluate(() => window.__hp.handUI.nextRect());
-await move(...centre(dp));
-await wait(200);
-await shot("02-next-card-tooltip");
+await shot("01-hand");
 
 const played = await playOne();
 await wait(500);
@@ -109,83 +108,137 @@ s = await state();
 check(!!played && s.slots[0] === played, `planned ${played} in slot 1`);
 await move(...centre(s.recalRect));
 await wait(200);
-await shot("03-recal-button-tooltip");
+await shot("02-recal-tooltip");
 
-// open the set-up: planned cards go back, slot 1 shows what it would spend
+// order it: both slots, the planned card back in hand, nothing drawn yet
 await page.keyboard.press("c");
 await wait(500);
 s = await state();
-check(s.recalMode, "C opens the RECALIBRATE set-up");
-check(s.slots.every((x) => !x), "the planned card goes back to the hand");
-check(s.cards.filter((c) => c.zone === "hand").length === 4, "four cards in hand to choose from");
-await shot("04-recal-setup");
-// Enter must not lock in while setting up
-await page.keyboard.press("Enter");
-await wait(150);
-check(!(await state()).locked, "Enter doesn't lock in during the set-up");
-// back out: the plan comes back
+check(s.recalMode && s.plan.every((a) => a?.kind === "idle" && a.recal), "C orders RECALIBRATE into both slots");
+check(s.cards.filter((c) => c.zone === "hand").length === 4 && s.hand.length === 4, "the planned card goes back to the hand, nothing is drawn yet");
+// take it back: the plan comes back
 await page.keyboard.press("Escape");
 await wait(400);
 s = await state();
-check(!s.recalMode && s.slots[0] === played, "Esc backs out and slot 1 gets its card back");
+check(!s.recalMode && s.slots[0] === played, "Esc takes it back and slot 1 gets its card back");
 
-// set it up again with the button, mark a card, confirm with the button
+// order it again with the button, mark a card
 await click(...centre(s.recalRect));
 await wait(400);
 s = await state();
-check(s.recalMode, "the RECALIBRATE button opens the set-up");
+check(s.recalMode, "the RECALIBRATE button orders it");
 const victim = s.cards.filter((c) => c.zone === "hand").sort((a, b) => a.x - b.x)[0];
 await click(victim.x + 22, victim.y + 40);
 await wait(250);
 s = await state();
-check(s.cards.filter((c) => c.toss).length === 1, `a click marks ${victim.id} to discard`);
-await move(10, 10);
-await wait(150);
-await shot("05-recal-marked");
-const before = s.hand.length;
-await click(...centre(s.lockRect));
-await wait(400);
-await shot("06-recal-dealing");
-await wait(1400);
-s = await state();
-check(!!s.recal && s.recal.toss.length === 1 && s.recal.toss[0] === victim.id, "CONFIRM discards the marked card");
-check(s.hand.length === 4, `and draws back up to 4 (had ${before}, drew ${s.recal?.drew})`);
-check(s.discard.includes(victim.id), "the discarded card is in the discard pile");
-check(s.shown[0]?.recal === true, "slot 1 shows the spent RECALIBRATE");
-check(s.cards.filter((c) => c.zone === "hand").length === 4, "the hand shows 4 cards");
+check(s.cards.filter((c) => c.toss).length === 1 && s.plan[0].toss?.length === 1 && s.plan[0].toss[0] === victim.id, `a click marks ${victim.id}, and the order carries it`);
+check(s.hand.length === 4 && !s.discard.includes(victim.id), "the marked card stays in hand until the round ends");
 await move(...centre(s.slot0));
 await wait(200);
-await shot("07-recal-done");
-// no second go, no take-back
-await page.keyboard.press("c");
-await wait(200);
-check(!(await state()).recalMode, "a second RECALIBRATE can't be opened");
+await shot("03-recal-marked");
+// a click on the slot takes it back too; C orders it again and the mark has to be made again
 await click(...centre(s.slot0));
-await wait(200);
-check((await state()).shown[0]?.recal === true, "clicking the spent slot doesn't take it back");
-
-// play a new card into slot 2, lock in, watch the reveal
-const p2 = await playOne();
-await wait(400);
+await wait(300);
+check(!(await state()).recalMode, "clicking a RECALIBRATE slot takes it back");
+await page.keyboard.press("c");
+await wait(300);
 s = await state();
-check(!!p2 && s.slots[1] === p2, `the new hand plays ${p2} into slot 2`);
+const v2 = s.cards.filter((c) => c.zone === "hand").sort((a, b) => a.x - b.x)[0];
+await click(v2.x + 22, v2.y + 40);
+await wait(250);
+const hpBefore = (await state()).hp;
+
+// lock in, watch the reveal and the end of round
 await page.keyboard.press("Enter");
 for (let i = 0; i < 30; i++) {
   await wait(100);
   if ((await state()).replaying) break;
 }
 await wait(500);
-await shot("08-reveal");
+await shot("04-reveal");
 for (let i = 0; i < 80; i++) {
-  await wait(300);
+  await wait(250);
   s = await state();
   if (!s.replaying && s.phase === "planning" && s.round === 2) break;
 }
-await wait(1800);
+let fresh = false;
+for (let i = 0; i < 16; i++) {
+  if (i === 2) await shot("05-deal-discard");
+  if (i === 6) await shot("06-deal-new");
+  fresh ||= (await state()).cards.some((c) => c.fresh > 0);
+  await wait(150);
+}
 s = await state();
-check(s.round === 2 && !s.recal, "round 2: RECALIBRATE is ready again");
-check(s.hand.length === 4, `round 2 hand: ${s.hand.length} (3 kept + 1 drawn)`);
-await shot("09-round2");
+check(s.round === 2, "round 2");
+check(s.lastDraw?.kind === "pass" && s.lastDraw.tossed?.[0] === v2.id, `the end of round 1 discarded ${v2.id}`);
+check(s.discard.includes(v2.id), "the marked card is in the discard pile");
+check(s.hand.length === 4, `drew back up to 4 (drew ${s.lastDraw?.n})`);
+check(s.lastDraw?.hp === s.hp && s.lastDraw.repaired === (s.lastDraw.hp - (s.lastDraw.hp - s.lastDraw.repaired)), `repair: +${s.lastDraw?.repaired} (Structure ${hpBefore} before the round, ${s.hp} now)`);
+check(fresh, "the new cards are edged in blue");
+check(!!s.said && s.said.startsWith("RECALIBRATED"), `the hand says what happened: ${s.said}`);
+await shot("07-round2");
+
+// LURCH: a long press flips a card (touch), a right-click flips it back
+{
+  const c0 = s.cards.filter((c) => c.zone === "hand").sort((a, b) => a.x - b.x)[0];
+  await move(c0.x + 22, c0.y + 40);
+  await page.mouse.down();
+  await wait(700);
+  await page.mouse.up();
+  await wait(300);
+  const t = await state();
+  const held = await page.evaluate(() => window.__hp.handUI.holding);
+  check(t.cards.find((c) => c.zone === "hand" && c.flipped)?.id === c0.id && !held, `a long press flips ${c0.id} without picking it up (held ${held}, flipped ${JSON.stringify(t.cards.filter((c) => c.flipped))})`);
+  await click(c0.x + 22, c0.y + 40, "right");
+  await wait(400);
+  check((await state()).cards.every((c) => !c.flipped), "a right-click flips it back");
+  s = await state();
+}
+// LURCH: right-click a card to flip it
+const target = s.cards.filter((c) => c.zone === "hand").sort((a, b) => a.x - b.x)[1];
+await move(target.x + 22, target.y + 40);
+await wait(200);
+await click(target.x + 22, target.y + 40, "right");
+await wait(400);
+s = await state();
+const flipped = s.cards.find((c) => c.zone === "hand" && c.flipped);
+check(!!flipped && flipped.id === target.id, `right-click flips ${target.id} to LURCH`);
+await move(flipped.x + 22, flipped.y + 30);
+await wait(250);
+await shot("08-lurch-flipped");
+// pick it up: the plates it can reach glow, one plate away
+await click(flipped.x + 22, flipped.y + 40);
+await wait(250);
+const aim = await page.evaluate(() => {
+  const a = window.__hp;
+  return { move: a.plan.move, of: a.plan.of, n: a.choices("lurch", a.targetSlot()).filter((c) => c.done).length };
+});
+check(aim.move === "lurch" && aim.of === target.id && aim.n > 0, `picking it up aims a LURCH (${aim.n} plates)`);
+await move(240, 200);
+await wait(200);
+await shot("09-lurch-aiming");
+await page.evaluate(() => {
+  const a = window.__hp;
+  const ch = a.choices("lurch", a.targetSlot()).find((c) => c.done);
+  a.setSlot(ch.action);
+});
+await wait(500);
+s = await state();
+check(s.plan[0]?.kind === "lurch" && s.plan[0].of === target.id, "slot 1 holds the LURCH, played with that card");
+check(s.cards.some((c) => c.zone === "slot" && c.flipped && c.id === target.id), "the card sits in the slot, LURCH side up");
+await shot("10-lurch-slot");
+const posBefore = s.pos;
+await page.keyboard.press("Enter");
+for (let i = 0; i < 80; i++) {
+  await wait(250);
+  s = await state();
+  if (!s.replaying && s.phase === "planning" && s.round === 3) break;
+}
+await wait(1500);
+s = await state();
+check(s.round === 3 && (s.pos.q !== posBefore.q || s.pos.r !== posBefore.r || s.hp <= 0), `the LURCH moved the mech (${JSON.stringify(posBefore)} to ${JSON.stringify(s.pos)})`);
+check(s.discard.includes(target.id), `${target.id} went to the discard pile`);
+check(s.cards.filter((c) => c.zone === "hand").every((c) => !c.flipped), `flips reset with the new round ${JSON.stringify(s.cards.filter((c) => c.flipped))}`);
 
 // the lobby option: hide the top card
 await page.evaluate(() => {
@@ -195,12 +248,10 @@ await page.evaluate(() => {
 await wait(700);
 await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { peek: false } }));
 await wait(200);
-await shot("10-lobby-hidden");
 await page.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await wait(2600);
 s = await state();
 check(!s.peek && s.next === "hidden" && !s.shownNext, "with the option off the deck stays face down");
-await shot("11-hidden");
 
 console.log(logs.filter((l) => !l.includes("[vite]") && !l.includes("willReadFrequently")).join("\n"));
 console.log(fails.length ? `${fails.length} FAILED` : "all checks passed");

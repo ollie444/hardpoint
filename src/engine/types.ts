@@ -10,9 +10,9 @@ export type MoveId = CardId;
 export type GameMode = "cards" | "classic";
 
 /**
- * One slot's order. `kind` is a card id, "idle" (an empty slot: HOLD, or the slot a RECALIBRATE spent, with `recal`
- * set) or "wind" (a slot spent charging a multi-AP card; players never choose it). The other fields are the card's
- * aim, whichever it needs.
+ * One slot's order. `kind` is a card id, "idle" (an empty slot: HOLD; with `recal` set, half of a RECALIBRATE, which
+ * fills both slots) or "wind" (a slot spent charging a multi-AP card; players never choose it). The other fields are
+ * the card's aim, whichever it needs.
  */
 export interface Action {
   kind: string;
@@ -28,15 +28,14 @@ export interface Action {
   dir2?: number;
   /** A number choice: All In's X. */
   x?: number;
-  /** Echo: the card being repeated. */
+  /** Echo: the card being repeated. LURCH: the hand card flipped to play it. */
   of?: CardId;
   /**
-   * The slot a RECALIBRATE spent ("idle"). The resolver fills these in from the pilot's planning (players can't send
-   * them), and they are public from the reveal: the cards it discarded and how many it drew.
+   * RECALIBRATE ("idle", in both slots): at the end of the round it repairs 1, discards `toss` (carried on slot 1)
+   * and draws back up to the hand limit instead of drawing 1.
    */
   recal?: boolean;
   toss?: CardId[];
-  drew?: number;
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
 }
@@ -120,8 +119,8 @@ export interface Status {
   last: CardId | null;
   /** RECALIBRATEs this match. */
   passes: number;
-  /** Where each RECALIBRATE went: its round and the slot it spent. Public once the round resolves. */
-  recals?: { round: number; slot: number }[];
+  /** The rounds this pilot spent recalibrating. Public once the round resolves. */
+  recals?: number[];
   /** The last round this mech lost Structure (0: never). A mech is Untouched in any other round. */
   scar?: number;
   /** Iron Stance: holds until the end of this round (0: none). */
@@ -149,13 +148,8 @@ export interface Private {
   /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
   spent: CardId[];
   /**
-   * RECALIBRATE, once it has gone off this round: the cards it discarded, how many it drew, and `at`, how many
-   * spent Instants came before it (it fills the first free slot after them).
-   */
-  recal: { toss: CardId[]; drew: number; at: number } | null;
-  /**
    * What rivals see of this pilot's piles this round: their sizes (and the face-up discard pile) as planning began.
-   * Set by the first planning move that changes them, so an Instant or a RECALIBRATE shows only at the reveal.
+   * Set by the first planning move that changes them, so an Instant shows only at the reveal.
    */
   seen?: { hand: number; draw: number; discard: CardId[] };
   /** Forecast: the top of the draw pile, top card first, face up for the owner. */
@@ -337,19 +331,25 @@ export type GameEvent =
   | { t: "cull"; ring: number; tiles: Hex[]; fell: string[] }
   | { t: "flag"; ring: number; tiles: Hex[] }
   | { t: "end"; winner: string | null; draw: boolean; decision?: boolean }
-  /** End of round draws: everyone still fighting draws 1 (some kit draws more), up to their hand limit. */
+  /**
+   * End of round draws: everyone still fighting draws 1 (some kit draws more), up to their hand limit; a RECALIBRATE
+   * ("pass") repairs 1, discards `tossed` and draws back up to the limit instead.
+   */
   | { t: "draw"; draws: DrawEntry[] };
 
 export interface DrawEntry {
   id: string;
-  /** "one": the end-of-round draw. "clean" and "pass" are only in replays from before RECALIBRATE went off at once. */
+  /** "one": the steady draw. "pass": a RECALIBRATE. ("clean", a free refill of an empty hand, is in old replays only.) */
   kind: "clean" | "pass" | "one";
   /** Cards drawn. */
   n: number;
   /** Hand size after the draw. */
   hand: number;
-  /** Old replays: a RECALIBRATE's discards. */
+  /** RECALIBRATE: the cards it discarded (public, like the discard pile), and the Structure it repaired. */
   tossed?: CardId[];
+  repaired?: number;
+  /** Structure after the repair. */
+  hp?: number;
 }
 
 export interface Resolution {

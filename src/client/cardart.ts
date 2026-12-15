@@ -44,6 +44,7 @@ export const CARD_ICON: Record<CardId, string> = {
   overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
   reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
   cut: "katana", parry: "parry", stance: "brace", passcut: "dash", issen: "katana",
+  lurch: "step",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
@@ -195,7 +196,7 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
 }
 
 /**
- * The small card in an order slot. "recal" is a slot a RECALIBRATE spent (`label`: what it did, like "-1 +3");
+ * The small card in an order slot. "recal" is half of a RECALIBRATE (`label`: what it will do, like "-1 +3");
  * "idle" an empty slot (HOLD); "wind" a slot spent winding up; "lock" a slot a charge holds (`label`: the card).
  */
 export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {

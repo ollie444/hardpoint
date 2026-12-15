@@ -71,15 +71,21 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
   round and at most two per round in total.
 - **Hand (Dec 2026).** Unplayed cards stay in hand; everyone draws 1 at the end of the round (some kit draws more),
   up to the hand limit. There is no free refill for an empty hand any more (the old "clean reload", and its career
-  fame bonus, are gone). RECALIBRATE is the refill: a planning move every card pilot has, once a round. It spends
-  the first free slot (slot 1 unless a charge holds it) and at once discards the cards the pilot marks and draws back
-  up to the hand limit, so the new cards can be played in slot 2. It reveals cards, so it can't be undone. Rivals
-  see nothing of it (nor of Instants) until the reveal: their view of the pilot's piles stays as planning began
-  (`Private.seen`); the plan then shows it, with what it discarded and drew. (The Uplink's Instant that reorders the
-  top of the draw pile was called Recalibrate; it is now FORECAST, same card id.)
+  fame bonus, are gone). RECALIBRATE is the refill (Dec 15): an order every card pilot has that takes both slots
+  (`recalPlan`: `{kind:"idle", recal:true}` twice, the discards on slot 1), so it is only legal when no charge from
+  last round and no AP Instant holds a slot. At the end of the round, after the final bell, it repairs 1 Structure
+  (up to full), discards the marked cards and draws back up to the hand limit instead of the draw of 1 (a "pass"
+  DrawEntry with `tossed`, `repaired` and `hp`). Nothing changes during planning, so it can be taken back like a
+  card. Rivals see nothing of Instants until the reveal: their view of the pilot's piles stays as planning began
+  (`Private.seen`). (The Uplink's Instant that reorders the top of the draw pile was called Recalibrate; it is now
+  FORECAST, same card id.)
+- **LURCH (Dec 15).** Any card in hand can be flipped and played as LURCH (`{kind:"lurch", of}`): 1 AP, move 1 plate,
+  SLOW. It needs no module, isn't in classic, and discards the card it was flipped from. Echo can't repeat it. The AI
+  plans LURCHes from its lowest-value card that isn't itself a move card.
 - **Next card.** A lobby option, on by default (`Settings.peek`, `MatchState.peek`): each pilot sees the top card of
   their own draw pile, face up on the pile. The AI knows its own top card too.
-- **Phases per slot:** Guard, Move, Strike, Effects.
+- **Phases per slot:** Guard, Move, Strike, Slow (SLOW moves: LURCH), Effects. A SLOW move can't dodge a strike,
+  and the Effects step's shoves push the mech from where it ends up.
 - **Keywords:** Plating, Pull, Jam, Pin, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
   you last took damage), mines, barriers, Instants. Terrain: walls, pillars and holes; line cards stop at walls,
   lobbed cards pass over them.

@@ -35,8 +35,9 @@ import {
   CLASSIC_MISSILES,
   freshPrivate,
   instantProblem,
-  recalProblem,
-  recalDraws,
+  canRecal,
+  recalPlan,
+  LURCH,
   heldActions,
   handLimit,
   HIDDEN,
@@ -204,7 +205,7 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
 
 /**
  * Plans worth trying for a mech: every card it may play (or nothing) in each free slot, aimed at plates near rivals
- * for the cards that pick plates. Charges, Instants already paid for and a RECALIBRATE hold their slots.
+ * for the cards that pick plates. Charges and Instants already paid for hold their slots; a RECALIBRATE takes both.
  */
 export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const b = boardOf(s);
@@ -225,6 +226,10 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     moved0 = movesYou(m, m.st.charge.action);
     prev0 = playedCard(m.st.charge.action);
   }
+  const hand = m.cards ? m.cards.hand.filter((c): c is CardId => c !== HIDDEN) : [];
+  const known = !!m.cards && hand.length === m.cards.hand.length;
+  // LURCH is the AI's way out with no move card in hand; with one, it moves with that
+  const lurchOk = s.mode === "cards" && known && !hand.some((c) => movesYou(m, { kind: c }));
   const optionsAt = (from: Hex, movedBefore: boolean, prev: CardId | null, left: Map<CardId, number>): Action[] => {
     const out: Action[] = [IDLE];
     for (const [card, n] of left) {
@@ -238,15 +243,29 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
       }
       out.push(...aimActions(b, m, card, from, movedBefore, focus));
     }
+    // LURCH: flip the card it would miss least (not a move card: that only makes it slower)
+    if (lurchOk) {
+      let of: CardId | null = null, worst = Infinity;
+      for (const [card, n] of left) {
+        // flipping a move card only makes it slower
+        if (n <= 0 || movesYou(m, { kind: card })) continue;
+        const v = topValue(m, card, hand);
+        if (v < worst) (worst = v), (of = card);
+      }
+      if (of) for (const a of aimActions(b, m, LURCH, from, movedBefore, focus)) out.push({ ...a, kind: LURCH, of });
+    }
     return out;
   };
-  const minus = (left: Map<CardId, number>, card: string) => {
+  const minus = (left: Map<CardId, number>, a: Action) => {
+    const card = a.kind === LURCH && a.of ? a.of : a.kind;
     const next = new Map(left);
     if (next.has(card)) next.set(card, next.get(card)! - 1);
     return next;
   };
   const plans: Plan[] = [];
   if (fixed[0] && fixed[1]) return [[fixed[0], fixed[1]]];
+  // RECALIBRATE: both actions; it repairs 1 and draws back up at the end of the round
+  if (known && canRecal(s, m)) plans.push(recalPlan(chooseToss(m, hand)));
   if (fixed[0]) {
     for (const a of optionsAt(origin0, locked === 1 && moved0, locked === 1 ? prev0 : null, counts)) plans.push([fixed[0], a]);
     return plans;
@@ -267,7 +286,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     }
     const mid = plannedEnd(b, m, a1, origin0);
     const moved = a1.kind !== "idle" && movesYou(m, a1);
-    const left = a1.kind === "idle" ? counts : minus(counts, a1.kind);
+    const left = a1.kind === "idle" ? counts : minus(counts, a1);
     const prev = a1.kind === "idle" ? null : playedCard(a1);
     for (const a2 of optionsAt(mid, moved, prev, left)) plans.push([a1, a2]);
   }
@@ -287,7 +306,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
 }
 
 /** A rival's hand size and discard pile as the table sees them this round: as they were when planning began, before
- *  any Instant or RECALIBRATE it has made since (those show at the reveal). */
+ *  any Instant it has played since (those show at the reveal). */
 function seenOf(m: Mech): { hand: number; discard: CardId[] } {
   const seen = m.priv.seen;
   return seen ? { hand: seen.hand, discard: seen.discard } : { hand: m.cards?.hand.length ?? 0, discard: m.cards?.discard ?? [] };
@@ -617,27 +636,6 @@ export function chooseToss(m: Mech, hand: CardId[]): CardId[] {
   return toss;
 }
 
-/**
- * Should the AI RECALIBRATE now (it spends a slot, so only when the hand is in trouble)? With 1 card or none; with 2
- * and nothing to hit with; or stranded on a plate that drops with no way to move. Returns the move, with its discards.
- */
-function recalMove(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
-  const when = policy.recal ?? "low";
-  if (when === "never" || recalProblem(s, m)) return null;
-  const hand = m.cards!.hand.filter((c): c is CardId => c !== HIDDEN);
-  const strike = hand.some((c) => CARDS[c]?.phase === "strike");
-  const move = hand.some((c) => CARDS[c]?.phase === "move" || movesYou(m, { kind: c }));
-  const flagged = s.flagged.some((h) => h.q === m.pos.q && h.r === m.pos.r);
-  const cullOn = s.flagged.length > 0 || s.maxRing < s.radius;
-  const stranded = !move && (flagged || (cullOn && ringOf(m.pos) >= s.maxRing - 1));
-  const low = hand.length <= (when === "empty" ? 0 : 1);
-  const want = low || (when === "low" && ((hand.length <= 2 && !strike) || stranded));
-  if (!want) return null;
-  const toss = chooseToss(m, hand);
-  if (recalDraws(m, toss.length) === 0) return null;
-  return recalProblem(s, m, toss) ? null : { kind: "recal", toss };
-}
-
 function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
   const prof = { ...PROFILE[opt.difficulty], ...opt.profile };
   if (real.mechs.filter((m) => m.alive && m.id !== id).length >= 3) {
@@ -859,9 +857,6 @@ export interface InstantPolicy {
   /** Lab: when to play Overclock. "strike" (shipped): Structure 3+ and a strike or a 2+ AP card in hand to use it on;
    *  "always": whenever Structure is 3+; "never". */
   overclock?: "strike" | "always" | "never";
-  /** Lab: when to RECALIBRATE. "low" (shipped): 1 card or none, 2 with no strike, or stranded with no move card;
-   *  "empty": only with no cards; "never". */
-  recal?: "low" | "empty" | "never";
 }
 
 function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): PlanningMove | null {
@@ -887,7 +882,7 @@ function nextInstant(s: MatchState, m: Mech, policy: InstantPolicy = {}): Planni
 /**
  * Instant cards the AI plays before it plans, one at a time against the live state: Forecast (then the best card
  * on top), Quick Draw when the hand runs low, Overclock when there is a strike to use it on and Structure can spare it,
- * Reboot when the hand has nothing to hit with. Then a RECALIBRATE if the hand still needs one. `apply` plays a move
+ * Reboot when the hand has nothing to hit with. (RECALIBRATE is a plan, weighed with the rest.) `apply` plays a move
  * and returns an error or null.
  */
 export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove) => string | null, policy?: InstantPolicy): PlanningMove[] {
@@ -905,8 +900,6 @@ export function playInstants(s: MatchState, id: string, apply: (mv: PlanningMove
       if (!apply(ord)) done.push(ord);
     }
   }
-  const rc = recalMove(s, m, policy);
-  if (rc && !apply(rc)) done.push(rc);
   return done;
 }
 

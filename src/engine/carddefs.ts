@@ -5,7 +5,8 @@
 import type { CardId } from "./types";
 
 export type Phase = "guard" | "move" | "strike" | "effects" | "instant";
-export type Tag = "melee" | "ranged" | "line" | "teleport" | "charge" | "restore" | "self" | "area";
+/** "slow": a move that happens after the Strike step instead of before it. */
+export type Tag = "melee" | "ranged" | "line" | "teleport" | "charge" | "restore" | "self" | "area" | "slow";
 export type MakerId = "basic" | "circuit" | "calder" | "brannock" | "lumen" | "bastion" | "kestrel" | "redledger" | "meridian" | "hagane";
 
 export type Aim =
@@ -442,11 +443,22 @@ export const CARDS: Record<CardId, CardDef> = {
     rules: same("Takes both actions. Your mech is destroyed, whatever would save it. Every adjacent mech takes 1 and is shoved 1. Take the last rival with you and it's a draw."),
     face: ["ALL AROUND", "YOU DIE"], flavour: "The last argument of a cornered pilot.",
   }),
+  // the back of every card (in no deck or shop): right-click a card in hand to flip it, then play it as this
+  lurch: C({
+    id: "lurch", name: "LURCH", maker: "basic", ap: [1, 1], phase: "move", tags: ["slow"], fx: "none",
+    aim: same({ type: "line", min: 1, max: 1, walk: true }),
+    rules: same("Any card, flipped. Move 1 plate. SLOW: after the Strike step."),
+    face: ["MOVE 1", "SLOW"], flavour: "Override the gait. Drag the frame one plate, whatever the card said.",
+  }),
 };
 
 /** The stock cards every deck may hold: move, hit, shoot, guard. */
 /** Self Destruct: always on offer, never a card in hand. */
 export const SELF_DESTRUCT: CardId = "selfdestruct";
+/** LURCH: any card in hand, flipped and played as a SLOW 1-plate move. Its action names the card it uses in `of`. */
+export const LURCH: CardId = "lurch";
+/** Does this action move after the Strike step (SLOW)? */
+export const isSlow = (a: { kind: string }): boolean => !!CARDS[a.kind]?.tags.includes("slow");
 /** The two short lines on a card's face at a level. */
 export const faceOf = (id: CardId, level = 1): [string, string] => {
   const d = CARDS[id];
