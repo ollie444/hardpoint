@@ -155,8 +155,8 @@ export function gem(ctx: CanvasRenderingContext2D, ap: number, x = 0, y = 0): vo
 }
 
 /** The full card at a level (Mk II cards wear a plus and may cost less). */
-export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
-  if (id === "lurch") return lurchCard();
+export function cardFace(id: CardId, level = 1, raw = false): HTMLCanvasElement {
+  if (id === "lurch" && !raw) return greyscale("grey:face:lurch", cardFace(id, 1, true));
   const k = `face:${id}:${level}`;
   let c = cache.get(k);
   if (c) return c;
@@ -200,8 +200,8 @@ export function cardFace(id: CardId, level = 1): HTMLCanvasElement {
  * The small card in an order slot. "recal" is half of a RECALIBRATE (`label`: what it will do, like "-1 +3");
  * "idle" an empty slot (HOLD); "wind" a slot spent winding up; "lock" a slot a charge holds (`label`: the card).
  */
-export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string): HTMLCanvasElement {
-  if (id === "lurch") return lurchCard(MW, MH);
+export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level = 1, label?: string, raw = false): HTMLCanvasElement {
+  if (id === "lurch" && !raw) return greyscale(`grey:mini:lurch:${label ?? ""}`, cardMini(id, 1, label, true));
   const k = `mini:${id}:${level}:${label ?? ""}`;
   let c = cache.get(k);
   if (c) return c;
@@ -241,48 +241,23 @@ export function cardMini(id: CardId | "idle" | "recal" | "wind" | "lock", level 
   return c;
 }
 
-/** LURCH's amber: the stamp across a face-down card. */
-export const LURCH_AMBER = "#ffb23d";
-
 /**
- * LURCH is no real card: it's a card played face down, so it is drawn as the card's back, dimmed, with a LURCH stamp
- * across it. Full size (`from`: the card it was flipped from, named along the top) or slot size.
+ * LURCH is no real card, just a card used in a pinch, so its art is drawn in greyscale: the full card, or the slot's
+ * mini.
  */
-export function lurchCard(w = CW, h = CH, from?: CardId): HTMLCanvasElement {
-  const k = `lurch:${w}x${h}:${from ?? ""}`;
-  let c = cache.get(k);
+function greyscale(key: string, src: HTMLCanvasElement): HTMLCanvasElement {
+  let c = cache.get(key);
   if (c) return c;
-  const [cv, ctx] = canvas(w, h);
-  ctx.drawImage(cardBack(w, h), 0, 0);
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = C.ink;
-  ctx.fillRect(2, 2, w - 4, h - 4);
-  ctx.globalAlpha = 1;
-  const big = h >= CH;
-  const cx = Math.floor(w / 2);
-  if (big && from) {
-    // the card being given up
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(2, 3, w - 4, 8);
-    drawText(ctx, shortName(from, w - 6), cx, 4, C.dim, { font: "mini", align: "center" });
+  const [cv, ctx] = canvas(src.width, src.height);
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, cv.width, cv.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.round(0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]);
+    d[i] = d[i + 1] = d[i + 2] = v;
   }
-  const iy = big ? 14 : 4;
-  icon(ctx, "step", cx - 4, iy + 1, C.ink, 1);
-  icon(ctx, "step", cx - 4, iy, LURCH_AMBER, 1);
-  // the stamp: an ink band edged in amber
-  const by = big ? 26 : 16;
-  ctx.fillStyle = C.ink;
-  ctx.fillRect(1, by, w - 2, 11);
-  ctx.fillStyle = LURCH_AMBER;
-  ctx.fillRect(1, by, w - 2, 1);
-  ctx.fillRect(1, by + 10, w - 2, 1);
-  drawText(ctx, "LURCH", cx, by + 3, LURCH_AMBER, { font: "mini", align: "center" });
-  if (big) {
-    drawText(ctx, "MOVE 1", cx, by + 15, "#ffffff", { font: "mini", align: "center", outline: C.ink });
-    drawText(ctx, "SLOW", cx, by + 23, LURCH_AMBER, { font: "mini", align: "center", outline: C.ink });
-  } else drawText(ctx, "SLOW", cx, by + 15, LURCH_AMBER, { font: "mini", align: "center", outline: C.ink });
+  ctx.putImageData(img, 0, 0);
   c = cv;
-  cache.set(k, c);
+  cache.set(key, c);
   return c;
 }
 

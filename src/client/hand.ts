@@ -15,10 +15,10 @@ import { CARDS, cardRules, cardAp, isInstant, isRecal, LURCH, RECAL_REPAIR, type
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
-import { drawText, wrap } from "./gfx/font";
+import { drawText, measure, wrap } from "./gfx/font";
 import { sfx } from "./audio";
 import { badge } from "./telegraph";
-import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, lurchCard, LURCH_AMBER, typeOf, TYPE_COLORS, shortName } from "./cardart";
+import { CW, CH, MW, MH, PW, PH, cardFace, cardMini, cardBack, typeOf, TYPE_COLORS, shortName } from "./cardart";
 
 /** What the hand needs from the app. */
 export interface HandHost {
@@ -849,8 +849,8 @@ export class HandUI {
     const lurch = !!c.flipped !== turn > 0.5;
     const id = lurch ? LURCH : c.id;
     const lv = lurch ? 1 : this.host.level(c.id);
-    // a LURCH is a card played face down: its back, stamped
-    const img = f < 0.5 ? cardBack() : lurch ? (mini ? cardMini(LURCH) : lurchCard(CW, CH, c.id)) : mini ? cardMini(id, lv) : cardFace(id, lv);
+    // (LURCH's art comes in greyscale: it's no real card)
+    const img = f < 0.5 ? cardBack() : mini ? cardMini(id, lv) : cardFace(id, lv);
     if (glow) {
       const a = 0.55 + 0.35 * Math.sin(this.time * 5);
       ctx.globalAlpha = a;
@@ -872,6 +872,13 @@ export class HandUI {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x, y, dw, dh);
       ctx.globalAlpha = 1;
+    }
+    if (lurch && f >= 0.5 && !mini && dw > 20) {
+      // the card it was flipped from, on a tag over the top edge
+      const t = shortName(c.id, CW - 6), tw = Math.min(dw, measure(t, "mini") + 5);
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(x + dw - tw, y - 4, tw, 8);
+      drawText(ctx, t, x + dw - tw / 2, y - 2, "#d8d4e4", { font: "mini", align: "center" });
     }
     if (c.toss && (c.zone === "hand" || c.zone === "discard") && f >= 0.5) {
       // marked to discard: washed red, struck through, labelled
@@ -979,7 +986,7 @@ export class HandUI {
     let x = Math.round(c.x + cw + 4);
     if (x + w > L.W - 4) x = Math.round(c.x - w - 4);
     const y = Math.max(20, Math.round(c.y + ch - h));
-    this.host.ui.panel({ x, y, w, h }, c.id === LURCH ? LURCH_AMBER : col.frame, "#100e1e");
+    this.host.ui.panel({ x, y, w, h }, col.frame, "#100e1e");
     if (head) drawText(ctx, head, x + 6, y + 4, C.gold, { font: "mini" });
     drawText(ctx, def.name + (lv >= 2 ? " MK II" : ""), x + 6, y + top + 4, "#ffffff");
     drawText(ctx, `${ty} - ${ap} AP${ap > 1 ? " (CHARGES)" : ap === 0 ? " (FREE)" : ""}`, x + 6, y + top + 13, col.light, { font: "mini" });
