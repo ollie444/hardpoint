@@ -6,8 +6,8 @@ import { musicOutput } from "./audio";
 
 /** Every track, by the part of the game it plays in. */
 const TRACKS = {
-  menu: "hardpoint",
-  battle: "lock-it-in",
+  menu: "crucible-circuit",
+  battle: "hardpoint",
   career: "welcome-to-the-circuit",
 } as const;
 export type Track = keyof typeof TRACKS;
