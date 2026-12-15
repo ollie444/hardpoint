@@ -12,8 +12,9 @@ interface Slam {
   scale: number;
 }
 
-/** Seconds the announcer's portrait stays up. */
-export const CALL_TIME = 1.9;
+/** How fast the announcer's lines type out, in characters a second. */
+export const CALL_CPS = 45;
+import { callLine, type CallKind } from "./commentary";
 
 export class Juice {
   trauma = 0;
@@ -74,17 +75,27 @@ export class Juice {
     this.slams.push({ text, sub, color, t: 0, dur, scale });
   }
 
-  /** The announcer's portrait popping up in the corner (the app draws it), and for how long it has been up. */
-  call: { mood: "" | "hype"; t: number } | null = null;
+  /** What the announcer is saying (the app draws him in the corner with a speech box): how long it has been up,
+   *  how long it stays, and how much the moment matters. */
+  call: { text: string; mood: "" | "hype"; pri: number; t: number; dur: number } | null = null;
+  /** Seconds this juice has run, and when the announcer last spoke: small moments don't crowd each other. */
+  private clock = 0;
+  private lastCall = -99;
 
-  /** The announcer pops up for a big moment: calm ("") or hyped. */
-  announce(mood: "" | "hype"): void {
-    this.call = { mood, t: 0 };
+  /** The announcer reacts to a moment, unless he's busy with a bigger one (or a small one just went by). */
+  say(kind: CallKind, vars: { name?: string; other?: string } = {}): void {
+    const l = callLine(kind, vars);
+    const c = this.call;
+    if (c && (l.pri < c.pri || (l.pri === c.pri && c.t < 1.2))) return;
+    if (!c && l.pri <= 1 && this.clock - this.lastCall < 4) return;
+    this.call = { ...l, t: 0, dur: Math.min(4.5, 1.6 + l.text.length / CALL_CPS) };
+    this.lastCall = this.clock;
   }
 
   /** Real dt in, game dt out (0 during hit-stop, scaled in slow motion). */
   step(dt: number): number {
-    if (this.call && (this.call.t += dt) > CALL_TIME) this.call = null;
+    this.clock += dt;
+    if (this.call && (this.call.t += dt) > this.call.dur) this.call = null;
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.kickX *= Math.pow(0.0005, dt);
     this.kickY *= Math.pow(0.0005, dt);

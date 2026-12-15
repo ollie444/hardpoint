@@ -309,8 +309,11 @@ and the face are: all share one scale and line up by the eyes, you stand on the 
 talk to on the right looking left (art is mirrored as needed), and the speaker is lit while the other is in shadow.
 They're drawn at the screen's full resolution on a canvas over the game's (`src/client/portraits.ts`), with the
 pixel-art text box painted over them so they rise from behind it. Characters without art get a placeholder
-silhouette. The announcer also pops up from the bottom right during matches: calm for FIGHT! and the highlights,
-hyped for an action replay and the winner. Text is a placeholder for now: the script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
+silhouette. In matches the announcer comments (`src/client/commentary.ts`, placeholder lines): his portrait slides up
+in the bottom right with a speech box, calm or hyped, reacting to big hits, a pilot on 1 Structure, guards, misses,
+parries, bumps, mines, reads, the cull, RECALIBRATE, knockouts, action replays and the result. A bigger moment talks
+over a smaller one, small ones wait a few seconds after the last line, and rewatches and action replays stay quiet.
+The title cards in the middle say only what happened (RING OUT, DESTROYED, the winner's name and WINS). Text is a placeholder for now: the script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
 from the save's `story` (scenes seen, tutorial stage): the opening on a new career; per league an intro, a midway
 scene at half way to the mark, the challenge when the title bout goes on the board, and the end once its champion is
 beaten; during a title bout the champion's start, first hit, half Structure, win and lose lines (each once a fight);
