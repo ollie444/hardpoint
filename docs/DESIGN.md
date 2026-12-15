@@ -259,8 +259,8 @@ Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. The c
 one per league: **The Pit** (an underground ring), the **Regional League**, the **National League** and **The
 Crucible** (the world league). You fight in one league at a time. Fame is kept from league to league, but each
 league's fights are worth ten times the last one's (a win is 100 fame in the Pit, 1,000 in Regional, 10,000 in
-National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 500, 6,500, 75,000 and
-800,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
+National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 500, 6,500, 70,000 and
+650,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
 with the champion in their own mech (`src/engine/bosses.ts`). Win it to move up a league; lose it and you drop three
 wins' worth of fame and have to earn the shot again. Fame never falls below the league's floor (the mark of the
 league below). Beating the Crucible's champion makes you world champion: the win screen shows the climb as a fame
