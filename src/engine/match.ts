@@ -1,6 +1,6 @@
 import { ring, ringOf, eq, key, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
-import type { CardId, GameMode, MatchState, Mech } from "./types";
+import type { CardId, EmptyRule, GameMode, MatchState, Mech, RecalRule } from "./types";
 import { newDeck } from "./cards";
 import { hashString } from "./rng";
 import { BASIC_DECK, allowedCards, deckProblem, fixDeck, kitOf, kitStructure, stockKit } from "./kit";
@@ -37,8 +37,12 @@ export interface MatchExtras {
   peek?: boolean;
   /** Experimental: LURCH is allowed. Default off. */
   lurch?: boolean;
-  /** Experimental: false turns the auto-refill of an empty hand off. Default on. */
-  refill?: boolean;
+  /** Experimental: what an empty hand does. Default "refill". */
+  empty?: EmptyRule;
+  /** Experimental: cards drawn at the end of each round (0 or 1). Default 1. */
+  roundDraw?: number;
+  /** Experimental: how RECALIBRATE works. Default "both". */
+  recalRule?: RecalRule;
 }
 
 /**
@@ -110,7 +114,9 @@ export function newMatch(
     mechs,
     ...(extras.peek ? { peek: true } : {}),
     ...(extras.lurch ? { lurch: true } : {}),
-    ...(extras.refill === false ? { refill: false } : {}),
+    ...(extras.empty && extras.empty !== "refill" ? { empty: extras.empty } : {}),
+    ...(extras.roundDraw === 0 ? { roundDraw: 0 } : {}),
+    ...(extras.recalRule && extras.recalRule !== "both" ? { recalRule: extras.recalRule } : {}),
   };
   dealOpening(s);
   startRound(s);

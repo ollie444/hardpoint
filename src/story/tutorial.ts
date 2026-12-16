@@ -17,6 +17,13 @@
 
 import { IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
 
+/**
+ * The tutorials (this scripted first bout and the workshop walk-through after it) are switched off while the card
+ * rules are being rebalanced: a new career starts with them done, and a save still in one skips it on load. The script
+ * and its test stay, to be brought up to date before this goes back on.
+ */
+export const TUTORIAL_ON = false;
+
 export const TUTORIAL_RIVAL = { name: "TIN CAN", mechName: "TIN CAN" };
 export const TUTORIAL_VENUE = "pit";
 export const TUTORIAL_RADIUS = 3;

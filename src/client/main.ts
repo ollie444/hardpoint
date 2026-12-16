@@ -25,6 +25,10 @@ import {
   instantProblem,
   recalProblem,
   recalDraws,
+  emptyRule,
+  roundDraw,
+  recalRule,
+  commitSlots,
   recalPlan,
   isRecal,
   LURCH,
@@ -95,53 +99,66 @@ const SKIP_HOLD = 0.5;
 /** How far the Self Destruct guard turns on its hinge, in degrees: past upright, so it stands above the switch. */
 const SD_FLIP = 140;
 
-/** A card rule the host may bend for one match, in the lobby's EXPERIMENTAL SETTINGS. `std`: the standard rule. */
+/**
+ * A card rule the host may bend for one match, in the lobby's EXPERIMENTAL SETTINGS: its choices, the first standard.
+ * The toggle steps through them.
+ */
 interface Experiment {
   name: string;
-  onWord: string;
-  offWord: string;
-  std: boolean;
-  on(s: Settings): boolean;
-  set(on: boolean): Partial<Settings>;
-  onText: string;
-  offText: string;
+  get(s: Settings): string;
+  options: { v: string; label: string; text: string; set: Partial<Settings> }[];
 }
 
 const EXPERIMENTS: Experiment[] = [
   {
-    name: "REFILL",
-    onWord: "ON",
-    offWord: "OFF",
-    std: true,
-    on: (s) => s.refill !== false,
-    set: (on) => ({ refill: on }),
-    onText: "PLAY OUT YOUR HAND AND YOU DRAW BACK UP TO FULL AT ROUND END.",
-    offText: "AN EMPTY HAND DRAWS 1 LIKE ANY OTHER. ONLY RECALIBRATE REFILLS IT.",
+    name: "EMPTY HAND",
+    get: (s) => s.empty ?? (s.refill === false ? "none" : "refill"),
+    options: [
+      { v: "refill", label: "REFILL", text: "PLAY OUT YOUR HAND AND YOU DRAW BACK UP TO FULL AT ROUND END.", set: { empty: "refill" } },
+      { v: "draw", label: "DRAW 1", text: "WHENEVER YOUR HAND RUNS OUT, EVEN MID-TURN, YOU DRAW YOUR TOP CARD AT ONCE.", set: { empty: "draw" } },
+      { v: "none", label: "NOTHING", text: "AN EMPTY HAND WAITS FOR THE ROUND'S DRAW.", set: { empty: "none" } },
+    ],
+  },
+  {
+    name: "ROUND DRAW",
+    get: (s) => String(s.roundDraw === 0 ? 0 : 1),
+    options: [
+      { v: "1", label: "1", text: "EVERYONE DRAWS 1 CARD AT THE END OF EACH ROUND.", set: { roundDraw: 1 } },
+      { v: "0", label: "0", text: "NO DRAW AT ROUND END. ONLY KIT, THE EMPTY HAND RULE AND RECALIBRATE DRAW.", set: { roundDraw: 0 } },
+    ],
+  },
+  {
+    name: "RECAL",
+    get: (s) => s.recalRule ?? "both",
+    options: [
+      { v: "both", label: "2 ACTIONS", text: "TAKES BOTH ACTIONS. AT ROUND END: REPAIR 1, DISCARD THE MARKED CARDS, DRAW UP TO FULL.", set: { recalRule: "both" } },
+      { v: "now", label: "SLOT 1 NOW", text: "TAKES YOUR FIRST FREE ACTION. DISCARD AND DRAW UP AT ONCE: CAN'T BE TAKEN BACK.", set: { recalRule: "now" } },
+      { v: "slot", label: "1 ACTION", text: "TAKES EITHER ACTION. DISCARD AND DRAW UP AT ROUND END. NO REPAIR.", set: { recalRule: "slot" } },
+    ],
   },
   {
     name: "LURCH",
-    onWord: "ON",
-    offWord: "OFF",
-    std: false,
-    on: (s) => !!s.lurch,
-    set: (on) => ({ lurch: on }),
-    onText: "RIGHT-CLICK (OR HOLD) ANY CARD TO PLAY IT AS LURCH: 1 AP, MOVE 1, AFTER STRIKES.",
-    offText: "CARDS PLAY ONLY AS THEMSELVES.",
+    get: (s) => (s.lurch ? "on" : "off"),
+    options: [
+      { v: "off", label: "OFF", text: "CARDS PLAY ONLY AS THEMSELVES.", set: { lurch: false } },
+      { v: "on", label: "ON", text: "RIGHT-CLICK (OR HOLD) ANY CARD TO PLAY IT AS LURCH: 1 AP, MOVE 1, AFTER STRIKES.", set: { lurch: true } },
+    ],
   },
   {
     name: "NEXT CARD",
-    onWord: "SHOWN",
-    offWord: "HIDDEN",
-    std: true,
-    on: (s) => s.peek !== false,
-    set: (on) => ({ peek: on }),
-    onText: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.",
-    offText: "DECKS STAY FACE DOWN.",
+    get: (s) => (s.peek === false ? "hidden" : "shown"),
+    options: [
+      { v: "shown", label: "SHOWN", text: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.", set: { peek: true } },
+      { v: "hidden", label: "HIDDEN", text: "DECKS STAY FACE DOWN.", set: { peek: false } },
+    ],
   },
 ];
 
+/** An experiment's current choice. */
+const expPick = (e: Experiment, s: Settings) => e.options.find((o) => o.v === e.get(s)) ?? e.options[0];
+
 /** The experimental rules a room has changed from the standard ones, as short labels. */
-const expChanges = (s: Settings): string[] => EXPERIMENTS.filter((e) => e.on(s) !== e.std).map((e) => `${e.name} ${e.on(s) ? e.onWord : e.offWord}`);
+const expChanges = (s: Settings): string[] => EXPERIMENTS.filter((e) => expPick(e, s) !== e.options[0]).map((e) => `${e.name} ${expPick(e, s).label}`);
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import type { HubBackdrop } from "./hubbackdrop";
@@ -195,7 +212,22 @@ class App {
    * been picked so far for a card that needs several plates; `of`, for a LURCH, the hand card flipped to play it.
    * `saved`: the slots as they were when a RECALIBRATE was ordered (it fills both), put back if it's taken back.
    */
-  plan: { slots: (Action | null)[]; sel: number; move: CardId | null; of: CardId | null; partial: Action | null; round: number; sent: string; saved: (Action | null)[] | null } = {
+  plan: {
+    slots: (Action | null)[];
+    sel: number;
+    move: CardId | null;
+    of: CardId | null;
+    partial: Action | null;
+    round: number;
+    sent: string;
+    saved: (Action | null)[] | null;
+    /** Marking cards to discard for a RECALIBRATE that isn't in both slots: a one-action one ("slot" rule), or one
+     *  about to be made at once ("now" rule, with the marks in `toss` until CONFIRM). */
+    marking?: boolean;
+    toss?: CardId[];
+    /** The "draw" EmptyRule: the cards last sent to be committed, so they're sent once. */
+    committed?: string;
+  } = {
     slots: [null, null],
     sel: 0,
     move: null,
@@ -772,7 +804,10 @@ class App {
     this.scene.update(gdt);
     this.idleAnim();
 
-    if (this.handActive()) this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk);
+    if (this.handActive()) {
+      this.autoCommit();
+      this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk);
+    }
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
     const ov: Overlays = { flat: [], ground: [], air: [] };
@@ -1496,14 +1531,25 @@ class App {
         if (this.tutorOn && !this.tutor.allowRecal()) return "not yet: do what the mechanic says";
         return me && m ? recalProblem(m, me) : "no match";
       },
-      recalOn: () => isRecal(this.plan.slots[0]),
+      recalOn: () => this.recalOn(),
+      recalRule: () => (this.room?.match ? recalRule(this.room.match) : "both"),
+      emptyRule: () => (this.room?.match ? emptyRule(this.room.match) : "refill"),
       recalDraws: (toss) => {
-        const me = this.myMech();
-        return me ? recalDraws(me, toss) : 0;
+        const me = this.myMech(), m = this.room?.match;
+        if (!me || !m) return 0;
+        // a one-action RECALIBRATE draws after the other slot's card has left the hand
+        const other = recalRule(m) === "slot" ? this.plan.slots.filter((a) => a && !isRecal(a) && a.kind !== "idle").length : 0;
+        return recalDraws(me, toss, other);
       },
       setRecal: (on) => (on ? this.beginRecal() : this.cancelRecal()),
+      confirmRecal: () => this.confirmRecal(),
       setToss: (toss) => {
-        if (isRecal(this.plan.slots[0])) this.plan.slots = recalPlan(toss);
+        const rule = this.room?.match ? recalRule(this.room.match) : "both";
+        if (rule === "now") this.plan.toss = [...toss];
+        else if (rule === "slot") {
+          const k = this.plan.slots.findIndex(isRecal);
+          if (k >= 0) this.plan.slots[k] = { kind: "idle", recal: true, toss: [...toss] };
+        } else if (isRecal(this.plan.slots[0])) this.plan.slots = recalPlan(toss);
       },
       // last round's RECALIBRATE, from the resolution that ended it
       recalLast: () => {
@@ -1521,7 +1567,6 @@ class App {
         return me ? { hp: me.hp, max: me.maxHp } : null;
       },
       lurchOk: () => this.room?.match?.mode === "cards" && !!this.room.match.lurch && (!this.tutorOn || this.tutor.allowFlip()),
-      refills: () => this.room?.match?.refill !== false,
       tossOk: (id) => !this.tutorOn || this.tutor.allowToss(id),
       coached: () => this.tutorOn,
       nextCard: () => {
@@ -1601,7 +1646,7 @@ class App {
     return [0, 1].map((k) => {
       if (f[k].held === "charge") return { kind: "lock", of: me.st.charge?.action.kind };
       if (f[k].held === "wind") return { kind: "wind", of: k > 0 ? d[k - 1].kind : undefined };
-      if (f[k].held === "spent") return d[k];
+      if (f[k].held === "spent" || f[k].held === "fixed") return d[k];
       return this.plan.slots[k];
     });
   }
@@ -1691,6 +1736,22 @@ class App {
     this.setSlot(id === "echo" ? { kind: "echo", of: prev ?? undefined } : { kind: id });
   }
 
+  /**
+   * The "draw" EmptyRule: once the plan plays every card left in the hand, those cards are committed and the top card
+   * drawn at once (the room does it). Sent once per set of cards.
+   */
+  autoCommit(): void {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m || emptyRule(m) !== "draw" || this.room?.phase !== "planning" || this.locked() || this.replaying() || this.plan.marking) return;
+    const add = commitSlots(m, me, this.outgoing());
+    if (!add.some(Boolean)) return;
+    const key = `${m.round}:${JSON.stringify(add)}`;
+    if (this.plan.committed === key) return;
+    this.plan.committed = key;
+    this.planning({ kind: "commit", plan: this.outgoing() });
+    this.handUI.say("HAND EMPTY: DREW YOUR TOP CARD. THE CARDS YOU PLAYED ARE SET.");
+  }
+
   /** A planning move the room applies at once: Instants, Forecast's order, Stash's picks. */
   planning(move: PlanningMove): void {
     this.conn?.send({ type: "planning", move });
@@ -1699,6 +1760,13 @@ class App {
 
   /** Empty a slot. Slot 2 was planned from slot 1's end, so it goes too if it no longer makes sense. */
   clearSlot(s: number): void {
+    if (isRecal(this.plan.slots[s]) && this.room?.match && recalRule(this.room.match) === "slot") {
+      this.plan.slots[s] = null;
+      this.plan.marking = false;
+      this.prune();
+      sfx.unplay();
+      return;
+    }
     if (isRecal(this.plan.slots[s])) return this.cancelRecal();
     this.plan.slots[s] = null;
     this.prune();
@@ -1769,13 +1837,53 @@ class App {
     return [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE] as Plan;
   }
 
-  /** Order a RECALIBRATE: it fills both slots, so the planned cards go back to the hand, kept aside in case it's
-   *  taken back. Cards marked in the hand ride on slot 1 as its discards. */
+  /** Are cards in hand being marked to discard for a RECALIBRATE? */
+  recalOn(): boolean {
+    const m = this.room?.match;
+    const rule = m ? recalRule(m) : "both";
+    if (rule === "both") return isRecal(this.plan.slots[0]);
+    if (rule === "slot") return !!this.plan.marking && this.plan.slots.some(isRecal);
+    return !!this.plan.marking;
+  }
+
+  /**
+   * Order a RECALIBRATE, by the match's rule. "both": it fills both slots, so the planned cards go back to the hand,
+   * kept aside in case it's taken back; cards marked in the hand ride on slot 1 as its discards. "slot": it goes in
+   * the next free slot, and cards can be marked until DONE. "now": the planned cards go back to the hand while cards
+   * are marked; CONFIRM makes it.
+   */
   beginRecal(): void {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m || recalProblem(m, me)) return;
     if (this.tutorOn && !this.tutor.allowRecal()) return;
+    const rule = recalRule(m);
+    if (rule === "slot") {
+      // one already planned: mark more cards
+      if (this.plan.slots.some(isRecal)) {
+        this.plan.marking = true;
+        return;
+      }
+      const k = this.targetSlot();
+      if (k < 0) return;
+      this.plan.slots[k] = { kind: "idle", recal: true, toss: [] };
+      this.plan.marking = true;
+      this.plan.move = null;
+      this.plan.of = null;
+      this.plan.partial = null;
+      sfx.reload();
+      return;
+    }
     if (!this.plan.saved) this.plan.saved = [...this.plan.slots];
+    if (rule === "now") {
+      this.plan.slots = [null, null];
+      this.plan.marking = true;
+      this.plan.toss = [];
+      this.plan.move = null;
+      this.plan.of = null;
+      this.plan.partial = null;
+      sfx.reload();
+      return;
+    }
     this.plan.slots = recalPlan();
     this.plan.move = null;
     this.plan.of = null;
@@ -1784,8 +1892,37 @@ class App {
     sfx.reload();
   }
 
-  /** Take a RECALIBRATE back: the planned cards return to their slots, if they still fit. */
+  /** "now" rule: make the RECALIBRATE. The room discards the marked cards and draws back up at once. */
+  confirmRecal(): void {
+    if (!this.plan.marking) return;
+    this.planning({ kind: "recal", toss: this.plan.toss ?? [] });
+    this.plan.marking = false;
+    this.plan.toss = [];
+    this.plan.saved = null;
+    this.plan.slots = [null, null];
+    sfx.reload();
+  }
+
+  /**
+   * Take a RECALIBRATE back: the planned cards return to their slots, if they still fit. ("slot" rule: this only
+   * finishes marking cards; the slot takes it back.)
+   */
   cancelRecal(): void {
+    const rule = this.room?.match ? recalRule(this.room.match) : "both";
+    if (rule === "slot") {
+      this.plan.marking = false;
+      return;
+    }
+    if (rule === "now") {
+      if (!this.plan.marking) return;
+      this.plan.marking = false;
+      this.plan.toss = [];
+      this.plan.slots = this.plan.saved ? [...this.plan.saved] : [null, null];
+      this.plan.saved = null;
+      this.prune();
+      sfx.unplay();
+      return;
+    }
     if (!isRecal(this.plan.slots[0])) return;
     this.plan.slots = this.plan.saved ? [...this.plan.saved] : [null, null];
     this.plan.saved = null;
@@ -2976,8 +3113,8 @@ class App {
     if (!r) return;
     const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
     const st = r.settings;
-    const rows = EXPERIMENTS.map((e) => ({ e, on: e.on(st) }));
-    const pw = Math.min(300, W - 12), ph = 40 + rows.length * 28 + 22;
+    const rows = EXPERIMENTS.map((e) => ({ e, pick: expPick(e, st) }));
+    const pw = Math.min(320, W - 12), ph = 40 + rows.length * 28 + 22;
     const box = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = C.ink;
@@ -2985,23 +3122,22 @@ class App {
     ctx.globalAlpha = 1;
     this.ui.panel(box, "#c58aff", "#100e1e");
     drawText(ctx, "EXPERIMENTAL SETTINGS", box.x + 8, box.y + 7, "#c58aff");
-    drawText(ctx, isHost ? "CARD RULES FOR THIS MATCH. EVERY PILOT PLAYS BY THEM." : "THE HOST SETS THESE FOR THIS MATCH.", box.x + 8, box.y + 19, C.dim, { font: "mini" });
+    drawText(ctx, isHost ? "CARD RULES FOR THIS MATCH. TAP ONE TO CHANGE IT." : "THE HOST SETS THESE FOR THIS MATCH.", box.x + 8, box.y + 19, C.dim, { font: "mini" });
     let y = box.y + 32;
-    const bw = 78;
+    const bw = 96;
     this.expRects.toggles = [];
-    for (const { e, on } of rows) {
+    for (const { e, pick } of rows) {
       const b = { x: box.x + 8, y, w: bw, h: 16 };
       this.expRects.toggles.push(b);
-      const label = `${e.name} ${on ? e.onWord : e.offWord}`;
-      if (this.ui.button(b, label, { font: "mini", color: "#c58aff", selected: on, disabled: !isHost }) && isHost) {
-        this.conn?.send({ type: "settings", settings: e.set(!on) });
+      const std = pick === e.options[0];
+      if (this.ui.button(b, `${e.name} ${pick.label}`, { font: "mini", color: "#c58aff", selected: !std, disabled: !isHost }) && isHost) {
+        const next = e.options[(e.options.indexOf(pick) + 1) % e.options.length];
+        this.conn?.send({ type: "settings", settings: next.set });
         sfx.select();
       }
-      const tag = on === e.std ? "STANDARD" : "CHANGED";
-      drawText(ctx, tag, box.x + box.w - 8, y + 1, on === e.std ? C.faint : "#c58aff", { font: "mini", align: "right" });
       let ty = y + 1;
-      for (const l of wrap(on ? e.onText : e.offText, box.w - bw - 24 - measure(tag, "mini"), "mini").slice(0, 3)) {
-        drawText(ctx, l, b.x + bw + 6, ty, C.text, { font: "mini" });
+      for (const l of wrap(pick.text, box.w - bw - 22, "mini").slice(0, 3)) {
+        drawText(ctx, l, b.x + bw + 6, ty, std ? C.dim : C.text, { font: "mini" });
         ty += 7;
       }
       y += 28;
@@ -3010,7 +3146,7 @@ class App {
     if (isHost) {
       const std = expChanges(st).length === 0;
       if (this.ui.button({ x: box.x + 8, y: by, w: 70, h: 14 }, "STANDARD", { font: "mini", quiet: true, disabled: std }) && !std) {
-        this.conn?.send({ type: "settings", settings: Object.assign({}, ...EXPERIMENTS.map((e) => e.set(e.std))) });
+        this.conn?.send({ type: "settings", settings: Object.assign({}, ...EXPERIMENTS.map((e) => e.options[0].set)) });
         sfx.select();
       }
     }
@@ -3036,7 +3172,12 @@ class App {
     y += 12;
     const classic = (this.room?.match?.mode ?? this.room?.settings.mode) === "classic";
     const lurch = this.room?.match ? !!this.room.match.lurch : !!this.room?.settings.lurch;
-    const refill = this.room?.match ? this.room.match.refill !== false : this.room?.settings.refill !== false;
+    // the card rules: the match's, or in the lobby the room's settings
+    const st: Settings = this.room?.match
+      ? { ...(this.room.settings ?? {}), empty: emptyRule(this.room.match), roundDraw: roundDraw(this.room.match), recalRule: recalRule(this.room.match) }
+      : (this.room?.settings ?? ({} as Settings));
+    const rules = EXPERIMENTS.slice(0, 3).map((e) => expPick(e, st).v);
+    const [empty, perRound, recal] = rules;
     const steps = classic
       ? [
           "1 CLASSIC MODE: EVERY MOVE IS YOURS EVERY ROUND. PICK ONE FOR EACH OF YOUR TWO SLOTS. EVERYONE PLANS IN SECRET.",
@@ -3051,9 +3192,15 @@ class App {
           "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          refill
-            ? "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND, OR BACK UP TO 4 IF YOU PLAYED THEM ALL. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4."
-            : "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4.",
+          `5 UNPLAYED CARDS STAY IN HAND. ${perRound === "0" ? "THERE'S NO DRAW AT ROUND END" : "YOU DRAW 1 A ROUND"}${
+            empty === "refill" ? ", OR BACK UP TO FULL IF YOU PLAYED THEM ALL" : empty === "draw" ? ". AN EMPTY HAND DRAWS ITS TOP CARD AT ONCE" : ""
+          }. RECALIBRATE (C) ${
+            recal === "now"
+              ? "TAKES YOUR FIRST FREE ACTION: DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL AT ONCE."
+              : recal === "slot"
+                ? "TAKES ONE ACTION: AT ROUND END, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL."
+                : "TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL."
+          }`,
           `6 ${lurch ? "RIGHT-CLICK A CARD TO FLIP IT: LURCH, MOVE 1, SLOW (AFTER STRIKES). " : ""}CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.`,
         ];
     steps.push(

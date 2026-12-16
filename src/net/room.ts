@@ -28,7 +28,7 @@ import {
   type PlanningMove,
   type Resolution,
 } from "../engine";
-import { choosePlan, playInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
+import { choosePlanWithMoves, playInstants, aiCallsign, PERSONALITIES, DIFFICULTIES, type Personality, type Difficulty } from "../ai/ai";
 import type { ClientMsg, RoomPhase, RoomSummary, RoomView, Seat, ServerMsg, Settings } from "./protocol";
 import { PILOT_COLORS } from "./protocol";
 
@@ -73,7 +73,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true, lurch: false, refill: true };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "pit", garage: "standard", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true, lurch: false, empty: "refill", roundDraw: 1, recalRule: "both" };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -161,7 +161,9 @@ export class Room {
           if (typeof s.listed === "boolean") this.settings.listed = s.listed;
           if (typeof s.peek === "boolean") this.settings.peek = s.peek;
           if (typeof s.lurch === "boolean") this.settings.lurch = s.lurch;
-          if (typeof s.refill === "boolean") this.settings.refill = s.refill;
+          if (s.empty === "refill" || s.empty === "draw" || s.empty === "none") this.settings.empty = s.empty;
+          if (s.roundDraw === 0 || s.roundDraw === 1) this.settings.roundDraw = s.roundDraw;
+          if (s.recalRule === "both" || s.recalRule === "now" || s.recalRule === "slot") this.settings.recalRule = s.recalRule;
           // 0: no turn timer (the round resolves once every pilot has locked in)
           if (typeof s.planSeconds === "number") this.settings.planSeconds = s.planSeconds <= 0 ? 0 : Math.max(15, Math.min(60, Math.round(s.planSeconds)));
           if (s.difficulty && DIFFICULTIES.includes(s.difficulty)) this.settings.difficulty = s.difficulty;
@@ -435,7 +437,7 @@ export class Room {
       seed,
       {},
       this.settings.mode,
-      { loadouts, venue, peek: this.settings.peek !== false, lurch: !!this.settings.lurch, refill: this.settings.refill !== false },
+      { loadouts, venue, peek: this.settings.peek !== false, lurch: !!this.settings.lurch, empty: this.settings.empty ?? "refill", roundDraw: this.settings.roundDraw === 0 ? 0 : 1, recalRule: this.settings.recalRule ?? "both" },
     );
     this.resolution = null;
     this.beginPlanning();
@@ -491,11 +493,12 @@ export class Room {
     const difficulty = seat?.kind === "human" ? "veteran" : this.botDifficulty.get(id) ?? this.settings.difficulty;
     // Instants first: they change the hand the plan is built from
     playInstants(this.match!, id, (mv) => applyPlanning(this.match!, id, mv));
-    return choosePlan(this.match!, id, {
-      difficulty,
-      personality: this.personas.get(id),
-      seed: hashString(`${this.id}:${this.matchNo}:${this.match!.round}:${id}`),
-    });
+    return choosePlanWithMoves(
+      this.match!,
+      id,
+      { difficulty, personality: this.personas.get(id), seed: hashString(`${this.id}:${this.matchNo}:${this.match!.round}:${id}`) },
+      (mv) => applyPlanning(this.match!, id, mv),
+    );
   }
 
   private alivePilots(): Seat[] {

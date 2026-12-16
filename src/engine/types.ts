@@ -10,6 +10,21 @@ export type MoveId = CardId;
 export type GameMode = "cards" | "classic";
 
 /**
+ * What an empty hand does (an experimental match option). "refill" (standard): a hand played out to nothing draws
+ * back up to the limit at the end of the round, instead of the round's draw. "draw": whenever the hand runs out, even
+ * mid-planning, the pilot draws their top card at once. "none": nothing.
+ */
+export type EmptyRule = "refill" | "draw" | "none";
+
+/**
+ * RECALIBRATE (an experimental match option). "both" (standard): both actions; at the end of the round repair 1,
+ * discard the marked cards and draw back up to the limit. "now": a planning move that spends the first free slot and
+ * discards and draws back up at once, so it can't be taken back (once a round). "slot": either one action; the
+ * discard and draw come at the end of the round. Neither of the last two repairs.
+ */
+export type RecalRule = "both" | "now" | "slot";
+
+/**
  * One slot's order. `kind` is a card id, "idle" (an empty slot: HOLD; with `recal` set, half of a RECALIBRATE, which
  * fills both slots) or "wind" (a slot spent charging a multi-AP card; players never choose it). The other fields are
  * the card's aim, whichever it needs.
@@ -31,11 +46,15 @@ export interface Action {
   /** Echo: the card being repeated. LURCH: the hand card flipped to play it. */
   of?: CardId;
   /**
-   * RECALIBRATE ("idle", in both slots): at the end of the round it repairs 1, discards `toss` (carried on slot 1)
-   * and draws back up to the hand limit instead of drawing 1.
+   * RECALIBRATE ("idle"; in both slots, or one, by the match's RecalRule): discards `toss` and draws back up to the hand
+   * limit. `now`: it already did, during planning (`drew`: the cards it drew); set by the resolver only.
    */
   recal?: boolean;
   toss?: CardId[];
+  now?: boolean;
+  drew?: number;
+  /** A card committed during planning (the "draw" EmptyRule): it can't be taken back. Set by the resolver only. */
+  fixed?: boolean;
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
 }
@@ -149,6 +168,11 @@ export interface Private {
   selfDamage: number;
   /** Instant cards that cost AP (Reboot). Each fills the first free slot. */
   spent: CardId[];
+  /** A RECALIBRATE made during planning (the "now" RecalRule): what it discarded and drew; `at`, its place among the
+   *  slots `spent` holds. */
+  recal?: { toss: CardId[]; drew: number; at: number } | null;
+  /** The "draw" EmptyRule: orders committed during planning when they emptied the hand, by slot. */
+  fixed?: (Action | null)[];
   /**
    * What rivals see of this pilot's piles this round: their sizes (and the face-up discard pile) as planning began.
    * Set by the first planning move that changes them, so an Instant shows only at the reveal.
@@ -249,9 +273,14 @@ export interface MatchState {
   peek?: boolean;
   /** Experimental: any card can be flipped and played as LURCH (move 1, SLOW). Off unless set. */
   lurch?: boolean;
-  /** Auto-refill: a hand played out to nothing draws back up to the limit at the end of the round, instead of 1.
-   *  On unless set to false (an experimental lobby option). */
+  /** What an empty hand does (an experimental lobby option); default "refill". */
+  empty?: EmptyRule;
+  /** Old matches: false meant no refill ("none"). */
   refill?: boolean;
+  /** Cards everyone draws at the end of a round, before kit adds any (an experimental lobby option: 0 or 1); default 1. */
+  roundDraw?: number;
+  /** How RECALIBRATE works (an experimental lobby option); default "both". */
+  recalRule?: RecalRule;
   /** A scripted match (the career's first bout): the round whose end first flags the outer ring, in place of the
    *  usual firstFlagRound. */
   cullFrom?: number;
@@ -349,7 +378,8 @@ export type GameEvent =
 
 export interface DrawEntry {
   id: string;
-  /** "one": the steady draw. "pass": a RECALIBRATE. "clean": the auto-refill of an empty hand (on unless the match turns it off). */
+  /** "one": the steady draw (and, by the "draw" EmptyRule, 1 more for an empty hand). "pass": a RECALIBRATE. "clean":
+   *  the auto-refill of an empty hand (the "refill" EmptyRule). */
   kind: "clean" | "pass" | "one";
   /** Cards drawn. */
   n: number;

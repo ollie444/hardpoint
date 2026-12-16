@@ -60,11 +60,20 @@ over to another if that one closes. So the host should keep their tab open: when
   marked and draws back up to your hand limit, instead of the usual draw of 1. By default each pilot also sees the
   **top card of their own deck**, face up on the draw pile. Your hand is secret but its size is public; your deck
   list, discard pile and every card you have played are public.
-- **Experimental settings**: in a card-mode lobby the host's EXPERIMENTAL button opens toggles for the card rules of
-  that match: REFILL ON / OFF (auto-refill; off, an empty hand draws 1 like any other), LURCH OFF / ON and NEXT CARD
-  SHOWN / HIDDEN. With **LURCH** on, any card can be flipped (right-click, or a long press on a touch screen) and
-  played as LURCH, 1 AP, move 1 plate, **SLOW**: after the Strike step, so it can't dodge a strike; the flipped card
-  is discarded like any played card. Other pilots see the settings under the lobby's buttons.
+- **Experimental settings**: in a card-mode lobby the host's EXPERIMENTAL button opens the card rules of that match,
+  each a button that steps through its choices (the first is standard):
+  - EMPTY HAND: REFILL (draw back up to full at round end), DRAW 1 (whenever your hand runs out, even mid-turn, you
+    draw your top card at once; the cards that emptied it are set and can't be taken back), or NOTHING.
+  - ROUND DRAW: 1 or 0 cards for everyone at the end of each round.
+  - RECAL: 2 ACTIONS (the standard RECALIBRATE above), SLOT 1 NOW (takes your first free action and discards and
+    draws up at once, so it can't be taken back; once a round), or 1 ACTION (either slot; discards and draws up at
+    round end). Neither of the last two repairs.
+  - LURCH: OFF or ON. With LURCH on, any card can be flipped (right-click, or a long press on a touch screen) and
+    played as LURCH, 1 AP, move 1 plate, **SLOW**: after the Strike step, so it can't dodge a strike; the flipped
+    card is discarded like any played card.
+  - NEXT CARD: SHOWN or HIDDEN.
+
+  Other pilots see what changed under the lobby's buttons.
 - **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of
   buttons, but the missile fires only once per round.
 
