@@ -39,6 +39,7 @@ import type {
   CardId,
   DamageNote,
   DrawEntry,
+  EmptyRule,
   GameEvent,
   GuardKind,
   Hit,
@@ -48,6 +49,7 @@ import type {
   MoveStep,
   Plan,
   Private,
+  RecalRule,
   Resolution,
   Status,
   StatusNote,
@@ -162,6 +164,8 @@ function cloneMech(m: Mech): Mech {
       ...m.priv,
       instants: [...m.priv.instants],
       spent: [...m.priv.spent],
+      ...(m.priv.recal ? { recal: { ...m.priv.recal, toss: [...m.priv.recal.toss] } } : {}),
+      ...(m.priv.fixed ? { fixed: m.priv.fixed.map((a) => a && cloneAction(a)) } : {}),
       ...(m.priv.seen ? { seen: { ...m.priv.seen, discard: [...m.priv.seen.discard] } } : {}),
       top: [...m.priv.top],
       peek: { ...m.priv.peek },
@@ -173,6 +177,7 @@ export function cloneAction(a: Action): Action {
   const out: Action = { ...a };
   if (a.target) out.target = { ...a.target };
   if (a.targets) out.targets = a.targets.map((t) => ({ ...t }));
+  if (a.toss) out.toss = [...a.toss];
   if (a.toss) out.toss = [...a.toss];
   return out;
 }
@@ -278,16 +283,39 @@ export function echoable(m: Mech, card: CardId | null): boolean {
   return costOf(m, card) <= (cardLevel(m.kit, "echo") >= 2 ? 2 : 1);
 }
 
+/** What an empty hand does in this match (an experimental option; old matches stored `refill: false` for "none"). */
+export const emptyRule = (s: MatchState): EmptyRule => s.empty ?? (s.refill === false ? "none" : "refill");
+/** How RECALIBRATE works in this match (an experimental option). */
+export const recalRule = (s: MatchState): RecalRule => s.recalRule ?? "both";
+/** Cards everyone draws at the end of a round, before kit adds any (an experimental option). */
+export const roundDraw = (s: MatchState): number => (s.roundDraw === 0 ? 0 : 1);
+
 /**
- * What already holds this round's free slots, in the order they were spent during planning: AP Instants (Reboot).
- * Each fills the first slot a charge from last round leaves free.
+ * What already holds this round's free slots, in the order they were spent during planning: AP Instants (Reboot) and
+ * a RECALIBRATE made at once (the "now" rule). Each fills the first free slot a charge or a committed card leaves.
  */
 export function heldActions(m: Mech): Action[] {
-  return m.priv.spent.map((c) => ({ kind: c, cost: 1 }));
+  const out: Action[] = m.priv.spent.map((c) => ({ kind: c, cost: 1 }));
+  const r = m.priv.recal;
+  if (r) out.splice(Math.min(r.at, out.length), 0, { kind: "idle", recal: true, now: true, toss: [...r.toss], drew: r.drew });
+  return out;
 }
 
-/** May this pilot RECALIBRATE this round? It takes both actions, so neither may be held by a charge or an Instant. */
-export const canRecal = (s: MatchState, m: Mech): boolean => !!m.cards && lockedSlots(s, m) === 0 && heldActions(m).length === 0;
+/** The slots holding cards committed during planning (the "draw" EmptyRule). */
+export const fixedCount = (m: Mech): number => (m.priv.fixed ?? []).filter(Boolean).length;
+
+/**
+ * May this pilot RECALIBRATE this round? By the match's rule: both actions free ("both"); or one free slot ("slot",
+ * "now"; "now" only once a round).
+ */
+export function canRecal(s: MatchState, m: Mech): boolean {
+  if (!m.cards) return false;
+  const rule = recalRule(s);
+  const taken = lockedSlots(s, m) + heldActions(m).length + fixedCount(m);
+  if (rule === "both") return taken === 0;
+  if (rule === "now" && m.priv.recal) return false;
+  return taken < 2;
+}
 
 /**
  * Replaces illegal actions with an empty slot ("idle") and fills in what the plan implies: windup slots, the slots
@@ -297,23 +325,28 @@ export const canRecal = (s: MatchState, m: Mech): boolean => !!m.cards && locked
  */
 export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
   const b = boardOf(s);
-  const raw = Array.isArray(plan) ? plan : [];
+  // cards committed during planning stand in their slots, whatever the plan says
+  const fixed = mech.priv.fixed ?? [];
+  const given = Array.isArray(plan) ? plan : [];
+  const raw = [0, 1].map((k) => fixed[k] ?? given[k]);
   const out: Action[] = [IDLE, IDLE];
   const free = [true, true];
   const locked = lockedSlots(s, mech);
   for (let k = 0; k < locked; k++) (out[k] = WIND), (free[k] = false);
   const held = heldActions(mech);
   for (const a of held) {
-    const k = free.indexOf(true);
+    const k = [0, 1].find((j) => free[j] && !fixed[j]) ?? -1;
     if (k < 0) break;
     out[k] = a;
     free[k] = false;
   }
   const classic = s.mode === "classic";
   const hand = mech.cards ? handCounts(mech.cards.hand) : null;
-  // RECALIBRATE: both actions or nothing. The discards must be in the hand.
+  const rule = recalRule(s);
+  // RECALIBRATE, by the match's rule. "both": both actions or nothing; "slot": one slot, below; "now": never in a plan
+  // (it was made during planning, and holds its slot). The discards must be in the hand.
   const asked = [0, 1].map((k) => normalizeAction(raw[k])).find((a) => a.recal);
-  if (asked && hand && canRecal(s, mech)) {
+  if (asked && hand && rule === "both" && canRecal(s, mech)) {
     const toss: CardId[] = [];
     for (const c of asked.toss ?? []) {
       const n = hand.get(c) ?? 0;
@@ -336,12 +369,21 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
     origin = plannedEnd(b, mech, ch, origin);
   }
   if (held.length) prev = null;
+  let recalAt = -1;
   for (let k = 0; k < 2; k++) {
     if (!free[k]) {
       movedBefore = locked === k + 1 && movesYou(mech, mech.st.charge!.action);
       continue;
     }
     const a = normalizeAction(raw[k]);
+    // "slot" RECALIBRATE: one action; its discards are checked once the plays have taken their cards
+    if (a.recal && rule === "slot" && hand && recalAt < 0 && !fixed[k]) {
+      out[k] = { kind: "idle", recal: true, toss: [] };
+      recalAt = k;
+      movedBefore = false;
+      prev = null;
+      continue;
+    }
     const ok = (() => {
       if (a.kind === "idle" || a.kind === "wind") return false;
       const def = CARDS[a.kind];
@@ -387,6 +429,7 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       discount = 0;
     }
     a.cost = cost;
+    if (fixed[k]) a.fixed = true;
     out[k] = a;
     if (cost > 1) {
       for (let j = k + 1; j <= Math.min(1, k + cost - 1); j++) (out[j] = WIND), (free[j] = false);
@@ -398,6 +441,16 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       prev = playedCard(a);
     }
   }
+  if (recalAt >= 0 && hand) {
+    const toss: CardId[] = [];
+    for (const c of asked?.toss ?? []) {
+      const n = hand.get(c) ?? 0;
+      if (n <= 0) continue;
+      hand.set(c, n - 1);
+      toss.push(c);
+    }
+    out[recalAt].toss = toss;
+  }
   return [out[0], out[1]];
 }
 
@@ -407,10 +460,12 @@ export interface SlotFrame {
   movedBefore: boolean;
   /** The card Echo would repeat here, or null. */
   prev: CardId | null;
-  /** Can the pilot put a card here? False when a charge, a windup, a spent Instant or a RECALIBRATE holds it. */
+  /** Can the pilot put a card here? False when a charge, a windup, a spent Instant, a RECALIBRATE made during planning
+   *  or a committed card holds it. */
   open: boolean;
-  /** What holds the slot when it isn't open ("spent": an AP Instant or a RECALIBRATE). */
-  held: "charge" | "wind" | "spent" | null;
+  /** What holds the slot when it isn't open ("spent": an AP Instant or a RECALIBRATE made during planning; "fixed": a
+   *  card committed when it emptied the hand). */
+  held: "charge" | "wind" | "spent" | "fixed" | null;
 }
 
 /** Walks a sanitized plan the way sanitizePlan does, and returns each slot's starting point. */
@@ -430,7 +485,7 @@ export function slotFrames(s: MatchState, mech: Mech, plan: Plan): [SlotFrame, S
   const out: SlotFrame[] = [];
   for (let k = 0; k < 2; k++) {
     const a = plan[k];
-    const held = k < locked ? "charge" : a.kind === "wind" ? "wind" : spent > 0 && isInstant(a.kind) ? "spent" : null;
+    const held = k < locked ? "charge" : a.kind === "wind" ? "wind" : spent > 0 && (isInstant(a.kind) || (!!a.recal && !!a.now)) ? "spent" : a.fixed ? "fixed" : null;
     out.push({ origin, movedBefore, prev, open: !held, held });
     if (held === "charge") {
       movedBefore = locked === k + 1 && movesYou(mech, ch!);
@@ -1927,7 +1982,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     for (const card of [...m.priv.instants, ...m.priv.spent]) m.played.push({ round: before.round, slot: -1, card });
     const p = sane[m.id];
     if (p) p.forEach((a, i) => a.kind !== "idle" && a.kind !== "wind" && !isInstant(a.kind) && m.played.push({ round: before.round, slot: i, card: a.kind }));
-    if (p && p[0].recal) m.st.recals = [...(m.st.recals ?? []), before.round];
+    if (p && p.some((a) => a.recal)) m.st.recals = [...(m.st.recals ?? []), before.round];
   }
   // ---- cards: played cards go to the discard pile (a LURCH discards the card it was flipped from); the rest of the
   // hand carries over. Then everyone draws 1, up to their hand limit. A RECALIBRATE instead repairs 1, discards what
@@ -1957,21 +2012,23 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
         if (takeFromHand(d, card)) d.discard.push(card);
       }
     d.discard.push(...m.priv.instants, ...m.priv.spent);
-    const recal = !!p?.[0].recal;
-    if (recal) m.st.passes++;
+    const ra = p?.find((a) => a.recal) ?? null;
+    if (ra) m.st.passes++;
     if (!m.alive || s.over) continue;
     const limit = handLimit(m);
-    if (!recal && d.hand.length === 0 && s.refill !== false) {
+    const empty = emptyRule(s);
+    if (!ra && d.hand.length === 0 && empty === "refill") {
       s.rng = drawCards(d, limit, s.rng);
       m.st.reloads = (m.st.reloads ?? 0) + 1;
       draws.push({ id: m.id, kind: "clean", n: d.hand.length, hand: d.hand.length });
       continue;
     }
-    if (recal) {
+    // a RECALIBRATE made during planning already discarded and drew: the round's draw follows as usual
+    if (ra && !ra.now) {
       const tossed: CardId[] = [];
-      for (const card of p![0].toss ?? []) if (takeFromHand(d, card)) d.discard.push(card), tossed.push(card);
+      for (const card of ra.toss ?? []) if (takeFromHand(d, card)) d.discard.push(card), tossed.push(card);
       const hp0 = m.hp;
-      m.hp = Math.min(m.maxHp, m.hp + RECAL_REPAIR);
+      if (recalRule(s) === "both") m.hp = Math.min(m.maxHp, m.hp + RECAL_REPAIR);
       const had = d.hand.length;
       s.rng = drawCards(d, Math.max(0, limit - had), s.rng);
       draws.push({ id: m.id, kind: "pass", n: d.hand.length - had, hand: d.hand.length, tossed, repaired: m.hp - hp0, hp: m.hp });
@@ -1980,9 +2037,11 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     // Abacus's Warm-up: 2 instead of 1 at the end of rounds 1 and 2
     const warm = m.kit?.trait === "warmup" && s.round <= 2 ? 1 : 0;
     const spare = passive(m, "faulttol") >= 2 ? 1 : 0;
-    const want = Math.min(1 + momentum + warm + spare + calm, Math.max(0, limit - d.hand.length));
+    const want = Math.min(roundDraw(s) + momentum + warm + spare + calm, Math.max(0, limit - d.hand.length));
     const had = d.hand.length;
     s.rng = drawCards(d, want, s.rng);
+    // the "draw" EmptyRule: a hand still empty draws its top card
+    if (d.hand.length === 0 && empty === "draw") s.rng = drawCards(d, 1, s.rng);
     draws.push({ id: m.id, kind: "one", n: d.hand.length - had, hand: d.hand.length });
   }
   if (draws.length) events.push({ t: "draw", draws });

@@ -1,4 +1,4 @@
-import type { GameMode, Loadout, MatchState, Plan, PlanningMove, Resolution } from "../engine";
+import type { EmptyRule, GameMode, Loadout, MatchState, Plan, PlanningMove, RecalRule, Resolution } from "../engine";
 import type { Difficulty } from "../ai/ai";
 
 export const PILOT_COLORS = ["#ff4d3d", "#33c4ff", "#ffd23d", "#5bff8a", "#d15cff", "#ff8c2e"] as const;
@@ -49,8 +49,13 @@ export interface Settings {
   peek?: boolean;
   /** Experimental: any card can be flipped and played as LURCH (move 1, SLOW). Off unless set. */
   lurch?: boolean;
-  /** Experimental: a hand played out to nothing draws back up to the limit at round end. On unless set to false. */
+  /** Experimental: what an empty hand does (see EmptyRule). Unset means "refill"; old rooms' refill: false is "none". */
+  empty?: EmptyRule;
   refill?: boolean;
+  /** Experimental: cards drawn at the end of each round, 0 or 1. Unset means 1. */
+  roundDraw?: number;
+  /** Experimental: how RECALIBRATE works (see RecalRule). Unset means "both". */
+  recalRule?: RecalRule;
 }
 
 export interface RoomView {

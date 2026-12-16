@@ -19,8 +19,8 @@ import {
   type Loadout,
   type Prebuilt,
 } from "../src/engine";
-import { choosePlan, playInstants, PERSONALITIES, type Difficulty, type Personality } from "../src/ai/ai";
-import { FRAMES, type CardId } from "../src/engine";
+import { choosePlanWithMoves, playInstants, PERSONALITIES, type Difficulty, type Personality } from "../src/ai/ai";
+import { FRAMES, type CardId, type EmptyRule, type RecalRule } from "../src/engine";
 
 // Balance experiments without editing the catalogue: TWEAK='{"frames":{"rampart":{"structure":5}},"decks":{"gatehouse":[["fortify",2],["swipe",3]]}}'
 if (process.env.TWEAK) {
@@ -80,7 +80,7 @@ for (let g = 0; g < matches; g++) {
   const loadouts: Record<string, Loadout> = {};
   for (const id of ids) if (builds[id]) loadouts[id] = builds[id]!.loadout;
   for (const id of ids) seats[label(id)] = (seats[label(id)] ?? 0) + 1;
-  let s: MatchState = newMatch(ids, 1000 + g, {}, mode, { loadouts, venue, radius: process.env.RADIUS ? Number(process.env.RADIUS) : undefined, lurch: process.env.LURCH === "1", refill: process.env.REFILL !== "0" });
+  let s: MatchState = newMatch(ids, 1000 + g, {}, mode, { loadouts, venue, radius: process.env.RADIUS ? Number(process.env.RADIUS) : undefined, lurch: process.env.LURCH === "1", empty: (process.env.EMPTY as EmptyRule) || "refill", roundDraw: process.env.ROUNDDRAW === "0" ? 0 : 1, recalRule: (process.env.RECAL as RecalRule) || "both" });
   while (!s.over && s.round < 20) {
     const plans: Record<string, Plan> = {};
     for (const m of s.mechs)
@@ -89,7 +89,7 @@ for (let g = 0; g < matches; g++) {
         freeCards += playInstants(s, m.id, (mv) => applyPlanning(s, m.id, mv)).length;
         maxInstants = Math.max(maxInstants, m.priv.instants.length);
         maxHand = Math.max(maxHand, m.cards?.hand.length ?? 0);
-        plans[m.id] = choosePlan(s, m.id, { difficulty, personality: persona[m.id], seed: g * 1000 + s.round * 10 + Number(m.id.slice(1)) });
+        plans[m.id] = choosePlanWithMoves(s, m.id, { difficulty, personality: persona[m.id], seed: g * 1000 + s.round * 10 + Number(m.id.slice(1)) }, (mv) => applyPlanning(s, m.id, mv));
         aiMs += performance.now() - t0;
         aiCalls++;
         for (const a of plans[m.id]) {

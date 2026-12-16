@@ -37,6 +37,8 @@ import {
   instantProblem,
   canRecal,
   recalPlan,
+  recalRule,
+  commitSlots,
   LURCH,
   heldActions,
   handLimit,
@@ -214,6 +216,10 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const locked = lockedSlots(s, m);
   const fixed: (Action | null)[] = [null, null];
   for (let k = 0; k < locked; k++) fixed[k] = WIND;
+  // cards committed during planning (the "draw" EmptyRule) keep their slots; Instants and a RECALIBRATE made at once
+  // take the first free ones
+  const committed = m.priv.fixed ?? [];
+  for (let k = 0; k < 2; k++) if (!fixed[k] && committed[k]) fixed[k] = { ...committed[k]!, fixed: true };
   for (const a of heldActions(m)) {
     const k = fixed.indexOf(null);
     if (k >= 0) fixed[k] = a;
@@ -264,12 +270,34 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   };
   const plans: Plan[] = [];
   if (fixed[0] && fixed[1]) return [[fixed[0], fixed[1]]];
+  const rule = recalRule(s);
   // RECALIBRATE: both actions; it repairs 1 and draws back up at the end of the round
-  if (known && canRecal(s, m)) plans.push(recalPlan(chooseToss(m, hand)));
+  if (known && rule === "both" && canRecal(s, m)) plans.push(recalPlan(chooseToss(m, hand)));
+  // a one-action RECALIBRATE ("slot"; "now" is weighed as one too, then made during planning): in the first free slot
+  const oneRecal = known && rule !== "both" && canRecal(s, m) ? { kind: "idle", recal: true, toss: chooseToss(m, hand) } : null;
+  const leftAfterToss = (left: Map<CardId, number>) => {
+    const next = new Map(left);
+    for (const c of oneRecal?.toss ?? []) if ((next.get(c) ?? 0) > 0) next.set(c, next.get(c)! - 1);
+    return next;
+  };
   if (fixed[0]) {
-    for (const a of optionsAt(origin0, locked === 1 && moved0, locked === 1 ? prev0 : null, counts)) plans.push([fixed[0], a]);
+    // a committed card plays from where it leaves the mech; a charge or a spent slot from where the charge does
+    const card = !!fixed[0].fixed;
+    const from = card ? plannedEnd(b, m, fixed[0], origin0) : origin0;
+    const mv = card ? movesYou(m, fixed[0]) : locked === 1 && moved0;
+    const pv = card ? playedCard(fixed[0]) : locked === 1 ? prev0 : null;
+    const left = card ? minus(counts, fixed[0]) : counts;
+    for (const a of optionsAt(from, mv, pv, left)) plans.push([fixed[0], a]);
+    if (oneRecal) plans.push([fixed[0], oneRecal]);
     return plans;
   }
+  if (fixed[1]) {
+    // only the first slot is free (a card committed into the second)
+    for (const a of optionsAt(origin0, moved0, prev0, minus(counts, fixed[1]))) plans.push([a, fixed[1]]);
+    if (oneRecal) plans.push([oneRecal, fixed[1]]);
+    return plans;
+  }
+  if (oneRecal) for (const a of optionsAt(origin0, false, null, leftAfterToss(counts))) plans.push([oneRecal, a]);
   // Overclock's discount makes the first 2+ AP card cheaper (min 1), as sanitizePlan does
   const disc = m.priv.discount;
   const cost1 = (card: CardId) => {
@@ -612,6 +640,27 @@ export interface AiOptions {
 
 export function choosePlan(real: MatchState, id: string, opt: AiOptions): Plan {
   return planFor(real, id, opt);
+}
+
+/**
+ * choosePlan, with the planning moves two experimental rules call for, made through `apply` (the room's): a
+ * RECALIBRATE made at once (the "now" RecalRule: weighed as a one-action RECALIBRATE, then made, and the rest planned
+ * with the new hand), and committing the cards that empty the hand (the "draw" EmptyRule: they're committed, the top
+ * card drawn, and the plan made again with it).
+ */
+export function choosePlanWithMoves(real: MatchState, id: string, opt: AiOptions, apply: (mv: PlanningMove) => string | null): Plan {
+  for (let i = 0; i < 3; i++) {
+    const m = real.mechs.find((x) => x.id === id);
+    if (!m || !m.alive || real.over) break;
+    if (recalRule(real) === "now" && canRecal(real, m)) {
+      const r = choosePlan({ ...real, recalRule: "slot" }, id, opt).find((a) => a.recal);
+      if (r && !apply({ kind: "recal", toss: r.toss ?? [] })) continue;
+    }
+    const plan = choosePlan(real, id, opt);
+    if (commitSlots(real, m, plan).some(Boolean) && !apply({ kind: "commit", plan })) continue;
+    return plan;
+  }
+  return choosePlan(real, id, opt);
 }
 
 /**

@@ -76,7 +76,7 @@ import {
   skipTutorial,
   repOpen,
 } from "../career/career";
-import { tutorialMatch, TUTORIAL_RIVAL } from "../story/tutorial";
+import { tutorialMatch, TUTORIAL_ON, TUTORIAL_RIVAL } from "../story/tutorial";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
 import { botSeatId } from "../net/room";
 import { drawCoach, drawPointer } from "./cutscene";
@@ -331,6 +331,11 @@ export class CareerUI {
   }
 
   private enter(c: Career): void {
+    // the tutorials are off for now: a save still in one skips it (and is paid the first bout's prize, as SKIP does)
+    if (!TUTORIAL_ON && c.story.tutorial !== "done") {
+      skipTutorial(c);
+      this.store.set(c.slot, serialize(c));
+    }
     this.career = c;
     this.slot = c.slot;
     this.page = "hub";
@@ -847,7 +852,7 @@ export class CareerUI {
     for (const l of lines) for (const w of wrap(l, bw, "mini")) (drawText(ctx, w, x, y, C.dim, { font: "mini" }), (y += 7));
     y += 6;
     if (this.ui.button({ x, y, w: bw, h: 18 }, "SIGN THE CONTRACT", { color: C.gold, selected: true })) {
-      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor, Date.now(), true);
+      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor, Date.now(), TUTORIAL_ON);
       this.career = c;
       this.persist();
       this.enter(c);
