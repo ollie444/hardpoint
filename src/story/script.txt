@@ -54,25 +54,25 @@ announcer: Announcer
 # ============================================================ prologue
 
 == opening ==
-place: TALI VOSS'S WORKSHOP. THREE WEEKS AFTER THE SCRAP HEAP.
-narrator: Three weeks ago you pulled a dead Frame out of a scrap heap and brought it to Tali Voss.
-narrator: She told you it wasn't worth saving. Then she started taking it apart anyway.
-tali: Stand back from the reactor. I'm bringing it up.
-narrator: The Frame shudders. Its eye flickers, then holds.
-you: You did it.
-tali: It's running. That's not the same as fixed. The frame's forty years old and half the wiring is mine.
-tali: I've done what I can with the parts I had. Don't expect miracles from it.
-you: I don't need miracles. I need it to fight.
-tali: Fight where?
-you: The Undercard. Under the old overpass. They pay in cash, every night.
-tali: People get hurt down there. Frames get torn apart.
-you: Rent's due on Friday, Tali. I don't have another way.
-tali: ...Then you'll need someone who knows how to put it back together.
-tali: I'm coming for the Frame. Somebody has to keep it running.
-narrator: The radio on the bench crackles into life.
-announcer [hype]: This is the Undercard! Registration is open until midnight!
-announcer: New pilots welcome. Win, and the crowd will remember your name.
-you: That's us.
+place: TALI VOSS'S WORKSHOP. NIGHT.
+narrator: Rain on the roof. In the repair bay stands the Frame you dragged out of the scrapyard three weeks ago.
+tali: Stay behind the yellow line.
+narrator: She throws the breaker. The reactor coughs, catches, and settles into a low hum. The Frame's eye lights.
+you: You got it running.
+tali: I needed the bay back. It was in the way.
+tali: The reactor's off a crop harvester. The left knee's off a forklift. Don't land hard on it.
+you: I'm taking it to the Undercard.
+tali: The fights under the overpass.
+you: They pay on the night.
+tali: They pay on the night because a lot of pilots don't come back for a second one.
+you: I'm two months behind on rent, Tali.
+narrator: Tali doesn't answer. She wipes her hands on a rag and looks at the Frame for a long time.
+narrator: Behind her, the radio is still on.
+announcer: ...registration for tonight's Undercard closes at midnight. A hundred and twenty credits to the winner.
+announcer: No licence. No sponsor. Bring a Frame and get in the ring.
+tali: It's half eleven.
+narrator: She takes her toolbox down from the shelf.
+tali: Well? Go and sign in. I'll bring the Frame.
 
 # ============================================================ the first bout (tutorial: off for now)
 
