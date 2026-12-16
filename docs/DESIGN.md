@@ -302,14 +302,15 @@ far each was toward its mark on the new scale and marking the champions below as
 state; older saves count as past the tutorials and every scene they've outgrown.
 
 **Story.** Cutscenes are visual-novel dialogue: a box of text, a portrait each side, click (or Space) to go on, Esc
-to skip. Lines live in `src/story/script.ts` as `[speaker, text, {mood, point}]`; `point` names something on screen
-to spotlight (a hand slot, the RECALIBRATE button, the shop). Portraits are painted art in `public/portraits/`
+to skip. Lines live in `src/story/script.txt`, a plain-text script (its top explains the format) read by
+`src/story/script.ts`, as `speaker [mood, point X]: text`; `point` names something on screen to spotlight (a hand slot, the RECALIBRATE button, the shop). Portraits are painted art in `public/portraits/`
 (transparent WebP or PNG, cut off at the bottom), listed per character and mood in `CHARACTERS` with where the eyes
 and the face are: all share one scale and line up by the eyes, you stand on the left looking right, whoever you
 talk to on the right looking left (art is mirrored as needed), and the speaker is lit while the other is in shadow.
 They're drawn at the screen's full resolution on a canvas over the game's (`src/client/portraits.ts`), with the
 pixel-art text box painted over them so they rise from behind it. Characters without art get a placeholder
-silhouette. In matches the announcer comments (`src/client/commentary.ts`, placeholder lines): his portrait slides up
+silhouette. In matches the announcer comments (`src/client/commentary.ts` picks the moments; his lines are the `call`
+blocks in script.txt): his portrait slides up
 in the bottom right with a speech box, calm or hyped, reacting to big hits, a pilot on 1 Structure, guards, misses,
 parries, bumps, mines, reads, the cull, RECALIBRATE, knockouts, action replays and the result. A bigger moment talks
 over a smaller one, small ones wait a few seconds after the last line, and rewatches and action replays stay quiet.
