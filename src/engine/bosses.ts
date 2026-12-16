@@ -43,7 +43,7 @@ export const BOSSES: Boss[] = [
     id: "boss:saintrivet", league: "national", name: "SERA KADE", mech: "EVENT HORIZON",
     blurb: "The Last Mentor. Decides where you stand, then what you hold.",
     personality: "cautious", difficulty: "ace",
-    loadout: build("weaver", 2, ["predictive", ["harpoon", 2], "cache"]),
+    loadout: build("weaver", 2, ["predictive", "harpoon", "cache"]),
   },
   {
     id: "boss:nullcrown", league: "crucible", name: "THE CROWN", mech: "CROWN-0",
