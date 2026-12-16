@@ -82,7 +82,8 @@ import { load, save } from "./store";
 import { HandUI, SD_W } from "./hand";
 import { Cutscene, drawCoach, drawPointer } from "./cutscene";
 import { ArtLayer, preloadPortraits } from "./portraits";
-import { portraitOf, CHARACTERS } from "../story/script";
+import { portraitOf, CHARACTERS, scriptProblems } from "../story/script";
+import { CALL_KINDS } from "./commentary";
 import { CALL_CPS } from "./juice";
 import { Tutor } from "./tutor";
 import { HEX_W, HEX_H } from "./gfx/sprites";
@@ -258,6 +259,9 @@ class App {
     this.handUI = this.makeHand();
     this.art = new ArtLayer(this.view);
     preloadPortraits();
+    // a typo in story/script.txt: say where (the scene still plays without the line)
+    const sp = scriptProblems(CALL_KINDS);
+    if (sp.length) console.warn(`story/script.txt:\n${sp.join("\n")}`);
     this.story = new Cutscene({ view: this.view, ui: this.ui, layer: this.art, pointAt: (name) => this.pointAt(name) });
     this.tutor = this.makeTutor();
     this.career = new CareerUI({
