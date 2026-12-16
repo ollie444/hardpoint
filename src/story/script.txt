@@ -54,25 +54,26 @@ announcer: Announcer
 # ============================================================ prologue
 
 == opening ==
-place: TALI VOSS'S WORKSHOP. NIGHT.
-narrator: Rain on the roof. In the repair bay stands the Frame you dragged out of the scrapyard three weeks ago.
-tali: Stay behind the yellow line.
-narrator: She throws the breaker. The reactor coughs, catches, and settles into a low hum. The Frame's eye lights.
-you: You got it running.
-tali: I needed the bay back. It was in the way.
-tali: The reactor's off a crop harvester. The left knee's off a forklift. Don't land hard on it.
-you: I'm taking it to the Undercard.
-tali: The fights under the overpass.
-you: They pay on the night.
-tali: They pay on the night because a lot of pilots don't come back for a second one.
-you: I'm two months behind on rent, Tali.
-narrator: Tali doesn't answer. She wipes her hands on a rag and looks at the Frame for a long time.
-narrator: Behind her, the radio is still on.
-announcer: ...registration for tonight's Undercard closes at midnight. A hundred and twenty credits to the winner.
-announcer: No licence. No sponsor. Bring a Frame and get in the ring.
-tali: It's half eleven.
-narrator: She takes her toolbox down from the shelf.
-tali: Well? Go and sign in. I'll bring the Frame.
+place: TALI VOSS'S WORKSHOP
+narrator: Three weeks ago you found an old Frame at the scrapyard and brought it to Tali Voss to see if she could fix it.
+tali: Hand me that spanner.
+tali: Okay. Try it now.
+narrator: The Frame starts on the second try.
+you: It works!
+tali: Mostly. The left arm still sticks, and I had to take the reactor out of an old harvester. You owe me for that.
+you: How much?
+tali: I'll work it out. I've turned down three weeks of paid jobs for this.
+you: I'll pay you back. I'm going to enter it in the Undercard.
+tali: You're joking.
+you: There are fights every night, and they pay the winner in cash. I'm behind on rent.
+tali: I've repaired Frames that came back from the Undercard. You've never fought anyone.
+you: I know. I still need the money.
+tali: Fine. I'll come with you and look after the Frame between fights.
+narrator: The radio on the shelf is playing the evening sports news.
+announcer: On the Undercard tonight, sixteen fights under the overpass. Registration for new pilots is open every night until midnight.
+announcer: Winners take home a hundred and twenty credits.
+you: Can we go tonight?
+tali: Not with that arm. Give me until tomorrow.
 
 # ============================================================ the first bout (tutorial: off for now)
 
