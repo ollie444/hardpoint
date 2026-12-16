@@ -229,7 +229,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const hand = m.cards ? m.cards.hand.filter((c): c is CardId => c !== HIDDEN) : [];
   const known = !!m.cards && hand.length === m.cards.hand.length;
   // LURCH is the AI's way out with no move card in hand; with one, it moves with that
-  const lurchOk = s.mode === "cards" && known && !hand.some((c) => movesYou(m, { kind: c }));
+  const lurchOk = s.mode === "cards" && !!s.lurch && known && !hand.some((c) => movesYou(m, { kind: c }));
   const optionsAt = (from: Hex, movedBefore: boolean, prev: CardId | null, left: Map<CardId, number>): Action[] => {
     const out: Action[] = [IDLE];
     for (const [card, n] of left) {

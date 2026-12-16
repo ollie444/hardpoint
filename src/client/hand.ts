@@ -3,7 +3,8 @@
 // Cards that need no target (Brace) play when clicked and then confirmed above the hand, or dragged up out of it.
 // Right-click or Esc puts a held card back; right-click a card in hand to flip it to LURCH (move 1, SLOW), and again
 // to flip it back. Played cards fly into the two order slots; click one to take it back. Cards you don't play stay in
-// your hand, and each round ends with a draw of 1. RECALIBRATE is an order that fills both slots: while it's planned,
+// your hand, and each round ends with a draw of 1 (or, with the match's auto-refill, back up to full when the hand was
+// played out). Flipping is an experimental match option, off unless the host turns it on. RECALIBRATE is an order that fills both slots: while it's planned,
 // a click on a card marks it to discard. Nothing happens until the round ends; at the next deal the marked cards go
 // first, then the new ones fly in edged in blue. When the match shows it, the top card of the draw pile lies face up
 // on the pile.
@@ -80,8 +81,11 @@ export interface HandHost {
   hp(): { hp: number; max: number } | null;
   /** Can cards be flipped to LURCH (card matches)? */
   lurchOk(): boolean;
-  /** May cards be marked to discard while a RECALIBRATE is planned? (Not in the scripted first bout.) */
-  tossOk?(): boolean;
+  /** Does a hand played out to nothing draw back up to full at the end of the round (the match's auto-refill)? */
+  refills?(): boolean;
+  /** May cards (or this card) be marked to discard while a RECALIBRATE is planned? (In the scripted first bout, only
+   *  the ones the coach asks for.) */
+  tossOk?(id?: CardId): boolean;
   /** Someone else (the first bout's coach) is saying what to do next: drop the idle planning hint. */
   coached?(): boolean;
   /** The top card of my draw pile, when the match shows it (null when hidden, or the pile is empty). */
@@ -414,7 +418,7 @@ export class HandUI {
   }
 
   private toggleToss(c: VCard): void {
-    if (this.host.tossOk?.() === false) return;
+    if (this.host.tossOk?.(c.id) === false) return;
     c.toss = !c.toss;
     if (c.uid === this.held) this.drop();
     if (c.toss) sfx.unplay();
@@ -466,7 +470,7 @@ export class HandUI {
   /** The discard tab under the pointer, if any. */
   private tabAt(x: number, y: number): VCard | null {
     if (!this.tossing()) return null;
-    const list = this.cards.filter((c) => c.zone === "hand" && c.launched && c.uid !== this.held).sort((a, b) => b.order - a.order);
+    const list = this.cards.filter((c) => c.zone === "hand" && c.launched && c.uid !== this.held && this.host.tossOk?.(c.id) !== false).sort((a, b) => b.order - a.order);
     return list.find((c) => inRect(this.tabRect(c), x, y)) ?? null;
   }
 
@@ -540,12 +544,12 @@ export class HandUI {
     return c ? this.playOf(c) : null;
   }
 
-  /** Where a hand card rests (the first copy of `id`, or with "flipped" the first flipped card), for the tutorial's
-   *  pointer. Null when there's none in hand. */
+  /** Where a hand card rests (the first copy of `id` not marked to discard, or with "flipped" the first flipped card),
+   *  for the tutorial's pointer. Null when there's none in hand. */
   cardRect(id: CardId | "flipped"): Rect | null {
     const spots = this.handSpots(this.held);
     const c = this.cards
-      .filter((k) => k.zone === "hand" && k.uid !== this.held && (id === "flipped" ? k.flipped : k.id === id && !k.flipped))
+      .filter((k) => k.zone === "hand" && k.uid !== this.held && !k.toss && (id === "flipped" ? k.flipped : k.id === id && !k.flipped))
       .sort((a, b) => a.order - b.order)[0];
     const p = c && spots.get(c.uid);
     return p ? { x: p.x, y: p.y, w: CW, h: CH } : null;
@@ -1185,7 +1189,7 @@ export class HandUI {
     }
     // a RECALIBRATE planned: a tab on each card marks it to discard
     if (this.tossing()) {
-      for (const c of this.cards.filter((k) => k.zone === "hand" && k.launched && k.uid !== this.held && k.delay <= 0).sort((a, b) => a.order - b.order)) {
+      for (const c of this.cards.filter((k) => k.zone === "hand" && k.launched && k.uid !== this.held && k.delay <= 0 && this.host.tossOk?.(k.id) !== false).sort((a, b) => a.order - b.order)) {
         const r = this.tabRect(c), over = inRect(r, p.x, p.y) && p.inside;
         if (over || this.hover === c.uid) ui.hot = true;
         ctx.fillStyle = C.ink;
@@ -1260,8 +1264,9 @@ export class HandUI {
     } else if (!h.coached?.()) {
       const left = this.cards.filter((c) => c.zone === "hand").length;
       if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
+      else if (left === 0 && h.refills?.()) hint = `HAND EMPTY: YOU DRAW BACK UP TO ${lim} AT ROUND END. LOCK IN.`;
       else if (left === 0) hint = why ? "HAND EMPTY. LOCK IN TO HOLD." : `HAND EMPTY: RECALIBRATE TO DRAW ${lim}, OR LOCK IN TO HOLD`;
-      else hint = `PLAY A CARD INTO SLOT ${first + 1}. ${this.portrait ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT`;
+      else hint = `PLAY A CARD INTO SLOT ${first + 1}.${h.lurchOk() ? ` ${this.portrait ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT` : ""}`;
     }
     if (this.portrait) {
       const lx = this.slotRect(1).x + MW + 6, rx = this.recalRect().x - 6;

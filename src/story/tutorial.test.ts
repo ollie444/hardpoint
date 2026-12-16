@@ -38,16 +38,18 @@ describe("the tutorial bout", () => {
     expect(foe(states[2]).hp).toBe(2);
     expect(foe(states[2]).pos).toEqual({ q: 0, r: -2 });
     expect(states[2].flagged.length).toBeGreaterThan(0);
-    // round 3: your hand is down to one card
-    expect(you(states[3]).cards!.hand).toHaveLength(1);
-    // round 4: the recalibrate draws a full hand with no STEP, and you stand on a flagged plate
+    // round 3: you play out your hand, and it refills to 4 with no STEP; the next card on the pile is one
+    expect(you(states[3]).cards!.hand).toHaveLength(4);
+    expect(you(states[3]).cards!.hand).not.toContain("step");
+    expect(you(states[3]).cards!.hand.filter((c) => c === "potshot")).toHaveLength(2);
+    expect(you(states[3]).cards!.draw.at(-1)).toBe("step");
+    // round 4: the recalibrate swaps both POTSHOTs for that STEP and more, and you stand on a flagged plate
     const r5 = states[4];
     expect(you(r5).cards!.hand).toHaveLength(4);
-    expect(you(r5).cards!.hand).not.toContain("step");
+    expect(you(r5).cards!.hand).toContain("step");
+    expect(you(r5).cards!.hand).not.toContain("potshot");
     expect(r5.flagged.some((h) => eq(h, you(r5).pos))).toBe(true);
     expect(you(r5).hp).toBe(2);
-    // the next card on the pile is the STEP you needed
-    expect(you(r5).cards!.draw.at(-1)).toBe("step");
     // round 5: he goes down with the plate
     expect(foe(end).alive).toBe(false);
     expect(you(end).alive).toBe(true);

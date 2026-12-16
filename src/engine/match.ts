@@ -35,6 +35,10 @@ export interface MatchExtras {
   radius?: number;
   /** Each pilot sees the top card of their own draw pile. Default off here; rooms turn it on (Settings.peek). */
   peek?: boolean;
+  /** Experimental: LURCH is allowed. Default off. */
+  lurch?: boolean;
+  /** Experimental: false turns the auto-refill of an empty hand off. Default on. */
+  refill?: boolean;
 }
 
 /**
@@ -105,6 +109,8 @@ export function newMatch(
     objectSeq: 0,
     mechs,
     ...(extras.peek ? { peek: true } : {}),
+    ...(extras.lurch ? { lurch: true } : {}),
+    ...(extras.refill === false ? { refill: false } : {}),
   };
   dealOpening(s);
   startRound(s);

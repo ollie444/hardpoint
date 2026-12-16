@@ -70,8 +70,10 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
   carry into the next round, shown to everyone as charging. 0 AP Instants resolve during planning, once each per
   round and at most two per round in total.
 - **Hand (Dec 2026).** Unplayed cards stay in hand; everyone draws 1 at the end of the round (some kit draws more),
-  up to the hand limit. There is no free refill for an empty hand any more (the old "clean reload", and its career
-  fame bonus, are gone). RECALIBRATE is the refill (Dec 15): an order every card pilot has that takes both slots
+  up to the hand limit. **Auto-refill** (back on Dec 16, after a day off): a hand played out to nothing draws back up
+  to the limit instead (a "clean" DrawEntry, `Status.reloads`). It is on unless the match sets `refill: false` (an
+  experimental lobby option); the old career fame bonus for it stays gone. RECALIBRATE (Dec 15): an order every card
+  pilot has that takes both slots
   (`recalPlan`: `{kind:"idle", recal:true}` twice, the discards on slot 1), so it is only legal when no charge from
   last round and no AP Instant holds a slot. At the end of the round, after the final bell, it repairs 1 Structure
   (up to full), discards the marked cards and draws back up to the hand limit instead of the draw of 1 (a "pass"
@@ -79,11 +81,16 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
   card. Rivals see nothing of Instants until the reveal: their view of the pilot's piles stays as planning began
   (`Private.seen`). (The Uplink's Instant that reorders the top of the draw pile was called Recalibrate; it is now
   FORECAST, same card id.)
-- **LURCH (Dec 15).** Any card in hand can be flipped and played as LURCH (`{kind:"lurch", of}`): 1 AP, move 1 plate,
+- **LURCH (Dec 15, experimental since Dec 16).** Off unless the match sets `lurch: true` (an experimental lobby
+  option). Any card in hand can then be flipped and played as LURCH (`{kind:"lurch", of}`): 1 AP, move 1 plate,
   SLOW. It needs no module, isn't in classic, and discards the card it was flipped from. Echo can't repeat it. The AI
-  plans LURCHes from its lowest-value card that isn't itself a move card.
+  LURCHes only with no move card in hand, from its lowest-value card.
 - **Next card.** A lobby option, on by default (`Settings.peek`, `MatchState.peek`): each pilot sees the top card of
   their own draw pile, face up on the pile. The AI knows its own top card too.
+- **Experimental settings (Dec 16).** The card-mode lobby's EXPERIMENTAL panel holds the host's toggles for the card
+  rules of one match: auto-refill (`Settings.refill`, default on), LURCH (`Settings.lurch`, default off) and the next
+  card. The room passes them to `newMatch` as `MatchExtras`; the solo lobby has the same panel. Career fights use the
+  standard rules.
 - **Phases per slot:** Guard, Move, Strike, Slow (SLOW moves: LURCH), Effects. A SLOW move can't dodge a strike,
   and the Effects step's shoves push the mech from where it ends up.
 - **Keywords:** Plating, Pull, Jam, Pin, Mark, Charge, Teleport, Restore (capped at 1 above your lowest Structure since
@@ -324,8 +331,9 @@ screen under it, so scenes play in fights too.
 **Tutorials.** A new career starts with the opening, then only the fight board is open, with one fight on it: a
 scripted five-round duel (`src/story/tutorial.ts`) with fixed decks, a fixed rival plan and the cull from round 2.
 The coach (`src/client/tutor.ts`) lets only the planned card go into the planned plate, so it walks through two
-actions a round, the next card, simultaneous resolution, an empty hand, the shrinking arena, RECALIBRATE and LURCH,
-and the player always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part, and the workshop
+actions a round, the next card, simultaneous resolution, the shrinking arena, an empty hand refilling, RECALIBRATE
+(marking the two POTSHOTs to swap for the STEP on top of the pile) and a STEP off a dropping plate, and the player
+always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part, and the workshop
 tutorial follows: buy a part, pay, fit it, edit the deck. Then the Pit opens. SKIP TUTORIAL on the hub (and in place
 of forfeit in the first bout) skips both and pays the first bout's prize. Each league from the Regional on brings
 something new, with a scene the first time: maker reputation (Regional), grudge matches with named rivals

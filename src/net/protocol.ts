@@ -47,6 +47,10 @@ export interface Settings {
   listed?: boolean;
   /** Card mode: each pilot sees the top card of their own draw pile. Unset means on. */
   peek?: boolean;
+  /** Experimental: any card can be flipped and played as LURCH (move 1, SLOW). Off unless set. */
+  lurch?: boolean;
+  /** Experimental: a hand played out to nothing draws back up to the limit at round end. On unless set to false. */
+  refill?: boolean;
 }
 
 export interface RoomView {

@@ -74,17 +74,17 @@ mechanic: He shot at where you WERE. Moves happen before strikes, so a STEP can 
 mechanic [point flagged]: Uh oh. See the glowing plates round the edge? The arena's shrinking. They drop at the end of the round.
 mechanic: Anyone standing on one when it drops is out of the fight.
 mechanic: He's backing off the edge. STEP after him, then GUARD: it takes 1 off every hit in its slot.
+mechanic [point hand]: That's the last two cards in your hand. Play them all and you draw back up to full at the end of the round.
 
 == tut:r4 ==
-mechanic [point hand]: Look at your hand. You play two cards a round but only draw one. It runs dry fast.
-mechanic [point recal]: So, RECALIBRATE. It takes both your actions. At the end of the round you repair 1 and draw back up to full.
+mechanic [point hand]: A fresh hand. But two POTSHOTs won't do much up close, and there's no STEP in it.
+mechanic [point drawpile]: There's one on top of your pile, though.
+mechanic [point recal]: So, RECALIBRATE. Mark the cards you don't want. It takes both your actions: at the end of the round you repair 1, discard them and draw back up to full.
 
 == tut:r5 ==
 mechanic: Ow. Recalibrating leaves you wide open, and he knew it.
-mechanic: Worse, he knocked you onto a dropping plate. And there's no STEP in your hand...
-mechanic [point hand]: Doesn't matter! Flip any card and it's a LURCH: move 1 plate.
-mechanic: A LURCH is slow: it moves after the strikes. But it'll get you off that plate.
-mechanic: Then JAB him onto the glowing plate behind him. A guard won't stop a shove.
+mechanic [point hand]: Worse, he knocked you onto a dropping plate. Good thing you drew that STEP.
+mechanic: STEP back off it, then JAB him onto the glowing plate behind him. A guard won't stop a shove.
 
 == tut:win ==
 announcer [hype]: RING OUT! TIN CAN DROPS OUT OF THE FIGHT! Your winner... {pilot}!

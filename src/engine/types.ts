@@ -119,6 +119,8 @@ export interface Status {
   last: CardId | null;
   /** RECALIBRATEs this match. */
   passes: number;
+  /** Auto-refills this match: an empty hand drawn back up to the limit at round end. */
+  reloads?: number;
   /** The rounds this pilot spent recalibrating. Public once the round resolves. */
   recals?: number[];
   /** The last round this mech lost Structure (0: never). A mech is Untouched in any other round. */
@@ -245,6 +247,11 @@ export interface MatchState {
   draw: boolean;
   /** Each pilot sees the top card of their own draw pile (a lobby option). */
   peek?: boolean;
+  /** Experimental: any card can be flipped and played as LURCH (move 1, SLOW). Off unless set. */
+  lurch?: boolean;
+  /** Auto-refill: a hand played out to nothing draws back up to the limit at the end of the round, instead of 1.
+   *  On unless set to false (an experimental lobby option). */
+  refill?: boolean;
   /** A scripted match (the career's first bout): the round whose end first flags the outer ring, in place of the
    *  usual firstFlagRound. */
   cullFrom?: number;
@@ -342,7 +349,7 @@ export type GameEvent =
 
 export interface DrawEntry {
   id: string;
-  /** "one": the steady draw. "pass": a RECALIBRATE. ("clean", a free refill of an empty hand, is in old replays only.) */
+  /** "one": the steady draw. "pass": a RECALIBRATE. "clean": the auto-refill of an empty hand (on unless the match turns it off). */
   kind: "clean" | "pass" | "one";
   /** Cards drawn. */
   n: number;
