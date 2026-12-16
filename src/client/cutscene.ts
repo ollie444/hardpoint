@@ -160,8 +160,9 @@ export class Cutscene {
     const lines = p.scene.lines;
     const speaks = (who: Speaker) => lines.some((l) => l[0] === who);
     const right = (() => {
-      for (let i = p.line; i >= 0; i--) if (lines[i][0] !== "you" && lines[i][0] !== "narrator") return lines[i];
-      return lines.find((l) => l[0] !== "you" && l[0] !== "narrator") ?? null;
+      const onStage = (l: Line) => l[0] !== "you" && !CHARACTERS[l[0]].offstage;
+      for (let i = p.line; i >= 0; i--) if (onStage(lines[i])) return lines[i];
+      return lines.find(onStage) ?? null;
     })();
     const left = speaks("you") ? ([...lines.slice(0, p.line + 1)].reverse().find((l) => l[0] === "you") ?? lines.find((l) => l[0] === "you")!) : null;
     const talking = p.shown < text.length;
@@ -220,7 +221,7 @@ export class Cutscene {
       v.ctx = ctx;
     }
     const who = CHARACTERS[line[0]];
-    if (line[0] !== "narrator") {
+    if (who.name) {
       const name = fillIn(who.name, p.vars);
       const nw = measure(name) + 12;
       const plate: Rect = { x: who.side === "left" ? box.x + 8 : box.x + box.w - nw - 8, y: box.y - 11, w: nw, h: 11 };
@@ -299,6 +300,21 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.clip();
   const cx = r.x + Math.round(r.w / 2), hr = Math.round(r.w * 0.2), hy = r.y + Math.round(r.h * 0.4);
   const body = shade(col, -0.42), dark = shade(col, -0.62), light = shade(col, 0.3);
+  if (who === "boss:nullcrown") {
+    // CROWN-0 is a machine, as far as anyone knows: a black chrome helm with a crown for a crest, one featureless red
+    // visor and crimson channels down a broad armoured collar. Nothing human about it.
+    crownHelm(ctx, r, cx, hy, hr, t, talking);
+    ctx.restore();
+    if (!lit) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = lit ? col : shade(col, -0.5);
+    ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+    return;
+  }
   // shoulders and neck
   ctx.fillStyle = body;
   const sy = r.y + Math.round(r.h * 0.7);
@@ -315,7 +331,7 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.fillRect(cx - Math.round(r.w * 0.25), sy + 2, 1, 6);
   // the eyes (they blink now and then) and a mouth that moves while the line types
   const blink = (t * 0.7 + r.x * 0.013) % 3 < 0.08;
-  const eye = who === "boss:nullcrown" ? "#c58bff" : lit ? "#ffffff" : shade(col, 0.1);
+  const eye = who === "crownpilot" ? "#ff5a68" : lit ? "#ffffff" : shade(col, 0.1);
   if (who === "you") {
     // a pilot's visor
     ctx.fillStyle = "#9fd8ff";
@@ -327,15 +343,7 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
     ctx.fillRect(cx - Math.round(hr * 0.5) - 1, hy - 1, 2, 1);
     ctx.fillRect(cx + Math.round(hr * 0.5) - 1, hy - 1, 2, 1);
   }
-  if (who === "boss:nullcrown") {
-    // a void where the face should be
-    ctx.fillStyle = "#05030a";
-    disc(ctx, cx, hy + 1, Math.round(hr * 0.6));
-    ctx.fillStyle = eye;
-    ctx.fillRect(cx - 3, hy, 2, 1);
-    ctx.fillRect(cx + 2, hy, 2, 1);
-  }
-  if (talking && Math.floor(t * 10) % 2 === 0 && who !== "boss:nullcrown") {
+  if (talking && Math.floor(t * 10) % 2 === 0) {
     ctx.fillStyle = dark;
     ctx.fillRect(cx - 2, hy + Math.round(hr * 0.55), 4, 2);
   }
@@ -377,19 +385,21 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
     }
     ctx.fillRect(cx - 1, top - 3, 2, 4);
   } else if (who === "boss:saintrivet") {
-    // a halo
-    ctx.fillStyle = "#ffe9a0";
-    const y = top - 5 + Math.round(Math.sin(t * 2));
-    ctx.fillRect(cx - hr + 1, y, hr * 2 - 1, 1);
-    ctx.fillRect(cx - hr, y + 1, 1, 1);
-    ctx.fillRect(cx + hr, y + 1, 1, 1);
-    ctx.fillRect(cx - hr + 1, y + 2, hr * 2 - 1, 1);
-  } else if (who === "boss:nullcrown") {
-    // a crown that floats over nothing
-    ctx.fillStyle = "#9a4dff";
-    const y = top - 8 + Math.round(Math.sin(t * 1.5) * 1.5);
-    ctx.fillRect(cx - hr + 1, y + 3, hr * 2 - 1, 2);
-    for (let i = -1; i <= 1; i++) ctx.fillRect(cx + i * Math.round(hr * 0.7) - 1, y, 2, 3);
+    // grey hair pinned up, and reading glasses
+    ctx.fillStyle = "#c9ccd4";
+    ctx.fillRect(cx - hr, top, hr * 2 + 1, 3);
+    disc(ctx, cx + Math.round(hr * 0.2), top - 2, 3);
+    ctx.fillStyle = "#5fd6c8";
+    ctx.fillRect(cx - Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx + Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx - 1, hy - 1, 2, 1);
+  } else if (who === "crownpilot") {
+    // cables from the skull, a red implant over one eye
+    ctx.fillStyle = "#2a1a20";
+    for (let i = -2; i <= 2; i++) ctx.fillRect(cx + i * 3, top - 1, 1, 4 + Math.abs(i));
+    ctx.fillStyle = "#ff2a3a";
+    ctx.fillRect(cx + Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx + hr - 1, hy - 4, 1, 8);
   }
   ctx.restore();
   if (!lit) {
@@ -454,4 +464,47 @@ export function drawCoach(
   drawText(ctx, fillIn(CHARACTERS.mechanic.name, {}), r.x + 30, r.y + 4, CHARACTERS.mechanic.color, { font: "mini" });
   rows.forEach((l, i) => drawText(ctx, l, r.x + 30, r.y + 11 + i * 7, "#ffffff", { font: "mini" }));
   return r;
+}
+
+/** CROWN-0's placeholder: a machine's helm and collar (see silhouette()). */
+function crownHelm(ctx: CanvasRenderingContext2D, r: Rect, cx: number, hy: number, hr: number, t: number, talking: boolean): void {
+  const chrome = ["#050507", "#12131a", "#22242e", "#3a3d4a", "#6a6e7c"];
+  // the collar: broad, flat-topped plates
+  const sy = r.y + Math.round(r.h * 0.66);
+  ctx.fillStyle = chrome[1];
+  ctx.fillRect(r.x + 2, sy, r.w - 4, r.y + r.h - sy);
+  ctx.fillStyle = chrome[2];
+  ctx.fillRect(cx - Math.round(r.w * 0.32), sy - 3, Math.round(r.w * 0.64), 4);
+  ctx.fillStyle = chrome[4];
+  ctx.fillRect(r.x + 2, sy, r.w - 4, 1);
+  // crimson channels down the collar, pulsing
+  const glow = 0.6 + 0.4 * Math.sin(t * 2.4);
+  ctx.globalAlpha = glow;
+  ctx.fillStyle = "#ff2a3a";
+  for (const dx of [-Math.round(r.w * 0.26), Math.round(r.w * 0.26)]) ctx.fillRect(cx + dx, sy + 3, 1, r.y + r.h - sy - 3);
+  ctx.fillRect(cx - 1, sy + 1, 2, r.y + r.h - sy - 1);
+  ctx.globalAlpha = 1;
+  // the helm: an angular block, wider at the jaw
+  const top = hy - hr - 2, bot = hy + hr + 2;
+  for (let y = top; y <= bot; y++) {
+    const k = (y - top) / (bot - top);
+    const w = Math.round(hr * (1.5 + 0.6 * k));
+    ctx.fillStyle = y === top ? chrome[4] : k < 0.5 ? chrome[2] : chrome[1];
+    ctx.fillRect(cx - w, y, w * 2 + 1, 1);
+  }
+  ctx.fillStyle = chrome[3];
+  ctx.fillRect(cx - Math.round(hr * 1.5), top + 1, 1, bot - top - 2);
+  // the crown: five chrome points
+  for (let i = -2; i <= 2; i++) {
+    const h = i === 0 ? 7 : Math.abs(i) === 1 ? 5 : 4;
+    ctx.fillStyle = chrome[3];
+    ctx.fillRect(cx + i * Math.round(hr * 0.6) - 1, top - h, 2, h);
+    ctx.fillStyle = "#ff2a3a";
+    ctx.fillRect(cx + i * Math.round(hr * 0.6) - 1, top - h, 2, 1);
+  }
+  // one featureless red visor; it brightens while it speaks
+  ctx.fillStyle = "#3a0408";
+  ctx.fillRect(cx - Math.round(hr * 1.2), hy - 2, Math.round(hr * 2.4) + 1, 4);
+  ctx.fillStyle = talking && Math.floor(t * 8) % 2 === 0 ? "#ffb0b6" : "#ff2a3a";
+  ctx.fillRect(cx - Math.round(hr * 1.1), hy - 1, Math.round(hr * 2.2) + 1, 2);
 }

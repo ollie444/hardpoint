@@ -48,13 +48,15 @@ describe("the story's scenes", () => {
 
   it("each league: intro, the champion halfway to the mark, the challenge, then the end and the next intro", () => {
     const c = newCareer(1, "ACE", 0, 7);
-    expect(drain(c)).toEqual(["league:pit:intro"]);
+    // with the tutorials off, a new career still opens in the workshop
+    expect(drain(c)).toEqual(["opening", "league:pit:intro"]);
     c.fame = LEAGUES.pit.mark / 2;
     expect(drain(c)).toEqual(["league:pit:midway"]);
     c.fame = LEAGUES.pit.mark;
     expect(drain(c)).toEqual(["league:pit:challenge"]);
     // a big jump plays both, in order
     const d = newCareer(2, "ACE", 0, 7);
+    markSeen(d, "opening");
     markSeen(d, "league:pit:intro");
     d.fame = LEAGUES.pit.mark;
     expect(drain(d)).toEqual(["league:pit:midway", "league:pit:challenge"]);
@@ -65,6 +67,40 @@ describe("the story's scenes", () => {
     finishFight(c, 1, tally());
     expect(c.league).toBe("regional");
     expect(drain(c)).toEqual(["league:pit:end", "league:regional:intro"]);
+  });
+
+  it("Tali's workshop chats: after the league's 1st, 2nd and 4th fights, one per fight, the last after the midway", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    drain(c);
+    const fight = (won = true) => {
+      refreshBoard(c);
+      const f = c.board.find((x) => x.kind !== "title")!;
+      startFight(c, f.id);
+      finishFight(c, won ? 1 : 2, tally());
+    };
+    fight();
+    expect(drain(c)).toEqual(["talk:pit:1"]);
+    expect(drain(c)).toEqual([]);
+    fight();
+    expect(drain(c)).toEqual(["talk:pit:2"]);
+    // the midway takes this fight's turn; the third chat waits for the 4th fight
+    c.fame = LEAGUES.pit.mark / 2;
+    fight();
+    expect(drain(c)).toEqual(["league:pit:midway"]);
+    c.fame = LEAGUES.pit.mark / 2;
+    fight();
+    expect(drain(c)).toEqual(["talk:pit:3"]);
+  });
+
+  it("the first ordinary loss has its scene, once", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    drain(c);
+    refreshBoard(c);
+    const f = c.board.find((x) => x.kind !== "title")!;
+    startFight(c, f.id);
+    finishFight(c, 2, tally());
+    expect(drain(c)).toEqual(["loss:first"]);
+    expect(drain(c)).toEqual([]);
   });
 
   it("the Crucible's end and the finale wait for the champion's screen", () => {
@@ -135,8 +171,9 @@ describe("the story's scenes", () => {
 
   it("fills in the player and the league", () => {
     const c = newCareer(1, "ACE", 0, 7);
-    expect(sceneVars(c, "league:pit:end")).toMatchObject({ pilot: "ACE", champ: "GRAVEL KING", next: "REGIONAL LEAGUE" });
-    expect(sceneVars(c, "boss:metronome:start").champ).toBe("THE METRONOME");
+    expect(sceneVars(c, "league:pit:end")).toMatchObject({ pilot: "ACE", champ: "MAGS VEY", next: "REGIONAL DIVISION" });
+    expect(sceneVars(c, "boss:metronome:start").champ).toBe("CASSIAN ROOK");
+    expect(sceneVars(c, "talk:national:1").league).toBe("PRIME DIVISION");
   });
 });
 

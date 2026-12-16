@@ -7,7 +7,17 @@ import { LEAGUE_ORDER, type League } from "../engine/venues";
 import { parseScript } from "./scriptfile";
 import SCRIPT_TEXT from "./script.txt?raw";
 
-export type Speaker = "you" | "mechanic" | "announcer" | "narrator" | "boss:gravelking" | "boss:metronome" | "boss:saintrivet" | "boss:nullcrown";
+export type Speaker =
+  | "you"
+  | "mechanic"
+  | "announcer"
+  | "narrator"
+  | "system"
+  | "boss:gravelking"
+  | "boss:metronome"
+  | "boss:saintrivet"
+  | "boss:nullcrown"
+  | "crownpilot";
 
 export interface Character {
   /** The name plate. {pilot} for the player. */
@@ -18,6 +28,8 @@ export interface Character {
   side: "left" | "right";
   /** Portrait art by mood ("" is the default; a mood without art uses it). Without any, a placeholder silhouette. */
   art?: Partial<Record<string, Portrait>>;
+  /** Speaks from off stage, with no portrait (the narrator, the tournament's PA). */
+  offstage?: boolean;
 }
 
 /** A character's portrait: a transparent image in public/portraits/, cut off at the bottom (it rises from behind the
@@ -36,8 +48,8 @@ const bossName = (id: string): string => BOSSES.find((b) => b.id === id)?.name ?
 
 export const CHARACTERS: Record<Speaker, Character> = {
   you: { name: "{pilot}", color: "#ffffff", side: "left", art: { "": { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] } } },
-  // placeholder name until the script names them
-  mechanic: { name: "MECHANIC", color: "#ffb347", side: "right", art: { "": { file: "mechanic.webp", faces: "right", eyes: [610, 305], face: [460, 140, 330, 330] } } },
+  // Tali Voss (script.txt's names block sets the plate)
+  mechanic: { name: "TALI", color: "#ffb347", side: "right", art: { "": { file: "mechanic.webp", faces: "right", eyes: [610, 305], face: [460, 140, 330, 330] } } },
   announcer: {
     name: "ANNOUNCER",
     color: "#33c4ff",
@@ -47,11 +59,16 @@ export const CHARACTERS: Record<Speaker, Character> = {
       hype: { file: "announcer-hype.webp", faces: "left", eyes: [410, 210], face: [290, 70, 330, 330] },
     },
   },
-  narrator: { name: "", color: "#b8b0d8", side: "right" },
-  "boss:gravelking": { name: bossName("boss:gravelking"), color: "#c06a2a", side: "right" },
-  "boss:metronome": { name: bossName("boss:metronome"), color: "#d6a944", side: "right" },
-  "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#e2dbc6", side: "right" },
-  "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#9a4dff", side: "right" },
+  narrator: { name: "", color: "#b8b0d8", side: "right", offstage: true },
+  // the Crucible's tournament system: a voice over the PA
+  system: { name: "TOURNAMENT SYSTEM", color: "#ff3b4a", side: "right", offstage: true },
+  // the champions: Mags Vey, Cassian Rook, Sera Kade, the Crown (names from bosses.ts)
+  "boss:gravelking": { name: bossName("boss:gravelking"), color: "#e07a32", side: "right" },
+  "boss:metronome": { name: bossName("boss:metronome"), color: "#f0d070", side: "right" },
+  "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#5fd6c8", side: "right" },
+  "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#ff2a3a", side: "right" },
+  // who was inside CROWN-0: only ever speaks after the reveal
+  crownpilot: { name: "ISA RENN", color: "#ff8a94", side: "right" },
 };
 
 /** The portrait for a speaker in a mood, if there's art. */
@@ -77,16 +94,22 @@ export interface Scene {
 
 // ------------------------------------------------------------------------------------------------ the script
 
+/** The speakers' names in script.txt. */
 const SPEAKER_OF: Record<string, Speaker> = {
   you: "you",
-  mechanic: "mechanic",
+  tali: "mechanic",
   announcer: "announcer",
   narrator: "narrator",
-  gravelking: "boss:gravelking",
-  metronome: "boss:metronome",
-  saintrivet: "boss:saintrivet",
-  nullcrown: "boss:nullcrown",
+  system: "system",
+  mags: "boss:gravelking",
+  cassian: "boss:metronome",
+  sera: "boss:saintrivet",
+  crown: "boss:nullcrown",
+  isa: "crownpilot",
 };
+
+/** The name plates the script's names block may set. */
+const NAMEABLE = ["tali", "announcer"];
 
 /** What a line can point at (the career screens and the first bout name these on screen). */
 export const POINTS = ["slots", "drawpile", "hand", "recal", "lock", "flagged", "fights", "workshop", "makers", "shop", "deck", "pay", "hardpoints", "hub", "row", "fight"];
@@ -95,7 +118,7 @@ const PARSED = parseScript(SCRIPT_TEXT);
 
 for (const [who, name] of Object.entries(PARSED.names)) {
   const sp = SPEAKER_OF[who];
-  if (sp && !sp.startsWith("boss:") && sp !== "you" && sp !== "narrator") CHARACTERS[sp].name = name.toUpperCase();
+  if (sp && NAMEABLE.includes(who)) CHARACTERS[sp].name = name.toUpperCase();
 }
 
 /** Every scene, from script.txt. */
@@ -114,12 +137,18 @@ export const SCENES: Record<string, Scene> = Object.fromEntries(
 /** The announcer's lines during matches, by moment (commentary.ts names the moments). */
 export const CALLS: Record<string, string[]> = PARSED.calls;
 
+/** The workshop chats between fights: talk:L:n plays at the hub once you've had TALKS[n - 1] fights in league L. */
+export const TALKS = [1, 2, 4];
+export const talkScene = (league: League, n: number): string => `talk:${league}:${n}`;
+
 /** Every scene the game plays at some point: script.txt needs each of them. */
 export const REQUIRED_SCENES: string[] = [
   "opening",
   ...["r1", "r2", "r3", "r4", "r5", "win", "sd1", "sd2"].map((k) => `tut:${k}`),
   ...["intro", "shop", "pay", "fit", "deck", "done"].map((k) => `ws:${k}`),
   ...LEAGUE_ORDER.flatMap((l) => (["intro", "midway", "challenge", "end"] as const).map((b) => `league:${l}:${b}`)),
+  ...LEAGUE_ORDER.flatMap((l) => TALKS.map((_, i) => talkScene(l, i + 1))),
+  "loss:first",
   "rep:makers",
   "rivals:intro",
   "hall:intro",
@@ -147,7 +176,7 @@ export function scriptProblems(calls: readonly string[] = []): string[] {
     }
   }
   for (const id of REQUIRED_SCENES) if (!PARSED.scenes[id]) out.push(`scene "${id}" is missing`);
-  for (const who of Object.keys(PARSED.names)) if (!["mechanic", "announcer"].includes(who)) out.push(`names: only the mechanic's and the announcer's name plates are set here, not "${who}"`);
+  for (const who of Object.keys(PARSED.names)) if (!NAMEABLE.includes(who)) out.push(`names: only ${NAMEABLE.join(" and ")}'s name plates are set here, not "${who}"`);
   for (const k of calls) if (!PARSED.calls[k]?.length) out.push(`"call ${k}" is missing (the announcer would say nothing)`);
   for (const k of Object.keys(PARSED.calls)) if (calls.length && !calls.includes(k)) out.push(`there's no match moment called "call ${k}" (${calls.join(", ")})`);
   return out;

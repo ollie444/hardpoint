@@ -30,6 +30,7 @@ describe("script.txt", () => {
   it("turns the file into scenes the cutscene player uses", () => {
     expect(SCENES.opening.lines[0][0]).toBe("narrator");
     expect(SCENES["boss:gravelking:start"].lines.some((l) => l[0] === "boss:gravelking")).toBe(true);
-    expect(CHARACTERS.mechanic.name).toBe("MECHANIC");
+    expect(CHARACTERS.mechanic.name).toBe("TALI");
+    expect(SCENES["league:crucible:end"].lines.some((l) => l[0] === "crownpilot")).toBe(true);
   });
 });

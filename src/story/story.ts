@@ -2,22 +2,26 @@
 // screens ask hubScene() whenever nothing is playing, the arena asks fightScene() between rounds of a career fight,
 // and the champion's screen plays finaleScenes() first.
 //
+// A new career opens with the opening (before the first bout when the tutorial is on, else before the Undercard).
 // Each league's scenes, in order:
-//   intro      on reaching the league (the Pit's plays once the tutorials are done)
+//   intro      on reaching the league (the Undercard's plays once the tutorials are done)
 //   midway     fame halfway from the league's floor to its mark: the champion takes note
 //   challenge  fame at the mark: the title bout is on
 //   (the title bout: start, the champion's first hit, the champion at half Structure, and the win or the loss)
 //   end        back at the hub after winning the title bout; the next league's intro follows
+// and in between, at the hub: the first ordinary loss (loss:first), and the workshop chats (talk:L:n) after the
+// league's 1st, 2nd and 4th fights. A chat waits for a fight after any other scene, so two never play back to back.
 // and after the Crucible's end, the finale, then the champion's screen.
 
 import { LEAGUES, nextLeague, titleDue, type Career } from "../career/career";
 import { LEAGUE_ORDER, bossById, type League, type MatchState } from "../engine";
-import { SCENES, bossScene, leagueScene } from "./script";
+import { SCENES, TALKS, bossScene, leagueScene, talkScene } from "./script";
 
 export const seen = (c: Career, id: string): boolean => c.story.seen.includes(id);
 
 export function markSeen(c: Career, id: string): void {
   if (!c.story.seen.includes(id)) c.story.seen.push(id);
+  c.story.at = c.stats.fights;
 }
 
 /** The scene the career screens should play now, if any. The workshop tutorial's scenes are the hub's own (they follow
@@ -26,6 +30,8 @@ export function hubScene(c: Career): string | null {
   const st = c.story;
   if (st.tutorial === "fight") return seen(c, "opening") ? null : "opening";
   if (st.tutorial === "workshop") return null;
+  // with the tutorials off (or skipped), a new career still opens in the workshop
+  if (!seen(c, "opening") && c.stats.fights === 0 && c.league === "pit") return "opening";
   // a title won: that league's end, then (below) the next one's intro
   for (const l of LEAGUE_ORDER) {
     if (c.bosses[l]?.beatenAt === undefined) break;
@@ -44,6 +50,17 @@ export function hubScene(c: Career): string | null {
   if (c.fame >= L.floor + (L.mark - L.floor) / 2 && !seen(c, midway)) return midway;
   const challenge = leagueScene(c.league, "challenge");
   if (titleDue(c) && !seen(c, challenge)) return challenge;
+  // the first ordinary fight lost (a lost title bout has its own scene)
+  if (!seen(c, "loss:first") && c.history.some((h) => !h.won && h.kind !== "title")) return "loss:first";
+  // a chat in the workshop, at most one after each fight, and none once the title bout's been called
+  if (st.at === c.stats.fights || seen(c, challenge)) return null;
+  const fights = c.history.filter((h) => h.league === c.league).length;
+  for (let i = 0; i < TALKS.length; i++) {
+    const id = talkScene(c.league, i + 1);
+    // the last chat can bring in the champion, so it waits until they've introduced themselves (midway)
+    if (i === TALKS.length - 1 && !seen(c, midway)) break;
+    if (fights >= TALKS[i] && !seen(c, id)) return id;
+  }
   return null;
 }
 
@@ -89,7 +106,7 @@ export function markBeat(c: Career, id: string): void {
 
 /** What a scene's {words} stand for: the player, and the league it belongs to (a league's end names the next one). */
 export function sceneVars(c: Career, id: string, mech = ""): Record<string, string> {
-  const lm = /^league:(\w+):/.exec(id);
+  const lm = /^(?:league|talk):(\w+):/.exec(id);
   const bm = /^(boss:\w+):/.exec(id);
   const l: League = (lm && lm[1] in LEAGUES ? (lm[1] as League) : bm ? bossById(bm[1])?.league : undefined) ?? c.league;
   const next = nextLeague(l);
