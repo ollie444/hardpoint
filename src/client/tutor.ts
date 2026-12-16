@@ -1,9 +1,10 @@
 // The first bout's coach: walks the player through the scripted plan (story/tutorial.ts) one click at a time. While
-// it's on, only the card the round asks for can be played, only into its plate, RECALIBRATE and LURCH only when it's
-// their turn, and LOCK IN only once the plan is right. A box at the top says what to do and an arrow points at it.
+// it's on, only the card the round asks for can be played, only into its plate, RECALIBRATE only when it's its turn
+// (and only the cards it asks for marked to discard), LURCH only when a round asks for it, and LOCK IN only once the
+// plan is right. A box at the top says what to do and an arrow points at it.
 
 import { LURCH, step, type Action, type CardId, type Hex } from "../engine";
-import { actionOk, planOk, tutorRound, type TutorMove, type TutorRound } from "../story/tutorial";
+import { actionOk, planOk, tossLeft, tutorRound, type TutorMove, type TutorRound } from "../story/tutorial";
 import type { Rect } from "./view";
 
 export interface TutorHost {
@@ -64,6 +65,13 @@ export class Tutor {
     return this.plan?.moves === "recal";
   }
 
+  /** May a card (this one, or any) be marked to discard? Only the ones the RECALIBRATE round asks for. */
+  allowToss(id?: CardId): boolean {
+    const r = this.plan;
+    if (!r || r.moves !== "recal" || !r.toss?.length) return false;
+    return id === undefined || r.toss.includes(id);
+  }
+
   allowFlip(): boolean {
     return this.move()?.m.card === LURCH;
   }
@@ -86,6 +94,8 @@ export class Tutor {
     if (!r) return null;
     if (r.moves === "recal") {
       if (!this.h.recalOn()) return { text: r.recal ?? "PRESS RECALIBRATE.", at: this.h.recalRect(), mark: null };
+      const left = tossLeft(r, this.h.slots()[0]?.toss ?? []);
+      if (left.length) return { text: r.tossSay ?? "CLICK THE CARDS TO DISCARD.", at: this.h.cardRect(left[0]), mark: null };
       return { text: r.lock, at: this.h.lockRect(), mark: null };
     }
     const mv = this.move();

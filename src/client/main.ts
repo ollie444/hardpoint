@@ -51,7 +51,7 @@ import {
   hypeLines,
   SELF_DESTRUCT,
 } from "../engine";
-import type { RoomView, ServerMsg, Seat } from "../net/protocol";
+import type { RoomView, ServerMsg, Seat, Settings } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
 import { View, type Rect, inRect } from "./view";
 import { Scene, mechSprite, drawPortrait, visLook, lookOf } from "./scene";
@@ -93,6 +93,54 @@ const REPLAY_SPEED = 0.75;
 const SKIP_HOLD = 0.5;
 /** How far the Self Destruct guard turns on its hinge, in degrees: past upright, so it stands above the switch. */
 const SD_FLIP = 140;
+
+/** A card rule the host may bend for one match, in the lobby's EXPERIMENTAL SETTINGS. `std`: the standard rule. */
+interface Experiment {
+  name: string;
+  onWord: string;
+  offWord: string;
+  std: boolean;
+  on(s: Settings): boolean;
+  set(on: boolean): Partial<Settings>;
+  onText: string;
+  offText: string;
+}
+
+const EXPERIMENTS: Experiment[] = [
+  {
+    name: "REFILL",
+    onWord: "ON",
+    offWord: "OFF",
+    std: true,
+    on: (s) => s.refill !== false,
+    set: (on) => ({ refill: on }),
+    onText: "PLAY OUT YOUR HAND AND YOU DRAW BACK UP TO FULL AT ROUND END.",
+    offText: "AN EMPTY HAND DRAWS 1 LIKE ANY OTHER. ONLY RECALIBRATE REFILLS IT.",
+  },
+  {
+    name: "LURCH",
+    onWord: "ON",
+    offWord: "OFF",
+    std: false,
+    on: (s) => !!s.lurch,
+    set: (on) => ({ lurch: on }),
+    onText: "RIGHT-CLICK (OR HOLD) ANY CARD TO PLAY IT AS LURCH: 1 AP, MOVE 1, AFTER STRIKES.",
+    offText: "CARDS PLAY ONLY AS THEMSELVES.",
+  },
+  {
+    name: "NEXT CARD",
+    onWord: "SHOWN",
+    offWord: "HIDDEN",
+    std: true,
+    on: (s) => s.peek !== false,
+    set: (on) => ({ peek: on }),
+    onText: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.",
+    offText: "DECKS STAY FACE DOWN.",
+  },
+];
+
+/** The experimental rules a room has changed from the standard ones, as short labels. */
+const expChanges = (s: Settings): string[] => EXPERIMENTS.filter((e) => e.on(s) !== e.std).map((e) => `${e.name} ${e.on(s) ? e.onWord : e.offWord}`);
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import type { HubBackdrop } from "./hubbackdrop";
@@ -164,6 +212,10 @@ class App {
   discord = inDiscord();
   roomCode = "";
   showHelp = false;
+  /** The lobby's EXPERIMENTAL SETTINGS panel is open. */
+  expOpen = false;
+  /** Where the lobby's EXPERIMENTAL button and the panel's toggles were last drawn (for the browser test). */
+  expRects: { button: Rect | null; toggles: Rect[] } = { button: null, toggles: [] };
   /** The audio settings panel (music and effects volume) is open over the screen. */
   audioPanel = false;
   copied = 0;
@@ -436,6 +488,7 @@ class App {
     this.player = null;
     this.hangar.close();
     this.showHelp = false;
+    this.expOpen = false;
     this.career.open();
     this.screen = "career";
   }
@@ -1463,8 +1516,9 @@ class App {
         const me = this.myMech();
         return me ? { hp: me.hp, max: me.maxHp } : null;
       },
-      lurchOk: () => this.room?.match?.mode === "cards" && (!this.tutorOn || this.tutor.allowFlip()),
-      tossOk: () => !this.tutorOn,
+      lurchOk: () => this.room?.match?.mode === "cards" && !!this.room.match.lurch && (!this.tutorOn || this.tutor.allowFlip()),
+      refills: () => this.room?.match?.refill !== false,
+      tossOk: (id) => !this.tutorOn || this.tutor.allowToss(id),
       coached: () => this.tutorOn,
       nextCard: () => {
         const top = this.myMech()?.cards?.draw.at(-1);
@@ -1605,7 +1659,7 @@ class App {
     const slot = this.targetSlot();
     if (slot < 0) return false;
     const card = id === LURCH ? of : id;
-    if (!card || (id === LURCH && m.mode !== "cards")) return false;
+    if (!card || (id === LURCH && (m.mode !== "cards" || !m.lurch))) return false;
     // copies already planned, as themselves or flipped
     const used = this.plan.slots.filter((a) => a && (a.kind === LURCH ? a.of : a.kind) === card).length;
     if (me.cards && (this.handCount().get(card) ?? 0) <= used) return false;
@@ -2705,7 +2759,8 @@ class App {
     const solo = r.roomId === "solo";
     // an open hangar owns the pointer
     if (this.hangar.seat && !r.seats.some((s) => s.id === this.hangar.seat)) this.hangar.close();
-    this.ui.muted = this.hangar.isOpen;
+    if (r.settings.mode !== "cards") this.expOpen = false;
+    this.ui.muted = this.hangar.isOpen || this.expOpen;
     if (!solo && !this.discord) {
       const link = `${pageUrl()}?room=${r.roomId}`;
       drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
@@ -2836,12 +2891,16 @@ class App {
         this.conn?.send({ type: "settings", settings: { venue: venues[(venues.indexOf(r.settings.venue) + 1) % venues.length] } });
       if (this.ui.hover(vb)) drawText(ctx, "THE VENUE. TAP TO CHANGE IT.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
       if (cards) {
-        const peek = r.settings.peek !== false;
+        // the card rules a host may bend for this match (the next card, auto-refill, Lurch): a panel of their own
         const nb = { x: px + quarter + 4, y, w: quarter, h: 18 };
-        if (this.ui.button(nb, peek ? "NEXT CARD SHOWN" : "NEXT CARD HIDDEN", { font: "mini", color: "#9fd8ff", selected: peek }))
-          this.conn?.send({ type: "settings", settings: { peek: !peek } });
+        const changed = expChanges(r.settings);
+        this.expRects.button = nb;
+        if (this.ui.button(nb, "EXPERIMENTAL", { font: "mini", color: "#c58aff", selected: changed.length > 0 })) {
+          this.expOpen = true;
+          sfx.select();
+        }
         if (this.ui.hover(nb))
-          drawText(ctx, peek ? "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK. TAP TO HIDE IT." : "DECKS STAY FACE DOWN. TAP TO SHOW EVERY PILOT THEIR OWN NEXT CARD.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+          drawText(ctx, changed.length ? `CHANGED: ${changed.join(", ")}. TAP TO SEE THE CARD RULES.` : "EXPERIMENTAL SETTINGS: CHANGE THE CARD RULES FOR THIS MATCH.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
       }
       if (r.settings.mode === "cards") {
         const open = r.settings.garage === "open";
@@ -2866,7 +2925,17 @@ class App {
       drawText(ctx, `${r.settings.planSeconds > 0 ? `TIMER ${r.settings.planSeconds}S` : "NO TIMER"}   AI ${r.settings.difficulty.toUpperCase()}   MODE ${modeName}`, W / 2, y + 4, C.dim, { font: "mini", align: "center" });
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
       const cap = r.settings.costCap ?? 0;
-      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? "OPEN HANGAR" : "PREBUILTS ONLY"}   ${cap ? `BUILDS UP TO ${cap.toLocaleString("en-US")} CR` : "NO COST CAP"}${r.settings.mode === "cards" ? `   NEXT CARD ${r.settings.peek !== false ? "SHOWN" : "HIDDEN"}` : ""}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      drawText(ctx, `VENUE ${vName}   ${r.settings.garage === "open" ? "OPEN HANGAR" : "PREBUILTS ONLY"}   ${cap ? `BUILDS UP TO ${cap.toLocaleString("en-US")} CR` : "NO COST CAP"}`, W / 2, y + 14, C.dim, { font: "mini", align: "center" });
+      if (r.settings.mode === "cards") {
+        // the experimental card rules, in purple when the host has changed any; tap to read them
+        const ex = expChanges(r.settings);
+        const line = ex.length ? `EXPERIMENTAL: ${ex.join("  ")}` : "EXPERIMENTAL: STANDARD RULES";
+        const lw = measure(line, "mini"), lr = { x: Math.round(W / 2 - lw / 2) - 2, y: y + 21, w: lw + 4, h: 9 };
+        drawText(ctx, line, W / 2, y + 24, ex.length ? "#c58aff" : C.dim, { font: "mini", align: "center" });
+        if (this.ui.hover(lr)) this.ui.hot = true;
+        if (this.ui.clicked(lr)) this.expOpen = true;
+        y += 10;
+      }
       y += 26;
       // ready up: the host can't start until you do; opening the hangar takes it back
       const mine = r.seats.find((s) => s.id === this.you);
@@ -2890,7 +2959,63 @@ class App {
     if (this.ui.button({ x: px + pw - 80, y, w: 80, h: 14 }, "HOW TO PLAY", { font: "mini", quiet: true })) this.showHelp = !this.showHelp;
     this.ui.muted = false;
     if (this.hangar.isOpen) this.hangar.draw();
+    else if (this.expOpen) this.drawExperimental(isHost);
     if (this.showHelp) this.drawHelp();
+  }
+
+  /**
+   * The lobby's EXPERIMENTAL SETTINGS: card rules the host may bend for this match, each a toggle with one line on
+   * what it does. Everyone else sees the same panel, read only.
+   */
+  drawExperimental(isHost: boolean): void {
+    const r = this.room;
+    if (!r) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
+    const st = r.settings;
+    const rows = EXPERIMENTS.map((e) => ({ e, on: e.on(st) }));
+    const pw = Math.min(300, W - 12), ph = 40 + rows.length * 28 + 22;
+    const box = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.ui.panel(box, "#c58aff", "#100e1e");
+    drawText(ctx, "EXPERIMENTAL SETTINGS", box.x + 8, box.y + 7, "#c58aff");
+    drawText(ctx, isHost ? "CARD RULES FOR THIS MATCH. EVERY PILOT PLAYS BY THEM." : "THE HOST SETS THESE FOR THIS MATCH.", box.x + 8, box.y + 19, C.dim, { font: "mini" });
+    let y = box.y + 32;
+    const bw = 78;
+    this.expRects.toggles = [];
+    for (const { e, on } of rows) {
+      const b = { x: box.x + 8, y, w: bw, h: 16 };
+      this.expRects.toggles.push(b);
+      const label = `${e.name} ${on ? e.onWord : e.offWord}`;
+      if (this.ui.button(b, label, { font: "mini", color: "#c58aff", selected: on, disabled: !isHost }) && isHost) {
+        this.conn?.send({ type: "settings", settings: e.set(!on) });
+        sfx.select();
+      }
+      const tag = on === e.std ? "STANDARD" : "CHANGED";
+      drawText(ctx, tag, box.x + box.w - 8, y + 1, on === e.std ? C.faint : "#c58aff", { font: "mini", align: "right" });
+      let ty = y + 1;
+      for (const l of wrap(on ? e.onText : e.offText, box.w - bw - 24 - measure(tag, "mini"), "mini").slice(0, 3)) {
+        drawText(ctx, l, b.x + bw + 6, ty, C.text, { font: "mini" });
+        ty += 7;
+      }
+      y += 28;
+    }
+    const by = box.y + box.h - 20;
+    if (isHost) {
+      const std = expChanges(st).length === 0;
+      if (this.ui.button({ x: box.x + 8, y: by, w: 70, h: 14 }, "STANDARD", { font: "mini", quiet: true, disabled: std }) && !std) {
+        this.conn?.send({ type: "settings", settings: Object.assign({}, ...EXPERIMENTS.map((e) => e.set(e.std))) });
+        sfx.select();
+      }
+    }
+    const done = this.ui.button({ x: box.x + box.w - 56, y: by, w: 50, h: 14 }, "DONE", { font: "mini" });
+    // a press outside the panel, or Escape, closes it too
+    if (done || (p.pressed && !inRect(box, p.x, p.y)) || this.view.keys.includes("Escape")) {
+      this.expOpen = false;
+      this.ui.consume();
+    }
   }
 
   drawHelp(): void {
@@ -2906,6 +3031,8 @@ class App {
     drawText(ctx, "HOW A ROUND WORKS", r.x + 8, y, C.gold);
     y += 12;
     const classic = (this.room?.match?.mode ?? this.room?.settings.mode) === "classic";
+    const lurch = this.room?.match ? !!this.room.match.lurch : !!this.room?.settings.lurch;
+    const refill = this.room?.match ? this.room.match.refill !== false : this.room?.settings.refill !== false;
     const steps = classic
       ? [
           "1 CLASSIC MODE: EVERY MOVE IS YOURS EVERY ROUND. PICK ONE FOR EACH OF YOUR TWO SLOTS. EVERYONE PLANS IN SECRET.",
@@ -2920,8 +3047,10 @@ class App {
           "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4.",
-          "6 RIGHT-CLICK A CARD TO FLIP IT: LURCH, MOVE 1, SLOW (AFTER STRIKES). CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.",
+          refill
+            ? "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND, OR BACK UP TO 4 IF YOU PLAYED THEM ALL. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4."
+            : "5 UNPLAYED CARDS STAY IN HAND. YOU DRAW 1 A ROUND. RECALIBRATE (C) TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO 4.",
+          `6 ${lurch ? "RIGHT-CLICK A CARD TO FLIP IT: LURCH, MOVE 1, SLOW (AFTER STRIKES). " : ""}CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.`,
         ];
     steps.push(
       this.in3d

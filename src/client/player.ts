@@ -494,13 +494,16 @@ export class ResolutionPlayer {
   /** End-of-round draws: hand counts update. A RECALIBRATE pays out here: the repair, and the cards it swapped. */
   private drawBeat(e: Extract<GameEvent, { t: "draw" }>): void {
     const recals = e.draws.filter((d) => d.kind === "pass");
+    const refills = e.draws.filter((d) => d.kind === "clean");
     this.beats.push({
-      dur: recals.length ? 0.9 : 0.05,
+      dur: recals.length ? 0.9 : refills.length ? 0.5 : 0.05,
       start: () => {
         for (const d of e.draws) {
           const m = this.mech(d.id);
           if (!m) continue;
           m.status.cards = d.hand;
+          // an empty hand drawn back up to full
+          if (d.kind === "clean") this.label(m.x, m.y - 37, `REFILL +${d.n}`, "#9fd8ff");
           if (d.kind !== "pass") continue;
           if (d.hp !== undefined) m.hp = d.hp;
           m.status.recal = 1;

@@ -401,8 +401,22 @@ describe("decks", () => {
     expect(d).toMatchObject({ kind: "one", n: 1, hand: 3 });
   });
 
-  it("an empty hand at the end of the round draws 1, like any other (no free reload)", () => {
+  it("a hand played out to nothing draws back up to the limit at the end of the round (auto-refill)", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
+    mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace", "brace"], hand: ["dash", "missile"], discard: [] };
+    const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
+    expect(mech(r.after, "a").cards!.hand.length).toBe(4);
+    expect(mech(r.after, "a").st.reloads).toBe(1);
+    expect(ofType(r.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "clean", n: 4, hand: 4 });
+    // a RECALIBRATE with an empty hand is still a RECALIBRATE: it repairs, and draws up to the limit
+    const s2 = state({ a: [H(0, 0), 3], b: H(0, 3) });
+    mech(s2, "a").cards = { draw: ["brace", "brace", "brace", "brace", "brace"], hand: [], discard: [] };
+    const r2 = resolveRound(s2, { a: recalPlan() });
+    expect(ofType(r2.events, "draw")[0].draws.find((x) => x.id === "a")).toMatchObject({ kind: "pass", n: 4, repaired: 1 });
+  });
+
+  it("with auto-refill off, an empty hand at the end of the round draws 1, like any other", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) }, { refill: false });
     mech(s, "a").cards = { draw: ["brace", "brace", "brace", "brace", "brace"], hand: ["dash", "missile"], discard: [] };
     const r = resolveRound(s, { a: plan(dash(3), missile(0, 3)) });
     expect(mech(r.after, "a").cards!.hand.length).toBe(1);
@@ -460,8 +474,17 @@ describe("decks", () => {
     expect(sanitizePlan(s, a, recalPlan()).some((x) => x.recal)).toBe(false);
   });
 
-  it("LURCH plays any card in the hand as a 1 plate move, and discards that card", () => {
+  it("LURCH is off unless the match turns it on", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
+    const a = mech(s, "a");
+    a.cards = { draw: ["guard"], hand: ["missile", "brace"], discard: [] };
+    expect(sanitizePlan(s, a, plan(lurch("missile", 0)))[0].kind).toBe("idle");
+    a.cards.hand = ["brace", "swipe"];
+    expect(allPlans(s, a).some((p) => p.some((x) => x.kind === "lurch"))).toBe(false);
+  });
+
+  it("LURCH plays any card in the hand as a 1 plate move, and discards that card", () => {
+    const s = state({ a: H(0, 0), b: H(0, 3) }, { lurch: true });
     const a = mech(s, "a");
     a.cards = { draw: ["guard"], hand: ["missile", "brace"], discard: [] };
     const r = resolveRound(s, { a: plan(lurch("missile", 0), lurch("missile", 0)) });
@@ -479,7 +502,7 @@ describe("decks", () => {
   });
 
   it("LURCH is SLOW: it moves after the Strike step, so it can't dodge a strike, and Echo can't repeat it", () => {
-    const s = state({ a: H(0, 0), b: H(0, 1) });
+    const s = state({ a: H(0, 0), b: H(0, 1) }, { lurch: true });
     mech(s, "a").cards = { draw: [], hand: ["brace", "brace"], discard: [] };
     const r = resolveRound(s, { a: plan(lurch("brace", 5)), b: plan(swipe(0)) });
     expect(mech(r.after, "a").hp).toBe(MAX_HP - 2);
@@ -647,7 +670,7 @@ describe("AI planning", () => {
   });
 
   it("plans a LURCH when it has no move card, flipping the card it would miss least", () => {
-    const s = state({ a: H(0, 0), b: H(0, 3) });
+    const s = state({ a: H(0, 0), b: H(0, 3) }, { lurch: true });
     const a = mech(s, "a");
     a.cards = { draw: [], hand: ["brace", "swipe"], discard: [] };
     // first from the brace; a second LURCH can then only flip the swipe

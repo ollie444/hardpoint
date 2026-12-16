@@ -351,7 +351,7 @@ export function sanitizePlan(s: MatchState, mech: Mech, plan: unknown): Plan {
       if (classic && (!CLASSIC_CARDS.includes(a.kind) || (a.kind === "missile" && missiles <= 0))) return false;
       // LURCH: any card in the hand, flipped
       if (a.kind === LURCH) {
-        if (classic || !hand || !a.of || (hand.get(a.of) ?? 0) <= 0) return false;
+        if (classic || !s.lurch || !hand || !a.of || (hand.get(a.of) ?? 0) <= 0) return false;
       } else if (allowed && !allowed.has(a.kind)) return false;
       if (hand && a.kind !== LURCH) {
         const n = hand.get(a.kind) ?? 0;
@@ -1931,7 +1931,8 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   }
   // ---- cards: played cards go to the discard pile (a LURCH discards the card it was flipped from); the rest of the
   // hand carries over. Then everyone draws 1, up to their hand limit. A RECALIBRATE instead repairs 1, discards what
-  // it marked and draws back up to the limit.
+  // it marked and draws back up to the limit; so does a hand played out to nothing (the auto-refill, unless the
+  // match turned it off).
   const draws: DrawEntry[] = [];
   for (const m of s.mechs) {
     const momentum = passive(m, "momentum") >= 2 && m.st.moved[0] && m.st.moved[1] ? 1 : 0;
@@ -1960,6 +1961,12 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     if (recal) m.st.passes++;
     if (!m.alive || s.over) continue;
     const limit = handLimit(m);
+    if (!recal && d.hand.length === 0 && s.refill !== false) {
+      s.rng = drawCards(d, limit, s.rng);
+      m.st.reloads = (m.st.reloads ?? 0) + 1;
+      draws.push({ id: m.id, kind: "clean", n: d.hand.length, hand: d.hand.length });
+      continue;
+    }
     if (recal) {
       const tossed: CardId[] = [];
       for (const card of p![0].toss ?? []) if (takeFromHand(d, card)) d.discard.push(card), tossed.push(card);

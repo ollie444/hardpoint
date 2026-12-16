@@ -131,21 +131,21 @@ const TUTORIAL: Record<string, Scene> = {
       ["mechanic", "Uh oh. See the glowing plates round the edge? The arena's shrinking. They drop at the end of the round.", { point: "flagged" }],
       ["mechanic", "Anyone standing on one when it drops is out of the fight."],
       ["mechanic", "He's backing off the edge. STEP after him, then GUARD: it takes 1 off every hit in its slot."],
+      ["mechanic", "That's the last two cards in your hand. Play them all and you draw back up to full at the end of the round.", { point: "hand" }],
     ],
   },
   "tut:r4": {
     lines: [
-      ["mechanic", "Look at your hand. You play two cards a round but only draw one. It runs dry fast.", { point: "hand" }],
-      ["mechanic", "So, RECALIBRATE. It takes both your actions. At the end of the round you repair 1 and draw back up to full.", { point: "recal" }],
+      ["mechanic", "A fresh hand. But two POTSHOTs won't do much up close, and there's no STEP in it.", { point: "hand" }],
+      ["mechanic", "There's one on top of your pile, though.", { point: "drawpile" }],
+      ["mechanic", "So, RECALIBRATE. Mark the cards you don't want. It takes both your actions: at the end of the round you repair 1, discard them and draw back up to full.", { point: "recal" }],
     ],
   },
   "tut:r5": {
     lines: [
       ["mechanic", "Ow. Recalibrating leaves you wide open, and he knew it."],
-      ["mechanic", "Worse, he knocked you onto a dropping plate. And there's no STEP in your hand..."],
-      ["mechanic", "Doesn't matter! Flip any card and it's a LURCH: move 1 plate.", { point: "hand" }],
-      ["mechanic", "A LURCH is slow: it moves after the strikes. But it'll get you off that plate."],
-      ["mechanic", "Then JAB him onto the glowing plate behind him. A guard won't stop a shove."],
+      ["mechanic", "Worse, he knocked you onto a dropping plate. Good thing you drew that STEP.", { point: "hand" }],
+      ["mechanic", "STEP back off it, then JAB him onto the glowing plate behind him. A guard won't stop a shove."],
     ],
   },
   "tut:win": {
