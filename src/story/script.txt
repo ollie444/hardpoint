@@ -1,0 +1,426 @@
+# HARDPOINT: THE SCRIPT
+# Every line of dialogue in the game. Edit freely: the game picks it up on the next build. `npm test` checks this
+# file and names the line of anything it doesn't understand.
+#
+# FORMAT
+#   == scene id ==            starts a scene. Keep the ids: the game uses them to know when each scene plays.
+#   place: Some place.        optional, first in a scene: shown faintly at the top while the first line is up.
+#   speaker: What they say.   one line of dialogue (click to go on). Write in any case: the game shows capitals.
+#   speaker [tags]: ...       tags, comma separated: a mood ("hype") picks a portrait; "point X" spotlights
+#                             something on screen while the line is up.
+#   # ...                     a comment: ignored. Blank lines are ignored too.
+#
+# SPEAKERS   you, mechanic, announcer, narrator (no portrait: scene directions), and the champions:
+#            gravelking, metronome, saintrivet, nullcrown. You stand on the left, whoever you talk to on the right.
+# MOODS      announcer: hype. (A mood without art shows the normal portrait.)
+# POINT AT   slots, drawpile, hand, recal, lock, flagged (in the first bout); fights, workshop, makers, shop, deck,
+#            pay, hardpoints (in the career screens). Point only at what's on screen during that scene.
+# FILL-INS   {pilot} the player's name, {mech} their mech, {champ} this league's champion, {league} this league,
+#            {next} the next league.
+#
+# WHEN SCENES PLAY
+#   opening              a new career            tut:r1 .. tut:r5   as each round of the first bout begins
+#   tut:win              first bout won          tut:sd1, tut:sd2   the player tries to self destruct in it
+#   ws:*                 the workshop tutorial, step by step (intro, shop, pay, fit, deck, done)
+#   league:L:intro       arriving in league L (pit, regional, national, crucible)
+#   league:L:midway      half way to the fame mark          league:L:challenge   the title bout is on the board
+#   league:L:end         the champion's beaten               rep:makers   the makers tab, first time (Regional on)
+#   rivals:intro         first grudge match (National)       hall:intro   first Hall of Champions fight (Crucible)
+#   boss:B:start/hit/half/win/lose   during a title bout: start, first hit, champion at half, you win, you lose
+#   finale               after winning the Crucible
+#   call K               the announcer during matches: one line is picked at random each time (see the list)
+#
+# NAMES      the `names` block sets the name plates. (Champions' names live with their mechs, in bosses.ts.)
+
+== names ==
+mechanic: Mechanic
+announcer: Announcer
+
+== opening ==
+place: THE SCRAPYARD WORKSHOP. NIGHT.
+narrator: A scrapyard on the edge of town. The workshop lights are still on.
+you: Come on... come on. Turn over, you heap.
+mechanic: You'll flood the reactor doing it like that.
+you: I dug it out from under a ton of scrap. It's a Journeyman. A real one.
+mechanic: It's a paperweight with legs.
+you: So you can get it running?
+mechanic: ...Hand me that spanner. And stop touching things.
+narrator: Hours later.
+mechanic: Okay. Try it now.
+narrator: The Journeyman shudders. Its eye flickers, then glows.
+you: It's alive! IT'S ALIVE!
+mechanic: Barely. What do you even want with a mech?
+you: The Pit. Fights every night under the old overpass. I'm going to be famous.
+mechanic: Famous. In the Pit. Right.
+mechanic: ...Fine. Someone has to keep this thing in one piece. I'm coming with you.
+you: Then let's go. Tonight.
+
+== tut:r1 ==
+place: THE PIT. YOUR FIRST BOUT.
+announcer: A fresh face in the Pit tonight, folks! {pilot}... versus TIN CAN!
+mechanic: Can you hear me? Good. I'm in your ear the whole fight. Do what I say.
+mechanic [point slots]: Every round you get TWO actions: play two cards from your hand into these two slots.
+mechanic: He plans his two at the same time. Nothing happens until you both lock in, then it all goes off at once.
+mechanic: Close the gap. STEP forward, then POTSHOT the plate he's about to walk onto.
+
+== tut:r2 ==
+mechanic: Ha! You both hit at the same time. Nobody goes first in the Pit.
+mechanic [point drawpile]: See your draw pile? Its top card is face up: that's the card you draw at the end of the round.
+mechanic: That STEP you just drew was sitting there last round. Plan around what's coming.
+mechanic: Now get in his face. STEP in and JAB him: 2 damage, and it shoves him back a plate.
+
+== tut:r3 ==
+mechanic: He shot at where you WERE. Moves happen before strikes, so a STEP can dodge.
+mechanic [point flagged]: Uh oh. See the glowing plates round the edge? The arena's shrinking. They drop at the end of the round.
+mechanic: Anyone standing on one when it drops is out of the fight.
+mechanic: He's backing off the edge. STEP after him, then GUARD: it takes 1 off every hit in its slot.
+mechanic [point hand]: That's the last two cards in your hand. Play them all and you draw back up to full at the end of the round.
+
+== tut:r4 ==
+mechanic [point hand]: A fresh hand. But two POTSHOTs won't do much up close, and there's no STEP in it.
+mechanic [point drawpile]: There's one on top of your pile, though.
+mechanic [point recal]: So, RECALIBRATE. Mark the cards you don't want. It takes both your actions: at the end of the round you repair 1, discard them and draw back up to full.
+
+== tut:r5 ==
+mechanic: Ow. Recalibrating leaves you wide open, and he knew it.
+mechanic [point hand]: Worse, he knocked you onto a dropping plate. Good thing you drew that STEP.
+mechanic: STEP back off it, then JAB him onto the glowing plate behind him. A guard won't stop a shove.
+
+== tut:win ==
+announcer [hype]: RING OUT! TIN CAN DROPS OUT OF THE FIGHT! Your winner... {pilot}!
+mechanic: Hah! You actually did it. First fight, first win.
+you: Told you. Famous.
+mechanic: Twelve people saw it. But it's a start. Let's go spend that purse.
+
+== tut:sd1 ==
+mechanic: WHOA. Whoa whoa whoa. What are you doing?
+mechanic: I spent all night getting that thing to turn ON. You are not blowing it up in your first fight.
+
+== tut:sd2 ==
+mechanic: Stop. Touching. The skull.
+
+== ws:intro ==
+place: BACK AT THE WORKSHOP.
+mechanic: Purse money! Good, because that Journeyman is held together with tape.
+mechanic [point workshop]: Let's get you a proper part. Head into the WORKSHOP.
+
+== ws:shop ==
+mechanic [point shop]: Your mech's on the left. Parts for sale are on the right.
+mechanic: Every part puts new cards in your deck. Pick one you can afford and drag it onto your mech.
+
+== ws:pay ==
+mechanic: Suits you. Now pay for it before the vendor notices.
+
+== ws:fit ==
+mechanic: It's yours, but it's sitting on the bench. Drag it onto one of your hardpoints.
+
+== ws:deck ==
+mechanic: Most parts bring new cards, and they go straight into your deck.
+mechanic [point deck]: Open the DECK and make it yours. Put a card in, take one out. Your call.
+
+== ws:done ==
+mechanic: There. Now it's a fighting machine. Well. A machine that fights.
+mechanic: That's all I can teach you. Win fights, put on a show, and they'll learn your name.
+
+== league:pit:intro ==
+place: THE PIT.
+announcer [hype]: Welcome to the Pit! No rules, no refunds, no mercy!
+mechanic: Every win gets you fame. Win with style and the crowd gives you more. Lose and they forget you.
+mechanic: Get famous enough and {champ} has to notice you. He runs this place.
+you: Then I'll make him notice.
+
+== league:pit:midway ==
+gravelking: So you're the new kid everyone's whispering about.
+you: And you are?
+gravelking: The one who owns this pit. Enjoy the cheering while it lasts, {pilot}.
+gravelking: I'll be watching.
+
+== league:pit:challenge ==
+announcer [hype]: The crowd wants it! {champ} has accepted a challenge from... {pilot}!
+gravelking: You've made enough noise. Come down to the ring and I'll shut you up myself.
+mechanic: That's a title bout. One on one. Win it and we're out of this hole.
+mechanic: Lose it and the crowd turns on you. Get the mech ready first.
+
+== league:pit:end ==
+mechanic: Champion of the Pit. I never thought I'd say that.
+narrator: A message arrives. A league scout was in the crowd.
+mechanic: The {next} wants you. Real arenas. Real sponsors.
+you: Then let's go.
+
+== league:regional:intro ==
+place: THE REGIONAL LEAGUE.
+announcer [hype]: Welcome to the Regional League! Tonight's card is stacked, folks!
+mechanic: Bigger crowds, bigger purses. A win's worth ten times the fame now.
+mechanic: And the makers are watching. Every part maker in the region wants winners flying their gear.
+mechanic: Fly their parts and win, and they'll like you. Like you enough and you get better parts, discounts... a sponsor.
+mechanic [point makers]: Take a look at the MAKERS board.
+
+== rep:makers ==
+mechanic: This is your standing with each maker. Buy their parts and win with them to earn reputation.
+mechanic: CUSTOMER unlocks their better parts. PARTNER takes 10% off. At the top, they'll offer to sponsor you.
+mechanic: A sponsor pays you every fight, but their rival won't like you much. Choose carefully.
+mechanic: Makers post CONTRACTS on the fight board too: win their way for a bonus.
+
+== league:regional:midway ==
+metronome: One. Two. One. Two. You fight like a drum with a hole in it.
+you: Who are you?
+metronome: The regional champion. I have watched every fight you've had. You are off the beat.
+metronome: Keep winning. I want to see if you find the rhythm before I find you.
+
+== league:regional:challenge ==
+announcer: It's official! {champ} will defend the regional title against {pilot}!
+metronome: You have the fame. Now let's see if you have the timing.
+
+== league:regional:end ==
+mechanic: Regional champion! The sponsors are calling. The papers are calling. My mother called.
+narrator: An invitation arrives from the {next}.
+you: Nationals. This is it.
+
+== league:national:intro ==
+place: THE NATIONAL LEAGUE.
+announcer [hype]: The National League! The brightest lights! The biggest names!
+mechanic: Every fight's on national broadcast now. Ten times the fame again.
+mechanic: The pilots here are pros. They scout you and they counter you. Don't get predictable.
+mechanic: And they hold grudges. Beat someone here and they'll be back for you.
+
+== rivals:intro ==
+announcer: Bad blood on tonight's card! Someone's been asking for {pilot} by name!
+mechanic [point fights]: That's a GRUDGE MATCH. A named rival, and they've been watching your fights.
+mechanic: Beat them and they come back built to counter whatever parts you lean on most.
+you: So I keep beating them.
+mechanic: Or you keep changing it up. Rivals have long memories.
+
+== league:national:midway ==
+saintrivet: Child. Your name is in every prayer the crowd says.
+saintrivet: Pride is a cracked plate, {pilot}. I have watched greater pilots fall through it.
+saintrivet: Win, if you must. I will be waiting at the end.
+
+== league:national:challenge ==
+announcer: The Saint descends! {champ} will face {pilot} for the national crown!
+saintrivet: Come, then. Let us see what you are made of.
+
+== league:national:end ==
+mechanic: National champion. Kid... you're famous. Actually famous.
+you: Not yet. There's one more.
+narrator: {next}. The global league. The best pilots on the planet.
+
+== league:crucible:intro ==
+place: THE CRUCIBLE.
+announcer: Live from the Crucible, broadcasting to the whole world!
+mechanic: This is it. The best pilots alive, and every one of them wants your head.
+mechanic: Win here and they'll never forget your name.
+mechanic: And there's the Hall of Champions. The greatest pilots who ever lived, and their mechs, kept running.
+
+== hall:intro ==
+place: THE HALL OF CHAMPIONS.
+announcer [hype]: Ladies and gentlemen... the Hall of Champions is OPEN!
+announcer: Legends of the arena, back in the ring for one night only. Who dares?
+mechanic [point fights]: Every world champion's mech is kept here, and their pilots still fly them in exhibitions.
+mechanic: One legend at a time. Beat one and your name goes up beside theirs, and the crowd pays you twice.
+you: Then let's make some history.
+
+== league:crucible:midway ==
+nullcrown: ...
+you: Are you going to say something?
+nullcrown: Your name. It is loud. Names that loud are always silenced.
+nullcrown: I will see you soon, {pilot}.
+
+== league:crucible:challenge ==
+announcer [hype]: The one we've all been waiting for! {champ} defends the world title against {pilot}!
+nullcrown: Come. Be forgotten.
+
+== league:crucible:end ==
+announcer [hype]: {pilot} is the champion of the world!
+mechanic: We did it. From a scrap heap to the top of the world.
+
+== boss:gravelking:start ==
+gravelking: Welcome to my throne room, {pilot}.
+you: Nice chair. I'll take it.
+gravelking: Hah! Come and try.
+
+== boss:gravelking:hit ==
+gravelking: You scratched the paint. Nobody scratches the paint.
+
+== boss:gravelking:half ==
+gravelking: Enough playing. NOW you get the King!
+mechanic: He's hurt! Keep the pressure on!
+
+== boss:gravelking:win ==
+gravelking: ...The crown's yours, kid. For what it's worth down here.
+announcer [hype]: A new champion of the Pit!
+
+== boss:gravelking:lose ==
+gravelking: Back to the bottom of the card. Come back when you've grown up.
+mechanic: Shake it off. We fix the mech, we win some fights, we come back.
+
+== boss:metronome:start ==
+metronome: Every fight has a tempo. I set it.
+you: Then I'll break it.
+
+== boss:metronome:hit ==
+metronome: ...Off the beat. Interesting.
+
+== boss:metronome:half ==
+metronome: Fine. Double time.
+
+== boss:metronome:win ==
+metronome: You found the rhythm. Go on. The nationals are waiting.
+
+== boss:metronome:lose ==
+metronome: Too slow. Come back when you can keep time.
+mechanic: We'll get the next one. Back to the board.
+
+== boss:saintrivet:start ==
+saintrivet: Kneel, and this ends quickly.
+you: I don't kneel.
+
+== boss:saintrivet:hit ==
+saintrivet: A crack in the reliquary. You will pay for that.
+
+== boss:saintrivet:half ==
+saintrivet: The faithful do not fall! Not yet!
+
+== boss:saintrivet:win ==
+saintrivet: ...Go, then. The world is yours to lose.
+
+== boss:saintrivet:lose ==
+saintrivet: Return when you have learned humility.
+mechanic: Humility my foot. Fix the mech, we go again.
+
+== boss:nullcrown:start ==
+nullcrown: Every champion before you is a name nobody remembers.
+you: They'll remember mine.
+
+== boss:nullcrown:hit ==
+nullcrown: Hm.
+
+== boss:nullcrown:half ==
+nullcrown: So. You are real.
+
+== boss:nullcrown:win ==
+nullcrown: ...Remembered. For now.
+
+== boss:nullcrown:lose ==
+nullcrown: Forgotten. As promised.
+mechanic: Not forgotten. Not by me. Get up, we go again.
+
+== finale ==
+place: THE SCRAPYARD WORKSHOP. NIGHT.
+narrator: Back at the scrapyard. The workshop lights are still on.
+mechanic: Remember when this thing wouldn't even turn on?
+you: I remember you calling it a paperweight.
+mechanic: It was a paperweight. You made it something else.
+mechanic: So. What now, champ?
+you: Now everyone wants a shot at the title.
+you: Let them come.
+
+# ============================================================ the announcer, during matches
+
+== call start ==
+announcer: Pilots, get your orders in!
+announcer: Let's get it on!
+announcer: Lights up, folks! Here we go!
+announcer: The crowd's on its feet!
+
+== call bigHit ==
+announcer: That one's gonna sting!
+announcer: Oof! Felt that from up here!
+announcer: Right in the armour!
+announcer: {name} is seeing stars!
+announcer: What a wallop from {other}!
+
+== call lastLegs ==
+announcer: {name} is hanging on by a thread!
+announcer: One more like that and {name}'s done!
+announcer: {name} is running on fumes!
+
+== call guarded ==
+announcer: {name} shrugs it off!
+announcer: Good guard from {name}!
+announcer: Barely a scratch!
+
+== call miss ==
+announcer: Swing and a miss!
+announcer: Whiff! Nothing but air!
+announcer: {name} wasn't there!
+
+== call parry ==
+announcer: Parried! What reflexes!
+announcer: Steel on steel! {name} turns it aside!
+
+== call selfHit ==
+announcer: Ouch! That's self-inflicted!
+announcer: {name} hurt themselves in the confusion!
+
+== call bump ==
+announcer: Head-on collision!
+announcer: Bumper cars, folks!
+announcer: Nobody gives an inch!
+
+== call mine ==
+announcer: Boom! Watch your step, {name}!
+announcer: {name} found the mine the hard way!
+
+== call pillar ==
+announcer: There goes the scenery!
+announcer: Somebody's paying for that pillar!
+
+== call read ==
+announcer: {other} saw that coming a mile off!
+announcer: Read like a book!
+announcer: {other} is a mind reader!
+
+== call flag ==
+announcer: The floor's going! Mind your feet!
+announcer: The edge is closing in!
+
+== call cull ==
+announcer: Down goes the outer ring!
+announcer: Less room to run now!
+
+== call recal ==
+announcer: {name} takes a breather!
+announcer: {name} is reloading. Brave or desperate?
+
+== call ringout ==
+announcer: Off the edge and out!
+announcer: See you next week, {name}!
+announcer: {name} takes the long way down!
+
+== call destroyed ==
+announcer: Scrap metal!
+announcer: {name} is a wreck!
+announcer: Somebody call a tow truck for {name}!
+
+== call double ==
+announcer: Two down at once! Unbelievable!
+announcer: A double! The crowd goes wild!
+
+== call replay ==
+announcer: Let's get a replay of that!
+announcer: Roll the tape!
+announcer: We have got to see that again!
+announcer: One more time, folks!
+announcer: Oh, you need to see this!
+
+== call ringoutReplay ==
+announcer: Right off the edge! Roll the tape!
+announcer: Let's see that fall again!
+
+== call highlights ==
+announcer: Let's relive the big moments!
+announcer: What a night! Here are the highlights!
+
+== call win ==
+announcer: What a fight! {name} takes it!
+announcer: {name} is the last one standing!
+announcer: Give it up for {name}!
+
+== call decision ==
+announcer: It goes to the judges... and it's {name}!
+announcer: Down to the final bell! {name} wins on Structure!
+
+== call draw ==
+announcer: Nobody wins tonight!
+announcer: A dead heat! I don't believe it!
+
