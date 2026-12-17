@@ -346,7 +346,13 @@ class App {
     // a typo in story/script.txt: say where (the scene still plays without the line)
     const sp = scriptProblems(CALL_KINDS);
     if (sp.length) console.warn(`story/script.txt:\n${sp.join("\n")}`);
-    this.story = new Cutscene({ view: this.view, ui: this.ui, layer: this.art, pointAt: (name) => this.pointAt(name) });
+    this.story = new Cutscene({
+      view: this.view,
+      ui: this.ui,
+      layer: this.art,
+      pointAt: (name) => this.pointAt(name),
+      backdropShowing: () => !!this.hub && this.hub.canvas.style.display === "block",
+    });
     this.tutor = this.makeTutor();
     this.career = new CareerUI({
       view: this.view,
@@ -442,10 +448,11 @@ class App {
     hb.resize((v.W * v.scale) / dpr, (v.H * v.scale) / dpr, dpr);
   }
 
-  /** The career hub shows the pilot's mech in its hangar bay; everything else keeps the backdrop match. */
+  /** The career hub shows the pilot's mech in its hangar bay, and so do story scenes set in the workshop; everything
+   *  else keeps the backdrop match. */
   hubBackdrop(): HubBackdrop | null {
     const c = this.career.career;
-    const want = this.screen === "career" && this.career.page === "hub" && !!c;
+    const want = (this.screen === "career" && this.career.page === "hub" && !!c) || this.story.backdrop === "workshop";
     if (!want) {
       if (this.hub) this.hub.canvas.style.display = "none";
       return null;
@@ -465,7 +472,11 @@ class App {
         .catch(() => (this.hub = null));
     }
     if (!this.hub) return null;
-    this.hub.setMech(loadoutOf(c), c.color);
+    // a story scene stages it: alone in the workshop, and the mech idling once it's been powered on
+    const scene = this.story.backdrop === "workshop";
+    this.hub.setStage({ alone: scene && this.story.staging.includes("alone"), live: this.story.cueAge("power on") >= 0.9 });
+    if (c) this.hub.setMech(loadoutOf(c), c.color);
+    else this.hub.setMech({ frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] }, 0);
     this.hub.canvas.style.display = "block";
     return this.hub;
   }

@@ -17,8 +17,8 @@ export interface SkinArt {
   colors: [string, string, string];
 }
 
-// ------------------------------------------------------------------------------------------------ GRAVEL KING
-// The Pit's king: a hunched scrapyard brute in rusted plate and hazard stripes, a crown of rebar on its head and a
+// ------------------------------------------------------------------------------------------------ MAGS VEY: JUNKYARD DOG
+// The Pit's champion: a hunched scrapyard brute in rusted plate and hazard stripes, a crown of rebar on its head and a
 // throne of welded junk on its back.
 
 const SCRAP_THRONE: SkinArt = {
@@ -85,14 +85,14 @@ const SCRAP_THRONE: SkinArt = {
   },
 };
 
-// ------------------------------------------------------------------------------------------------ THE METRONOME
-// The Regional champion: a clockwork duellist in polished brass, a clock face for a chest, a great gear turning on
+// ------------------------------------------------------------------------------------------------ CASSIAN ROOK: AURELIUS
+// The Regional champion: an immaculate duellist in white and gold, a clock face for a chest, a great gear turning on
 // its back and a metronome's arm for a helmet crest.
 
 const TEMPO: SkinArt = {
-  armor: ["#3a260c", "#6b4816", "#a37526", "#d6a944", "#f6dc8c"],
-  steel: ["#0c0f10", "#1b2224", "#2d3a3c", "#466064", "#6a8c8e", "#9cbcbc"],
-  colors: ["#1f8a84", "#86f0e0", "#0f3e3c"],
+  armor: ["#5c5a66", "#9a98a8", "#cfcdd8", "#eeedf4", "#ffffff"],
+  steel: ["#1a160c", "#3a3018", "#5e4c22", "#8a6e2c", "#c09a3c", "#f0d070"],
+  colors: ["#e0b040", "#ffe680", "#7a5a18"],
   art: {
     torso: [
       ".............5.....",
@@ -158,14 +158,14 @@ const TEMPO: SkinArt = {
   },
 };
 
-// ------------------------------------------------------------------------------------------------ SAINT RIVET
-// The National champion: an armoured saint in ivory and gold, rows of rivets, a stained-glass cross in its chest
-// and a halo over its hood.
+// ------------------------------------------------------------------------------------------------ SERA KADE: EVENT HORIZON
+// The Prime champion: a plain armoured shape in slate with cold teal light, a ring over its hood. (The shape is still
+// the first placeholder's: rows of rivets and a cross of glass in its chest.)
 
 const RELIQUARY: SkinArt = {
-  armor: ["#4a4436", "#8a816a", "#bcb39a", "#e2dbc6", "#fbf7ec"],
-  steel: ["#14161c", "#2a2e38", "#464c5a", "#6c7484", "#9aa2b2", "#cdd3de"],
-  colors: ["#e0b040", "#d0344a", "#7a5a18"],
+  armor: ["#1a1d24", "#2e333e", "#4a505e", "#6c7382", "#9aa1ae"],
+  steel: ["#0c0e12", "#1a1e26", "#2c323e", "#464e5e", "#6c7688", "#a0aabb"],
+  colors: ["#5fd6c8", "#c8fff6", "#1c4e4a"],
   art: {
     torso: [
       "............YYYYY.......",
@@ -218,14 +218,14 @@ const RELIQUARY: SkinArt = {
   },
 };
 
-// ------------------------------------------------------------------------------------------------ NULL CROWN
-// The world champion: a tall, thin shape in black and violet, a void where its heart should be, spider legs folded
+// ------------------------------------------------------------------------------------------------ THE CROWN: CROWN-0
+// The world champion: a tall, thin shape in black chrome with crimson channels, a void where its heart should be, spider legs folded
 // at its back and a crown that floats a hand's width over its head.
 
 const ABSENCE: SkinArt = {
-  armor: ["#0b0814", "#1b1330", "#2d2150", "#46357a", "#6e5eac"],
-  steel: ["#060509", "#110f1b", "#1d1a2d", "#2d2944", "#45405f", "#696386"],
-  colors: ["#9a4dff", "#e6ccff", "#3c1a70"],
+  armor: ["#050507", "#0f1014", "#1d1f26", "#33363f", "#5a5e6a"],
+  steel: ["#040405", "#0c0c10", "#18191f", "#282a33", "#40434f", "#666a78"],
+  colors: ["#ff2a3a", "#ffb0b6", "#6a0a12"],
   art: {
     torso: [
       "........K.K.K.....",
@@ -250,7 +250,7 @@ const ABSENCE: SkinArt = {
     box: [5, 10, 12, 6],
     face: [13, 6],
     anchors: { head: [10, 4], armR: [12, 10] },
-    // a cape of violet falling from the collar
+    // a cape of crimson falling from the collar
     rear: { art: ["mmmmm..", "mMMMm..", "mMLMMm.", "mMMMMm.", "mMMLMMm", "mMMMMMm", ".mMMMMm", "..mmmmm"], at: [2, 9], lit: true },
     leg: [
       "..333..",

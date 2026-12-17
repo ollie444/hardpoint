@@ -10,10 +10,20 @@ export interface ScriptLine {
   point?: string;
   /** Line number in the file. */
   at: number;
+  /** A choice for the player: the options, each with the lines that answer it. The line itself is the player's. */
+  choice?: ScriptOption[];
+}
+
+export interface ScriptOption {
+  text: string;
+  lines: ScriptLine[];
+  at: number;
 }
 
 export interface ScriptScene {
   place?: string;
+  /** What's behind the scene ("workshop"), instead of the screen it plays over. */
+  backdrop?: string;
   lines: ScriptLine[];
   at: number;
 }
@@ -30,13 +40,31 @@ export interface ParsedScript {
 export function parseScript(text: string): ParsedScript {
   const out: ParsedScript = { scenes: {}, calls: {}, names: {}, errors: [] };
   let block: { kind: "scene"; id: string } | { kind: "call"; id: string } | { kind: "names" } | null = null;
+  // the choice being read: "- option" lines, each followed by its indented answer
+  let open: ScriptLine | null = null;
   text.split(/\r?\n/).forEach((raw, i) => {
     const n = i + 1;
     const line = raw.trim();
     if (!line || line.startsWith("#")) return;
+    const indented = /^\s/.test(raw);
+    if (block?.kind === "scene" && line.startsWith("-")) {
+      const opt = line.slice(1).trim();
+      if (!opt) {
+        out.errors.push(`line ${n}: "-" with no option after it`);
+        return;
+      }
+      if (!open) {
+        open = { who: "you", text: "", at: n, choice: [] };
+        out.scenes[block.id].lines.push(open);
+      }
+      open.choice!.push({ text: opt, lines: [], at: n });
+      return;
+    }
+    if (!indented) open = null;
     const head = /^==\s*(.+?)\s*==$/.exec(line);
     if (head) {
       const id = head[1];
+      open = null;
       if (id === "names") block = { kind: "names" };
       else if (/^call\s+/.test(id)) {
         const k = id.replace(/^call\s+/, "");
@@ -79,6 +107,10 @@ export function parseScript(text: string): ParsedScript {
       scene.place = body;
       return;
     }
+    if (who === "backdrop" && !m[2]) {
+      scene.backdrop = body.toLowerCase();
+      return;
+    }
     const l: ScriptLine = { who, text: body, at: n };
     for (const tag of (m[2] ?? "").split(",").map((t) => t.trim()).filter(Boolean)) {
       const p = /^point\s*:?\s*(\w+)$/i.exec(tag);
@@ -86,7 +118,10 @@ export function parseScript(text: string): ParsedScript {
       else if (/^\w+$/.test(tag) && tag.toLowerCase() !== "point") l.mood = tag.toLowerCase();
       else out.errors.push(`line ${n}: can't read the tag "${tag}" (a mood, or "point something")`);
     }
-    scene.lines.push(l);
+    if (open) {
+      const opts = open.choice!;
+      opts[opts.length - 1].lines.push(l);
+    } else scene.lines.push(l);
   });
   return out;
 }

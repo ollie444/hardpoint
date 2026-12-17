@@ -95,8 +95,8 @@ const league = (id: League, name: string, chapter: number, entry: number, pay: [
 
 export const LEAGUES: Record<League, LeagueInfo> = {
   pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 500),
-  regional: league("regional", "REGIONAL LEAGUE", 2, 50, [300, 140, 60], 1_000, 80, 500, 6_500),
-  national: league("national", "NATIONAL LEAGUE", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 70_000),
+  regional: league("regional", "REGIONAL DIVISION", 2, 50, [300, 140, 60], 1_000, 80, 500, 6_500),
+  national: league("national", "PRIME DIVISION", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 70_000),
   crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 70_000, 650_000),
 };
 
@@ -307,6 +307,8 @@ export interface Career {
  */
 export interface StoryState {
   seen: string[];
+  /** stats.fights when a career-screen scene last played: the workshop chats wait for the next fight after one. */
+  at?: number;
   tutorial: "fight" | "workshop" | "done";
 }
 
@@ -332,12 +334,12 @@ export interface Legend {
 }
 
 export const LEGENDS: Legend[] = [
-  { id: "legend:ironwidow", name: "IRON WIDOW", mech: "BLACK LACE", era: "WORLD CHAMPION, YEAR 12", maker: "kestrel", seed: 1201 },
-  { id: "legend:dutch", name: "DUTCH HALLORAN", mech: "BIG BERTHA", era: "WORLD CHAMPION, YEAR 19", maker: "brannock", seed: 1902 },
-  { id: "legend:aria", name: "ARIA VOSS", mech: "QUICKSILVER", era: "WORLD CHAMPION, YEAR 23", maker: "calder", seed: 2303 },
-  { id: "legend:monk", name: "THE MONK", mech: "STILL WATER", era: "WORLD CHAMPION, YEAR 31", maker: "bastion", seed: 3104 },
-  { id: "legend:redbaron", name: "RED BARON", mech: "FURNACE KING", era: "WORLD CHAMPION, YEAR 38", maker: "redledger", seed: 3805 },
-  { id: "legend:oracle", name: "ORACLE", mech: "ALL-SEEING", era: "WORLD CHAMPION, YEAR 44", maker: "lumen", seed: 4406 },
+  { id: "legend:ironwidow", name: "IRON WIDOW", mech: "BLACK LACE", era: "CRUCIBLE CHAMPION, 40 YEARS AGO", maker: "kestrel", seed: 1201 },
+  { id: "legend:dutch", name: "DUTCH HALLORAN", mech: "BIG BERTHA", era: "CRUCIBLE CHAMPION, 36 YEARS AGO", maker: "brannock", seed: 1902 },
+  { id: "legend:aria", name: "ARIA KELL", mech: "QUICKSILVER", era: "CRUCIBLE CHAMPION, 32 YEARS AGO", maker: "calder", seed: 2303 },
+  { id: "legend:monk", name: "THE MONK", mech: "STILL WATER", era: "CRUCIBLE CHAMPION, 28 YEARS AGO", maker: "bastion", seed: 3104 },
+  { id: "legend:redbaron", name: "RED BARON", mech: "FURNACE KING", era: "CRUCIBLE CHAMPION, 24 YEARS AGO", maker: "redledger", seed: 3805 },
+  { id: "legend:oracle", name: "ORACLE", mech: "ALL-SEEING", era: "CRUCIBLE CHAMPION, 20 YEARS AGO", maker: "lumen", seed: 4406 },
 ];
 
 /** The next legend in the Hall you haven't beaten (null once you've beaten them all, or before the Crucible). */
@@ -594,7 +596,7 @@ export function moduleRole(id: string): Role {
 
 /** Why a part or frame is locked by standing. In the Pit, makers aren't dealing in standing yet. */
 const standingLock = (c: Career, need: Standing): string =>
-  `needs ${need === "sponsor" ? "their sponsorship" : need.toUpperCase()} standing${repOpen(c) ? "" : " (from the REGIONAL LEAGUE)"}`;
+  `needs ${need === "sponsor" ? "their sponsorship" : need.toUpperCase()} standing${repOpen(c) ? "" : " (from the REGIONAL DIVISION)"}`;
 
 export function shopModules(c: Career): ShopItem[] {
   return Object.values(MODULES).map((def) => {
@@ -996,7 +998,7 @@ export function skipTutorial(c: Career): void {
     c.credits += LEAGUES.pit.pay[0];
   }
   c.story.tutorial = "done";
-  for (const id of ["opening", "ws:intro", "ws:shop", "ws:pay", "ws:fit", "ws:deck", "ws:done"]) if (!c.story.seen.includes(id)) c.story.seen.push(id);
+  for (const id of ["ws:intro", "ws:shop", "ws:pay", "ws:fit", "ws:deck", "ws:done"]) if (!c.story.seen.includes(id)) c.story.seen.push(id);
   refreshBoard(c);
   note(c, "SKIPPED THE TUTORIALS.");
 }
@@ -1186,7 +1188,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     r.hype.fame = c.fame - Math.max(floor, before - loss);
     if (boss) r.lines.push(`${L.champion} SENDS YOU BACK DOWN THE CARD. EARN ${fameText(L.mark)} FAME FOR ANOTHER SHOT.`);
     const fr = frameOf(c)!;
-    if (f.league === "pit") r.lines.push("THE PIT CREW PATCHED YOU UP FOR FREE.");
+    if (f.league === "pit") r.lines.push("MAGS VEY'S CREW PATCHED YOU UP FOR FREE.");
     else {
       fr.bills++;
       fr.owed += L.bill;
@@ -1273,6 +1275,11 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       r.lines.push("CHAMPION OF THE WORLD.");
     }
     r.lines.push(`${bossOf(f.league).mech} UNLOCKED FOR MULTIPLAYER.`);
+    // Mags Vey hands the Pit on with a part off her own mech (the story's scene says so)
+    if (f.league === "pit") {
+      c.modules.push({ uid: c.nextUid++, id: MAGS_GIFT, mk: 1 });
+      r.lines.push(`MAGS VEY GAVE YOU HER ${MODULES[MAGS_GIFT].name.toUpperCase()}. IT'S IN YOUR PARTS.`);
+    }
   }
   c.history.push({ fame: c.fame, league: f.league, kind: f.kind, place, won, hype: r.hype.points });
   if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
@@ -1292,6 +1299,9 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   refreshBoard(c);
   return r;
 }
+
+/** The part Mags Vey gives you when you beat her: off her own Junkyard Dog. */
+export const MAGS_GIFT = "jaws";
 
 /** Fights kept in the history (endless mode goes on forever). */
 export const HISTORY_MAX = 1000;

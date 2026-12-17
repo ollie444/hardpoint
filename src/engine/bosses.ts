@@ -26,27 +26,28 @@ export interface Boss {
 const build = (frame: string, mk: number, modules: (string | [string, number])[]): Loadout => ({ ...buildLoadout(frame, mk, modules) });
 
 export const BOSSES: Boss[] = [
+  // ids are kept from the first placeholders (saves keep them): Mags Vey was the Gravel King, and so on
   {
-    id: "boss:gravelking", league: "pit", name: "GRAVEL KING", mech: "SCRAP THRONE",
-    blurb: "Rules the Pit from a crown of rebar. Charges first, asks never.",
+    id: "boss:gravelking", league: "pit", name: "MAGS VEY", mech: "JUNKYARD DOG",
+    blurb: "The Scrap Saint. Ugly, fast, and happy to break itself to break you.",
     personality: "brawler", difficulty: "veteran",
-    loadout: build("mule", 1, ["tusk", "armblade"]),
+    loadout: build("tinder", 1, ["jaws", "allin"]),
   },
   {
-    id: "boss:metronome", league: "regional", name: "THE METRONOME", mech: "TEMPO",
-    blurb: "Keeps perfect time. Every cut lands on the beat you didn't hear.",
-    personality: "brawler", difficulty: "veteran",
-    loadout: build("ronin", 2, ["katana", "lamellar", "wingstep"]),
+    id: "boss:metronome", league: "regional", name: "CASSIAN ROOK", mech: "AURELIUS",
+    blurb: "The Golden Boy. Rook Industries' finest: never there when you swing.",
+    personality: "sniper", difficulty: "veteran",
+    loadout: build("kitehawk", 2, ["visor", "missilepod", "sprint"]),
   },
   {
-    id: "boss:saintrivet", league: "national", name: "SAINT RIVET", mech: "RELIQUARY",
-    blurb: "The nation's armoured saint. Holds the centre and lets you break on it.",
+    id: "boss:saintrivet", league: "national", name: "SERA KADE", mech: "EVENT HORIZON",
+    blurb: "The Last Mentor. Decides where you stand, then what you hold.",
     personality: "cautious", difficulty: "ace",
-    loadout: build("rampart", 2, [["ablative", 2], "towershield", "anchorspikes"]),
+    loadout: build("weaver", 2, ["predictive", "harpoon", "cache"]),
   },
   {
-    id: "boss:nullcrown", league: "crucible", name: "NULL CROWN", mech: "ABSENCE",
-    blurb: "The world champion. Pulls the arena out from under you.",
+    id: "boss:nullcrown", league: "crucible", name: "THE CROWN", mech: "CROWN-0",
+    blurb: "The Unbeaten. Four Crucibles. No known builder. Learns you.",
     personality: "edgehunter", difficulty: "ace",
     loadout: build("spindle", 2, [["emp", 2], "gravitywell", ["harpoon", 2]]),
   },

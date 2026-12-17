@@ -275,8 +275,9 @@ and is public.
 ## Career
 
 Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. The career is a story in four chapters,
-one per league: **The Pit** (an underground ring), the **Regional League**, the **National League** and **The
-Crucible** (the world league). You fight in one league at a time. Fame is kept from league to league, but each
+one per league (the story calls them divisions): **The Pit** (an underground ring), the
+**Regional Division**, the **Prime Division** and **The Crucible** (the world championship, every four years). Code
+ids stay `pit`, `regional`, `national`, `crucible`. You fight in one league at a time. Fame is kept from league to league, but each
 league's fights are worth ten times the last one's (a win is 100 fame in the Pit, 1,000 in Regional, 10,000 in
 National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 500, 6,500, 70,000 and
 650,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
@@ -316,7 +317,7 @@ state; older saves count as past the tutorials and every scene they've outgrown.
 
 **Story.** Cutscenes are visual-novel dialogue: a box of text, a portrait each side, click (or Space) to go on, Esc
 to skip. Lines live in `src/story/script.txt`, a plain-text script (its top explains the format) read by
-`src/story/script.ts`, as `speaker [mood, point X]: text`; `point` names something on screen to spotlight (a hand slot, the RECALIBRATE button, the shop). Portraits are painted art in `public/portraits/`
+`src/story/script.ts`, as `speaker [mood, point X]: text`; `point` names something on screen to spotlight (a hand slot, the RECALIBRATE button, the shop). A player choice is a run of `- option` lines, each followed by its indented answer; the scene then carries on for every option (the pick isn't saved). `*word*` is drawn in the speaker's colour for emphasis. A scene with `backdrop: workshop` plays in front of the hub's hangar backdrop (the player's mech in its bay) instead of the screen underneath, with a light dim; lines that point at something on screen keep the normal view. `backdrop: workshop alone` hides the other mechs and the crew's work. A `cue: power on` line shows no box: a beat, the reactor-start sound (`sfx.powerOn`), the pilot's mech starts its idle bob (the two idle frames, as in a match), a beat, then the next line; the opening starts this way. Portraits are painted art in `public/portraits/`
 (transparent WebP or PNG, cut off at the bottom), listed per character and mood in `CHARACTERS` with where the eyes
 and the face are: all share one scale and line up by the eyes, you stand on the left looking right, whoever you
 talk to on the right looking left (art is mirrored as needed), and the speaker is lit while the other is in shadow.
@@ -327,11 +328,26 @@ blocks in script.txt): his portrait slides up
 in the bottom right with a speech box, calm or hyped, reacting to big hits, a pilot on 1 Structure, guards, misses,
 parries, bumps, mines, reads, the cull, RECALIBRATE, knockouts, action replays and the result. A bigger moment talks
 over a smaller one, small ones wait a few seconds after the last line, and rewatches and action replays stay quiet.
-The title cards in the middle say only what happened (RING OUT, DESTROYED, the winner's name and WINS). Text is a placeholder for now: the script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
-from the save's `story` (scenes seen, tutorial stage): the opening on a new career; per league an intro, a midway
-scene at half way to the mark, the challenge when the title bout goes on the board, and the end once its champion is
-beaten; during a title bout the champion's start, first hit, half Structure, win and lose lines (each once a fight);
-and the finale after the Crucible. The player (`src/client/cutscene.ts`) is an overlay that takes the input from the
+The title cards in the middle say only what happened (RING OUT, DESTROYED, the winner's name and WINS). The script fills in `{pilot}`, `{mech}`, `{champ}`, `{league}` and `{next}`. `src/story/story.ts` decides what plays when,
+from the save's `story` (scenes seen, tutorial stage, `at`: the fight count when a hub scene last played): the
+opening on a new career (also with the tutorials off); per league an intro, a midway scene at half way to the mark
+(the champion notices you), the challenge when the title bout goes on the board, and the end once its champion is
+beaten; between them three chats in Tali's workshop (`talk:L:1-3`, after the league's 1st, 2nd and 4th fights, never
+two scenes after one fight, the third only after the midway, none once the title bout is called) and one after the
+first ordinary loss; during a title bout the champion's start, first hit, half Structure, win and lose lines (each
+once a fight); and the finale after the Crucible.
+
+The story (Ollie's brief, Dec 16): an unknown pilot and a scrap-heap Journeyman rebuilt by **Tali Voss**, a
+sarcastic mechanic who claims she's only in it for the engineering, climb from rent money to the world title.
+Champions, each a philosophy: **Mags Vey** (the Pit's Scrap Saint, Junkyard Dog: reckless, self-damaging,
+protects the Pit; gives you her Salvage Jaws when beaten, `MAGS_GIFT`), **Cassian Rook** (Regional, the Golden Boy,
+Aurelius: money and targeting), **Sera Kade** (Prime, the Last Mentor, Event Horizon: control; warns you about the
+Crown) and **the Crown** (CROWN-0, four-time Crucible champion, thought to be a machine). Rule: until
+`league:crucible:end` nothing may hint that anyone is inside CROWN-0 (its placeholder portrait is a helm with a red
+visor). Beaten, the tournament system calls a manual pilot extraction: inside is Isa Renn (`isa`, speaker
+`crownpilot`), Sera's lost apprentice, wired into the Frame. The finale is the epilogue in Tali's workshop.
+Champions' ids are still the first placeholders' (`boss:gravelking` is Mags, `boss:metronome` Cassian,
+`boss:saintrivet` Sera, `boss:nullcrown` the Crown) because saves and unlocks keep them. The player (`src/client/cutscene.ts`) is an overlay that takes the input from the
 screen under it, so scenes play in fights too.
 
 **Tutorials.** Switched off for now (`TUTORIAL_ON` in `src/story/tutorial.ts`, Dec 16) while the card rules are
@@ -345,8 +361,8 @@ always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part,
 tutorial follows: buy a part, pay, fit it, edit the deck. Then the Pit opens. SKIP TUTORIAL on the hub (and in place
 of forfeit in the first bout) skips both and pays the first bout's prize. Each league from the Regional on brings
 something new, with a scene the first time: maker reputation (Regional), grudge matches with named rivals
-(National; none before it), and the Hall of Champions (the Crucible): one-on-one exhibitions against six legends of
-the past (`LEGENDS` in career.ts, placeholder names, builds made from their maker), one at a time, free to enter,
+(Prime; none before it), and the Hall of Champions (the Crucible): one-on-one exhibitions against six Crucible
+champions from before the Crown's four titles (`LEGENDS` in career.ts, builds made from their maker), one at a time, free to enter,
 paying double fame on a win; the career keeps the ones you've beaten in `hall`. `src/story/tutorial.test.ts` plays the bout headlessly to keep the script winnable.
 
 **Dev commands** (press \` in the game, or `hpdev("...")` in the browser console): `BOSS` calls the title bout,

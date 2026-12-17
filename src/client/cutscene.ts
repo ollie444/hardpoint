@@ -1,5 +1,8 @@
 // The story's scenes, visual-novel style: portraits either side, a name plate and a text box that types itself out.
 // A click (or Space, Enter, the right arrow) finishes the line, the next one moves on; SKIP (or Esc) ends the scene.
+// A choice line lists the player's options in the box (click one, or press its number); the answer plays next.
+// *Words in stars* are drawn in the speaker's colour, for emphasis. A cue line ("cue: power on") shows no box: a
+// beat, the cue (a sound; the host stages the rest from cueAge()), another beat, and the scene goes on.
 // It plays over anything, menus or a fight, and owns the pointer and keys while it's up. Lines can point at
 // something on screen (the draw pile, a hub card): the dim lifts there and an arrow bobs over it.
 //
@@ -21,6 +24,8 @@ export interface CutsceneHost {
   layer: ArtLayer;
   /** The screen rect a line points at (by name), or null when it isn't showing. */
   pointAt(name: string): Rect | null;
+  /** The scene's backdrop is up behind the game's canvas (so clearing that canvas shows it). */
+  backdropShowing(): boolean;
 }
 
 type Held = { pointer: View["pointer"]; keys: string[] };
@@ -37,7 +42,16 @@ interface Playing {
   t: number;
   /** Seconds since the scene started. */
   age: number;
+  /** Cues fired, by name: the scene's age when they did. */
+  cues: Record<string, number>;
+  /** Seconds the cue line that's up has been running (it waits for the backdrop to show first). */
+  cueT: number;
 }
+
+/** A cue line: the beat before the cue, and from it to the next line. */
+const CUE_BEFORE = 1.2, CUE_AFTER = 2.2;
+/** What each cue sounds like (script.ts lists the cues). */
+const CUE_SOUND: Record<string, () => void> = { "power on": () => sfx.powerOn() };
 
 const CPS = 70; // characters a second
 const NARRATOR = "#b8b0d8";
@@ -59,6 +73,27 @@ export class Cutscene {
 
   get active(): boolean {
     return !!this.cur || this.queue.length > 0;
+  }
+
+  /** The backdrop the scene playing wants behind it ("workshop"), if any, and how it's staged ("alone"). */
+  get backdrop(): string | null {
+    return this.cur?.scene.backdrop ?? null;
+  }
+  get staging(): string[] {
+    return this.cur?.scene.staging ?? [];
+  }
+
+  /** Seconds since the scene playing fired a cue ("power on"), or -1 if it hasn't. */
+  cueAge(name: string): number {
+    const at = this.cur?.cues[name];
+    return at === undefined ? -1 : this.cur!.age - at;
+  }
+
+  private fire(name: string): void {
+    const p = this.cur!;
+    if (p.cues[name] !== undefined) return;
+    p.cues[name] = p.age;
+    CUE_SOUND[name]?.();
   }
 
   /** The scene playing (or next), for the dev console. */
@@ -83,7 +118,7 @@ export class Cutscene {
 
   private next(): void {
     const q = this.queue.shift();
-    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0 } : null;
+    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0 } : null;
     this.armed = false;
     this.sides = { left: null, right: null };
   }
@@ -97,6 +132,7 @@ export class Cutscene {
 
   private advance(): void {
     const p = this.cur!;
+    if (p.scene.lines[p.line][2]?.choice) return;
     const text = this.text(p.scene.lines[p.line]);
     if (p.shown < text.length) {
       p.shown = text.length;
@@ -112,8 +148,24 @@ export class Cutscene {
     sfx.select();
   }
 
+  /** Pick option i of the choice that's up: its lines play next (in this playing's own copy of the scene). */
+  private pick(i: number): void {
+    const p = this.cur!;
+    const opt = p.scene.lines[p.line][2]?.choice?.[i];
+    if (!opt) return;
+    const lines = [...p.scene.lines];
+    lines.splice(p.line + 1, 0, ...opt.lines);
+    p.scene = { ...p.scene, lines };
+    sfx.select();
+    if (p.line + 1 >= lines.length) return this.end();
+    p.line++;
+    p.shown = 0;
+    p.t = 0;
+  }
+
+  /** A line's text as shown: filled in, capitals, without the stars that mark emphasis. */
   private text(l: Line): string {
-    return fillIn(l[1], this.cur!.vars);
+    return fillIn(l[1], this.cur!.vars).replace(/\*/g, "");
   }
 
   /** Run and draw the scene, over everything; `held` is this frame's input, taken from the screens underneath. */
@@ -137,7 +189,15 @@ export class Cutscene {
 
     // the dim, with a window over whatever the line points at
     const target = line[2]?.point ? this.h.pointAt(line[2].point) : null;
-    ctx.globalAlpha = 0.72 * fade;
+    // a backdrop (the workshop) replaces the screen underneath: clear through to it, then a light dim
+    const backdrop = !!p.scene.backdrop && !target && this.h.backdropShowing();
+    if (backdrop) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.restore();
+    }
+    ctx.globalAlpha = (backdrop ? (line[2]?.cue ? 0.12 : 0.3) : 0.72) * fade;
     ctx.fillStyle = C.ink;
     if (target) {
       const t = { x: target.x - 3, y: target.y - 3, w: target.w + 6, h: target.h + 6 };
@@ -149,9 +209,38 @@ export class Cutscene {
     ctx.globalAlpha = 1;
     if (target) drawPointer(ctx, target, p.age);
 
+    // a cue: no box, no one on stage; a beat, the cue, a beat, on (a click hurries it)
+    const cue = line[2]?.cue;
+    if (cue) {
+      if (!p.scene.backdrop || this.h.backdropShowing() || p.t > 5) p.cueT += dt;
+      this.sides = { left: null, right: null };
+      const px = this.h.layer.pixels();
+      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+      this.h.layer.flush();
+      if (!ptr.down) this.armed = true;
+      const hurry = (this.armed && ptr.released && p.age > 0.15) || held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight");
+      if (p.cueT >= CUE_BEFORE || hurry) this.fire(cue);
+      if (held.keys.includes("Escape")) this.end();
+      else if (p.cueT >= CUE_BEFORE + CUE_AFTER || hurry) {
+        if (p.line + 1 >= p.scene.lines.length) this.end();
+        else {
+          p.line++;
+          p.shown = p.t = 0;
+        }
+      }
+      v.keys.length = 0;
+      ptr.pressed = ptr.released = false;
+      ui.hot = ui.hot || ptr.inside;
+      return;
+    }
+
     // the text box: along the bottom, or just above what the line points at when that's down there (unless it's
     // too big to clear: then over it)
-    const bw = Math.min(W - 16, 470), bh = portrait ? 62 : 52;
+    const bw = Math.min(W - 16, 470), tw = bw - 20;
+    // a choice: each option's rows, numbered
+    const options = (line[2]?.choice ?? []).map((o, i) => wrap(`${i + 1}  ${fillIn(o.text, p.vars)}`, tw, "big"));
+    const optRows = options.reduce((n, o) => n + o.length, 0);
+    const bh = Math.max(portrait ? 62 : 52, optRows ? 16 + optRows * 11 + 8 : 0);
     let by = H - bh - 8;
     if (target && target.y + target.h / 2 >= H * 0.55 && target.y - 18 - bh >= H * 0.3) by = target.y - 18 - bh;
     const box: Rect = { x: Math.round(W / 2 - bw / 2), y: Math.round(by), w: bw, h: bh };
@@ -160,8 +249,9 @@ export class Cutscene {
     const lines = p.scene.lines;
     const speaks = (who: Speaker) => lines.some((l) => l[0] === who);
     const right = (() => {
-      for (let i = p.line; i >= 0; i--) if (lines[i][0] !== "you" && lines[i][0] !== "narrator") return lines[i];
-      return lines.find((l) => l[0] !== "you" && l[0] !== "narrator") ?? null;
+      const onStage = (l: Line) => l[0] !== "you" && !CHARACTERS[l[0]].offstage;
+      for (let i = p.line; i >= 0; i--) if (onStage(lines[i])) return lines[i];
+      return lines.find(onStage) ?? null;
     })();
     const left = speaks("you") ? ([...lines.slice(0, p.line + 1)].reverse().find((l) => l[0] === "you") ?? lines.find((l) => l[0] === "you")!) : null;
     const talking = p.shown < text.length;
@@ -209,7 +299,7 @@ export class Cutscene {
     else this.sides.right = null;
 
     // the place, while the scene's first line is up
-    if (p.scene.place && p.line === 0) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
 
     // the box and the rest are pixel art, painted over the portraits (the interface draws on the game's canvas,
     // so it borrows the pixel layer for a moment)
@@ -220,7 +310,7 @@ export class Cutscene {
       v.ctx = ctx;
     }
     const who = CHARACTERS[line[0]];
-    if (line[0] !== "narrator") {
+    if (who.name) {
       const name = fillIn(who.name, p.vars);
       const nw = measure(name) + 12;
       const plate: Rect = { x: who.side === "left" ? box.x + 8 : box.x + box.w - nw - 8, y: box.y - 11, w: nw, h: 11 };
@@ -230,22 +320,60 @@ export class Cutscene {
       px.fillRect(plate.x, plate.y, plate.w, plate.h);
       drawText(px, name, plate.x + 6, plate.y + 2, C.ink);
     }
-    const tw = box.w - 20;
     const rows = wrap(text, tw, "big");
+    // which characters are in *stars* (emphasis), by their place in the text as shown
+    const loud: boolean[] = [];
+    {
+      let on = false;
+      for (const ch of fillIn(line[1], p.vars)) {
+        if (ch === "*") on = !on;
+        else loud.push(on);
+      }
+    }
     let rest = Math.floor(p.shown);
-    let y = box.y + 8;
+    let y = box.y + 8, at = 0;
+    const base = line[0] === "narrator" ? NARRATOR : "#ffffff";
     for (const r of rows) {
       if (rest <= 0) break;
-      drawText(px, r.slice(0, rest), box.x + 10, y, line[0] === "narrator" ? NARRATOR : "#ffffff");
+      const vis = r.slice(0, rest);
+      // runs of plain and emphasised text (a run's x: the row up to it, measured as if a letter followed)
+      for (let a = 0; a < vis.length; ) {
+        let b = a + 1;
+        while (b < vis.length && !!loud[at + b] === !!loud[at + a]) b++;
+        const x = a ? measure(vis.slice(0, a) + "X") - measure("X") : 0;
+        drawText(px, vis.slice(a, b), box.x + 10 + x, y, loud[at + a] ? who.color : base);
+        a = b;
+      }
+      at += r.length + 1;
       rest -= r.length + 1;
       y += 10;
+    }
+    // the options
+    let picked = -1;
+    if (options.length) {
+      let oy = box.y + 8;
+      options.forEach((o, i) => {
+        const r: Rect = { x: box.x + 6, y: oy - 2, w: box.w - 12, h: o.length * 11 };
+        const over = ptr.inside && ptr.x >= r.x && ptr.x < r.x + r.w && ptr.y >= r.y && ptr.y < r.y + r.h;
+        if (over) {
+          ui.hot = true;
+          px.fillStyle = shade(who.color, -0.7);
+          px.fillRect(r.x, r.y, r.w, r.h);
+          if (this.armed && ptr.released && p.age > 0.15) picked = i;
+        }
+        for (const row of o) {
+          drawText(px, row, box.x + 10, oy, over ? C.gold : "#ffffff");
+          oy += 11;
+        }
+      });
+      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && p.age > 0.15) picked = Number(k) - 1;
     }
 
     // SKIP, and the blinking arrow once the line is out
     const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 38, h: 10 };
     const overSkip = ptr.inside && ptr.x >= skip.x && ptr.x < skip.x + skip.w && ptr.y >= skip.y && ptr.y < skip.y + skip.h;
     drawText(px, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
-    if (!talking && Math.floor(p.t * 3) % 2 === 0) {
+    if (!talking && !options.length && Math.floor(p.t * 3) % 2 === 0) {
       px.fillStyle = C.gold;
       const ax = skip.x - 10, ay = skip.y + 3;
       px.fillRect(ax, ay, 5, 1);
@@ -261,6 +389,9 @@ export class Cutscene {
     if (click && overSkip) {
       sfx.click();
       this.end();
+    } else if (picked >= 0) this.pick(picked);
+    else if (options.length) {
+      if (held.keys.includes("Escape")) this.end();
     } else if (click || (p.age > 0.15 && held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight" || k === "z" || k === "Z"))) this.advance();
     else if (held.keys.includes("Escape")) this.end();
     // nothing under the scene sees this frame's input
@@ -299,6 +430,21 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.clip();
   const cx = r.x + Math.round(r.w / 2), hr = Math.round(r.w * 0.2), hy = r.y + Math.round(r.h * 0.4);
   const body = shade(col, -0.42), dark = shade(col, -0.62), light = shade(col, 0.3);
+  if (who === "boss:nullcrown") {
+    // CROWN-0 is a machine, as far as anyone knows: a black chrome helm with a crown for a crest, one featureless red
+    // visor and crimson channels down a broad armoured collar. Nothing human about it.
+    crownHelm(ctx, r, cx, hy, hr, t, talking);
+    ctx.restore();
+    if (!lit) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = C.ink;
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = lit ? col : shade(col, -0.5);
+    ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+    return;
+  }
   // shoulders and neck
   ctx.fillStyle = body;
   const sy = r.y + Math.round(r.h * 0.7);
@@ -315,7 +461,7 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.fillRect(cx - Math.round(r.w * 0.25), sy + 2, 1, 6);
   // the eyes (they blink now and then) and a mouth that moves while the line types
   const blink = (t * 0.7 + r.x * 0.013) % 3 < 0.08;
-  const eye = who === "boss:nullcrown" ? "#c58bff" : lit ? "#ffffff" : shade(col, 0.1);
+  const eye = who === "crownpilot" ? "#ff5a68" : lit ? "#ffffff" : shade(col, 0.1);
   if (who === "you") {
     // a pilot's visor
     ctx.fillStyle = "#9fd8ff";
@@ -327,15 +473,7 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
     ctx.fillRect(cx - Math.round(hr * 0.5) - 1, hy - 1, 2, 1);
     ctx.fillRect(cx + Math.round(hr * 0.5) - 1, hy - 1, 2, 1);
   }
-  if (who === "boss:nullcrown") {
-    // a void where the face should be
-    ctx.fillStyle = "#05030a";
-    disc(ctx, cx, hy + 1, Math.round(hr * 0.6));
-    ctx.fillStyle = eye;
-    ctx.fillRect(cx - 3, hy, 2, 1);
-    ctx.fillRect(cx + 2, hy, 2, 1);
-  }
-  if (talking && Math.floor(t * 10) % 2 === 0 && who !== "boss:nullcrown") {
+  if (talking && Math.floor(t * 10) % 2 === 0) {
     ctx.fillStyle = dark;
     ctx.fillRect(cx - 2, hy + Math.round(hr * 0.55), 4, 2);
   }
@@ -377,19 +515,21 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
     }
     ctx.fillRect(cx - 1, top - 3, 2, 4);
   } else if (who === "boss:saintrivet") {
-    // a halo
-    ctx.fillStyle = "#ffe9a0";
-    const y = top - 5 + Math.round(Math.sin(t * 2));
-    ctx.fillRect(cx - hr + 1, y, hr * 2 - 1, 1);
-    ctx.fillRect(cx - hr, y + 1, 1, 1);
-    ctx.fillRect(cx + hr, y + 1, 1, 1);
-    ctx.fillRect(cx - hr + 1, y + 2, hr * 2 - 1, 1);
-  } else if (who === "boss:nullcrown") {
-    // a crown that floats over nothing
-    ctx.fillStyle = "#9a4dff";
-    const y = top - 8 + Math.round(Math.sin(t * 1.5) * 1.5);
-    ctx.fillRect(cx - hr + 1, y + 3, hr * 2 - 1, 2);
-    for (let i = -1; i <= 1; i++) ctx.fillRect(cx + i * Math.round(hr * 0.7) - 1, y, 2, 3);
+    // grey hair pinned up, and reading glasses
+    ctx.fillStyle = "#c9ccd4";
+    ctx.fillRect(cx - hr, top, hr * 2 + 1, 3);
+    disc(ctx, cx + Math.round(hr * 0.2), top - 2, 3);
+    ctx.fillStyle = "#5fd6c8";
+    ctx.fillRect(cx - Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx + Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx - 1, hy - 1, 2, 1);
+  } else if (who === "crownpilot") {
+    // cables from the skull, a red implant over one eye
+    ctx.fillStyle = "#2a1a20";
+    for (let i = -2; i <= 2; i++) ctx.fillRect(cx + i * 3, top - 1, 1, 4 + Math.abs(i));
+    ctx.fillStyle = "#ff2a3a";
+    ctx.fillRect(cx + Math.round(hr * 0.5) - 2, hy - 2, 4, 3);
+    ctx.fillRect(cx + hr - 1, hy - 4, 1, 8);
   }
   ctx.restore();
   if (!lit) {
@@ -454,4 +594,47 @@ export function drawCoach(
   drawText(ctx, fillIn(CHARACTERS.mechanic.name, {}), r.x + 30, r.y + 4, CHARACTERS.mechanic.color, { font: "mini" });
   rows.forEach((l, i) => drawText(ctx, l, r.x + 30, r.y + 11 + i * 7, "#ffffff", { font: "mini" }));
   return r;
+}
+
+/** CROWN-0's placeholder: a machine's helm and collar (see silhouette()). */
+function crownHelm(ctx: CanvasRenderingContext2D, r: Rect, cx: number, hy: number, hr: number, t: number, talking: boolean): void {
+  const chrome = ["#050507", "#12131a", "#22242e", "#3a3d4a", "#6a6e7c"];
+  // the collar: broad, flat-topped plates
+  const sy = r.y + Math.round(r.h * 0.66);
+  ctx.fillStyle = chrome[1];
+  ctx.fillRect(r.x + 2, sy, r.w - 4, r.y + r.h - sy);
+  ctx.fillStyle = chrome[2];
+  ctx.fillRect(cx - Math.round(r.w * 0.32), sy - 3, Math.round(r.w * 0.64), 4);
+  ctx.fillStyle = chrome[4];
+  ctx.fillRect(r.x + 2, sy, r.w - 4, 1);
+  // crimson channels down the collar, pulsing
+  const glow = 0.6 + 0.4 * Math.sin(t * 2.4);
+  ctx.globalAlpha = glow;
+  ctx.fillStyle = "#ff2a3a";
+  for (const dx of [-Math.round(r.w * 0.26), Math.round(r.w * 0.26)]) ctx.fillRect(cx + dx, sy + 3, 1, r.y + r.h - sy - 3);
+  ctx.fillRect(cx - 1, sy + 1, 2, r.y + r.h - sy - 1);
+  ctx.globalAlpha = 1;
+  // the helm: an angular block, wider at the jaw
+  const top = hy - hr - 2, bot = hy + hr + 2;
+  for (let y = top; y <= bot; y++) {
+    const k = (y - top) / (bot - top);
+    const w = Math.round(hr * (1.5 + 0.6 * k));
+    ctx.fillStyle = y === top ? chrome[4] : k < 0.5 ? chrome[2] : chrome[1];
+    ctx.fillRect(cx - w, y, w * 2 + 1, 1);
+  }
+  ctx.fillStyle = chrome[3];
+  ctx.fillRect(cx - Math.round(hr * 1.5), top + 1, 1, bot - top - 2);
+  // the crown: five chrome points
+  for (let i = -2; i <= 2; i++) {
+    const h = i === 0 ? 7 : Math.abs(i) === 1 ? 5 : 4;
+    ctx.fillStyle = chrome[3];
+    ctx.fillRect(cx + i * Math.round(hr * 0.6) - 1, top - h, 2, h);
+    ctx.fillStyle = "#ff2a3a";
+    ctx.fillRect(cx + i * Math.round(hr * 0.6) - 1, top - h, 2, 1);
+  }
+  // one featureless red visor; it brightens while it speaks
+  ctx.fillStyle = "#3a0408";
+  ctx.fillRect(cx - Math.round(hr * 1.2), hy - 2, Math.round(hr * 2.4) + 1, 4);
+  ctx.fillStyle = talking && Math.floor(t * 8) % 2 === 0 ? "#ffb0b6" : "#ff2a3a";
+  ctx.fillRect(cx - Math.round(hr * 1.1), hy - 1, Math.round(hr * 2.2) + 1, 2);
 }
