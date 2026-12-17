@@ -85,17 +85,18 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
   option). Any card in hand can then be flipped and played as LURCH (`{kind:"lurch", of}`): 1 AP, move 1 plate,
   SLOW. It needs no module, isn't in classic, and discards the card it was flipped from. Echo can't repeat it. The AI
   LURCHes only with no move card in hand, from its lowest-value card.
-- **Next card.** A lobby option, on by default (`Settings.peek`, `MatchState.peek`): each pilot sees the top card of
+- **Next card.** A lobby option, off by default since Dec 17 (`Settings.peek`, `MatchState.peek`): each pilot sees the top card of
   their own draw pile, face up on the pile. The AI knows its own top card too.
 - **Experimental settings (Dec 16).** The card-mode lobby's EXPERIMENTAL panel holds the host's card rules for one
   match, passed to `newMatch` as `MatchExtras`; the solo lobby has the same panel, career fights use the standard
-  rules. `empty` (EmptyRule): "refill" (standard), "draw" (an empty hand draws its top card at once; during planning
+  rules. Standard since Dec 17 (rooms and career alike): refill, no round draw, RECAL "now", LURCH on, next card
+  hidden; lobbies also open as OPEN HANGAR on a RANDOM venue. `empty` (EmptyRule): "refill" (standard), "draw" (an empty hand draws its top card at once; during planning
   the client sends a `commit` planning move when the plan plays every card left, and the room stores those orders in
   `Private.fixed`, where sanitizePlan keeps them and slotFrames marks them held "fixed"; Reboot can't then be played),
-  "none". `roundDraw`: 1 or 0. `recalRule` (RecalRule): "both" (standard), "now" (a `recal` planning move: discard and
+  "none". `roundDraw`: 0 (standard) or 1. `recalRule` (RecalRule): "now" (standard), "both" (a `recal` planning move: discard and
   draw at once, `Private.recal`, held in the first free slot like a spent Instant, once a round; the round's draw
   still follows), "slot" (`{kind:"idle", recal:true, toss}` in either slot; discard and draw up at round end instead
-  of the round's draw). Only "both" repairs. `lurch`: off by default. The AI weighs "now" as a one-action
+  of the round's draw). Only "both" repairs. `lurch`: on in rooms by default. The AI weighs "now" as a one-action
   RECALIBRATE and makes it, and commits and re-plans under "draw" (`choosePlanWithMoves`).
 - **Phases per slot:** Guard, Move, Strike, Slow (SLOW moves: LURCH), Effects. A SLOW move can't dodge a strike,
   and the Effects step's shoves push the mech from where it ends up.

@@ -121,35 +121,35 @@ const EXPERIMENTS: Experiment[] = [
   },
   {
     name: "ROUND DRAW",
-    get: (s) => String(s.roundDraw === 0 ? 0 : 1),
+    get: (s) => String(s.roundDraw === 1 ? 1 : 0),
     options: [
-      { v: "1", label: "1", text: "EVERYONE DRAWS 1 CARD AT THE END OF EACH ROUND.", set: { roundDraw: 1 } },
       { v: "0", label: "0", text: "NO DRAW AT ROUND END. ONLY KIT, THE EMPTY HAND RULE AND RECALIBRATE DRAW.", set: { roundDraw: 0 } },
+      { v: "1", label: "1", text: "EVERYONE DRAWS 1 CARD AT THE END OF EACH ROUND.", set: { roundDraw: 1 } },
     ],
   },
   {
     name: "RECAL",
-    get: (s) => s.recalRule ?? "both",
+    get: (s) => s.recalRule ?? "now",
     options: [
-      { v: "both", label: "2 ACTIONS", text: "TAKES BOTH ACTIONS. AT ROUND END: REPAIR 1, DISCARD THE MARKED CARDS, DRAW UP TO FULL.", set: { recalRule: "both" } },
       { v: "now", label: "SLOT 1 NOW", text: "TAKES YOUR FIRST FREE ACTION. DISCARD AND DRAW UP AT ONCE: CAN'T BE TAKEN BACK.", set: { recalRule: "now" } },
+      { v: "both", label: "2 ACTIONS", text: "TAKES BOTH ACTIONS. AT ROUND END: REPAIR 1, DISCARD THE MARKED CARDS, DRAW UP TO FULL.", set: { recalRule: "both" } },
       { v: "slot", label: "1 ACTION", text: "TAKES EITHER ACTION. DISCARD AND DRAW UP AT ROUND END. NO REPAIR.", set: { recalRule: "slot" } },
     ],
   },
   {
     name: "LURCH",
-    get: (s) => (s.lurch ? "on" : "off"),
+    get: (s) => (s.lurch === false ? "off" : "on"),
     options: [
-      { v: "off", label: "OFF", text: "CARDS PLAY ONLY AS THEMSELVES.", set: { lurch: false } },
       { v: "on", label: "ON", text: "RIGHT-CLICK (OR HOLD) ANY CARD TO PLAY IT AS LURCH: 1 AP, MOVE 1, AFTER STRIKES.", set: { lurch: true } },
+      { v: "off", label: "OFF", text: "CARDS PLAY ONLY AS THEMSELVES.", set: { lurch: false } },
     ],
   },
   {
     name: "NEXT CARD",
-    get: (s) => (s.peek === false ? "hidden" : "shown"),
+    get: (s) => (s.peek ? "shown" : "hidden"),
     options: [
-      { v: "shown", label: "SHOWN", text: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.", set: { peek: true } },
       { v: "hidden", label: "HIDDEN", text: "DECKS STAY FACE DOWN.", set: { peek: false } },
+      { v: "shown", label: "SHOWN", text: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.", set: { peek: true } },
     ],
   },
 ];
