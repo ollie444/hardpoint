@@ -86,6 +86,8 @@ export interface LineOpts {
   choice?: Option[];
   /** Not a line but something that happens, with no text box (see CUES). */
   cue?: string;
+  /** A cue that happens as this line comes up. */
+  fire?: string;
 }
 
 export interface Option {
@@ -140,7 +142,7 @@ const toLines = (ls: ScriptLine[]): Line[] =>
     .map((l): Line => {
       if (l.who === "cue") return ["narrator", "", { cue: l.text.toLowerCase() }];
       const choice = l.choice?.map((o) => ({ text: o.text, lines: toLines(o.lines) }));
-      return [SPEAKER_OF[l.who], l.text, l.mood || l.point || choice ? { mood: l.mood, point: l.point, choice } : undefined];
+      return [SPEAKER_OF[l.who], l.text, l.mood || l.point || choice || l.cue ? { mood: l.mood, point: l.point, choice, fire: l.cue } : undefined];
     });
 
 /** Every scene, from script.txt. */
@@ -155,8 +157,9 @@ export const SCENES: Record<string, Scene> = Object.fromEntries(
 export const BACKDROPS = ["workshop"];
 /** Ways to stage a backdrop, after its name: "alone" (no other mechs, nobody working). */
 export const STAGINGS = ["alone"];
-/** Things a "cue:" line can make happen: "power on" starts the pilot's mech (a sound, then it idles). */
-export const CUES = ["power on"];
+/** Things a "cue:" line (or a [cue X] tag) can make happen: "wait" is a pause; "clunk" and "sputter" are an old
+ *  reactor trying to start; "power on" is it catching, and the pilot's mech starts to idle. */
+export const CUES = ["wait", "clunk", "sputter", "power on"];
 
 /** The announcer's lines during matches, by moment (commentary.ts names the moments). */
 export const CALLS: Record<string, string[]> = PARSED.calls;
@@ -205,6 +208,7 @@ export function scriptProblems(calls: readonly string[] = []): string[] {
         continue;
       }
       if (l.mood && !CHARACTERS[sp].art?.[l.mood]) out.push(`line ${l.at}: ${l.who} has no "${l.mood}" portrait`);
+      if (l.cue && !CUES.includes(l.cue)) out.push(`line ${l.at}: no cue called "${l.cue}" (${CUES.join(", ")})`);
       if (l.point && !POINTS.includes(l.point)) out.push(`line ${l.at}: can't point at "${l.point}" (${POINTS.join(", ")})`);
     }
   }
