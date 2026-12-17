@@ -1,7 +1,8 @@
 // The story's scenes, visual-novel style: portraits either side, a name plate and a text box that types itself out.
 // A click (or Space, Enter, the right arrow) finishes the line, the next one moves on; SKIP (or Esc) ends the scene.
 // A choice line lists the player's options in the box (click one, or press its number); the answer plays next.
-// *Words in stars* are drawn in the speaker's colour, for emphasis.
+// *Words in stars* are drawn in the speaker's colour, for emphasis. A cue line ("cue: power on") shows no box: a
+// beat, the cue (a sound; the host stages the rest from cueAge()), another beat, and the scene goes on.
 // It plays over anything, menus or a fight, and owns the pointer and keys while it's up. Lines can point at
 // something on screen (the draw pile, a hub card): the dim lifts there and an arrow bobs over it.
 //
@@ -41,7 +42,16 @@ interface Playing {
   t: number;
   /** Seconds since the scene started. */
   age: number;
+  /** Cues fired, by name: the scene's age when they did. */
+  cues: Record<string, number>;
+  /** Seconds the cue line that's up has been running (it waits for the backdrop to show first). */
+  cueT: number;
 }
+
+/** A cue line: the beat before the cue, and from it to the next line. */
+const CUE_BEFORE = 1.2, CUE_AFTER = 2.2;
+/** What each cue sounds like (script.ts lists the cues). */
+const CUE_SOUND: Record<string, () => void> = { "power on": () => sfx.powerOn() };
 
 const CPS = 70; // characters a second
 const NARRATOR = "#b8b0d8";
@@ -65,9 +75,25 @@ export class Cutscene {
     return !!this.cur || this.queue.length > 0;
   }
 
-  /** The backdrop the scene playing wants behind it ("workshop"), if any. */
+  /** The backdrop the scene playing wants behind it ("workshop"), if any, and how it's staged ("alone"). */
   get backdrop(): string | null {
     return this.cur?.scene.backdrop ?? null;
+  }
+  get staging(): string[] {
+    return this.cur?.scene.staging ?? [];
+  }
+
+  /** Seconds since the scene playing fired a cue ("power on"), or -1 if it hasn't. */
+  cueAge(name: string): number {
+    const at = this.cur?.cues[name];
+    return at === undefined ? -1 : this.cur!.age - at;
+  }
+
+  private fire(name: string): void {
+    const p = this.cur!;
+    if (p.cues[name] !== undefined) return;
+    p.cues[name] = p.age;
+    CUE_SOUND[name]?.();
   }
 
   /** The scene playing (or next), for the dev console. */
@@ -92,7 +118,7 @@ export class Cutscene {
 
   private next(): void {
     const q = this.queue.shift();
-    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0 } : null;
+    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0 } : null;
     this.armed = false;
     this.sides = { left: null, right: null };
   }
@@ -171,7 +197,7 @@ export class Cutscene {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.restore();
     }
-    ctx.globalAlpha = (backdrop ? 0.3 : 0.72) * fade;
+    ctx.globalAlpha = (backdrop ? (line[2]?.cue ? 0.12 : 0.3) : 0.72) * fade;
     ctx.fillStyle = C.ink;
     if (target) {
       const t = { x: target.x - 3, y: target.y - 3, w: target.w + 6, h: target.h + 6 };
@@ -182,6 +208,31 @@ export class Cutscene {
     } else ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     if (target) drawPointer(ctx, target, p.age);
+
+    // a cue: no box, no one on stage; a beat, the cue, a beat, on (a click hurries it)
+    const cue = line[2]?.cue;
+    if (cue) {
+      if (!p.scene.backdrop || this.h.backdropShowing() || p.t > 5) p.cueT += dt;
+      this.sides = { left: null, right: null };
+      const px = this.h.layer.pixels();
+      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+      this.h.layer.flush();
+      if (!ptr.down) this.armed = true;
+      const hurry = (this.armed && ptr.released && p.age > 0.15) || held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight");
+      if (p.cueT >= CUE_BEFORE || hurry) this.fire(cue);
+      if (held.keys.includes("Escape")) this.end();
+      else if (p.cueT >= CUE_BEFORE + CUE_AFTER || hurry) {
+        if (p.line + 1 >= p.scene.lines.length) this.end();
+        else {
+          p.line++;
+          p.shown = p.t = 0;
+        }
+      }
+      v.keys.length = 0;
+      ptr.pressed = ptr.released = false;
+      ui.hot = ui.hot || ptr.inside;
+      return;
+    }
 
     // the text box: along the bottom, or just above what the line points at when that's down there (unless it's
     // too big to clear: then over it)
@@ -248,7 +299,7 @@ export class Cutscene {
     else this.sides.right = null;
 
     // the place, while the scene's first line is up
-    if (p.scene.place && p.line === 0) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
 
     // the box and the rest are pixel art, painted over the portraits (the interface draws on the game's canvas,
     // so it borrows the pixel layer for a moment)

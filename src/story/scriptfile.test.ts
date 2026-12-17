@@ -41,7 +41,8 @@ describe("script.txt", () => {
   });
 
   it("turns the file into scenes the cutscene player uses", () => {
-    expect(SCENES.opening.lines[0][0]).toBe("narrator");
+    expect(SCENES.opening).toMatchObject({ backdrop: "workshop", staging: ["alone"] });
+    expect(SCENES.opening.lines[0][2]?.cue).toBe("power on");
     expect(SCENES.opening.lines.find((l) => l[2]?.choice)?.[2]?.choice).toHaveLength(3);
     expect(SCENES["boss:gravelking:start"].lines.some((l) => l[0] === "boss:gravelking")).toBe(true);
     expect(CHARACTERS.mechanic.name).toBe("TALI");

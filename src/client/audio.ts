@@ -318,6 +318,18 @@ export const sfx = {
     if (!sample("shuffle", 0.3, { delay: 0.05 }))
       for (let i = 0; i < 4; i++) noise("bandpass", jit(3200, 0.2), 5200, { a: 0.003, d: 0.03, v: 0.08 }, 2, 0.05 + i * 0.05);
   },
+  /** An old mech's reactor starting: a clunk, a few coughs, then it catches and the hum rises (about 1 s in). */
+  powerOn() {
+    sample("clank", 0.35, { rate: 0.7 });
+    for (const at of [0.18, 0.42, 0.62]) {
+      noise("lowpass", 900, 150, { a: 0.01, d: 0.12, v: 0.35 }, 1, at);
+      tone("square", jit(70), 45, { d: 0.1, v: 0.12 }, at);
+    }
+    sample("rumble", 0.45, { delay: 0.85 });
+    tone("sawtooth", 45, 110, { a: 0.25, d: 1.1, v: 0.14 }, 0.85);
+    tone("sine", 60, 120, { a: 0.2, d: 1.2, v: 0.35 }, 0.85);
+    tone("triangle", 300, 900, { a: 0.1, d: 0.6, v: 0.06 }, 0.95);
+  },
   shuffle() {
     if (sample("shuffle", 0.45)) return;
     for (let i = 0; i < 5; i++) noise("bandpass", jit(2800, 0.2), 4400, { a: 0.003, d: 0.04, v: 0.12 }, 2, i * 0.045);

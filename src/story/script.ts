@@ -84,6 +84,8 @@ export interface LineOpts {
   point?: string;
   /** The player picks one of these (the line is the player's, with no text); the pick's lines play next. */
   choice?: Option[];
+  /** Not a line but something that happens, with no text box (see CUES). */
+  cue?: string;
 }
 
 export interface Option {
@@ -98,6 +100,8 @@ export interface Scene {
   place?: string;
   /** Played in front of a backdrop instead of the screen underneath (see BACKDROPS). */
   backdrop?: string;
+  /** How the backdrop is staged (see STAGINGS): "alone" leaves only the pilot's mech in it. */
+  staging?: string[];
   lines: Line[];
 }
 
@@ -132,19 +136,27 @@ for (const [who, name] of Object.entries(PARSED.names)) {
 
 const toLines = (ls: ScriptLine[]): Line[] =>
   ls
-    .filter((l) => SPEAKER_OF[l.who])
+    .filter((l) => SPEAKER_OF[l.who] || l.who === "cue")
     .map((l): Line => {
+      if (l.who === "cue") return ["narrator", "", { cue: l.text.toLowerCase() }];
       const choice = l.choice?.map((o) => ({ text: o.text, lines: toLines(o.lines) }));
       return [SPEAKER_OF[l.who], l.text, l.mood || l.point || choice ? { mood: l.mood, point: l.point, choice } : undefined];
     });
 
 /** Every scene, from script.txt. */
 export const SCENES: Record<string, Scene> = Object.fromEntries(
-  Object.entries(PARSED.scenes).map(([id, sc]) => [id, { place: sc.place, backdrop: sc.backdrop, lines: toLines(sc.lines) }]),
+  Object.entries(PARSED.scenes).map(([id, sc]) => {
+    const [backdrop, ...staging] = (sc.backdrop ?? "").split(/[\s,]+/).filter(Boolean);
+    return [id, { place: sc.place, backdrop, staging, lines: toLines(sc.lines) }];
+  }),
 );
 
 /** The backdrops a scene can have: the workshop is the career hub's hangar, with the pilot's mech in it. */
 export const BACKDROPS = ["workshop"];
+/** Ways to stage a backdrop, after its name: "alone" (no other mechs, nobody working). */
+export const STAGINGS = ["alone"];
+/** Things a "cue:" line can make happen: "power on" starts the pilot's mech (a sound, then it idles). */
+export const CUES = ["power on"];
 
 /** The announcer's lines during matches, by moment (commentary.ts names the moments). */
 export const CALLS: Record<string, string[]> = PARSED.calls;
@@ -177,10 +189,16 @@ export function scriptProblems(calls: readonly string[] = []): string[] {
   for (const [id, sc] of Object.entries(PARSED.scenes)) {
     if (!REQUIRED_SCENES.includes(id)) out.push(`line ${sc.at}: the game never plays a scene called "${id}"`);
     if (!sc.lines.length) out.push(`line ${sc.at}: scene "${id}" has no lines`);
-    if (sc.backdrop && !BACKDROPS.includes(sc.backdrop)) out.push(`line ${sc.at}: scene "${id}" has no backdrop called "${sc.backdrop}" (${BACKDROPS.join(", ")})`);
+    const [bd, ...stg] = (sc.backdrop ?? "").split(/[\s,]+/).filter(Boolean);
+    if (bd && !BACKDROPS.includes(bd)) out.push(`line ${sc.at}: scene "${id}" has no backdrop called "${bd}" (${BACKDROPS.join(", ")})`);
+    for (const s of stg) if (!STAGINGS.includes(s)) out.push(`line ${sc.at}: a backdrop can't be "${s}" (${STAGINGS.join(", ")})`);
     const all = (ls: ScriptLine[]): ScriptLine[] => ls.flatMap((l) => [l, ...(l.choice ?? []).flatMap((o) => all(o.lines))]);
     for (const l of all(sc.lines)) {
       if (l.choice?.length === 1) out.push(`line ${l.at}: a choice with only one option`);
+      if (l.who === "cue") {
+        if (!CUES.includes(l.text.toLowerCase())) out.push(`line ${l.at}: no cue called "${l.text}" (${CUES.join(", ")})`);
+        continue;
+      }
       const sp = SPEAKER_OF[l.who];
       if (!sp) {
         out.push(`line ${l.at}: unknown speaker "${l.who}" (${Object.keys(SPEAKER_OF).join(", ")})`);

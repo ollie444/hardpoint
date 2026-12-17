@@ -6,7 +6,10 @@
 #   == scene id ==            starts a scene. Keep the ids: the game uses them to know when each scene plays.
 #   place: Some place.        optional, first in a scene: shown faintly at the top while the first line is up.
 #   backdrop: workshop        optional: the scene plays in front of the workshop (the hub's hangar, with the
-#                             player's mech) instead of the screen underneath.
+#                             player's mech) instead of the screen underneath. "backdrop: workshop alone" leaves
+#                             out the other mechs and the crew's work.
+#   cue: power on             something happens, with no text box: a beat, the cue, a beat, then the next line.
+#                             "power on": the player's mech starts up (a sound, then its idle bob).
 #   speaker: What they say.   one line of dialogue (click to go on). Write in any case: the game shows capitals.
 #   speaker [tags]: ...       tags, comma separated: a mood ("hype") picks a portrait; "point X" spotlights
 #                             something on screen while the line is up.
@@ -61,10 +64,8 @@ announcer: Announcer
 
 == opening ==
 place: TALI VOSS'S WORKSHOP
-backdrop: workshop
-narrator: Tali Voss's workshop sits at the edge of the scrapyard. Tools hang on every wall, and spare parts cover the floor.
-narrator: In the repair bay stands an old Journeyman. Tali connects the last cable and pulls the starter.
-narrator: The Journeyman sputters into life.
+backdrop: workshop alone
+cue: power on
 tali: Ta-da! A fully functioning *Journeyman*. Guess I *am* a miracle worker after all.
 you: You're incredible, Tali.
 tali: It's amazing this thing can even move given the amount of rust that was on it. Where did you even find it?

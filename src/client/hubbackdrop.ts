@@ -26,6 +26,9 @@ export interface HubBackdrop {
   /** CSS size and device pixel ratio. */
   resize(w: number, h: number, dpr: number): void;
   render(dt: number): void;
+  /** For a story scene: `alone` hides the other mechs and the crew's work; `live` makes the pilot's mech idle (its
+   *  powered-up bob, the two idle frames in turn) instead of standing still. */
+  setStage(o: { alone: boolean; live: boolean }): void;
 }
 
 /** Null where WebGL isn't available. */
@@ -134,13 +137,13 @@ function cutout(frames: HTMLCanvasElement[], unit: number, ax: number, ay: numbe
   const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), blobMat); blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03; blob.scale.set(w * unit * 0.32, h * unit * 0.07, 1); group.add(blob);
   return { group, mesh, frames: tex, depth };
 }
-function mechFrame(l: Loadout, color: number, flip: boolean) {
-  let b = mechBuf(mechPalette(PILOT_COLORS[color % PILOT_COLORS.length]), "idle0", lookFor(l));
+function mechFrame(l: Loadout, color: number, flip: boolean, pose: "idle0" | "idle1" = "idle0") {
+  let b = mechBuf(mechPalette(PILOT_COLORS[color % PILOT_COLORS.length]), pose, lookFor(l));
   if (flip) b = b.flipX();
   return b.toCanvas();
 }
-function mechCutout(l: Loadout, color: number, flip: boolean, height: number) {
-  const f = [mechFrame(l, color, flip)], d = f[0].getContext("2d")!.getImageData(0, 0, f[0].width, f[0].height).data;
+function mechCutout(l: Loadout, color: number, flip: boolean, height: number, idle = false) {
+  const f = idle ? [mechFrame(l, color, flip), mechFrame(l, color, flip, "idle1")] : [mechFrame(l, color, flip)], d = f[0].getContext("2d")!.getImageData(0, 0, f[0].width, f[0].height).data;
   let top = 0; while (top < f[0].height && ![...Array(f[0].width).keys()].some((x) => d[(top * f[0].width + x) * 4 + 3])) top++;
   const unit = height / (MECH_OY + 1 - top);
   const ax = flip ? f[0].width - 1 - MECH_OX + 0.5 : MECH_OX + 0.5;
@@ -228,7 +231,7 @@ function buildGantry() {
 
 // ------------------------------------------------------------------ boom lift
 function boomLift(base: THREE.Vector3, basket: THREE.Vector3) {
-  const g = new THREE.Group(); set.add(g);
+  const g = new THREE.Group(); set.add(g); rig = g;
   const yel = mat(0xffffff, { map: T.yellow, metalness: 0.4, roughness: 0.5 }), dark = mat(0x1c1b24);
   const yaw = Math.atan2(basket.x - base.x, basket.z - base.z);
   const ch = new THREE.Group(); ch.position.copy(base); ch.rotation.y = yaw; g.add(ch);
@@ -320,7 +323,9 @@ function buildLights(D: Design) {
 }
 
 // ------------------------------------------------------------------ the cast
-let player: Cutout | null = null, leftMech: Cutout | null = null, playerKey = "";
+let player: Cutout | null = null, leftMech: Cutout | null = null, playerKey = "", rig: THREE.Object3D | null = null;
+// a story scene's staging: the pilot's mech alone in the workshop, and whether it's powered up (idling)
+let alone = false, live = false, frame = 0;
 const farMechs: Cutout[] = [];
 const arc = new THREE.Vector3(), arcN = new THREE.Vector3(1, 0.1, 0.4).normalize();
 const removeCutout = (c: Cutout) => { scene.remove(c.group); SPRITES.splice(SPRITES.indexOf(c.mesh), 1); (c.mesh.material as THREE.Material).dispose(); c.frames.forEach((t) => t.dispose()); c.mesh.geometry.dispose(); };
@@ -329,7 +334,8 @@ function setPlayer(l: Loadout, color: number) {
   if (key === playerKey) return;
   playerKey = key;
   if (player) removeCutout(player);
-  player = mechCutout(l, color, true, 12.5); player.group.position.copy(PLAYER_POS);
+  frame = 0;
+  player = mechCutout(l, color, true, 12.5, true); player.group.position.copy(PLAYER_POS);
 }
 const stock = (frame: string) => (PREBUILTS.find((p) => p.loadout.frame === frame) ?? PREBUILTS[0]).loadout;
 function buildCast() {
@@ -393,6 +399,12 @@ const face = (g: THREE.Object3D) => (g.rotation.y = Math.atan2(camera.position.x
 return {
   canvas,
   setMech: setPlayer,
+  setStage(o) {
+    alone = o.alone;
+    live = o.live;
+    for (const c of [leftMech, ...farMechs]) if (c) c.group.visible = !alone;
+    if (rig) rig.visible = !alone;
+  },
   resize(w, h, dpr) {
     const pr = Math.min(dpr, 1.5);
     renderer.setPixelRatio(pr); composer.setPixelRatio(pr); renderer.setSize(w, h, false); composer.setSize(w, h);
@@ -409,12 +421,24 @@ return {
     look.set(-0.5 + sh, 5.6, -5); camera.lookAt(look);
     (bokeh.uniforms as Record<string, THREE.IUniform>).focus.value = camera.position.distanceTo(PLAYER_POS);
     for (const c of [player, leftMech, ...farMechs]) if (c) face(c.group);
+    // powered up: the idle bob, as in a match
+    const f = live && player && player.frames.length > 1 ? Math.floor(t * 2.2) % 2 : 0;
+    if (player && f !== frame) {
+      frame = f;
+      const m = player.mesh.material as THREE.MeshStandardMaterial;
+      m.map = m.emissiveMap = player.frames[f];
+      player.mesh.customDepthMaterial = player.depth[f];
+    }
     weldT -= dt;
+    if (alone) {
+      weldOn = false;
+      weldT = Math.max(weldT, 0.1);
+    }
     if (weldT <= 0) { weldOn = !weldOn; weldT = weldOn ? R(1.2, 3.2) : R(0.6, 2.2); }
     if (weldOn && !reduce) { emit(arc, arcN, Math.floor(R(3, 10)), R(3, 7)); weldLight.position.copy(arc).addScaledVector(arcN, 0.6); weldLight.intensity = R(120, 380); flare.visible = true; flare.position.copy(arc); flare.scale.setScalar(R(0.8, 1.6)); }
     else { weldLight.intensity *= 0.6; flare.visible = false; }
     grindT -= dt;
-    if (grindT < 0) { if (grindT < -1.4) grindT = R(2, 5); if (!reduce) emit(new THREE.Vector3(28.5, 6, -29), new THREE.Vector3(-0.6, 0.6, 0.6), 4, 6); }
+    if (grindT < 0) { if (grindT < -1.4) grindT = R(2, 5); if (!reduce && !alone) emit(new THREE.Vector3(28.5, 6, -29), new THREE.Vector3(-0.6, 0.6, 0.6), 4, 6); }
     stepSparks(dt);
     for (let i = 0; i < DUST; i++) { dPos[i * 3 + 1] += dt * 0.12; if (dPos[i * 3 + 1] > 28) dPos[i * 3 + 1] = 0; }
     dGeo.attributes.position.needsUpdate = true;
