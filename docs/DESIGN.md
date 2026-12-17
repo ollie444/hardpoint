@@ -317,7 +317,7 @@ state; older saves count as past the tutorials and every scene they've outgrown.
 
 **Story.** Cutscenes are visual-novel dialogue: a box of text, a portrait each side, click (or Space) to go on, Esc
 to skip. Lines live in `src/story/script.txt`, a plain-text script (its top explains the format) read by
-`src/story/script.ts`, as `speaker [mood, point X]: text`; `point` names something on screen to spotlight (a hand slot, the RECALIBRATE button, the shop). A player choice is a run of `- option` lines, each followed by its indented answer; the scene then carries on for every option (the pick isn't saved). `*word*` is drawn in the speaker's colour for emphasis. Portraits are painted art in `public/portraits/`
+`src/story/script.ts`, as `speaker [mood, point X]: text`; `point` names something on screen to spotlight (a hand slot, the RECALIBRATE button, the shop). A player choice is a run of `- option` lines, each followed by its indented answer; the scene then carries on for every option (the pick isn't saved). `*word*` is drawn in the speaker's colour for emphasis. A scene with `backdrop: workshop` plays in front of the hub's hangar backdrop (the player's mech in its bay) instead of the screen underneath, with a light dim; lines that point at something on screen keep the normal view. Portraits are painted art in `public/portraits/`
 (transparent WebP or PNG, cut off at the bottom), listed per character and mood in `CHARACTERS` with where the eyes
 and the face are: all share one scale and line up by the eyes, you stand on the left looking right, whoever you
 talk to on the right looking left (art is mirrored as needed), and the speaker is lit while the other is in shadow.

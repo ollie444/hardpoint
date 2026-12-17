@@ -23,6 +23,8 @@ export interface CutsceneHost {
   layer: ArtLayer;
   /** The screen rect a line points at (by name), or null when it isn't showing. */
   pointAt(name: string): Rect | null;
+  /** The scene's backdrop is up behind the game's canvas (so clearing that canvas shows it). */
+  backdropShowing(): boolean;
 }
 
 type Held = { pointer: View["pointer"]; keys: string[] };
@@ -61,6 +63,11 @@ export class Cutscene {
 
   get active(): boolean {
     return !!this.cur || this.queue.length > 0;
+  }
+
+  /** The backdrop the scene playing wants behind it ("workshop"), if any. */
+  get backdrop(): string | null {
+    return this.cur?.scene.backdrop ?? null;
   }
 
   /** The scene playing (or next), for the dev console. */
@@ -156,7 +163,15 @@ export class Cutscene {
 
     // the dim, with a window over whatever the line points at
     const target = line[2]?.point ? this.h.pointAt(line[2].point) : null;
-    ctx.globalAlpha = 0.72 * fade;
+    // a backdrop (the workshop) replaces the screen underneath: clear through to it, then a light dim
+    const backdrop = !!p.scene.backdrop && !target && this.h.backdropShowing();
+    if (backdrop) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.restore();
+    }
+    ctx.globalAlpha = (backdrop ? 0.3 : 0.72) * fade;
     ctx.fillStyle = C.ink;
     if (target) {
       const t = { x: target.x - 3, y: target.y - 3, w: target.w + 6, h: target.h + 6 };

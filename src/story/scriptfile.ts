@@ -22,6 +22,8 @@ export interface ScriptOption {
 
 export interface ScriptScene {
   place?: string;
+  /** What's behind the scene ("workshop"), instead of the screen it plays over. */
+  backdrop?: string;
   lines: ScriptLine[];
   at: number;
 }
@@ -103,6 +105,10 @@ export function parseScript(text: string): ParsedScript {
     const scene = out.scenes[b.id];
     if (who === "place" && !m[2]) {
       scene.place = body;
+      return;
+    }
+    if (who === "backdrop" && !m[2]) {
+      scene.backdrop = body.toLowerCase();
       return;
     }
     const l: ScriptLine = { who, text: body, at: n };

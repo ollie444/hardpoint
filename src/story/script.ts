@@ -96,6 +96,8 @@ export type Line = [who: Speaker, text: string, opts?: LineOpts];
 export interface Scene {
   /** Shown faintly at the top while it plays: where and when. */
   place?: string;
+  /** Played in front of a backdrop instead of the screen underneath (see BACKDROPS). */
+  backdrop?: string;
   lines: Line[];
 }
 
@@ -137,7 +139,12 @@ const toLines = (ls: ScriptLine[]): Line[] =>
     });
 
 /** Every scene, from script.txt. */
-export const SCENES: Record<string, Scene> = Object.fromEntries(Object.entries(PARSED.scenes).map(([id, sc]) => [id, { place: sc.place, lines: toLines(sc.lines) }]));
+export const SCENES: Record<string, Scene> = Object.fromEntries(
+  Object.entries(PARSED.scenes).map(([id, sc]) => [id, { place: sc.place, backdrop: sc.backdrop, lines: toLines(sc.lines) }]),
+);
+
+/** The backdrops a scene can have: the workshop is the career hub's hangar, with the pilot's mech in it. */
+export const BACKDROPS = ["workshop"];
 
 /** The announcer's lines during matches, by moment (commentary.ts names the moments). */
 export const CALLS: Record<string, string[]> = PARSED.calls;
@@ -170,6 +177,7 @@ export function scriptProblems(calls: readonly string[] = []): string[] {
   for (const [id, sc] of Object.entries(PARSED.scenes)) {
     if (!REQUIRED_SCENES.includes(id)) out.push(`line ${sc.at}: the game never plays a scene called "${id}"`);
     if (!sc.lines.length) out.push(`line ${sc.at}: scene "${id}" has no lines`);
+    if (sc.backdrop && !BACKDROPS.includes(sc.backdrop)) out.push(`line ${sc.at}: scene "${id}" has no backdrop called "${sc.backdrop}" (${BACKDROPS.join(", ")})`);
     const all = (ls: ScriptLine[]): ScriptLine[] => ls.flatMap((l) => [l, ...(l.choice ?? []).flatMap((o) => all(o.lines))]);
     for (const l of all(sc.lines)) {
       if (l.choice?.length === 1) out.push(`line ${l.at}: a choice with only one option`);

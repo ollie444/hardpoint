@@ -5,6 +5,8 @@
 # FORMAT
 #   == scene id ==            starts a scene. Keep the ids: the game uses them to know when each scene plays.
 #   place: Some place.        optional, first in a scene: shown faintly at the top while the first line is up.
+#   backdrop: workshop        optional: the scene plays in front of the workshop (the hub's hangar, with the
+#                             player's mech) instead of the screen underneath.
 #   speaker: What they say.   one line of dialogue (click to go on). Write in any case: the game shows capitals.
 #   speaker [tags]: ...       tags, comma separated: a mood ("hype") picks a portrait; "point X" spotlights
 #                             something on screen while the line is up.
@@ -59,6 +61,7 @@ announcer: Announcer
 
 == opening ==
 place: TALI VOSS'S WORKSHOP
+backdrop: workshop
 narrator: Tali Voss's workshop sits at the edge of the scrapyard. Tools hang on every wall, and spare parts cover the floor.
 narrator: In the repair bay stands an old Journeyman. Tali connects the last cable and pulls the starter.
 narrator: The Journeyman sputters into life.
@@ -172,6 +175,7 @@ tali: Loud. Fearless. She keeps half the Frames down here running, and she's bea
 
 == talk:pit:1 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: Hold the light steady. Here, on the knee.
 tali: See where the plate's bent? That's where you took the hit. The servo underneath held.
 you: Is that good?
@@ -179,6 +183,7 @@ tali: It means the old thing's tougher than I thought. I'll reinforce it before 
 
 == talk:pit:2 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: Rent's paid?
 you: Paid. First time in months it's on time.
 tali: Good. Keep some back. Repairs won't always be cheap.
@@ -195,6 +200,7 @@ mags: Keep winning. I'm watching.
 
 == talk:pit:3 ==
 place: TALI'S WORKSHOP. LATE.
+backdrop: workshop
 mags: Tali Voss. It's been a while.
 tali: Mags. You came all the way up here?
 mags: Wanted to see who's been keeping that Journeyman alive. I should have guessed.
@@ -266,12 +272,14 @@ tali: Makers post CONTRACTS on the fight board too. Win their way for a bonus.
 
 == talk:regional:1 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: The other teams have crews of twenty. Engineers, analysts, people who only do paint.
 you: We have you.
 tali: You do. So I'll have to work smarter than they do.
 
 == talk:regional:2 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: People are talking about you. A second-hand Journeyman beating factory Frames.
 you: Is that a good thing?
 tali: It means they'll start studying you. Every fight gets harder from here.
@@ -288,6 +296,7 @@ cassian: You'll reach me eventually. I'd hate for you to come all this way and b
 
 == talk:regional:3 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 cassian: So this is where you work.
 tali: It is. What do you want?
 cassian: Rook Industries would sign you, {pilot}. A new Frame. A full engineering team.
@@ -331,6 +340,7 @@ tali: We'll be back. He's beatable. We just need to get closer.
 
 == league:regional:end ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: Regional champion. Sponsors have been calling all morning.
 narrator: A letter arrives on heavy paper, sealed in gold. It's from Cassian Rook.
 cassian: "Congratulations. The Prime Division is run by Sera Kade. She'll be harder to beat than I was."
@@ -357,6 +367,7 @@ tali: Or keep changing your build. That's the safer way.
 
 == talk:national:1 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: A pilot was carried out after the early card tonight. His Frame barely had a scratch.
 tali: He pushed it too far for too long. The Frame kept going. He didn't.
 you: Is he all right?
@@ -365,6 +376,7 @@ tali: I've fitted a cutoff to your reactor. If you redline for too long, it shut
 
 == talk:national:2 ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: Do you ever think about stopping?
 you: Do you?
 tali: Sometimes. Then I look at this Frame and think about what else I could do with it.
@@ -383,6 +395,7 @@ sera: It's what I've seen. I used to train pilots. I don't any more.
 
 == talk:national:3 ==
 place: TALI'S WORKSHOP. NIGHT.
+backdrop: workshop
 sera: Your reactor has a cutoff in it.
 tali: How do you know that?
 sera: Twice this season your Frame stepped back when it should have pushed on. Someone told it to.
@@ -457,6 +470,7 @@ you: Then let's add a new one.
 
 == talk:crucible:1 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
+backdrop: workshop
 tali: I've rebuilt the cutoff. And the armour around the cockpit.
 you: Expecting trouble?
 tali: I'm expecting the best pilots in the world. I want you protected.
@@ -464,6 +478,7 @@ tali: Go on. You've got a fight.
 
 == talk:crucible:2 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
+backdrop: workshop
 narrator: Two messages are waiting on the workshop terminal.
 mags: The whole Undercard is watching you, kid. We're proud of you. Win or lose, come home in one piece.
 cassian: I've been telling people I lost to a future world champion. I'd appreciate it if you proved me right.
@@ -481,6 +496,7 @@ tali: Then we change how you fight.
 
 == talk:crucible:3 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
+backdrop: workshop
 sera: I told myself I wouldn't come to the Crucible. I came anyway.
 sera: The Crown learns. It will try to make you predictable. Don't let it.
 sera: I'll be in the stands. If something goes wrong, I want to be close by.
@@ -541,6 +557,7 @@ narrator: For a moment, nobody cheers. Then someone does. Then everyone does.
 
 == finale ==
 place: TALI'S WORKSHOP. A FEW WEEKS LATER.
+backdrop: workshop
 narrator: The Journeyman stands in the corner of the workshop. The world title hangs beside it.
 you: How's Isa?
 tali: Recovering. Sera visits her every day.
@@ -559,6 +576,7 @@ announcer [hype]: This is the Undercard! Registration is open until midnight!
 
 == loss:first ==
 place: TALI'S WORKSHOP.
+backdrop: workshop
 tali: That one hurt.
 tali: The Frame's mostly fine. But the crowd remembers losses, and you lost some fame tonight.
 you: I'll win the next one.
