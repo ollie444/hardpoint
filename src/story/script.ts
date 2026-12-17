@@ -4,7 +4,7 @@
 
 import { BOSSES } from "../engine/bosses";
 import { LEAGUE_ORDER, type League } from "../engine/venues";
-import { parseScript } from "./scriptfile";
+import { parseScript, type ScriptLine } from "./scriptfile";
 import SCRIPT_TEXT from "./script.txt?raw";
 
 export type Speaker =
@@ -82,6 +82,13 @@ export interface LineOpts {
   mood?: string;
   /** Something on screen to point at while the line is up. */
   point?: string;
+  /** The player picks one of these (the line is the player's, with no text); the pick's lines play next. */
+  choice?: Option[];
+}
+
+export interface Option {
+  text: string;
+  lines: Line[];
 }
 
 export type Line = [who: Speaker, text: string, opts?: LineOpts];
@@ -121,18 +128,16 @@ for (const [who, name] of Object.entries(PARSED.names)) {
   if (sp && NAMEABLE.includes(who)) CHARACTERS[sp].name = name.toUpperCase();
 }
 
+const toLines = (ls: ScriptLine[]): Line[] =>
+  ls
+    .filter((l) => SPEAKER_OF[l.who])
+    .map((l): Line => {
+      const choice = l.choice?.map((o) => ({ text: o.text, lines: toLines(o.lines) }));
+      return [SPEAKER_OF[l.who], l.text, l.mood || l.point || choice ? { mood: l.mood, point: l.point, choice } : undefined];
+    });
+
 /** Every scene, from script.txt. */
-export const SCENES: Record<string, Scene> = Object.fromEntries(
-  Object.entries(PARSED.scenes).map(([id, sc]) => [
-    id,
-    {
-      place: sc.place,
-      lines: sc.lines
-        .filter((l) => SPEAKER_OF[l.who])
-        .map((l): Line => [SPEAKER_OF[l.who], l.text, l.mood || l.point ? { mood: l.mood, point: l.point } : undefined]),
-    },
-  ]),
-);
+export const SCENES: Record<string, Scene> = Object.fromEntries(Object.entries(PARSED.scenes).map(([id, sc]) => [id, { place: sc.place, lines: toLines(sc.lines) }]));
 
 /** The announcer's lines during matches, by moment (commentary.ts names the moments). */
 export const CALLS: Record<string, string[]> = PARSED.calls;
@@ -165,7 +170,9 @@ export function scriptProblems(calls: readonly string[] = []): string[] {
   for (const [id, sc] of Object.entries(PARSED.scenes)) {
     if (!REQUIRED_SCENES.includes(id)) out.push(`line ${sc.at}: the game never plays a scene called "${id}"`);
     if (!sc.lines.length) out.push(`line ${sc.at}: scene "${id}" has no lines`);
-    for (const l of sc.lines) {
+    const all = (ls: ScriptLine[]): ScriptLine[] => ls.flatMap((l) => [l, ...(l.choice ?? []).flatMap((o) => all(o.lines))]);
+    for (const l of all(sc.lines)) {
+      if (l.choice?.length === 1) out.push(`line ${l.at}: a choice with only one option`);
       const sp = SPEAKER_OF[l.who];
       if (!sp) {
         out.push(`line ${l.at}: unknown speaker "${l.who}" (${Object.keys(SPEAKER_OF).join(", ")})`);

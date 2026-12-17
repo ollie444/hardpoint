@@ -1,5 +1,7 @@
 // The story's scenes, visual-novel style: portraits either side, a name plate and a text box that types itself out.
 // A click (or Space, Enter, the right arrow) finishes the line, the next one moves on; SKIP (or Esc) ends the scene.
+// A choice line lists the player's options in the box (click one, or press its number); the answer plays next.
+// *Words in stars* are drawn in the speaker's colour, for emphasis.
 // It plays over anything, menus or a fight, and owns the pointer and keys while it's up. Lines can point at
 // something on screen (the draw pile, a hub card): the dim lifts there and an arrow bobs over it.
 //
@@ -97,6 +99,7 @@ export class Cutscene {
 
   private advance(): void {
     const p = this.cur!;
+    if (p.scene.lines[p.line][2]?.choice) return;
     const text = this.text(p.scene.lines[p.line]);
     if (p.shown < text.length) {
       p.shown = text.length;
@@ -112,8 +115,24 @@ export class Cutscene {
     sfx.select();
   }
 
+  /** Pick option i of the choice that's up: its lines play next (in this playing's own copy of the scene). */
+  private pick(i: number): void {
+    const p = this.cur!;
+    const opt = p.scene.lines[p.line][2]?.choice?.[i];
+    if (!opt) return;
+    const lines = [...p.scene.lines];
+    lines.splice(p.line + 1, 0, ...opt.lines);
+    p.scene = { ...p.scene, lines };
+    sfx.select();
+    if (p.line + 1 >= lines.length) return this.end();
+    p.line++;
+    p.shown = 0;
+    p.t = 0;
+  }
+
+  /** A line's text as shown: filled in, capitals, without the stars that mark emphasis. */
   private text(l: Line): string {
-    return fillIn(l[1], this.cur!.vars);
+    return fillIn(l[1], this.cur!.vars).replace(/\*/g, "");
   }
 
   /** Run and draw the scene, over everything; `held` is this frame's input, taken from the screens underneath. */
@@ -151,7 +170,11 @@ export class Cutscene {
 
     // the text box: along the bottom, or just above what the line points at when that's down there (unless it's
     // too big to clear: then over it)
-    const bw = Math.min(W - 16, 470), bh = portrait ? 62 : 52;
+    const bw = Math.min(W - 16, 470), tw = bw - 20;
+    // a choice: each option's rows, numbered
+    const options = (line[2]?.choice ?? []).map((o, i) => wrap(`${i + 1}  ${fillIn(o.text, p.vars)}`, tw, "big"));
+    const optRows = options.reduce((n, o) => n + o.length, 0);
+    const bh = Math.max(portrait ? 62 : 52, optRows ? 16 + optRows * 11 + 8 : 0);
     let by = H - bh - 8;
     if (target && target.y + target.h / 2 >= H * 0.55 && target.y - 18 - bh >= H * 0.3) by = target.y - 18 - bh;
     const box: Rect = { x: Math.round(W / 2 - bw / 2), y: Math.round(by), w: bw, h: bh };
@@ -231,22 +254,60 @@ export class Cutscene {
       px.fillRect(plate.x, plate.y, plate.w, plate.h);
       drawText(px, name, plate.x + 6, plate.y + 2, C.ink);
     }
-    const tw = box.w - 20;
     const rows = wrap(text, tw, "big");
+    // which characters are in *stars* (emphasis), by their place in the text as shown
+    const loud: boolean[] = [];
+    {
+      let on = false;
+      for (const ch of fillIn(line[1], p.vars)) {
+        if (ch === "*") on = !on;
+        else loud.push(on);
+      }
+    }
     let rest = Math.floor(p.shown);
-    let y = box.y + 8;
+    let y = box.y + 8, at = 0;
+    const base = line[0] === "narrator" ? NARRATOR : "#ffffff";
     for (const r of rows) {
       if (rest <= 0) break;
-      drawText(px, r.slice(0, rest), box.x + 10, y, line[0] === "narrator" ? NARRATOR : "#ffffff");
+      const vis = r.slice(0, rest);
+      // runs of plain and emphasised text (a run's x: the row up to it, measured as if a letter followed)
+      for (let a = 0; a < vis.length; ) {
+        let b = a + 1;
+        while (b < vis.length && !!loud[at + b] === !!loud[at + a]) b++;
+        const x = a ? measure(vis.slice(0, a) + "X") - measure("X") : 0;
+        drawText(px, vis.slice(a, b), box.x + 10 + x, y, loud[at + a] ? who.color : base);
+        a = b;
+      }
+      at += r.length + 1;
       rest -= r.length + 1;
       y += 10;
+    }
+    // the options
+    let picked = -1;
+    if (options.length) {
+      let oy = box.y + 8;
+      options.forEach((o, i) => {
+        const r: Rect = { x: box.x + 6, y: oy - 2, w: box.w - 12, h: o.length * 11 };
+        const over = ptr.inside && ptr.x >= r.x && ptr.x < r.x + r.w && ptr.y >= r.y && ptr.y < r.y + r.h;
+        if (over) {
+          ui.hot = true;
+          px.fillStyle = shade(who.color, -0.7);
+          px.fillRect(r.x, r.y, r.w, r.h);
+          if (this.armed && ptr.released && p.age > 0.15) picked = i;
+        }
+        for (const row of o) {
+          drawText(px, row, box.x + 10, oy, over ? C.gold : "#ffffff");
+          oy += 11;
+        }
+      });
+      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && p.age > 0.15) picked = Number(k) - 1;
     }
 
     // SKIP, and the blinking arrow once the line is out
     const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 38, h: 10 };
     const overSkip = ptr.inside && ptr.x >= skip.x && ptr.x < skip.x + skip.w && ptr.y >= skip.y && ptr.y < skip.y + skip.h;
     drawText(px, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
-    if (!talking && Math.floor(p.t * 3) % 2 === 0) {
+    if (!talking && !options.length && Math.floor(p.t * 3) % 2 === 0) {
       px.fillStyle = C.gold;
       const ax = skip.x - 10, ay = skip.y + 3;
       px.fillRect(ax, ay, 5, 1);
@@ -262,6 +323,9 @@ export class Cutscene {
     if (click && overSkip) {
       sfx.click();
       this.end();
+    } else if (picked >= 0) this.pick(picked);
+    else if (options.length) {
+      if (held.keys.includes("Escape")) this.end();
     } else if (click || (p.age > 0.15 && held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight" || k === "z" || k === "Z"))) this.advance();
     else if (held.keys.includes("Escape")) this.end();
     // nothing under the scene sees this frame's input

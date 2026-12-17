@@ -8,6 +8,10 @@
 #   speaker: What they say.   one line of dialogue (click to go on). Write in any case: the game shows capitals.
 #   speaker [tags]: ...       tags, comma separated: a mood ("hype") picks a portrait; "point X" spotlights
 #                             something on screen while the line is up.
+#   - An option               a choice for the player: one "-" line per option, each followed by the lines that
+#       tali: An answer.      answer it, indented (any spaces). The first line that isn't indented carries on for
+#                             every option.
+#   *word*                    emphasis: drawn in the speaker's colour.
 #   # ...                     a comment: ignored. Blank lines are ignored too.
 #
 # SPEAKERS   you, tali (the mechanic), announcer, and the champions: mags (Mags Vey), cassian (Cassian Rook),
@@ -55,25 +59,37 @@ announcer: Announcer
 
 == opening ==
 place: TALI VOSS'S WORKSHOP
-narrator: Three weeks ago you found an old Frame at the scrapyard and brought it to Tali Voss to see if she could fix it.
-tali: Hand me that spanner.
-tali: Okay. Try it now.
-narrator: The Frame starts on the second try.
-you: It works!
-tali: Mostly. The left arm still sticks, and I had to take the reactor out of an old harvester. You owe me for that.
-you: How much?
-tali: I'll work it out. I've turned down three weeks of paid jobs for this.
-you: I'll pay you back. I'm going to enter it in the Undercard.
-tali: You're joking.
-you: There are fights every night, and they pay the winner in cash. I'm behind on rent.
-tali: I've repaired Frames that came back from the Undercard. You've never fought anyone.
-you: I know. I still need the money.
-tali: Fine. I'll come with you and look after the Frame between fights.
-narrator: The radio on the shelf is playing the evening sports news.
-announcer: On the Undercard tonight, sixteen fights under the overpass. Registration for new pilots is open every night until midnight.
-announcer: Winners take home a hundred and twenty credits.
-you: Can we go tonight?
-tali: Not with that arm. Give me until tomorrow.
+narrator: Tali Voss's workshop sits at the edge of the scrapyard. Tools hang on every wall, and spare parts cover the floor.
+narrator: In the repair bay stands an old Journeyman. Tali connects the last cable and pulls the starter.
+narrator: The Journeyman sputters into life.
+tali: Ta-da! A fully functioning *Journeyman*. Guess I *am* a miracle worker after all.
+you: You're incredible, Tali.
+tali: It's amazing this thing can even move given the amount of rust that was on it. Where did you even find it?
+- I inherited it.
+    tali: From whom? Your great-great-grandparents? This thing is ancient.
+- The scrapyard.
+    tali: That... explains a lot. Still, lucky find.
+- Facebook Marketplace.
+    tali: You're lucky this thing wasn't scrapped for materials. Given you still have an arm and a leg, I'd say you got a good deal.
+tali: It's a genuine Journeyman, practically an antique. Didn't even know these things still existed. Let alone worked. Lucky find.
+you: Thanks for doing this for me, I promise I will pay you back!
+tali: What can I say? I love a challenge. Besides, it was taking up space and I needed the bay free.
+tali: Besides, aren't you broke?
+you: I won't be. Once I become Crucible Champion.
+tali: Hah!
+tali: ...
+tali: Wait... You're serious?
+you: What can I say? I love a challenge.
+tali: {pilot}, this thing is held together by rusty bolts, tape, and sheer willpower. It's a miracle it can even stand up straight.
+tali: Besides, these fights are dangerous, people get injured, or worse.
+tali: I don't know a single mech pilot without some form of permanent brain damage.
+you: I won't get hit.
+tali: ...at least you don't have to worry about brain damage...
+tali: Well, whatever. But if you really want to compete in the Crucible, you need to get your name out there. And that means getting FAME.
+tali: There's a local fight club, called The Pit. Underground, both literally and figuratively. That's where all pilots start. And most end.
+tali: The other night, some old retiree was hanging around with a mech that might be even older than yours. I'm sure I could get you a fight.
+you: You're the best.
+tali: Just. Don't get yourself hurt. I fix mechs, not people.
 
 # ============================================================ the first bout (tutorial: off for now)
 

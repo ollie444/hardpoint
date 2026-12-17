@@ -27,8 +27,22 @@ describe("script.txt", () => {
     expect(p.scenes.opening.lines.map((l) => l.text)).toEqual(["x", "fine"]);
   });
 
+  it("reads a choice: '-' options, each with its indented answer, then the scene carries on", () => {
+    const p = parseScript(["== opening ==", "tali: Where?", "- Here.", "    tali: Oh.", "    you: Yes.", "- There.", "  tali: Ah.", "- Nowhere.", "tali: Anyway."].join("\n"));
+    expect(p.errors).toEqual([]);
+    const ls = p.scenes.opening.lines;
+    expect(ls.map((l) => l.text)).toEqual(["Where?", "", "Anyway."]);
+    expect(ls[1].who).toBe("you");
+    expect(ls[1].choice!.map((o) => [o.text, o.lines.map((l) => l.text)])).toEqual([
+      ["Here.", ["Oh.", "Yes."]],
+      ["There.", ["Ah."]],
+      ["Nowhere.", []],
+    ]);
+  });
+
   it("turns the file into scenes the cutscene player uses", () => {
     expect(SCENES.opening.lines[0][0]).toBe("narrator");
+    expect(SCENES.opening.lines.find((l) => l[2]?.choice)?.[2]?.choice).toHaveLength(3);
     expect(SCENES["boss:gravelking:start"].lines.some((l) => l[0] === "boss:gravelking")).toBe(true);
     expect(CHARACTERS.mechanic.name).toBe("TALI");
     expect(SCENES["league:crucible:end"].lines.some((l) => l[0] === "crownpilot")).toBe(true);
