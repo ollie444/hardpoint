@@ -48,10 +48,11 @@ interface Playing {
   cueT: number;
 }
 
-/** A cue line: the beat before the cue, and from it to the next line. */
-const CUE_BEFORE = 1.2, CUE_AFTER = 2.2;
+/** A cue line: the beat before the cue, and from it to the next line, by cue. */
+const CUE_TIME: Record<string, [before: number, after: number]> = { wait: [2.5, 0] };
+const CUE_DEFAULT: [number, number] = [1.2, 2.2];
 /** What each cue sounds like (script.ts lists the cues). */
-const CUE_SOUND: Record<string, () => void> = { "power on": () => sfx.powerOn() };
+const CUE_SOUND: Record<string, () => void> = { clunk: () => sfx.clunkOn(), sputter: () => sfx.sputter(), "power on": () => sfx.powerOn() };
 
 const CPS = 70; // characters a second
 const NARRATOR = "#b8b0d8";
@@ -209,6 +210,8 @@ export class Cutscene {
     ctx.globalAlpha = 1;
     if (target) drawPointer(ctx, target, p.age);
 
+    // a line's own cue goes off as it comes up
+    if (line[2]?.fire) this.fire(line[2].fire);
     // a cue: no box, no one on stage; a beat, the cue, a beat, on (a click hurries it)
     const cue = line[2]?.cue;
     if (cue) {
@@ -219,9 +222,10 @@ export class Cutscene {
       this.h.layer.flush();
       if (!ptr.down) this.armed = true;
       const hurry = (this.armed && ptr.released && p.age > 0.15) || held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight");
-      if (p.cueT >= CUE_BEFORE || hurry) this.fire(cue);
+      const [before, after] = CUE_TIME[cue] ?? CUE_DEFAULT;
+      if (p.cueT >= before || hurry) this.fire(cue);
       if (held.keys.includes("Escape")) this.end();
-      else if (p.cueT >= CUE_BEFORE + CUE_AFTER || hurry) {
+      else if (p.cueT >= before + after || hurry) {
         if (p.line + 1 >= p.scene.lines.length) this.end();
         else {
           p.line++;
@@ -247,13 +251,13 @@ export class Cutscene {
 
     // who's on stage: you on the left if you speak in this scene, the latest other speaker on the right
     const lines = p.scene.lines;
-    const speaks = (who: Speaker) => lines.some((l) => l[0] === who);
     const right = (() => {
       const onStage = (l: Line) => l[0] !== "you" && !CHARACTERS[l[0]].offstage;
       for (let i = p.line; i >= 0; i--) if (onStage(lines[i])) return lines[i];
-      return lines.find(onStage) ?? null;
+      return null;
     })();
-    const left = speaks("you") ? ([...lines.slice(0, p.line + 1)].reverse().find((l) => l[0] === "you") ?? lines.find((l) => l[0] === "you")!) : null;
+    // (each comes on stage with their first line: a scene that opens on the narrator, or sound, has nobody yet)
+    const left = [...lines.slice(0, p.line + 1)].reverse().find((l) => l[0] === "you") ?? null;
     const talking = p.shown < text.length;
     const layer = this.h.layer;
     const px = layer.pixels();

@@ -8,6 +8,8 @@ export interface ScriptLine {
   text: string;
   mood?: string;
   point?: string;
+  /** A cue fired as the line comes up ("cue clunk"). */
+  cue?: string;
   /** Line number in the file. */
   at: number;
   /** A choice for the player: the options, each with the lines that answer it. The line itself is the player's. */
@@ -114,7 +116,9 @@ export function parseScript(text: string): ParsedScript {
     const l: ScriptLine = { who, text: body, at: n };
     for (const tag of (m[2] ?? "").split(",").map((t) => t.trim()).filter(Boolean)) {
       const p = /^point\s*:?\s*(\w+)$/i.exec(tag);
+      const q = /^cue\s*:?\s*(\w[\w ]*)$/i.exec(tag);
       if (p) l.point = p[1].toLowerCase();
+      else if (q) l.cue = q[1].toLowerCase();
       else if (/^\w+$/.test(tag) && tag.toLowerCase() !== "point") l.mood = tag.toLowerCase();
       else out.errors.push(`line ${n}: can't read the tag "${tag}" (a mood, or "point something")`);
     }

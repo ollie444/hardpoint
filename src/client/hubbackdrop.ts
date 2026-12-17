@@ -26,9 +26,9 @@ export interface HubBackdrop {
   /** CSS size and device pixel ratio. */
   resize(w: number, h: number, dpr: number): void;
   render(dt: number): void;
-  /** For a story scene: `alone` hides the other mechs and the crew's work; `live` makes the pilot's mech idle (its
-   *  powered-up bob, the two idle frames in turn) instead of standing still. */
-  setStage(o: { alone: boolean; live: boolean }): void;
+  /** For a story scene: `alone` hides the other mechs and the crew's work; `live` is how long the pilot's mech has
+   *  been powered up (-1: it stands still), and it idles (the two idle frames in turn, down first). */
+  setStage(o: { alone: boolean; live: number }): void;
 }
 
 /** Null where WebGL isn't available. */
@@ -325,7 +325,7 @@ function buildLights(D: Design) {
 // ------------------------------------------------------------------ the cast
 let player: Cutout | null = null, leftMech: Cutout | null = null, playerKey = "", rig: THREE.Object3D | null = null;
 // a story scene's staging: the pilot's mech alone in the workshop, and whether it's powered up (idling)
-let alone = false, live = false, frame = 0;
+let alone = false, live = -1, frame = 0;
 const farMechs: Cutout[] = [];
 const arc = new THREE.Vector3(), arcN = new THREE.Vector3(1, 0.1, 0.4).normalize();
 const removeCutout = (c: Cutout) => { scene.remove(c.group); SPRITES.splice(SPRITES.indexOf(c.mesh), 1); (c.mesh.material as THREE.Material).dispose(); c.frames.forEach((t) => t.dispose()); c.mesh.geometry.dispose(); };
@@ -422,7 +422,7 @@ return {
     (bokeh.uniforms as Record<string, THREE.IUniform>).focus.value = camera.position.distanceTo(PLAYER_POS);
     for (const c of [player, leftMech, ...farMechs]) if (c) face(c.group);
     // powered up: the idle bob, as in a match
-    const f = live && player && player.frames.length > 1 ? Math.floor(t * 2.2) % 2 : 0;
+    const f = live >= 0 && player && player.frames.length > 1 ? (Math.floor(live * 2.2) + 1) % 2 : 0;
     if (player && f !== frame) {
       frame = f;
       const m = player.mesh.material as THREE.MeshStandardMaterial;
