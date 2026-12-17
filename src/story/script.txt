@@ -31,7 +31,7 @@
 #   tut:win              first bout won          tut:sd1, tut:sd2   the player tries to self destruct in it
 #                        (the first bout and the ws:* workshop tutorial are switched off for now: TUTORIAL_ON)
 #   ws:*                 the workshop tutorial, step by step (intro, shop, pay, fit, deck, done)
-#   league:L:intro       arriving in division L (pit = Undercard, regional, national = Prime, crucible)
+#   league:L:intro       arriving in division L (pit = the Pit, regional, national = Prime, crucible)
 #   talk:L:1, 2, 3       Tali's workshop, after the division's 1st, 2nd and 4th fights (never two scenes in a row;
 #                        talk 3 waits for the champion's midway scene and none play once the title bout is called)
 #   league:L:midway      half way to the fame mark: the champion notices you
@@ -74,7 +74,7 @@ tali: It's amazing this thing can even move given the amount of rust that was on
     tali: That... explains a lot. Still, lucky find.
 - Facebook Marketplace.
     tali: You're lucky this thing wasn't scrapped for materials. Given you still have an arm and a leg, I'd say you got a good deal.
-tali: It's a genuine Journeyman, practically an antique. Didn't even know these things still existed. Let alone worked. Lucky find.
+tali: It's a genuine Journeyman, practically an antique. Didn't even know these things still existed. Let alone worked.
 you: Thanks for doing this for me, I promise I will pay you back!
 tali: What can I say? I love a challenge. Besides, it was taking up space and I needed the bay free.
 tali: Besides, aren't you broke?
@@ -97,8 +97,8 @@ tali: Just. Don't get yourself hurt. I fix mechs, not people.
 # ============================================================ the first bout (tutorial: off for now)
 
 == tut:r1 ==
-place: THE UNDERCARD. THE PIT, UNDER THE OVERPASS.
-announcer [hype]: A new name on the Undercard tonight! {pilot}... versus TIN CAN!
+place: THE PIT, UNDER THE OVERPASS.
+announcer [hype]: A new name in the Pit tonight! {pilot}... versus TIN CAN!
 tali: I'm on your comms. Listen and you'll be fine.
 tali [point slots]: Every round you get TWO actions: play two cards from your hand into these two slots.
 tali: He plans his two at the same time. Nothing happens until you both lock in, then it all goes off at once.
@@ -163,13 +163,13 @@ tali [point deck]: Open the DECK and make it yours. Put a card in, take one out.
 tali: That's better. It's starting to look like a fighting Frame.
 tali: Win fights and the crowd will learn your name. And bring it back in one piece.
 
-# ============================================================ the Undercard (pit): survival
+# ============================================================ the Pit: survival
 
 == league:pit:intro ==
-place: THE UNDERCARD. THE PIT, UNDER THE OVERPASS.
-announcer [hype]: Welcome to the Undercard! Fights every night, and anyone can sign up!
+place: THE PIT, UNDER THE OVERPASS.
+announcer [hype]: Welcome to the Pit! Fights every night, and anyone can sign up!
 tali: Win and you earn fame. Win with style and you earn more. Lose and the crowd forgets you.
-tali: Earn enough and Mags Vey will come looking for you. She's the Undercard's champion.
+tali: Earn enough and Mags Vey will come looking for you. She's the Pit's champion.
 you: What's she like?
 tali: Loud. Fearless. She keeps half the Frames down here running, and she's beaten everyone who's tried her.
 
@@ -210,7 +210,7 @@ mags: You've got a good mechanic, kid. Better than you know.
 mags: I'll see you in the ring soon enough.
 
 == league:pit:challenge ==
-announcer [hype]: The champion of the Undercard has made her choice! {champ} has called out... {pilot}!
+announcer [hype]: The champion of the Pit has made her choice! {champ} has called out... {pilot}!
 mags: You've earned the shot. Now prove you're the one who should carry this place forward.
 mags: Me and the Junkyard Dog. One on one.
 tali: That's a title bout. Win it and the Regional Division will take you.
@@ -218,7 +218,7 @@ tali: Lose it and the crowd will turn on you. Let me go over the Frame first.
 
 == boss:gravelking:start ==
 place: THE PIT. TITLE BOUT.
-announcer [hype]: The Scrap Saint of the Undercard! MAGS VEY, in the JUNKYARD DOG!
+announcer [hype]: The Scrap Saint of the Pit! MAGS VEY, in the JUNKYARD DOG!
 mags: She's built from scrap, same as yours. Don't let that fool you.
 you: I won't.
 mags: Good. Come on, then.
@@ -234,8 +234,8 @@ tali: She's damaging her own Frame to hit harder. Stay patient.
 == boss:gravelking:win ==
 narrator: The Junkyard Dog sinks to its knees and goes still.
 mags: ...That's it, then.
-mags: The Undercard's yours, kid. Everyone down here saw you earn it.
-announcer [hype]: A NEW CHAMPION OF THE UNDERCARD!
+mags: The Pit's yours, kid. Everyone down here saw you earn it.
+announcer [hype]: A NEW CHAMPION OF THE PIT!
 
 == boss:gravelking:lose ==
 mags: Not yet. You're close, but not yet.
@@ -246,7 +246,7 @@ tali: We'll fix it. We'll win a few more, and we'll come back.
 place: THE PIT. AFTER HOURS.
 mags: Here. Salvage Jaws, off the Dog. It's kept me alive for years.
 mags: I won't need it now. You're the one moving up.
-you: You're not leaving the Undercard?
+you: You're not leaving the Pit?
 mags: Someone has to stay. These kids need a place to fight that won't chew them up.
 mags: Go show them upstairs what we're made of.
 narrator: Later that night, a message arrives. A scout from the {next} was in the crowd.
@@ -258,7 +258,7 @@ tali: ...Mags is right. Let's go.
 == league:regional:intro ==
 place: THE REGIONAL DIVISION. RIVERSIDE ARENA.
 announcer [hype]: Welcome to the Regional Division!
-announcer: Bigger crowds, bigger names, and a new face from the Undercard. {pilot}!
+announcer: Bigger crowds, bigger names, and a new face from the Pit. {pilot}!
 tali: A win's worth ten times the fame up here. The pilots are better, and so are their Frames.
 tali: And the makers are watching. Fly a maker's parts and win, and they'll start to notice you.
 tali: Better parts. Discounts. Even a sponsor, if you earn it.
@@ -480,7 +480,7 @@ tali: Go on. You've got a fight.
 place: TALI'S WORKSHOP, ON THE ROAD.
 backdrop: workshop
 narrator: Two messages are waiting on the workshop terminal.
-mags: The whole Undercard is watching you, kid. We're proud of you. Win or lose, come home in one piece.
+mags: The whole Pit is watching you, kid. We're proud of you. Win or lose, come home in one piece.
 cassian: I've been telling people I lost to a future world champion. I'd appreciate it if you proved me right.
 tali: Mags and Cassian, on the same day. You've come a long way.
 
@@ -563,14 +563,14 @@ you: How's Isa?
 tali: Recovering. Sera visits her every day.
 tali: She wants to fly again one day. Something simple, built around the pilot instead of the other way round.
 tali: I've started drawing up plans.
-narrator: There's a knock at the door. Mags, with half the Undercard behind her. Cassian, a step apart from the rest.
+narrator: There's a knock at the door. Mags, with half the Pit behind her. Cassian, a step apart from the rest.
 mags: We came to see the champion. And the mechanic who made it possible.
 cassian: I came to see the Frame. I wanted to know what beat me.
 tali: ...You know I didn't stay for the engineering. Not really.
 you: I know.
 tali: The next Crucible's in four years. We've got work to do.
 narrator: Somewhere, a radio crackles.
-announcer [hype]: This is the Undercard! Registration is open until midnight!
+announcer [hype]: This is the Pit! Registration is open until midnight!
 
 # ============================================================ the first ordinary loss
 

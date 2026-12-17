@@ -275,7 +275,7 @@ and is public.
 ## Career
 
 Pure rules in `src/career/career.ts`, screens in `src/client/careerui.ts`. The career is a story in four chapters,
-one per league (the story calls them divisions): **The Undercard** (fought in the Pit, an underground ring), the
+one per league (the story calls them divisions): **The Pit** (an underground ring), the
 **Regional Division**, the **Prime Division** and **The Crucible** (the world championship, every four years). Code
 ids stay `pit`, `regional`, `national`, `crucible`. You fight in one league at a time. Fame is kept from league to league, but each
 league's fights are worth ten times the last one's (a win is 100 fame in the Pit, 1,000 in Regional, 10,000 in
@@ -339,7 +339,7 @@ once a fight); and the finale after the Crucible.
 
 The story (Ollie's brief, Dec 16): an unknown pilot and a scrap-heap Journeyman rebuilt by **Tali Voss**, a
 sarcastic mechanic who claims she's only in it for the engineering, climb from rent money to the world title.
-Champions, each a philosophy: **Mags Vey** (the Undercard's Scrap Saint, Junkyard Dog: reckless, self-damaging,
+Champions, each a philosophy: **Mags Vey** (the Pit's Scrap Saint, Junkyard Dog: reckless, self-damaging,
 protects the Pit; gives you her Salvage Jaws when beaten, `MAGS_GIFT`), **Cassian Rook** (Regional, the Golden Boy,
 Aurelius: money and targeting), **Sera Kade** (Prime, the Last Mentor, Event Horizon: control; warns you about the
 Crown) and **the Crown** (CROWN-0, four-time Crucible champion, thought to be a machine). Rule: until
@@ -358,7 +358,7 @@ The coach (`src/client/tutor.ts`) lets only the planned card go into the planned
 actions a round, the next card, simultaneous resolution, the shrinking arena, an empty hand refilling, RECALIBRATE
 (marking the two POTSHOTs to swap for the STEP on top of the pile) and a STEP off a dropping plate, and the player
 always wins. Self-destruct gets a joke instead. Its prize pays for a cheap part, and the workshop
-tutorial follows: buy a part, pay, fit it, edit the deck. Then the Undercard opens. SKIP TUTORIAL on the hub (and in place
+tutorial follows: buy a part, pay, fit it, edit the deck. Then the Pit opens. SKIP TUTORIAL on the hub (and in place
 of forfeit in the first bout) skips both and pays the first bout's prize. Each league from the Regional on brings
 something new, with a scene the first time: maker reputation (Regional), grudge matches with named rivals
 (Prime; none before it), and the Hall of Champions (the Crucible): one-on-one exhibitions against six Crucible

@@ -94,7 +94,7 @@ const league = (id: League, name: string, chapter: number, entry: number, pay: [
 });
 
 export const LEAGUES: Record<League, LeagueInfo> = {
-  pit: league("pit", "THE UNDERCARD", 1, 0, [120, 60, 30], 100, 30, 0, 500),
+  pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 500),
   regional: league("regional", "REGIONAL DIVISION", 2, 50, [300, 140, 60], 1_000, 80, 500, 6_500),
   national: league("national", "PRIME DIVISION", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 70_000),
   crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 70_000, 650_000),
@@ -385,7 +385,7 @@ export function newCareer(slot: number, pilot: string, color: number, seed = Dat
       .map((name, i) => ({ id: `rival${i}`, name, color: 0, maker: makers[i], counter: null, wins: 0, losses: 0, lastSeen: -1 })),
     stats: freshStats(),
     pending: null,
-    log: [`NOBODY KNOWS YOUR NAME YET. THE UNDERCARD AWAITS: ${LEAGUES.pit.mark} FAME GETS THE ${LEAGUES.pit.champion}'S ATTENTION.`],
+    log: [`NOBODY KNOWS YOUR NAME YET. THE PIT AWAITS: ${LEAGUES.pit.mark} FAME GETS THE ${LEAGUES.pit.champion}'S ATTENTION.`],
     rng: seed >>> 0,
     history: [],
     bosses: {},
@@ -1275,7 +1275,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       r.lines.push("CHAMPION OF THE WORLD.");
     }
     r.lines.push(`${bossOf(f.league).mech} UNLOCKED FOR MULTIPLAYER.`);
-    // Mags Vey hands the Undercard on with a part off her own mech (the story's scene says so)
+    // Mags Vey hands the Pit on with a part off her own mech (the story's scene says so)
     if (f.league === "pit") {
       c.modules.push({ uid: c.nextUid++, id: MAGS_GIFT, mk: 1 });
       r.lines.push(`MAGS VEY GAVE YOU HER ${MODULES[MAGS_GIFT].name.toUpperCase()}. IT'S IN YOUR PARTS.`);

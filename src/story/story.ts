@@ -2,9 +2,9 @@
 // screens ask hubScene() whenever nothing is playing, the arena asks fightScene() between rounds of a career fight,
 // and the champion's screen plays finaleScenes() first.
 //
-// A new career opens with the opening (before the first bout when the tutorial is on, else before the Undercard).
+// A new career opens with the opening (before the first bout when the tutorial is on, else before the Pit).
 // Each league's scenes, in order:
-//   intro      on reaching the league (the Undercard's plays once the tutorials are done)
+//   intro      on reaching the league (the Pit's plays once the tutorials are done)
 //   midway     fame halfway from the league's floor to its mark: the champion takes note
 //   challenge  fame at the mark: the title bout is on
 //   (the title bout: start, the champion's first hit, the champion at half Structure, and the win or the loss)

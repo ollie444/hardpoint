@@ -18,7 +18,7 @@ export interface SkinArt {
 }
 
 // ------------------------------------------------------------------------------------------------ MAGS VEY: JUNKYARD DOG
-// The Undercard's champion: a hunched scrapyard brute in rusted plate and hazard stripes, a crown of rebar on its head and a
+// The Pit's champion: a hunched scrapyard brute in rusted plate and hazard stripes, a crown of rebar on its head and a
 // throne of welded junk on its back.
 
 const SCRAP_THRONE: SkinArt = {
