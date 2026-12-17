@@ -2564,7 +2564,9 @@ class App {
   }
 
   /** Which music fits what's on screen: the career hub, a match being fought, or the menus (lobbies included). */
-  musicTrack(): Track {
+  musicTrack(): Track | null {
+    // story scenes play in silence (except in a fight, where the match music carries on under the champion's lines)
+    if (this.story.active && this.screen !== "room") return null;
     if (this.screen === "career") return "career";
     const r = this.room;
     if (this.screen === "room" && r?.match && r.phase !== "lobby") return "battle";
