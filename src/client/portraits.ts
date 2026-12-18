@@ -3,7 +3,7 @@
 // that canvas too, over the portraits, so they rise from behind it. The announcer also pops up there during matches.
 
 import type { View } from "./view";
-import { CHARACTERS, type Portrait } from "../story/script";
+import { CHARACTERS, PILOT_LOOKS, type Portrait } from "../story/script";
 
 interface Loaded {
   img: HTMLImageElement;
@@ -28,6 +28,7 @@ function canvas(w: number, h: number): HTMLCanvasElement {
 /** Start loading every portrait the script names (they're a few hundred KB, and the first scene plays at once). */
 export function preloadPortraits(): void {
   for (const ch of Object.values(CHARACTERS)) for (const p of Object.values(ch.art ?? {})) if (p) art(p);
+  for (const p of Object.values(PILOT_LOOKS)) art(p);
 }
 
 /** A portrait's images once loaded (null until then; the caller draws a placeholder). */

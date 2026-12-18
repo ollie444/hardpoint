@@ -49,7 +49,7 @@ interface Playing {
 }
 
 /** A cue line: the beat before the cue, and from it to the next line, by cue. */
-const CUE_TIME: Record<string, [before: number, after: number]> = { wait: [2.5, 0] };
+const CUE_TIME: Record<string, [before: number, after: number]> = { wait: [1.5, 0] };
 const CUE_DEFAULT: [number, number] = [1.2, 2.2];
 /** What each cue sounds like (script.ts lists the cues). */
 const CUE_SOUND: Record<string, () => void> = { clunk: () => sfx.clunkOn(), sputter: () => sfx.sputter(), "power on": () => sfx.powerOn() };

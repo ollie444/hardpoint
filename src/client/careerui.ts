@@ -80,6 +80,8 @@ import { tutorialMatch, TUTORIAL_ON, TUTORIAL_RIVAL } from "../story/tutorial";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
 import { botSeatId } from "../net/room";
 import { drawCoach, drawPointer } from "./cutscene";
+import { faceOf } from "./portraits";
+import { PILOT_LOOKS, setPilotLook } from "../story/script";
 import {
   type CardId,
   type MatchState,
@@ -116,7 +118,7 @@ import {
   hypeLines,
 } from "../engine";
 import type { RoomSetup } from "../net/room";
-import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
+import { PILOT_COLORS } from "../net/protocol";
 import type { View, Rect } from "./view";
 import { inRect } from "./view";
 import { type UI, C, drawIcon } from "./ui";
@@ -192,7 +194,7 @@ export class CareerUI {
   private toastAt = -10;
   private confirm = "";
   private newName = "";
-  private newColor = 0;
+  private newLook: "f" | "m" = "f";
   /** Hangar: the hardpoint being fitted. */
   private fitting: number | null = null;
   /** Shop: which shelf. */
@@ -331,6 +333,9 @@ export class CareerUI {
   }
 
   private enter(c: Career): void {
+    // the player's mech is always red in a career, and their lines show the pilot they picked
+    c.color = 0;
+    setPilotLook(c.look);
     // the tutorials are off for now: a save still in one skips it (and is paid the first bout's prize, as SKIP does)
     if (!TUTORIAL_ON && c.story.tutorial !== "done") {
       skipTutorial(c);
@@ -786,7 +791,7 @@ export class CareerUI {
         if (btn("NEW", 44, { color: C.gold, selected: true })) {
           this.slot = s;
           this.newName = this.h.defaultName;
-          this.newColor = 0;
+          this.newLook = "f";
           this.page = "new";
         }
         if (btn("IMPORT", 44))
@@ -830,29 +835,24 @@ export class CareerUI {
     if (this.ui.clicked(nameRect))
       this.h.editText(nameRect, this.newName, 12, (v) => (this.newName = v.toUpperCase().replace(/[^A-Z0-9 \-!?.]/g, "").trim().slice(0, 12) || this.newName));
     y += 26;
-    drawText(ctx, "PAINT", x, y, C.dim, { font: "mini" });
+    drawText(ctx, "PILOT", x, y, C.dim, { font: "mini" });
     y += 8;
-    const sw = Math.floor((bw - 5 * 4) / 6);
-    PILOT_COLORS.forEach((col, i) => {
-      const r = { x: x + i * (sw + 4), y, w: sw, h: 16 };
-      if (this.ui.button(r, "", { color: col, selected: this.newColor === i })) this.newColor = i;
-      this.ctx.fillStyle = col;
-      this.ctx.fillRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
+    // the two pilots' faces, and the stock Journeyman beside them (career mechs are always red)
+    const fw = 40;
+    (["f", "m"] as const).forEach((look, i) => {
+      const r = { x: x + i * (fw + 6), y, w: fw, h: fw };
+      if (this.ui.button(r, "", { color: PILOT_COLORS[0], selected: this.newLook === look })) this.newLook = look;
+      const face = faceOf(PILOT_LOOKS[look], fw - 4, fw - 4);
+      if (face) ctx.drawImage(face, r.x + 2, r.y + 2);
+      if (this.newLook !== look) ((ctx.fillStyle = "rgba(10, 8, 22, 0.5)"), ctx.fillRect(r.x + 2, r.y + 2, fw - 4, fw - 4));
     });
-    y += 22;
-    drawText(ctx, COLOR_NAMES[this.newColor], x, y, PILOT_COLORS[this.newColor], { font: "mini" });
-    const spr = mechSprite(this.newColor, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", "journeyman");
-    ctx.drawImage(spr.n, Math.round(W / 2 - spr.buf.w), y + 6, spr.buf.w * 2, spr.buf.h * 2);
-    y += spr.buf.h * 2 + 12;
-    const lines = [
-      "YOU START IN A STOCK JOURNEYMAN WITH THE STOCK DECK (STEP, JAB, POTSHOT, GUARD) AND 100 CR.",
-      "WIN FIGHTS FOR CREDITS AND FAME. BUY PARTS FROM THE MAKERS; THEIR CARDS GO IN YOUR DECK.",
-      "LOSSES COST FAME AND LEAVE A REPAIR BILL. REACH THE FAME MARK TO FIGHT FOR THE LEAGUE TITLE.",
-    ];
-    for (const l of lines) for (const w of wrap(l, bw, "mini")) (drawText(ctx, w, x, y, C.dim, { font: "mini" }), (y += 7));
+    const spr = mechSprite(0, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", "journeyman");
+    ctx.drawImage(spr.n, Math.round(x + bw - spr.buf.w * 1.5 - 4), y + fw - spr.buf.h * 1.5, spr.buf.w * 1.5, spr.buf.h * 1.5);
+    y += fw + 12;
     y += 6;
     if (this.ui.button({ x, y, w: bw, h: 18 }, "SIGN THE CONTRACT", { color: C.gold, selected: true })) {
-      const c = newCareer(this.slot, this.newName || "ROOKIE", this.newColor, Date.now(), TUTORIAL_ON);
+      const c = newCareer(this.slot, this.newName || "ROOKIE", 0, Date.now(), TUTORIAL_ON);
+      c.look = this.newLook;
       this.career = c;
       this.persist();
       this.enter(c);

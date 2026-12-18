@@ -44,10 +44,22 @@ export interface Portrait {
   face: [x: number, y: number, w: number, h: number];
 }
 
+/** The career pilot's looks, picked when the career starts (old saves are "f"). */
+export type PilotLook = "f" | "m";
+export const PILOT_LOOKS: Record<PilotLook, Portrait> = {
+  f: { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] },
+  m: { file: "pilot-m.webp", faces: "right", eyes: [496, 373], face: [330, 190, 330, 330] },
+};
+let pilotLook: PilotLook = "f";
+/** Whose face the player's lines show: set from the career being played. */
+export function setPilotLook(look: PilotLook | undefined): void {
+  pilotLook = look === "m" ? "m" : "f";
+}
+
 const bossName = (id: string): string => BOSSES.find((b) => b.id === id)?.name ?? id.toUpperCase();
 
 export const CHARACTERS: Record<Speaker, Character> = {
-  you: { name: "{pilot}", color: "#ffffff", side: "left", art: { "": { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] } } },
+  you: { name: "{pilot}", color: "#ffffff", side: "left", art: { "": { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] } } }, // see PILOT_LOOKS
   // Tali Voss (script.txt's names block sets the plate)
   mechanic: { name: "TALI", color: "#ffb347", side: "right", art: { "": { file: "mechanic.webp", faces: "right", eyes: [610, 305], face: [460, 140, 330, 330] } } },
   announcer: {
@@ -73,6 +85,7 @@ export const CHARACTERS: Record<Speaker, Character> = {
 
 /** The portrait for a speaker in a mood, if there's art. */
 export function portraitOf(who: Speaker, mood = ""): Portrait | null {
+  if (who === "you") return PILOT_LOOKS[pilotLook];
   const art = CHARACTERS[who].art;
   return art?.[mood] ?? art?.[""] ?? null;
 }

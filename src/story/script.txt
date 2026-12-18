@@ -68,11 +68,9 @@ announcer: Announcer
 place: TALI VOSS'S WORKSHOP
 backdrop: workshop alone
 cue: wait
-narrator [cue clunk]: CLUNK.
 narrator [cue sputter]: Krrk... krrk... krrk...
 narrator [cue power on]: VRRRMMMMMMMM...
-tali: Ta-da! A fully functioning *Journeyman*. Guess I *am* a miracle worker after all.
-you: You're incredible, Tali.
+tali: Ta-da! A fully functioning *Journeyman*. Guess I'm a miracle worker after all.
 tali: Honestly, I'm amazed it moves at all with that much rust on it. Where did you even find it?
 - I inherited it.
     tali: From whom? Your great-great-grandparents? This thing is ancient.
@@ -80,26 +78,15 @@ tali: Honestly, I'm amazed it moves at all with that much rust on it. Where did 
     tali: That... explains a lot. Still, lucky find.
 - Facebook Marketplace.
     tali: You're lucky this thing wasn't scrapped for materials. Given you still have an arm and a leg, I'd say you got a good deal.
-tali: It's a genuine Journeyman, practically an antique. Didn't even know these things still existed. Let alone worked.
-you: Thanks for doing this for me, I promise I will pay you back!
-tali: What can I say? I love a challenge. Besides, it was taking up space and I needed the bay free.
-tali: And aren't you broke?
-you: I won't be. Once I become Crucible Champion.
-tali: Hah!
-tali: ...
-tali: Wait... You're serious?
-you: What can I say? I love a challenge.
-tali: The *Crucible*? In this?
-tali: {pilot}, this thing is held together by rusty bolts, tape, and sheer willpower. It's a wonder it can even stand up straight.
-tali: Besides, these fights are dangerous, people get injured, or worse.
-tali: I don't know a single mech pilot without some form of permanent brain damage.
-you: I won't get hit.
-tali: ...Right. Clearly brain damage isn't a worry for you.
-tali: Well, whatever. But if you really want to compete in the Crucible, you need to get your name out there. And that means getting *fame*.
-tali: There's a local fight club called The Pit. Underground, both literally and figuratively. That's where all pilots start. And most end.
-tali: The other night, some old retiree was hanging around the Pit with a mech that might be even older than yours. I'm sure I could get you a fight.
-you: You're the best.
-tali: Just... don't get yourself hurt. I fix mechs, not people.
+tali: So what are you going to do with it?
+- Become Crucible Champion.
+    tali: Hah! ...Wait. You're serious? In *this*?
+    tali: Well, whatever. More repair bills for me. But before you get to the Crucible, you need *fame*. Every pilot starts in the Pit, a fight club underground.
+- Make some money.
+    tali: Then try the Pit. It's a fight club underground, and winners get paid. Win enough and you'll get *fame*, which is where the real money is.
+- Get famous.
+    tali: Everyone wants that. You'll have to earn your *fame* in the Pit first, a fight club underground. Every pilot starts there.
+tali: I'm sure I could get you a fight. Just... don't get yourself hurt. I fix mechs, not people.
 
 # ============================================================ the first bout (tutorial: off for now)
 
