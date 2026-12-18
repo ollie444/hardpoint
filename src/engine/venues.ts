@@ -1,4 +1,4 @@
-// Venues: the arena shapes. Each is laid out at radius 5; smaller arenas (radius 4 for up to 4 pilots) keep
+// Venues: the arena shapes. Each is laid out at radius 5; smaller arenas (radius 2-4, by head count) keep
 // what lies inside their rim.
 
 import { hexesWithin, type Hex } from "./hex";

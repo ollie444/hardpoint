@@ -11,17 +11,18 @@ import { freshHype } from "./hype";
 
 export const MAX_PILOTS = 6;
 
-/** Arena size by head count: radius 4 (61 plates) for up to 4 pilots, radius 5 (91) for 5-6. Smaller arenas
- *  start their cull later (see firstFlagRound), so matches last about as long but meet sooner. */
-export let radiusFor = (pilots: number): number => (pilots <= 4 ? 4 : 5);
+/** Arena size by head count: radius 2 (19 plates) for a duel, radius 3 (37) for 3-4 pilots, radius 4 (61) for 5-6.
+ *  Smaller arenas start their cull later (see firstFlagRound), so matches last about as long but meet sooner. */
+export let radiusFor = (pilots: number): number => (pilots <= 2 ? 2 : pilots <= 4 ? 3 : 4);
 /** For experiments (the AI lab, the balance tool): swap the size rule. */
 export function setRadiusRule(rule: (pilots: number) => number): void {
   radiusFor = rule;
 }
 
-/** Evenly spaced spawn plates on the ring just inside the edge, skipping walls, pillars and holes. */
+/** Evenly spaced spawn plates on the ring just inside the edge, skipping walls, pillars and holes. In a radius 2
+ *  arena that ring would put pilots 2 plates apart, so they start on the edge itself instead. */
 export function spawnPoints(count: number, radius: number, blocked: (h: Hex) => boolean = () => false): Hex[] {
-  const r = ring(radius - 1).filter((h) => !blocked(h));
+  const r = ring(radius <= 2 ? radius : radius - 1).filter((h) => !blocked(h));
   const offset = Math.floor(r.length / (count * 2)); // keeps 1v1 spawns on opposite corners-ish
   return Array.from({ length: count }, (_, i) => r[(offset + Math.round((i * r.length) / count)) % r.length]);
 }

@@ -143,7 +143,7 @@ describe("terrain", () => {
         expect(new Set(s.mechs.map((m) => key(m.pos))).size).toBe(n);
         expect(s.mechs.some((m) => bad.has(key(m.pos)))).toBe(false);
       }
-    let s = newMatch(["a", "b"], 3, {}, "cards", { venue: "crucible" });
+    let s = newMatch(["a", "b"], 3, {}, "cards", { venue: "crucible", radius: 4 });
     const walls = s.terrain.length;
     for (let i = 0; i < 3 && !s.over; i++) {
       for (const m of s.mechs) m.pos = { q: 0, r: 0 };
