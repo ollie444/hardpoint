@@ -161,7 +161,7 @@ export interface Status {
   /** Mempo Faceplate Mk II: ended last round Untouched, so the first strike this round deals +1. */
   calm?: boolean;
   /** The DEFEND card up right now: until its action ends, or (Kata Servos) the round, unless it breaks first. */
-  defend?: { card: CardId; level: number; dir?: number; kata: boolean; at: Hex; spent?: boolean } | null;
+  defend?: { card: CardId; level: number; dir?: number; kata: boolean; at: Hex; spent?: boolean; pre?: boolean } | null;
   /** ENDURE: each hit deals at most 1 until the end of this round (0: none). */
   endureUntil?: number;
   /** ENDURE Mk II: can't be PUSHed until the end of this round. */

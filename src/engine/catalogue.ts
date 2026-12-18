@@ -310,8 +310,15 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
     if (!def) continue;
     for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(def.tier >= 3 ? 1 : 2).fill(c));
   }
-  const pad: CardId[] = ["step", "guard", "jab", "potshot"];
-  for (let i = 0; out.length < min; i++) out.push(pad[i % pad.length]);
+  // top up to the frame's minimum: stock cards with the fewest copies first, then more copies of the parts' cards
+  const count = (c: CardId) => out.filter((x) => x === c).length;
+  const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : 3);
+  const pool: CardId[] = ["step", "guard", "jab", "potshot", ...new Set(out.filter((c) => !BASIC_DECK.includes(c)))];
+  while (out.length < min) {
+    const next = pool.filter((c) => count(c) < most(c)).sort((a, b) => count(a) - count(b))[0];
+    if (!next) break;
+    out.push(next);
+  }
   return out;
 }
 

@@ -44,6 +44,8 @@ const idle: Action = { kind: "idle" };
 const brace: Action = { kind: "brace" };
 const dash = (dir: number, dist = 1): Action => ({ kind: "dash", dir, dist });
 const swipe = (dir: number): Action => ({ kind: "swipe", dir });
+/** Jab: the stock melee card, 2 damage and PUSH 1 on the tile in front. */
+const jab = (dir: number): Action => ({ kind: "jab", dir });
 const missile = (q: number, r: number): Action => ({ kind: "missile", target: { q, r } });
 const plan = (a: Action, b: Action = idle): Plan => [a, b];
 const lurch = (of: string, dir: number): Action => ({ kind: "lurch", of, dir, dist: 1 });
@@ -89,11 +91,11 @@ describe("hex helpers", () => {
     }
   });
 
-  it("offers 37 basic actions from the open middle of the arena", () => {
+  it("offers 31 basic actions from the open middle of the arena", () => {
     const s = state({ a: H(0, 0) });
     const b = boardOf(s);
     const n = (card: string) => aimActions(b, mech(s, "a"), card, H(0, 0)).length;
-    expect([n("brace"), n("dash"), n("swipe"), n("missile")]).toEqual([1, 12, 6, 18]);
+    expect([n("brace"), n("dash"), n("swipe"), n("missile")]).toEqual([1, 12, 6, 12]);
   });
 });
 
@@ -161,13 +163,15 @@ describe("move phase", () => {
 });
 
 describe("strike phase", () => {
-  it("swipe hits the 3-plate arc for 2 and shoves each plate straight away", () => {
+  it("swipe hits the 3-plate arc for 2 without a shove; jab shoves the plate it hits straight away", () => {
     // a at centre swipes S (3): arc is SE (1,0), S (0,1), SW (-1,1)
     const r = resolveRound(state({ a: H(0, 0), b: H(1, 0), c: H(0, 1), d: H(-1, 1) }), { a: plan(swipe(3)) });
-    expect(mech(r.after, "b").pos).toEqual(H(2, 0));
-    expect(mech(r.after, "c").pos).toEqual(H(0, 2));
-    expect(mech(r.after, "d").pos).toEqual(H(-2, 2));
+    expect(mech(r.after, "b").pos).toEqual(H(1, 0));
+    expect(mech(r.after, "c").pos).toEqual(H(0, 1));
     expect(["b", "c", "d"].map((id) => mech(r.after, id).hp)).toEqual([MAX_HP - 2, MAX_HP - 2, MAX_HP - 2]);
+    const r2 = resolveRound(state({ a: H(0, 0), c: H(0, 1) }), { a: plan(jab(3)) });
+    expect(mech(r2.after, "c").pos).toEqual(H(0, 2));
+    expect(mech(r2.after, "c").hp).toBe(MAX_HP - 2);
   });
 
   it("dash resolves before strikes, so dashing out dodges", () => {
@@ -204,22 +208,22 @@ describe("strike phase", () => {
   });
 
   it("a shove off the edge is a ring-out whatever the Structure", () => {
-    const r = resolveRound(state({ a: H(0, -4), b: H(0, -5) }), { a: plan(swipe(0)) });
+    const r = resolveRound(state({ a: H(0, -4), b: H(0, -5) }), { a: plan(jab(0)) });
     expect(mech(r.after, "b").alive).toBe(false);
     expect(r.after.winner).toBe("a");
     expect(ofType(r.events, "elim")[0].elims[0].cause).toBe("ringout");
   });
 
   it("a shove into an occupied plate doesn't move it and bumps both", () => {
-    const r = resolveRound(state({ a: H(0, 0), b: H(0, 1), c: H(0, 2) }), { a: plan(swipe(3)) });
+    const r = resolveRound(state({ a: H(0, 0), b: H(0, 1), c: H(0, 2) }), { a: plan(jab(3)) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 1));
-    expect(mech(r.after, "b").hp).toBe(MAX_HP - 3); // swipe 2 + bump
+    expect(mech(r.after, "b").hp).toBe(MAX_HP - 3); // jab 2 + bump
     expect(mech(r.after, "c").hp).toBe(MAX_HP - 1);
   });
 
   it("shoves from two directions pin the mech for a bump", () => {
-    // b at (0,0); a north of it at (0,-1) swipes S; c south at (0,1) swipes N
-    const r = resolveRound(state({ a: H(0, -1), b: [H(0, 0), 8], c: H(0, 1) }), { a: plan(swipe(3)), c: plan(swipe(0)) });
+    // b at (0,0); a north of it at (0,-1) jabs S; c south at (0,1) jabs N
+    const r = resolveRound(state({ a: H(0, -1), b: [H(0, 0), 8], c: H(0, 1) }), { a: plan(jab(3)), c: plan(jab(0)) });
     expect(mech(r.after, "b").pos).toEqual(H(0, 0));
     expect(mech(r.after, "b").hp).toBe(8 - 2 - 2 - 1);
     expect(ofType(r.events, "push")[0].pinned).toEqual(["b"]);
@@ -319,7 +323,7 @@ describe("cull protocol", () => {
     expect(holes.some((h) => key(h) === "0,2")).toBe(true);
     const s0 = state({ a: H(0, 0), b: H(0, 1) }, { maxRing: 2, holes });
     expect(existsIn(s0)(H(0, 2))).toBe(false);
-    const r = resolveRound(s0, { a: plan(swipe(3)) });
+    const r = resolveRound(s0, { a: plan(jab(3)) });
     expect(mech(r.after, "b").alive).toBe(false);
     expect(r.after.winner).toBe("a");
     // you can't plan a dash into a hole
@@ -504,16 +508,16 @@ describe("decks", () => {
   it("LURCH is SLOW: it moves after the Strike step, so it can't dodge a strike, and Echo can't repeat it", () => {
     const s = state({ a: H(0, 0), b: H(0, 1) }, { lurch: true });
     mech(s, "a").cards = { draw: [], hand: ["brace", "brace"], discard: [] };
-    const r = resolveRound(s, { a: plan(lurch("brace", 5)), b: plan(swipe(0)) });
+    const r = resolveRound(s, { a: plan(lurch("brace", 5)), b: plan(jab(0)) });
     expect(mech(r.after, "a").hp).toBe(MAX_HP - 2);
-    // it moves before the Effects step: the swipe's shove then takes it one more plate north
+    // it moves before the Effects step: the jab's shove then takes it one more plate north
     expect(mech(r.after, "a").pos).toEqual(H(-1, -1));
     // the move comes after the hits in the log
     const kinds = r.events.map((e) => e.t);
     expect(kinds.lastIndexOf("move")).toBeGreaterThan(kinds.indexOf("hits"));
     // a plain move, by contrast, gets out of the way
     const s2 = state({ a: H(0, 0), b: H(0, 1) });
-    const r2 = resolveRound(s2, { a: plan(dash(5)), b: plan(swipe(0)) });
+    const r2 = resolveRound(s2, { a: plan(dash(5)), b: plan(jab(0)) });
     expect(mech(r2.after, "a").hp).toBe(MAX_HP);
     expect(echoable(mech(s, "a"), "lurch")).toBe(false);
   });
@@ -603,14 +607,15 @@ describe("classic mode", () => {
 });
 
 describe("AI planning", () => {
-  it("plans a 2 AP card in one slot once Overclock's discount is paid", () => {
+  it("plans a 2-action card only as both actions of a round", () => {
     const s = state({ a: H(0, 0), b: H(0, 3) });
     const a = mech(s, "a");
-    a.kit!.levels.patch = 1;
-    a.cards = { draw: [], hand: ["patch", "step", "jab"], discard: [] };
-    expect(allPlans(s, a).some((p) => p[0].kind === "patch" && p[1].kind !== "wind")).toBe(false);
-    a.priv.discount = 1;
-    expect(allPlans(s, a).some((p) => p[0].kind === "patch" && p[1].kind === "step")).toBe(true);
+    a.kit!.levels.fieldrepair = 1;
+    a.cards = { draw: [], hand: ["fieldrepair", "step", "jab"], discard: [] };
+    const plans = allPlans(s, a);
+    expect(plans.some((p) => p[0].kind === "fieldrepair" && p[1].kind === "wind")).toBe(true);
+    expect(plans.some((p) => p[0].kind === "fieldrepair" && p[1].kind !== "wind")).toBe(false);
+    expect(plans.some((p) => p[1].kind === "fieldrepair")).toBe(false);
   });
 
   it("can't see its own draw order, bar the cards a Recalibrate put on top", () => {

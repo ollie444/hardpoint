@@ -1033,7 +1033,9 @@ function guardPhase(c: Ctx, acts: Map<string, Action>, plans: Record<string, Pla
     // a new DEFEND card ends the one before it
     if (isDefend(card)) m.st.defend = null;
     const up = (kind: GuardKind, extra: { dir?: number } = {}) => {
-      m.st.defend = { card, level: lv, ...(extra.dir !== undefined ? { dir: extra.dir } : {}), kata: !!passive(m, "kata"), at: { ...m.pos } };
+      // READY GUARD: one put up before the round's first action holds through that action
+      const pre = c.slot === 2 && extraKind(c.s, m) === "pre";
+      m.st.defend = { card, level: lv, ...(extra.dir !== undefined ? { dir: extra.dir } : {}), kata: !!passive(m, "kata"), at: { ...m.pos }, ...(pre ? { pre: true } : {}) };
       add(m, kind, card, extra);
     };
     switch (card) {
@@ -1878,7 +1880,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     if (!main && !s.mechs.some((m) => m.alive && who(m) && sane[m.id]?.[2] && sane[m.id][2].kind !== "idle")) continue;
     c.slot = k;
     // a DEFEND card lasts its action, unless Kata Servos keep it up
-    for (const m of s.mechs) if (m.st.defend && !m.st.defend.kata) m.st.defend = null;
+    for (const m of s.mechs) if (m.st.defend && !m.st.defend.kata && !(k === 0 && m.st.defend.pre)) m.st.defend = null;
     events.push({ t: "slot", slot: k });
     const acts = chooseActs(c, sane, k, who);
     runAction(c, acts, sane);
