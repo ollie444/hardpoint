@@ -125,8 +125,11 @@ export function loadoutProblems(l: Loadout): string[] {
   return out;
 }
 
-/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, else 3. */
-export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : MAX_COPIES);
+/** Copies of a stock card a deck may hold: 4, so a bare frame always has a legal deck (a 5-energy frame needs 14). */
+export const STOCK_COPIES = 4;
+
+/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, 4 of a stock card, else 3. */
+export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : BASIC_CARDS.includes(card) ? STOCK_COPIES : MAX_COPIES);
 
 /** The fewest cards a deck on this loadout's frame may hold (4 + 2 x the frame's Mk I energy). */
 export const minDeckOf = (l: { frame: string }): number => frameMinDeck(FRAMES[l.frame] ?? FRAMES.journeyman);

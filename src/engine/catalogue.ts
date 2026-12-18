@@ -312,7 +312,7 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
   }
   // top up to the frame's minimum: stock cards with the fewest copies first, then more copies of the parts' cards
   const count = (c: CardId) => out.filter((x) => x === c).length;
-  const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : 3);
+  const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : BASIC_DECK.includes(c) ? 4 : 3);
   const pool: CardId[] = ["step", "guard", "jab", "potshot", ...new Set(out.filter((c) => !BASIC_DECK.includes(c)))];
   while (out.length < min) {
     const next = pool.filter((c) => count(c) < most(c)).sort((a, b) => count(a) - count(b))[0];
