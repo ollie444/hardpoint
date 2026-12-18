@@ -849,12 +849,6 @@ export class CareerUI {
     const spr = mechSprite(0, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", "journeyman");
     ctx.drawImage(spr.n, Math.round(x + bw - spr.buf.w * 1.5 - 4), y + fw - spr.buf.h * 1.5, spr.buf.w * 1.5, spr.buf.h * 1.5);
     y += fw + 12;
-    const lines = [
-      "YOU START IN A STOCK JOURNEYMAN WITH THE STOCK DECK (STEP, JAB, POTSHOT, GUARD) AND 100 CR.",
-      "WIN FIGHTS FOR CREDITS AND FAME. BUY PARTS FROM THE MAKERS; THEIR CARDS GO IN YOUR DECK.",
-      "LOSSES COST FAME AND LEAVE A REPAIR BILL. REACH THE FAME MARK TO FIGHT FOR THE LEAGUE TITLE.",
-    ];
-    for (const l of lines) for (const w of wrap(l, bw, "mini")) (drawText(ctx, w, x, y, C.dim, { font: "mini" }), (y += 7));
     y += 6;
     if (this.ui.button({ x, y, w: bw, h: 18 }, "SIGN THE CONTRACT", { color: C.gold, selected: true })) {
       const c = newCareer(this.slot, this.newName || "ROOKIE", 0, Date.now(), TUTORIAL_ON);
