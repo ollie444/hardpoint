@@ -262,6 +262,8 @@ export interface Career {
   version: number;
   slot: number;
   pilot: string;
+  /** The pilot's portrait (see PILOT_LOOKS in story/script.ts); old saves have none and show "f". */
+  look?: "f" | "m";
   color: number;
   created: number;
   updated: number;

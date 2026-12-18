@@ -78,9 +78,14 @@ tali: Honestly, I'm amazed it moves at all with that much rust on it. Where did 
     tali: That... explains a lot. Still, lucky find.
 - Facebook Marketplace.
     tali: You're lucky this thing wasn't scrapped for materials. Given you still have an arm and a leg, I'd say you got a good deal.
-you: Thanks, Tali. I'll pay you back once I'm Crucible Champion.
-tali: Hah! ...Wait. You're serious? In *this*?
-tali: Well, whatever. More repair bills for me. But before you get to the Crucible, you need *fame*. Every pilot starts in the Pit, a fight club underground.
+tali: So what are you going to do with it?
+- Become Crucible Champion.
+    tali: Hah! ...Wait. You're serious? In *this*?
+    tali: Well, whatever. More repair bills for me. But before you get to the Crucible, you need *fame*. Every pilot starts in the Pit, a fight club underground.
+- Make some money.
+    tali: Then try the Pit. It's a fight club underground, and winners get paid. Win enough and you'll get *fame*, which is where the real money is.
+- Get famous.
+    tali: Everyone wants that. You'll have to earn your *fame* in the Pit first, a fight club underground. Every pilot starts there.
 tali: I'm sure I could get you a fight. Just... don't get yourself hurt. I fix mechs, not people.
 
 # ============================================================ the first bout (tutorial: off for now)
