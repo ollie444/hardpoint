@@ -214,6 +214,9 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
  * Plans worth trying for a mech: every card it may play (or nothing) in each free slot, aimed at plates near rivals
  * for the cards that pick plates. Charges and Instants already paid for hold their slots; a RECALIBRATE takes both.
  */
+/** How many options for an extra action at the start of the round the AI weighs, besides none. */
+const EXTRA_OPTIONS = 8;
+
 export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const b = boardOf(s);
   const focus = focusFor(s, m);
@@ -270,14 +273,26 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     a.kind === "idle" || a.kind === "wind" || a.recal ? [from, ctx] : [plannedEnd(b, m, a, from), aimAfter(m, ctx, a)];
   const plans: Plan[] = [];
   const rule = recalRule(s);
+  // an extra action multiplies every plan by its options: weigh none, and a seeded handful of the rest
+  const pickRand = mulberry32(seed * 7919 + 13);
+  const few = (opts: Action[], n: number): Action[] => {
+    const rest = opts.filter((a) => a.kind !== "idle");
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(pickRand() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return [IDLE, ...rest.slice(0, n)];
+  };
   // the extra action at the start (FIRST FLIGHT, READY GUARD): each option, then the rest from where it leaves the mech
   const starts: { pre: Action; from: Hex; ctx: AimCtx; left: Map<CardId, number> }[] =
-    extra === "pre" && !locked ? optionsAt(origin0, {}, counts, 2).map((pre) => ({ pre, ...((([f, x]) => ({ from: f, ctx: x }))(after(origin0, {}, pre))), left: minus(counts, pre) })) : [{ pre: IDLE, from: origin0, ctx: {}, left: counts }];
+    extra === "pre" && !locked
+      ? few(optionsAt(origin0, {}, counts, 2), EXTRA_OPTIONS).map((pre) => ({ pre, ...((([f, x]) => ({ from: f, ctx: x }))(after(origin0, {}, pre))), left: minus(counts, pre) }))
+      : [{ pre: IDLE, from: origin0, ctx: {}, left: counts }];
   /** A plan's last slot: the extra action at the end (LAST STAND), when the frame has one. */
   const finish = (p: [Action, Action], pre: Action, from: Hex, ctx: AimCtx, left: Map<CardId, number>) => {
     if (extra === "pre") return void plans.push([p[0], p[1], pre]);
     if (extra !== "post") return void plans.push(p);
-    for (const e of optionsAt(from, ctx, left, 2)) plans.push([p[0], p[1], e]);
+    for (const e of few(optionsAt(from, ctx, left, 2), 3)) plans.push([p[0], p[1], e]);
   };
   if (fixed[0] && fixed[1]) {
     const [f, x] = after(origin0, {}, fixed[0].fixed ? fixed[0] : IDLE);
@@ -334,7 +349,11 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   if (!m.cards && m.handSize !== undefined && s.mode === "cards") {
     const n = m.handSize;
     const fits = plans.filter((p) => p.filter((a) => a.kind !== "idle" && a.kind !== "wind").length <= n);
-    if (fits.length) plans.splice(0, plans.length, ...fits);
+    // (no spread: a big list would overflow the stack)
+    if (fits.length) {
+      plans.length = 0;
+      for (const p of fits) plans.push(p);
+    }
   }
   if (plans.length <= MAX_PLANS) return plans;
   // too many: keep every plan built only from non-aimed cards and a seeded sample of the rest

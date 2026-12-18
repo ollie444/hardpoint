@@ -532,6 +532,9 @@ describe("maker modules and frame passives", () => {
     const p = sanitizePlan(s, a, [A("jab", { dir: 0 }), idle, A("step", { dir: 3, dist: 1 })]);
     expect(p.map((x) => x.kind)).toEqual(["jab", "idle", "step"]);
     expect(sanitizePlan(s, a, [idle, idle, A("guard")])[2].kind).toBe("idle");
+    // a MOVEMENT card: Strafe moves, but it's a ranged card
+    a.kit!.levels.strafe = 1;
+    expect(sanitizePlan(s, a, [idle, idle, A("strafe", { dir: 3, dist: 1, targets: [H(0, 3), H(1, 2)] })])[2].kind).toBe("idle");
     const r = run(s, { a: p });
     expect(pos(r.after, "a")).toEqual(H(0, 1));
   });

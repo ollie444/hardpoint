@@ -315,7 +315,7 @@ function shieldIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: 
 export function badge(ctx: CanvasRenderingContext2D, x: number, y: number, slot: number, color: string, pc?: { lands: number | "next" | null; charge: boolean }): void {
   x = Math.round(x);
   y = Math.round(y);
-  const text = pc?.lands !== undefined && pc?.lands !== null ? `${slot + 1}>${pc.lands === "next" ? "N" : pc.lands + 1}` : String(slot + 1);
+  const text = pc?.lands !== undefined && pc?.lands !== null ? `${slot + 1}>${pc.lands === "next" ? "N" : pc.lands + 1}` : slot === 2 ? "+" : String(slot + 1);
   const w = text.length * 4 + 1;
   ctx.fillStyle = "#07060d";
   ctx.fillRect(x - 1, y - 1, w + 2, 9);

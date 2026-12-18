@@ -307,7 +307,7 @@ export function extraKind(s: MatchState, m: Mech): "pre" | "post" | null {
 export function extraAllows(m: Mech, card: CardId): boolean {
   const t = m.kit?.trait;
   if (costOf(m, card) !== 1 || card === SELF_DESTRUCT || card === LURCH) return false;
-  if (t === "freemove") return movesYou(m, { kind: card });
+  if (t === "freemove") return CARDS[card]?.cat === "move";
   if (t === "shogun") return isDefend(card);
   return true;
 }
