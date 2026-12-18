@@ -120,9 +120,9 @@ reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line w
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.
-- The arena is radius 4 (61 plates) for up to 4 pilots and radius 5 (91 plates) for 5 or 6. In a radius 5 arena
-  the outer ring glows red at the end of round 1 and drops at the end of round 2, then one more ring each round; a
-  radius 4 arena starts a round later. The last ring to go drops in two halves over two rounds, and the arena
+- The arena is radius 2 (19 plates) for a duel, radius 3 (37 plates) for 3 or 4 pilots and radius 4 (61 plates)
+  for 5 or 6. In a radius 5 arena the outer ring would glow red at the end of round 1 and drop at the end of round 2,
+  then one more ring each round; each ring short of 5 starts the cull a round later. The last ring to go drops in two halves over two rounds, and the arena
   never shrinks below 7 plates.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
 - **Self Destruct** is always on offer, card or no card: the small skull right of RECALIBRATE, under a guard you flip

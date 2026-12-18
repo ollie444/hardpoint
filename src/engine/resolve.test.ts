@@ -350,7 +350,7 @@ describe("spawns", () => {
       const s = newMatch(Array.from({ length: n }, (_, i) => `p${i}`));
       const keys = new Set(s.mechs.map((m) => key(m.pos)));
       expect(keys.size).toBe(n);
-      expect(s.mechs.every((m) => ringOf(m.pos) === s.radius - 1)).toBe(true);
+      expect(s.mechs.every((m) => ringOf(m.pos) === (s.radius <= 2 ? s.radius : s.radius - 1))).toBe(true);
     }
   });
 });
