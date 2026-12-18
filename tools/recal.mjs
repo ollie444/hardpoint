@@ -1,7 +1,7 @@
 // Drives the lobby's EXPERIMENTAL SETTINGS, RECALIBRATE, LURCH and the face-up top card in a real browser: turn
 // LURCH on in the experimental panel; order a RECALIBRATE (both slots), take it back, order it again with a card
-// marked, lock in, and watch the discard and draw land at the next deal; flip a card to LURCH and play it; then, in a
-// standard room, check that cards don't flip and turn the top card off. Saves screenshots along the way.
+// marked, lock in, and watch the discard and draw land at the next deal; flip a card to LURCH and play it; then, with
+// LURCH off, check that cards don't flip and turn the top card off. Saves screenshots along the way.
 // node tools/recal.mjs <baseUrl> <outDir> [w] [h]
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -101,7 +101,12 @@ await wait(500);
 // the lobby: EXPERIMENTAL opens a panel of toggles; LURCH starts off
 const exp = () => page.evaluate(() => ({ open: window.__hp.expOpen, rects: window.__hp.expRects, settings: { ...window.__hp.room.settings } }));
 let e = await exp();
-check(!!e.rects.button && !e.settings.lurch && (e.settings.empty ?? "refill") === "refill", "the lobby has an EXPERIMENTAL button; LURCH off and auto-refill on by default");
+check(!!e.rects.button && e.settings.lurch === true && e.settings.empty === "refill" && e.settings.peek === false && e.settings.recalRule === "now",
+  "the lobby has an EXPERIMENTAL button; by default LURCH on, auto-refill on, next card hidden, RECAL in slot 1");
+// this script drives the two-action RECALIBRATE with the top card shown and LURCH starting off
+await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { lurch: false, peek: true, recalRule: "both", roundDraw: 1 } }));
+await wait(300);
+e = await exp();
 await shot("00-lobby");
 await click(...centre(e.rects.button));
 await wait(300);
@@ -122,7 +127,7 @@ await page.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await wait(2600);
 let s = await state();
 check(await page.evaluate(() => window.__hp.room.match.lurch === true && !window.__hp.room.match.empty), "the match carries LURCH on and auto-refill on");
-check(s.peek === true, "the top card is shown by default");
+check(s.peek === true, "the top card is shown when NEXT CARD is SHOWN");
 check(s.next && s.next !== "hidden" && s.shownNext === s.next, `the top card (${s.next}) lies face up on the draw pile`);
 await shot("01-hand");
 
@@ -265,19 +270,19 @@ check(s.round === 3 && (s.pos.q !== posBefore.q || s.pos.r !== posBefore.r || s.
 check(s.discard.includes(target.id), `${target.id} went to the discard pile`);
 check(s.cards.filter((c) => c.zone === "hand").every((c) => !c.flipped), `flips reset with the new round ${JSON.stringify(s.cards.filter((c) => c.flipped))}`);
 
-// a standard room: no LURCH; and the lobby option hides the top card
+// LURCH off, and the lobby option hides the top card
 await page.evaluate(() => {
   window.__hp.leave();
   window.__hp.solo();
 });
 await wait(700);
-await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { peek: false } }));
+await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { peek: false, lurch: false } }));
 await wait(200);
 await page.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await wait(2600);
 s = await state();
 check(!s.peek && s.next === "hidden" && !s.shownNext, "with the option off the deck stays face down");
-check(await page.evaluate(() => !window.__hp.room.match.lurch), "a standard match has no LURCH");
+check(await page.evaluate(() => !window.__hp.room.match.lurch), "a match with LURCH off has no LURCH");
 {
   const c0 = s.cards.filter((c) => c.zone === "hand").sort((a, b) => a.x - b.x)[0];
   await move(c0.x + 22, c0.y + 40);

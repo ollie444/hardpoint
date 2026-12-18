@@ -60,9 +60,23 @@ describe("lobby builds", () => {
   });
 });
 
+describe("default rules", () => {
+  it("opens with the standard rules: open hangar, random venue, no round draw, refill, Recalibrate in slot 1, Lurch on, next card hidden", () => {
+    const { room, view } = lobby();
+    const s = view().settings;
+    expect(s).toMatchObject({ garage: "open", venue: "random", empty: "refill", roundDraw: 0, recalRule: "now", lurch: true, peek: false });
+    room.receive("c1", { type: "ready", ready: true });
+    room.receive("c0", { type: "start" });
+    const m = view().match!;
+    expect(m).toMatchObject({ lurch: true, roundDraw: 0, recalRule: "now" });
+    expect(m.peek).toBeFalsy();
+  });
+});
+
 describe("open garage", () => {
   it("refuses an own mech in a standard lobby", () => {
     const { room, seat } = lobby();
+    room.receive("c0", { type: "settings", settings: { garage: "standard" } });
     room.receive("c1", { type: "loadout", loadout: garageMech(), name: "Big Iron" });
     expect(seat("p1").build).not.toBe("garage");
   });
@@ -181,8 +195,8 @@ describe("open garage", () => {
 
   it("only lets the host change lobby settings", () => {
     const { room, view } = lobby();
-    room.receive("c1", { type: "settings", settings: { garage: "open" } });
-    expect(view().settings.garage).toBe("standard");
+    room.receive("c1", { type: "settings", settings: { garage: "standard" } });
+    expect(view().settings.garage).toBe("open");
   });
 });
 
