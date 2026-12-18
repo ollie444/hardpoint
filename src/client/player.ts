@@ -663,6 +663,9 @@ export class ResolutionPlayer {
           m.flip = flipFor(s.dir, m.flip);
           if (m.status.charge === s.move) m.status.charge = null;
           this.scene.setPose(s.id, melee(s.fx) ? "windup" : "fire", 0.8);
+          // name the card over the attacker, so it's clear which action each attack went in
+          const name = CARDS[s.move]?.name;
+          if (name) this.label(m.x, m.y - 46, name, m.color);
         }
         if (e.strikes.some((s) => melee(s.fx))) sfx.windup();
       },

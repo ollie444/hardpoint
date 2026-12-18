@@ -77,6 +77,14 @@ const ofType = <T extends GameEvent["t"]>(ev: GameEvent[], t: T) => ev.filter((e
 const run = (s: MatchState, plans: Record<string, Plan>) => resolveRound(s, plans);
 
 describe("timing: FAST, PRIORITY and SLOW", () => {
+  it("two Jabs in the same action both land; a Jab in action 1 pushes the rival out of reach of its action 2 Jab", () => {
+    const s = arena({ a: { at: H(0, 0) }, b: { at: H(0, 1) } });
+    const same = run(s, { a: plan(A("jab", { dir: 3 })), b: plan(A("jab", { dir: 0 })) });
+    expect([hp(same.after, "a"), hp(same.after, "b")]).toEqual([6, 6]);
+    const apart = run(s, { a: plan(A("jab", { dir: 3 })), b: plan(idle, A("jab", { dir: 0 })) });
+    expect([hp(apart.after, "a"), hp(apart.after, "b")]).toEqual([8, 6]);
+  });
+
   it("a FAST attack lands before the rival moves; a plain one misses a mech that moves away", () => {
     const s = arena({ a: { at: H(0, 0), cards: { grab: 1 } }, b: { at: H(0, 1) } });
     // a plain Jab: b steps away first
