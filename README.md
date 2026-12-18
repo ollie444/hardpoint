@@ -50,10 +50,11 @@ it over WebRTC. PeerJS's free public service introduces the browsers to each oth
 networks can't connect directly), and the public room list is kept by one of the open copies of the game, handing
 over to another if that one closes. So the host should keep their tab open: when the host leaves, the room closes.
 
-- **Cards** (default): every pilot brings a mech and a **deck** of 8 to 20 cards (at most 3 copies of a card).
-  You start with a hand of 4 and have **2 AP** a round, one per action slot. Most cards cost 1 AP; a 2 or 3 AP
-  card fills that many slots, resolves in the last one and can run on into the next round, where everyone sees it
-  charging. 0 AP Instants resolve at once, during planning. Cards you don't play **stay in your hand**. At the end
+- **Cards** (default): every pilot brings a mech and a **deck** of 20 cards at most, and at least 4 + 2 per energy
+  of its frame (8 to 14). A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
+  You start with a hand of 4 and have **2 actions** a round. Most cards take 1; a 2-action card takes both actions of
+  one round. Some frames get a third action (Peregrine, Shogun, and Kiln at half Structure). Cards you don't play
+  **stay in your hand**. At the end
   of each round you draw 1 card, or, if you played your whole hand, draw back up to your hand limit (**auto-refill**).
   **RECALIBRATE** refills a hand you haven't played out: an order that takes **both** actions (so not in a round
   where a charge or an Instant holds one). At the end of the round it repairs 1 Structure, discards the cards you
@@ -77,22 +78,23 @@ over to another if that one closes. So the host should keep their tab open: when
 - **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of
   buttons, but the missile fires only once per round.
 
-When everyone has locked in (or the timer runs out), the orders are revealed and play out slot by slot. Single
+When everyone has locked in (or the timer runs out), the orders are revealed and play out action by action. Single
 player has no turn timer; an online host can set one (15 to 60 seconds) or turn it off, and the host can start
-once every other pilot in the lobby has readied up (opening the hangar takes your ready back). Each
-slot runs in four phases: **Guard** (Guard, Brace, Plating, shields), **Move** (all moves at once), **Strike** (all damage
-at once) and **Effects** (shoves, pulls, mines). SLOW moves (LURCH, an experimental option) go between Strike and
-Effects.
+once every other pilot in the lobby has readied up (opening the hangar takes your ready back). Each action runs in
+order: DEFEND cards go up, **FAST** attacks, moves (**PRIORITY** ones first), **PRIORITY** attacks, other attacks,
+**SLOW** moves and attacks, then every PUSH and PULL. Damage reductions don't stack; damage that "can't be reduced"
+ignores them, but not blocks.
 
 **Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers: the stock Journeyman, 9 entry
 frames (600 CR, walk-in), 8 line frames (1,400 CR, Customer) and 8 flagships (3,500 CR, Partner; Energy 5, 6
-hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 60 modules
-from 9 makers. Each module fits one kind of hardpoint, costs energy and
-adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its energy, price
-and the standing it needs: Tier 1 (1 energy, 200 CR, walk-in), Tier 2 (2 energy, 600 CR, Customer) and Tier 3
-(3 energy, 1,500 CR, Partner; a signature card, 1 copy in a deck). A module goes to Mk II for its price again and
-no extra energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
-card before and after. A frame goes to Mk II once (+1 Structure, +1 energy); there is no Mk III.
+hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 56 modules
+from 9 makers, and every frame comes with its maker's module built in, for free (Circuit's adds a GENERIC
+hardpoint that fits anything; no other frame has one). Each module fits one kind of hardpoint, costs energy and
+adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its price
+and the standing it needs: Tier 1 (200 CR, walk-in), Tier 2 (600 CR, Customer) and Tier 3 (1,500 CR, Partner; a
+signature card, 1 copy in a deck). Energy is set per module. A module goes to Mk II for its price again and
+1 more energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
+card before and after. A frame goes to Mk II once (+1 energy); there is no Mk III.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 9 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
@@ -103,20 +105,18 @@ The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Gua
 
 | Card | Effect |
 | --- | --- |
-| STEP | Move 1 plate in any direction. Moves resolve before strikes, so it dodges. |
-| JAB | Hits the plate in front: 2 damage and a shove 1 plate away. |
-| POTSHOT | Hits 2 plates of your choice, each exactly 2 away, for 1 damage. |
-| GUARD | This slot: 1 less damage from each hit (you can still be shoved). |
+| STEP | Move 1 tile. Moves resolve before attacks, so it dodges. |
+| JAB | Hit a tile: 2 damage, PUSH 1. |
+| POTSHOT | Hit 2 tiles at range 2: 1 damage each. |
+| DEFEND | Take 1 less damage from each hit this action (you can still be pushed). |
 
-The old basics are now the first parts you buy, cheap Circuit Standard modules (1 energy each):
-**Jump Jets** (DASH, 1–2 plates in a line), **Arm Blade** (SWIPE, the 3 plates in front, 2 damage and a shove),
-**Missile Pod** (MISSILE, 2 plates 1–2 away for 2 damage each) and **Bracing Struts** (BRACE, −1 per hit and no shoves).
+The first parts you buy are cheap Circuit modules (1 energy each): **Jump Jets** (DASH, 1–2 tiles in a line),
+**Arm Blade** (SWIPE, 3 tiles in an arc for 2), **Missile Pod** (ROCKETS, 2 tiles at range 2 for 2 each) and
+**Bracing Struts** (FORTIFY, 2 less damage per hit and you can't be moved).
 
-**Hagane Blade Works** is the duellists' maker: Ronin (entry, Keen Edge), Hatamoto (line, Warding: its Guard turns
-melee strikes aside) and Shogun (flagship, Deflect while it stands its ground, plus built-in Riposte Servos). Its blades hit hardest while the pilot
-is **Untouched** (has lost no Structure this round), and its guards turn melee strikes aside for nothing:
-CLEAN CUT, PARRY (melee deals 0 and the striker takes 2), IRON STANCE, PASSING CUT (dash 2 through a rival's plate) and
-the signature ISSEN. It beats brawlers and loses to guns.
+**Hagane Blade Works** is the duellists' maker. Its Kata Servos, built into every Hagane frame, keep a DEFEND card up
+until the round ends (unless damage gets through, you move or you play another). KATANA deals 3 that can't be
+reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line while you're untouched this round.
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**.

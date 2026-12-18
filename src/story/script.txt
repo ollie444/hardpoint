@@ -238,7 +238,7 @@ tali: We'll fix it. We'll win a few more, and we'll come back.
 
 == league:pit:end ==
 place: THE PIT. AFTER HOURS.
-mags: Here. Salvage Jaws, off the Dog. It's kept me alive for years.
+mags: Here. All-In Pistons, off the Dog. They've kept me alive for years.
 mags: I won't need it now. You're the one moving up.
 you: You're not leaving the Pit?
 mags: Someone has to stay. These kids need a place to fight that won't chew them up.

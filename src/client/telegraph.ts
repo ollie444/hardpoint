@@ -4,6 +4,7 @@
 
 import {
   type Action,
+  type AimCtx,
   type Hex,
   type MatchState,
   type Mech,
@@ -48,7 +49,8 @@ interface Piece {
   slot: number;
   a: Action;
   from: Hex;
-  movedBefore: boolean;
+  /** What stretches its aim (moves earlier this round, Race Telemetry). */
+  aim: AimCtx;
   /** A charge from last round going off in this slot. */
   charge: boolean;
   /** A multi-AP card starting here: where it lands. "next" means next round. */
@@ -57,7 +59,7 @@ interface Piece {
 
 function pieces(p: PlanView): { b: Board; list: Piece[] } {
   const b = boardOf(p.state);
-  const plan = [p.plan[0] ?? IDLE, p.plan[1] ?? IDLE] as Plan;
+  const plan = [p.plan[0] ?? IDLE, p.plan[1] ?? IDLE, ...(p.plan[2] ? [p.plan[2]] : [])] as Plan;
   const frames = slotFrames(p.state, p.mech, plan);
   const list: Piece[] = [];
   frames.forEach((f, k) => {
@@ -65,7 +67,7 @@ function pieces(p: PlanView): { b: Board; list: Piece[] } {
     if (f.held === "charge") {
       const ch = p.mech.st.charge;
       // shown once, in the slot it goes off
-      if (ch && ch.slot === k) list.push({ slot: k, a: ch.action, from: p.mech.pos, movedBefore: false, charge: true, lands: null });
+      if (ch && ch.slot === k) list.push({ slot: k, a: ch.action, from: p.mech.pos, aim: {}, charge: true, lands: null });
       return;
     }
     if (p.chargesOnly || !f.open) return;
@@ -73,7 +75,7 @@ function pieces(p: PlanView): { b: Board; list: Piece[] } {
     if (!a || a.kind === "idle" || a.kind === "wind" || !CARDS[a.kind] || CARDS[a.kind].phase === "instant") return;
     const cost = a.cost ?? costOf(p.mech, a.kind);
     const g = k + cost - 1;
-    list.push({ slot: k, a, from: f.origin, movedBefore: f.movedBefore, charge: false, lands: cost > 1 ? (g <= 1 ? g : "next") : null });
+    list.push({ slot: k, a, from: f.origin, aim: f.aim, charge: false, lands: cost > 1 ? (g <= 1 ? g : "next") : null });
   });
   // a charge that lands later this round, started last round, is also public on the board for everyone
   return { b, list };
@@ -83,7 +85,7 @@ function pieces(p: PlanView): { b: Board; list: Piece[] } {
 export function markPlan(scene: Scene, p: PlanView): void {
   const { b, list } = pieces(p);
   for (const pc of list) {
-    for (const ar of footprint(b, p.mech, pc.a, pc.from, pc.movedBefore)) {
+    for (const ar of footprint(b, p.mech, pc.a, pc.from, pc.aim)) {
       const k = key(ar.at);
       const prev = scene.marks.get(k);
       const strong = ar.dmg > 0;
@@ -175,7 +177,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, scene: Scene, p: PlanVie
           if (G) reticle(ctx, c.x, c.y - 2, p.color, t);
         }
       } else if (fx === "beam" && a.dir !== undefined) {
-        const areas = footprint(b, p.mech, a, o, pc.movedBefore);
+        const areas = footprint(b, p.mech, a, o, pc.aim);
         const last = areas.length ? scene.feet(areas[areas.length - 1].at) : mp;
         // on the flat view the beam runs at chest height; on the deck it runs along the plates it crosses
         if (layer === "all") dottedLine(ctx, from.x, from.y - 14, last.x, last.y - 6, p.color, t);
@@ -313,7 +315,7 @@ function shieldIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: 
 export function badge(ctx: CanvasRenderingContext2D, x: number, y: number, slot: number, color: string, pc?: { lands: number | "next" | null; charge: boolean }): void {
   x = Math.round(x);
   y = Math.round(y);
-  const text = pc?.lands !== undefined && pc?.lands !== null ? `${slot + 1}>${pc.lands === "next" ? "N" : pc.lands + 1}` : String(slot + 1);
+  const text = pc?.lands !== undefined && pc?.lands !== null ? `${slot + 1}>${pc.lands === "next" ? "N" : pc.lands + 1}` : slot === 2 ? "+" : String(slot + 1);
   const w = text.length * 4 + 1;
   ctx.fillStyle = "#07060d";
   ctx.fillRect(x - 1, y - 1, w + 2, 9);

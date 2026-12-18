@@ -14,6 +14,8 @@ import {
   frameStructure,
   modulePrice,
   upgradePrice,
+  frameMinDeck,
+  MAKER_MODULES,
   moduleCards,
   moduleEnergy,
   PREBUILTS,
@@ -27,6 +29,7 @@ import {
 import { BOSS_PREBUILTS, bossById } from "./bosses";
 
 export const HAND_SIZE = 4;
+/** The smallest deck any frame allows (the stock Journeyman's). Each frame's own minimum: frameMinDeck. */
 export const MIN_DECK = 8;
 export const MAX_DECK = 20;
 export const MAX_COPIES = 3;
@@ -55,7 +58,9 @@ export function kitOf(l: Loadout): Kit {
     for (const c of moduleCards(def, mk)) levels[c] = Math.max(levels[c] ?? 0, mk);
     if (def.passive) passives[def.passive] = Math.max(passives[def.passive] ?? 0, mk);
   }
-  // a flagship's built-in part
+  // the maker's own module, built into every frame it makes
+  const mm = MAKER_MODULES[f.maker];
+  if (mm) passives[mm.passive] = Math.max(passives[mm.passive] ?? 0, 1);
   for (const [id, n] of Object.entries(f.passives ?? {})) passives[id] = Math.max(passives[id] ?? 0, n);
   const energy = frameEnergy(f, l.mk);
   const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
@@ -67,7 +72,8 @@ export function kitOf(l: Loadout): Kit {
     levels,
     passives,
     trait: f.trait,
-    hand: (f.trait === "sibyl" ? 6 : f.trait === "foresight" ? 5 : HAND_SIZE) + (passives.epu ? 1 : 0) + (passives.faulttol ? 1 : 0),
+    hand: HAND_SIZE,
+    minDeck: frameMinDeck(f),
     modules,
     energy,
     energyUsed: used,
@@ -114,17 +120,23 @@ export function loadoutProblems(l: Loadout): string[] {
   if (new Set(ids).size !== ids.length) out.push("each module can be fitted once");
   const energy = frameEnergy(f, l.mk);
   if (used > energy) out.push(`modules need ${used} energy; the frame has ${energy}`);
-  const deck = deckProblem(l.deck, allowedCards(kitOf(l)));
+  const deck = deckProblem(l.deck, allowedCards(kitOf(l)), frameMinDeck(f));
   if (deck) out.push(deck);
   return out;
 }
 
-/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, else 3. */
-export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : MAX_COPIES);
+/** Copies of a stock card a deck may hold: 4, so a bare frame always has a legal deck (a 5-energy frame needs 14). */
+export const STOCK_COPIES = 4;
+
+/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, 4 of a stock card, else 3. */
+export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : BASIC_CARDS.includes(card) ? STOCK_COPIES : MAX_COPIES);
+
+/** The fewest cards a deck on this loadout's frame may hold (4 + 2 x the frame's Mk I energy). */
+export const minDeckOf = (l: { frame: string }): number => frameMinDeck(FRAMES[l.frame] ?? FRAMES.journeyman);
 
 /** Checks a deck list against the deck-building rules. Returns a reason, or null if it is legal. */
-export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>): string | null {
-  if (cards.length < MIN_DECK) return `a deck needs at least ${MIN_DECK} cards`;
+export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>, min = MIN_DECK): string | null {
+  if (cards.length < min) return `a deck needs at least ${min} cards`;
   if (cards.length > MAX_DECK) return `a deck holds at most ${MAX_DECK} cards`;
   const counts = new Map<CardId, number>();
   for (const c of cards) counts.set(c, (counts.get(c) ?? 0) + 1);
@@ -141,7 +153,7 @@ export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardI
  * Makes a deck legal for a kit: drops cards it can no longer use, trims copies past the limit and the size past the
  * maximum, then tops it up with basic cards (fewest copies first) to the minimum.
  */
-export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>): CardId[] {
+export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>, min = MIN_DECK): CardId[] {
   const counts = new Map<CardId, number>();
   const out: CardId[] = [];
   for (const c of deck) {
@@ -151,7 +163,7 @@ export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>): 
     counts.set(c, n + 1);
     out.push(c);
   }
-  while (out.length < MIN_DECK) {
+  while (out.length < min) {
     const basic = [...BASIC_CARDS].sort((a, b) => (counts.get(a) ?? 0) - (counts.get(b) ?? 0))[0];
     counts.set(basic, (counts.get(basic) ?? 0) + 1);
     out.push(basic);
@@ -159,10 +171,10 @@ export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>): 
   return out;
 }
 
-/** A frame at a Mk with nothing fitted and the basic deck: the Standard lobby's frame pick. */
+/** A frame at a Mk with nothing fitted and the basic deck, topped up to the frame's minimum: the Standard lobby's frame pick. */
 export function bareLoadout(frame: string, mk = 1): Loadout {
   const f = FRAMES[frame] ?? FRAMES.journeyman;
-  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK] };
+  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), frameMinDeck(f)) };
 }
 
 /**

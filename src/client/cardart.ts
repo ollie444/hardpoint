@@ -26,30 +26,37 @@ export const TYPE_COLORS: Record<CardType, { frame: string; dark: string; light:
   INSTANT: { frame: "#2f9e6a", dark: "#103523", light: "#8affc4" },
 };
 
+/** A card's frame colour, by what it's for: moves, attacks (melee and ranged) and defences. */
 export function typeOf(id: CardId): CardType {
-  const p = CARDS[id]?.phase;
-  return p === "move" ? "MOVE" : p === "guard" ? "DEFEND" : p === "effects" ? "EFFECT" : p === "instant" ? "INSTANT" : "ATTACK";
+  const d = CARDS[id];
+  if (!d) return "ATTACK";
+  if (d.phase === "instant") return "INSTANT";
+  return d.cat === "move" ? "MOVE" : d.cat === "defend" ? "DEFEND" : "ATTACK";
 }
 
 /** The icon each card shows. */
 export const CARD_ICON: Record<CardId, string> = {
   step: "step", jab: "fist", potshot: "missile", guard: "brace",
-  dash: "dash", swipe: "swipe", missile: "missile", brace: "brace",
-  salvo: "salvo", sidestep: "step", patch: "repair",
-  blink: "blink", flutter: "wing", sprint: "sprint", zipline: "hook", leap: "leap",
-  ram: "ram", haymaker: "fist", cleave: "swipe", bulldoze: "ram", grab: "throw", quake: "pulse",
-  mortar: "salvo", spot: "eye", railshot: "beam", cluster: "cluster", siege: "missile",
-  fortify: "plate", anchor: "anchor", shieldwall: "brace", barrier: "barrier", fieldrepair: "repair",
-  mine: "mine", harpoon: "hook", jam: "zap", repulse: "pulse", disrupt: "zap", singularity: "vortex",
-  overclock: "bolt", bite: "fang", furnace: "fire", scrapburst: "pulse", allin: "skull",
-  reboot: "cards", stash: "cards", recalibrate: "eye", echo: "echo", selfdestruct: "skull",
-  cut: "katana", parry: "parry", stance: "brace", passcut: "dash", issen: "katana",
-  lurch: "lurch",
+  // movement
+  dash: "dash", leap: "leap", zipline: "hook", bulldoze: "ram", ram: "ram", quickstep: "sprint", blink: "blink", flutter: "wing", trance: "vortex",
+  // melee
+  kick: "ram", passcut: "dash", grab: "throw", haymaker: "fist", swipe: "swipe", whirl: "swipe", cut: "katana", stun: "zap", allin: "skull",
+  scrapburst: "pulse", cyclone: "vortex", quake: "pulse", vendetta: "fire", issen: "katana",
+  // ranged
+  missile: "missile", mortar: "salvo", mine: "mine", railshot: "beam", harpoon: "hook", bombard: "salvo", cluster: "cluster", strafe: "dash",
+  hellfire: "fire", scoot: "missile",
+  // defend
+  fortify: "plate", endure: "anchor", fieldrepair: "repair", stance: "brace", anchor: "anchor", barrier: "barrier", parry: "parry",
+  shieldwall: "brace", lockdown: "lock", brace: "brace",
+  selfdestruct: "skull", lurch: "lurch",
 };
 export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id : "idle");
 
 /** A name that fits the card's banner. */
-const SHORT: Record<CardId, string> = { flutter: "FLUTTER", ram: "RAM", mortar: "MORTAR", grab: "GRAB", fieldrepair: "FIELD FIX", singularity: "SINGULAR", furnace: "FURNACE", siege: "SIEGE", allin: "ALL IN", selfdestruct: "SELF DEST", cut: "CUT", passcut: "PASS CUT", stance: "STANCE" };
+const SHORT: Record<CardId, string> = {
+  zipline: "HOOK", grab: "GRAPPLE", stun: "STUN FIST", ram: "RAM", scoot: "SCOOT", flutter: "WINGS", allin: "ALL IN", scrapburst: "SCRAP", quake: "QUAKE", selfdestruct: "SELF DEST",
+  passcut: "PASS CUT", whirl: "BLADES", bombard: "BOMBARD", fieldrepair: "REPAIR", shieldwall: "WALL", stance: "STANCE", hellfire: "HELLFIRE",
+};
 export function shortName(id: CardId, max = CW - 12): string {
   const name = CARDS[id]?.name ?? id.toUpperCase();
   if (measure(name, "mini") <= max) return name;

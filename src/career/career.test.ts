@@ -84,16 +84,16 @@ describe("fitting parts", () => {
   it("a part fitted to a mech brings its cards into the deck", () => {
     const c = newCareer(1, "T", 0, 5);
     c.credits = 1000;
-    expect(buyModule(c, "twinrack")).toBeNull();
+    expect(buyModule(c, "missilepod")).toBeNull();
     const f = frameOf(c)!;
     const uid = c.modules[0].uid;
     const before = f.deck.length;
     expect(equip(c, f.uid, f.slots.length - 3, uid)).toBeNull();
-    expect(f.deck.filter((x) => x === "salvo").length).toBe(2);
+    expect(f.deck.filter((x) => x === "missile").length).toBe(2);
     expect(f.deck.length).toBe(before + 2);
     // taking it out takes its cards with it
     expect(equip(c, f.uid, f.slots.length - 3, null)).toBeNull();
-    expect(f.deck.includes("salvo")).toBe(false);
+    expect(f.deck.includes("missile")).toBe(false);
   });
 });
 
@@ -101,11 +101,11 @@ describe("the cart", () => {
   it("fits a part before paying, then pays for it", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     const credits = c.credits;
-    const uid = tryModule(c, "tusk") as number;
+    const uid = tryModule(c, "bulldozer") as number;
     expect(typeof uid).toBe("number");
     const f = frameOf(c)!;
-    expect(equip(c, f.uid, 0, uid)).toBeNull();
-    expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
+    expect(equip(c, f.uid, 1, uid)).toBeNull();
+    expect(setCopies(c, f.uid, "bulldoze", 2)).toBeNull();
     expect(c.credits).toBe(credits);
     expect(cartTotal(c)).toBe(200);
     expect(fightProblem(c, c.board[0].id)).toMatch(/cart/);
@@ -114,44 +114,44 @@ describe("the cart", () => {
     expect(c.credits).toBe(credits - 200);
     expect(cartOf(c)).toEqual([]);
     // reputation doesn't count in the Pit
-    expect(c.rep.brannock).toBe(0);
-    expect(f.slots[0]).toBe(uid);
+    expect(c.rep.redledger).toBe(0);
+    expect(f.slots[1]).toBe(uid);
     expect(c.cartRestore).toBeUndefined();
   });
   it("refuses to pay with too few credits", () => {
     const c = newCareer(1, "T", 0, 3);
     c.credits = 100;
-    tryModule(c, "tusk");
+    tryModule(c, "bulldozer");
     expect(checkout(c)).toMatch(/short/);
     expect(cartOf(c).length).toBe(1);
   });
   it("cancelling takes the parts away and puts the old fit and deck back", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    buyModule(c, "tusk");
+    buyModule(c, "bulldozer");
     const old = c.modules.at(-1)!.uid;
     const f = frameOf(c)!;
-    equip(c, f.uid, 0, old);
-    setCopies(c, f.uid, "ram", 2);
+    equip(c, f.uid, 1, old);
+    setCopies(c, f.uid, "bulldoze", 2);
     const deck = [...f.deck];
     const credits = c.credits;
-    const uid = tryModule(c, "visor") as number; // another head part replaces the ram
-    expect(equip(c, f.uid, 0, uid)).toBeNull();
-    expect(f.deck).not.toContain("ram");
-    const spare = tryModule(c, "jaws") as number;
+    const uid = tryModule(c, "reinforced") as number; // another chassis part replaces the bulldozer
+    expect(equip(c, f.uid, 1, uid)).toBeNull();
+    expect(f.deck).not.toContain("bulldoze");
+    const spare = tryModule(c, "missilepod") as number;
     expect(dropFromCart(c, spare)).toBeNull();
     cancelCart(c);
     expect(c.modules.some((m) => m.uid === uid)).toBe(false);
-    expect(f.slots[0]).toBe(old);
+    expect(f.slots[1]).toBe(old);
     expect([...f.deck].sort()).toEqual([...deck].sort());
     expect(c.credits).toBe(credits);
   });
   it("a cart left in a save is handed back when it loads", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    const uid = tryModule(c, "tusk") as number;
-    equip(c, frameOf(c)!.uid, 0, uid);
+    const uid = tryModule(c, "bulldozer") as number;
+    equip(c, frameOf(c)!.uid, 1, uid);
     const back = load(serialize(c));
     expect(back.modules.some((m) => m.uid === uid)).toBe(false);
-    expect(frameOf(back)!.slots[0]).toBeNull();
+    expect(frameOf(back)!.slots[1]).toBeNull();
     expect(deckIssue(back)).toBeNull();
   });
 });
@@ -159,15 +159,15 @@ describe("the cart", () => {
 describe("the shop and the hangar", () => {
   it("buys a walk-in module, fits it and unlocks its card", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    expect(buyModule(c, "tusk")).toBeNull(); // head, 1 energy
+    expect(buyModule(c, "bulldozer")).toBeNull(); // chassis, 1 energy
     const m = c.modules.at(-1)!;
     const f = frameOf(c)!;
-    expect(equip(c, f.uid, 0, m.uid)).toBeNull();
+    expect(equip(c, f.uid, 1, m.uid)).toBeNull();
     expect(energyUsed(c, f)).toBe(1);
-    expect(setCopies(c, f.uid, "ram", 2)).toBeNull();
-    expect(f.deck.filter((x) => x === "ram").length).toBe(2);
+    expect(setCopies(c, f.uid, "bulldoze", 2)).toBeNull();
+    expect(f.deck.filter((x) => x === "bulldoze").length).toBe(2);
     expect(loadoutProblems(loadoutOf(c))).toEqual([]);
-    expect(c.rep.brannock).toBe(0);
+    expect(c.rep.redledger).toBe(0);
   });
   it("reputation counts from the Regional League on", () => {
     const c = rich(newCareer(1, "T", 0, 3));
@@ -175,18 +175,18 @@ describe("the shop and the hangar", () => {
     c.rep.calder = 700;
     expect(sponsorOffers(c)).toEqual([]);
     c.league = "regional";
-    expect(buyModule(c, "tusk")).toBeNull();
-    expect(c.rep.brannock).toBe(20);
+    expect(buyModule(c, "bulldozer")).toBeNull();
+    expect(c.rep.redledger).toBe(20);
     expect(sponsorOffers(c)).toContain("calder");
   });
   it("refuses partner parts, wrong slots and too much energy", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    expect(buyModule(c, "clamps")).toMatch(/PARTNER/);
-    buyModule(c, "tusk");
+    expect(buyModule(c, "stomp")).toMatch(/PARTNER/);
+    buyModule(c, "bulldozer");
     const f = frameOf(c)!;
-    expect(equip(c, f.uid, 1, c.modules.at(-1)!.uid)).toMatch(/fit/); // head module in the chassis slot
+    expect(equip(c, f.uid, 0, c.modules.at(-1)!.uid)).toMatch(/fit/); // chassis module in the head slot
     expect(buyModule(c, "blinkdrive")).toMatch(/CUSTOMER/); // Tier 2
-    c.rep.calder = 100;
+    c.rep.kestrel = 100;
     buyModule(c, "blinkdrive"); // chassis, 2
     buyModule(c, "wings"); // back, 2
     expect(equip(c, f.uid, 1, c.modules.at(-2)!.uid)).toBeNull();
@@ -194,12 +194,12 @@ describe("the shop and the hangar", () => {
   });
   it("drops cards the new fit no longer allows", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    buyModule(c, "tusk");
+    buyModule(c, "bulldozer");
     const f = frameOf(c)!;
-    equip(c, f.uid, 0, c.modules.at(-1)!.uid);
-    setCopies(c, f.uid, "ram", 3);
-    equip(c, f.uid, 0, null);
-    expect(f.deck.includes("ram")).toBe(false);
+    equip(c, f.uid, 1, c.modules.at(-1)!.uid);
+    setCopies(c, f.uid, "bulldoze", 3);
+    equip(c, f.uid, 1, null);
+    expect(f.deck.includes("bulldoze")).toBe(false);
     expect(deckIssue(c)).toBeNull();
   });
   it("standing opens partner parts and discounts them", () => {
@@ -207,8 +207,8 @@ describe("the shop and the hangar", () => {
     c.league = "regional";
     addRep(c, "brannock", 300);
     expect(standing(c, "brannock")).toBe("partner");
-    expect(buyModule(c, "clamps")).toBeNull();
-    const item = shopModules(c).find((i) => i.id === "clamps")!;
+    expect(buyModule(c, "stomp")).toBeNull();
+    const item = shopModules(c).find((i) => i.id === "stomp")!;
     expect(item.price).toBe(Math.round(1500 * 0.9));
   });
   it("sponsors halve their rival's reputation", () => {
@@ -221,26 +221,34 @@ describe("the shop and the hangar", () => {
     // Calder's rival is Bastion
     expect(addRep(c, "bastion", 40)).toBe(20);
   });
-  it("upgrades a module to Mk II at Customer standing, for the part's price and no extra energy", () => {
+  it("upgrades a module to Mk II at Customer standing, for the part's price and 1 more energy", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    buyModule(c, "tusk");
+    buyModule(c, "bulldozer");
     const m = c.modules.at(-1)!;
     expect(upgradeModule(c, m.uid)).toMatch(/CUSTOMER/);
-    c.rep.brannock = 100;
+    c.rep.redledger = 100;
     const f = frameOf(c)!;
-    equip(c, f.uid, 0, m.uid);
+    equip(c, f.uid, 1, m.uid);
     expect(upgradeModule(c, m.uid)).toBeNull();
     expect(m.mk).toBe(2);
-    expect(energyUsed(c, f)).toBe(1);
+    expect(energyUsed(c, f)).toBe(2);
+    // no energy left on the frame: a second part can't go to Mk II
+    equip(c, f.uid, 1, null);
+    buyModule(c, "visor");
+    const v = c.modules.at(-1)!;
+    buyModule(c, "reinforced");
+    expect(equip(c, f.uid, 0, v.uid)).toBeNull();
+    expect(equip(c, f.uid, 1, c.modules.at(-1)!.uid)).toBeNull();
+    expect(upgradeModule(c, v.uid)).toMatch(/energy/);
   });
   it("sells for half and unfits first", () => {
     const c = rich(newCareer(1, "T", 0, 3), 200);
-    buyModule(c, "tusk");
+    buyModule(c, "bulldozer");
     const f = frameOf(c)!;
-    equip(c, f.uid, 0, c.modules.at(-1)!.uid);
+    equip(c, f.uid, 1, c.modules.at(-1)!.uid);
     expect(sellModule(c, c.modules.at(-1)!.uid)).toBeNull();
     expect(c.credits).toBe(100);
-    expect(f.slots[0]).toBeNull();
+    expect(f.slots[1]).toBeNull();
   });
   it("sells entry frames to walk-ins, line frames to customers and flagships to partners; Mk II once", () => {
     const c = rich(newCareer(1, "T", 0, 3));
@@ -522,7 +530,7 @@ describe("rival builds", () => {
         const l = makeBuild(rand, "pit", maker);
         const parts = l.slots.filter(Boolean);
         expect(parts.length).toBeLessThanOrEqual(1);
-        for (const e of parts) expect(MODULES[e!.module].energy).toBe(1);
+        for (const e of parts) expect(MODULES[e!.module].tier).toBe(1);
         expect(l.deck.filter((c) => c === "step").length).toBeGreaterThanOrEqual(2);
       }
     }
@@ -563,13 +571,13 @@ describe("saves", () => {
   });
   it("drops parts the catalogue no longer has", () => {
     const c = rich(newCareer(1, "T", 0, 5));
-    buyModule(c, "tusk");
-    equip(c, c.active, 0, c.modules[0].uid);
+    buyModule(c, "bulldozer");
+    equip(c, c.active, 1, c.modules[0].uid);
     const raw = JSON.parse(serialize(c));
     raw.modules[0].id = "retired_part";
     const back = migrate(raw);
     expect(back.modules.length).toBe(0);
-    expect(back.frames[0].slots[0]).toBeNull();
+    expect(back.frames[0].slots[1]).toBeNull();
     expect(loadoutProblems(loadoutOf(back))).toEqual([]);
   });
   it("a v1 save gets the parts that carry its old basic cards, fitted where they go", () => {
@@ -593,10 +601,21 @@ describe("saves", () => {
   it("sheds parts a frame no longer has the energy for", () => {
     const c = rich(newCareer(1, "T", 0, 5));
     const raw = JSON.parse(serialize(c));
-    raw.modules = [{ uid: 50, id: "visor", mk: 1 }, { uid: 51, id: "twinrack", mk: 1 }, { uid: 52, id: "arcwelder", mk: 1 }];
-    raw.frames[0].slots = [50, null, 51, 52, null];
+    raw.modules = [{ uid: 50, id: "visor", mk: 1 }, { uid: 51, id: "missilepod", mk: 1 }, { uid: 52, id: "reinforced", mk: 1 }];
+    raw.frames[0].slots = [50, 52, 51, null, null];
     const back = migrate(raw);
     expect(energyUsed(back, frameOf(back)!)).toBeLessThanOrEqual(2);
+    expect(loadoutProblems(loadoutOf(back))).toEqual([]);
+  });
+  it("moves parts to a hardpoint that fits when a frame's hardpoints change, and tops the deck up to the frame's minimum", () => {
+    const c = rich(newCareer(1, "T", 0, 5));
+    const raw = JSON.parse(serialize(c));
+    raw.modules = [{ uid: 50, id: "blinkdrive", mk: 1 }];
+    raw.frames[0].frame = "swiftlet";
+    raw.frames[0].slots = [null, null, null, 50];
+    const back = migrate(raw);
+    expect(frameOf(back)!.slots).toEqual([null, 50, null, null]);
+    expect(frameOf(back)!.deck.length).toBeGreaterThanOrEqual(12);
     expect(loadoutProblems(loadoutOf(back))).toEqual([]);
   });
   it("a v2 save moves to the new leagues, keeping how far it was toward its mark", () => {

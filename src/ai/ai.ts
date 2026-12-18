@@ -47,6 +47,11 @@ import {
   roughDir,
   pinnedIn,
   inCover,
+  extraKind,
+  extraAllows,
+  aimAfter,
+  lineReach,
+  type AimCtx,
 } from "../engine";
 
 export type Difficulty = "rookie" | "veteran" | "ace";
@@ -209,11 +214,15 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
  * Plans worth trying for a mech: every card it may play (or nothing) in each free slot, aimed at plates near rivals
  * for the cards that pick plates. Charges and Instants already paid for hold their slots; a RECALIBRATE takes both.
  */
+/** How many options for an extra action at the start of the round the AI weighs, besides none. */
+const EXTRA_OPTIONS = 8;
+
 export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const b = boardOf(s);
   const focus = focusFor(s, m);
   const counts = playable(s, m);
   const locked = lockedSlots(s, m);
+  const extra = extraKind(s, m);
   const fixed: (Action | null)[] = [null, null];
   for (let k = 0; k < locked; k++) fixed[k] = WIND;
   // cards committed during planning (the "draw" EmptyRule) keep their slots; Instants and a RECALIBRATE made at once
@@ -225,104 +234,126 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
     if (k >= 0) fixed[k] = a;
   }
   let origin0 = m.pos;
-  let moved0 = m.st.lastMoved;
-  let prev0: CardId | null = m.st.last;
-  if (locked && m.st.charge) {
-    origin0 = plannedEnd(b, m, m.st.charge.action, m.pos);
-    moved0 = movesYou(m, m.st.charge.action);
-    prev0 = playedCard(m.st.charge.action);
-  }
+  if (locked && m.st.charge) origin0 = plannedEnd(b, m, m.st.charge.action, m.pos);
   const hand = m.cards ? m.cards.hand.filter((c): c is CardId => c !== HIDDEN) : [];
   const known = !!m.cards && hand.length === m.cards.hand.length;
   // LURCH is the AI's way out with no move card in hand; with one, it moves with that
   const lurchOk = s.mode === "cards" && !!s.lurch && known && !hand.some((c) => movesYou(m, { kind: c }));
-  const optionsAt = (from: Hex, movedBefore: boolean, prev: CardId | null, left: Map<CardId, number>): Action[] => {
+  const optionsAt = (from: Hex, ctx: AimCtx, left: Map<CardId, number>, slot: number): Action[] => {
     const out: Action[] = [IDLE];
     for (const [card, n] of left) {
       if (n <= 0) continue;
       const def = CARDS[card];
       if (!def || def.phase === "instant") continue;
-      if (card === "echo") {
-        if (!echoable(m, prev)) continue;
-        for (const a of aimActions(b, m, prev!, from, movedBefore, focus)) out.push({ ...a, kind: "echo", of: prev! });
-        continue;
-      }
-      out.push(...aimActions(b, m, card, from, movedBefore, focus));
+      // a card that takes both actions goes in the first, with the second free
+      if (s.mode !== "classic" && costOf(m, card) > 1 && slot !== 0) continue;
+      if (slot === 2 && !extraAllows(m, card)) continue;
+      out.push(...aimActions(b, m, card, from, ctx, focus));
     }
     // LURCH: flip the card it would miss least (not a move card: that only makes it slower)
-    if (lurchOk) {
+    if (lurchOk && slot !== 2) {
       let of: CardId | null = null, worst = Infinity;
       for (const [card, n] of left) {
-        // flipping a move card only makes it slower
         if (n <= 0 || movesYou(m, { kind: card })) continue;
         const v = topValue(m, card, hand);
         if (v < worst) (worst = v), (of = card);
       }
-      if (of) for (const a of aimActions(b, m, LURCH, from, movedBefore, focus)) out.push({ ...a, kind: LURCH, of });
+      if (of) for (const a of aimActions(b, m, LURCH, from, ctx, focus)) out.push({ ...a, kind: LURCH, of });
     }
     return out;
   };
   const minus = (left: Map<CardId, number>, a: Action) => {
+    if (a.kind === "idle" || a.kind === "wind") return left;
     const card = a.kind === LURCH && a.of ? a.of : a.kind;
     const next = new Map(left);
     if (next.has(card)) next.set(card, next.get(card)! - 1);
     return next;
   };
+  const after = (from: Hex, ctx: AimCtx, a: Action): [Hex, AimCtx] =>
+    a.kind === "idle" || a.kind === "wind" || a.recal ? [from, ctx] : [plannedEnd(b, m, a, from), aimAfter(m, ctx, a)];
   const plans: Plan[] = [];
-  if (fixed[0] && fixed[1]) return [[fixed[0], fixed[1]]];
   const rule = recalRule(s);
+  // an extra action multiplies every plan by its options: weigh none, and a seeded handful of the rest
+  const pickRand = mulberry32(seed * 7919 + 13);
+  const few = (opts: Action[], n: number): Action[] => {
+    const rest = opts.filter((a) => a.kind !== "idle");
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(pickRand() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return [IDLE, ...rest.slice(0, n)];
+  };
+  // the extra action at the start (FIRST FLIGHT, READY GUARD): each option, then the rest from where it leaves the mech
+  const starts: { pre: Action; from: Hex; ctx: AimCtx; left: Map<CardId, number> }[] =
+    extra === "pre" && !locked
+      ? few(optionsAt(origin0, {}, counts, 2), EXTRA_OPTIONS).map((pre) => ({ pre, ...((([f, x]) => ({ from: f, ctx: x }))(after(origin0, {}, pre))), left: minus(counts, pre) }))
+      : [{ pre: IDLE, from: origin0, ctx: {}, left: counts }];
+  /** A plan's last slot: the extra action at the end (LAST STAND), when the frame has one. */
+  const finish = (p: [Action, Action], pre: Action, from: Hex, ctx: AimCtx, left: Map<CardId, number>) => {
+    if (extra === "pre") return void plans.push([p[0], p[1], pre]);
+    if (extra !== "post") return void plans.push(p);
+    for (const e of few(optionsAt(from, ctx, left, 2), 3)) plans.push([p[0], p[1], e]);
+  };
+  if (fixed[0] && fixed[1]) {
+    const [f, x] = after(origin0, {}, fixed[0].fixed ? fixed[0] : IDLE);
+    const [f2, x2] = after(f, x, fixed[1].fixed ? fixed[1] : IDLE);
+    finish([fixed[0], fixed[1]], IDLE, f2, x2, minus(minus(counts, fixed[0]), fixed[1]));
+    return plans;
+  }
   // RECALIBRATE: both actions; it repairs 1 and draws back up at the end of the round
-  if (known && rule === "both" && canRecal(s, m)) plans.push(recalPlan(chooseToss(m, hand)));
+  if (known && rule === "both" && canRecal(s, m)) {
+    const rp: Plan = recalPlan(chooseToss(m, hand));
+    if (extra) rp.push(IDLE);
+    plans.push(rp);
+  }
   // a one-action RECALIBRATE ("slot"; "now" is weighed as one too, then made during planning): in the first free slot
-  const oneRecal = known && rule !== "both" && canRecal(s, m) ? { kind: "idle", recal: true, toss: chooseToss(m, hand) } : null;
+  const oneRecal: Action | null = known && rule !== "both" && canRecal(s, m) ? { kind: "idle", recal: true, toss: chooseToss(m, hand) } : null;
   const leftAfterToss = (left: Map<CardId, number>) => {
     const next = new Map(left);
     for (const c of oneRecal?.toss ?? []) if ((next.get(c) ?? 0) > 0) next.set(c, next.get(c)! - 1);
     return next;
   };
-  if (fixed[0]) {
-    // a committed card plays from where it leaves the mech; a charge or a spent slot from where the charge does
-    const card = !!fixed[0].fixed;
-    const from = card ? plannedEnd(b, m, fixed[0], origin0) : origin0;
-    const mv = card ? movesYou(m, fixed[0]) : locked === 1 && moved0;
-    const pv = card ? playedCard(fixed[0]) : locked === 1 ? prev0 : null;
-    const left = card ? minus(counts, fixed[0]) : counts;
-    for (const a of optionsAt(from, mv, pv, left)) plans.push([fixed[0], a]);
-    if (oneRecal) plans.push([fixed[0], oneRecal]);
-    return plans;
-  }
-  if (fixed[1]) {
-    // only the first slot is free (a card committed into the second)
-    for (const a of optionsAt(origin0, moved0, prev0, minus(counts, fixed[1]))) plans.push([a, fixed[1]]);
-    if (oneRecal) plans.push([oneRecal, fixed[1]]);
-    return plans;
-  }
-  if (oneRecal) for (const a of optionsAt(origin0, false, null, leftAfterToss(counts))) plans.push([oneRecal, a]);
-  // Overclock's discount makes the first 2+ AP card cheaper (min 1), as sanitizePlan does
-  const disc = m.priv.discount;
-  const cost1 = (card: CardId) => {
-    const c = costOf(m, card);
-    return disc > 0 && c >= 2 ? Math.max(1, c - disc) : c;
-  };
-  const pinned = pinnedIn(s, m, 0);
-  for (const a1 of optionsAt(origin0, moved0, prev0, counts)) {
-    // Pinned: a move can't go off in this slot, so don't plan one
-    if (pinned && a1.kind !== "idle" && movesYou(m, a1) && cost1(a1.kind) <= 1) continue;
-    if (a1.kind !== "idle" && cost1(a1.kind) > 1 && s.mode !== "classic") {
-      plans.push([a1, WIND]);
+  for (const st of starts) {
+    if (fixed[0]) {
+      // a committed card plays from where it leaves the mech; a charge or a spent slot from where the charge does
+      const [from, ctx] = fixed[0].fixed ? after(st.from, st.ctx, fixed[0]) : [st.from, st.ctx];
+      const left = minus(st.left, fixed[0]);
+      for (const a of optionsAt(from, ctx, left, 1)) {
+        const [f2, x2] = after(from, ctx, a);
+        finish([fixed[0], a], st.pre, f2, x2, minus(left, a));
+      }
+      if (oneRecal) finish([fixed[0], oneRecal], st.pre, from, ctx, leftAfterToss(left));
       continue;
     }
-    const mid = plannedEnd(b, m, a1, origin0);
-    const moved = a1.kind !== "idle" && movesYou(m, a1);
-    const left = a1.kind === "idle" ? counts : minus(counts, a1);
-    const prev = a1.kind === "idle" ? null : playedCard(a1);
-    for (const a2 of optionsAt(mid, moved, prev, left)) plans.push([a1, a2]);
+    if (fixed[1]) {
+      // only the first slot is free (a card committed into the second)
+      for (const a of optionsAt(st.from, st.ctx, minus(st.left, fixed[1]), 1)) finish([a, fixed[1]], st.pre, st.from, st.ctx, minus(minus(st.left, fixed[1]), a));
+      if (oneRecal) finish([oneRecal, fixed[1]], st.pre, st.from, st.ctx, st.left);
+      continue;
+    }
+    if (oneRecal) for (const a of optionsAt(st.from, st.ctx, leftAfterToss(st.left), 1)) finish([oneRecal, a], st.pre, st.from, st.ctx, minus(leftAfterToss(st.left), a));
+    for (const a1 of optionsAt(st.from, st.ctx, st.left, 0)) {
+      if (a1.kind !== "idle" && costOf(m, a1.kind) > 1 && s.mode !== "classic") {
+        finish([a1, WIND], st.pre, st.from, st.ctx, minus(st.left, a1));
+        continue;
+      }
+      const [mid, ctx1] = after(st.from, st.ctx, a1);
+      const left = minus(st.left, a1);
+      for (const a2 of optionsAt(mid, ctx1, left, 1)) {
+        const [end, ctx2] = after(mid, ctx1, a2);
+        finish([a1, a2], st.pre, end, ctx2, minus(left, a2));
+      }
+    }
   }
   // a rival whose hand is hidden can still only play as many cards as it holds
   if (!m.cards && m.handSize !== undefined && s.mode === "cards") {
     const n = m.handSize;
     const fits = plans.filter((p) => p.filter((a) => a.kind !== "idle" && a.kind !== "wind").length <= n);
-    if (fits.length) plans.splice(0, plans.length, ...fits);
+    // (no spread: a big list would overflow the stack)
+    if (fits.length) {
+      plans.length = 0;
+      for (const p of fits) plans.push(p);
+    }
   }
   if (plans.length <= MAX_PLANS) return plans;
   // too many: keep every plan built only from non-aimed cards and a seeded sample of the rest
@@ -595,9 +626,14 @@ function reachOf(m: Mech, card: CardId): [number, number] {
     case "tile":
     case "tiles":
     case "line":
+    case "scoot":
       return [Math.max(1, aim.min), aim.max];
+    case "strafe":
+      return [Math.max(1, aim.rmin - aim.max), aim.rmax + aim.max];
     case "near":
       return [1, aim.max];
+    case "dir":
+      return card === "railshot" || card === "harpoon" ? [1, lineReach(m)] : card === "cut" && cardLevel(m.kit, card) >= 2 ? [1, 2] : card === "issen" ? [1, 2] : [1, 1];
     case "echo":
       return [Infinity, -1];
     default:

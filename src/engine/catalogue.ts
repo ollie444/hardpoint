@@ -2,7 +2,7 @@
 // these, and the career shop sells them.
 
 import type { CardId } from "./types";
-import { BASIC_DECK, isInstant, type MakerId } from "./carddefs";
+import { BASIC_DECK, type MakerId } from "./carddefs";
 
 export type SlotType = "head" | "chassis" | "back" | "arm" | "legs" | "generic";
 /** A frame's hardpoints. Arm L and Arm R are both "arm"; the side only matters for the art. */
@@ -26,17 +26,41 @@ export interface Maker {
 
 export const MAKERS: Record<Exclude<MakerId, "basic">, Maker> = {
   circuit: { id: "circuit", name: "Circuit Standard", short: "CIRCUIT", archetype: "Generalist", pitch: "League-issued stock parts, always in stock.", rival: null, colors: ["#8b93a1", "#d8dde6", "#4a505c"] },
-  calder: { id: "calder", name: "Calder & Vey Motorworks", short: "CALDER&VEY", archetype: "Agility", pitch: "Racing heritage: speed is armour.", rival: "bastion", colors: ["#e9eef2", "#2fd1c4", "#7d8a96"] },
+  calder: { id: "calder", name: "Calder & Vey Motorworks", short: "CALDER&VEY", archetype: "Skirmish", pitch: "Racing heritage: shoot on the move.", rival: "bastion", colors: ["#e9eef2", "#2fd1c4", "#7d8a96"] },
   brannock: { id: "brannock", name: "Brannock Heavy Industries", short: "BRANNOCK", archetype: "Close combat", pitch: "Demolition gear brought into the ring.", rival: "lumen", colors: ["#f2c230", "#2b2b2b", "#9c7a12"] },
   lumen: { id: "lumen", name: "Lumen Ordnance", short: "LUMEN", archetype: "Ranged", pitch: "Artillery makers who never get close.", rival: "brannock", colors: ["#6f7a45", "#ff8a2a", "#3f4627"] },
   bastion: { id: "bastion", name: "Bastion Foundry", short: "BASTION", archetype: "Bulwark", pitch: "Siege armour: outlast them.", rival: "calder", colors: ["#6b7f96", "#b9c8d8", "#3a4757"] },
-  kestrel: { id: "kestrel", name: "Kestrel Systems", short: "KESTREL", archetype: "Control", pitch: "Field tech that moves other people.", rival: "redledger", colors: ["#8a5cd6", "#d9c2ff", "#4a2f7a"] },
+  kestrel: { id: "kestrel", name: "Kestrel Systems", short: "KESTREL", archetype: "Agility", pitch: "Flight tech: never where the shot lands.", rival: "redledger", colors: ["#8a5cd6", "#d9c2ff", "#4a2f7a"] },
   redledger: { id: "redledger", name: "Red Ledger Collective", short: "RED LEDGER", archetype: "Self-damage", pitch: "Outlaw tuners: every part costs Structure.", rival: "kestrel", colors: ["#b04a2f", "#ffb36b", "#5e2417"] },
   meridian: { id: "meridian", name: "Meridian Data", short: "MERIDIAN", archetype: "Utility", pitch: "Processing, prediction, card flow.", rival: null, colors: ["#1d2326", "#4dff9a", "#0b0f10"] },
   hagane: { id: "hagane", name: "Hagane Blade Works", short: "HAGANE", archetype: "Duelist", pitch: "Swordsmiths to the Circuit: cut once, never be cut.", rival: "brannock", colors: ["#2a2430", "#ff4b3a", "#0f0b12"] },
 };
 
 export const MAKER_ORDER = Object.keys(MAKERS) as (keyof typeof MAKERS)[];
+
+/**
+ * Every frame comes with its maker's module built in: no hardpoint, no energy, can't be removed or upgraded. It shows
+ * in the mech's module list like any other part. `passive` is the id the rules read (kit.passives).
+ */
+export interface MakerModule {
+  id: string;
+  name: string;
+  maker: keyof typeof MAKERS;
+  passive: string;
+  text: string;
+}
+
+export const MAKER_MODULES: Record<keyof typeof MAKERS, MakerModule> = {
+  circuit: { id: "leaguemount", name: "League Mount", maker: "circuit", passive: "leaguemount", text: "+1 GENERIC hardpoint, which fits any module." },
+  kestrel: { id: "reflexcore", name: "Reflex Core", maker: "kestrel", passive: "reflexcore", text: "Your moves have PRIORITY." },
+  brannock: { id: "heavyact", name: "Heavy Actuators", maker: "brannock", passive: "heavyact", text: "Your melee attacks deal +1 damage." },
+  lumen: { id: "rangefinder", name: "Rangefinder", maker: "lumen", passive: "rangefinder", text: "Your ranged attacks get +1 range." },
+  bastion: { id: "shockabsorbers", name: "Shock Absorbers", maker: "bastion", passive: "shockabsorbers", text: "Bumps deal you no damage." },
+  calder: { id: "telemetry", name: "Race Telemetry", maker: "calder", passive: "telemetry", text: "After you move, your next ranged attack this round gets +1 range." },
+  redledger: { id: "adrenal", name: "Adrenal Loop", maker: "redledger", passive: "adrenal", text: "At half Structure or less, draw 1 extra card at the end of each round." },
+  hagane: { id: "kata", name: "Kata Servos", maker: "hagane", passive: "kata", text: "Your DEFEND cards last until the round ends. Each ends early if you take damage, move, or play another DEFEND card." },
+  meridian: { id: "datacache", name: "Data Cache", maker: "meridian", passive: "datacache", text: "Draw 1 card at the end of each round, unless your hand is refilling." },
+};
 
 // ------------------------------------------------------------------------------------------------ frames
 
@@ -53,10 +77,11 @@ export interface Frame {
   energy: number;
   energyCap: number;
   hardpoints: Hardpoint[];
+  /** The frame's own passive, by id ("none" for entry frames). */
   trait: string;
   traitName: string;
   traitText: string;
-  /** A flagship's second trait: a passive built in, as if a part were fitted. */
+  /** Kept for older data: passives built into the frame as if a part were fitted. No frame has any now. */
   passives?: Record<string, number>;
   price: number;
   standing: Standing;
@@ -67,46 +92,48 @@ export const FRAME_TIER_NAMES = ["STOCK", "ENTRY", "LINE", "FLAGSHIP"];
 const FRAME_TIER_PRICE = [0, 600, 1400, 3500];
 const FRAME_TIER_STANDING: Standing[] = ["walkin", "walkin", "customer", "partner"];
 
-type FrameSpec = Omit<Frame, "id" | "price" | "standing" | "energyCap" | "traitName"> & { traitName?: string };
+type FrameSpec = Omit<Frame, "id" | "price" | "standing" | "energyCap" | "traitName" | "trait" | "traitText"> & { trait?: string; traitName?: string; traitText?: string };
 const F = (id: string, d: FrameSpec): Frame => ({
   id,
   ...d,
-  traitName: d.traitName ?? d.trait.toUpperCase(),
+  trait: d.trait ?? "none",
+  traitName: d.traitName ?? (d.trait ? d.trait.toUpperCase() : "NO PASSIVE"),
+  traitText: d.traitText ?? "None.",
   energyCap: d.energy + 1,
   price: FRAME_TIER_PRICE[d.tier],
   standing: FRAME_TIER_STANDING[d.tier],
 });
 
 export const FRAMES: Record<string, Frame> = {
-  journeyman: F("journeyman", { name: "Journeyman", maker: "circuit", tier: 0, structure: 4, energy: 2, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitText: "Its Mk II costs 25% less.", size: "medium" }),
+  journeyman: F("journeyman", { name: "Journeyman", maker: "circuit", tier: 0, structure: 4, energy: 2, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Its Mk II costs 25% less.", size: "medium" }),
   // ---- entry frames: a cheap way into a maker's style
-  contender: F("contender", { name: "Contender", maker: "circuit", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "none", traitName: "NO TRAIT", traitText: "Five hardpoints and nothing else.", size: "medium" }),
-  kitehawk: F("kitehawk", { name: "Kitehawk", maker: "calder", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "legs", "generic"], trait: "nimble", traitText: "Step moves up to 2 plates.", size: "light" }),
-  mule: F("mule", { name: "Mule", maker: "brannock", tier: 1, structure: 5, energy: 2, hardpoints: ["head", "chassis", "armR", "legs"], trait: "heavy", traitText: "Your collisions deal +1 to the other mech.", size: "heavy" }),
-  lookout: F("lookout", { name: "Lookout", maker: "lumen", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armR", "generic"], trait: "lookout", traitText: "Potshot and Missile reach 1 plate further.", size: "medium" }),
-  picket: F("picket", { name: "Picket", maker: "bastion", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "legs"], trait: "picket", traitText: "The first bump each round deals you half (rounded down).", size: "heavy" }),
-  shrike: F("shrike", { name: "Shrike", maker: "kestrel", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armL", "generic"], trait: "shrike", traitText: "Your pulls move targets 1 extra plate.", size: "medium" }),
-  tinder: F("tinder", { name: "Tinder", maker: "redledger", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1.", size: "medium" }),
-  ronin: F("ronin", { name: "Ronin", maker: "hagane", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "legs"], trait: "keen", traitName: "KEEN EDGE", traitText: "While you're Untouched (no Structure lost this round), your melee strikes' first hit deals +1.", size: "medium" }),
-  abacus: F("abacus", { name: "Abacus", maker: "meridian", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "generic", "generic"], trait: "warmup", traitName: "WARM-UP", traitText: "Draw 2 instead of 1 at the end of rounds 1 and 2.", size: "light" }),
+  contender: F("contender", { name: "Contender", maker: "circuit", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "back", "armR", "generic"], size: "medium" }),
+  kitehawk: F("kitehawk", { name: "Kitehawk", maker: "kestrel", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "legs"], size: "light" }),
+  mule: F("mule", { name: "Mule", maker: "brannock", tier: 1, structure: 5, energy: 2, hardpoints: ["head", "chassis", "armR", "legs"], size: "heavy" }),
+  lookout: F("lookout", { name: "Lookout", maker: "lumen", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armR"], size: "medium" }),
+  picket: F("picket", { name: "Picket", maker: "bastion", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "legs"], size: "heavy" }),
+  shrike: F("shrike", { name: "Shrike", maker: "calder", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "armL"], size: "medium" }),
+  tinder: F("tinder", { name: "Tinder", maker: "redledger", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR"], size: "medium" }),
+  ronin: F("ronin", { name: "Ronin", maker: "hagane", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armR", "legs"], size: "medium" }),
+  abacus: F("abacus", { name: "Abacus", maker: "meridian", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back"], size: "light" }),
   // ---- line frames: the middle of a career
-  swiftlet: F("swiftlet", { name: "Swiftlet", maker: "calder", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "legs", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further.", size: "light" }),
-  bullhorn: F("bullhorn", { name: "Bullhorn", maker: "brannock", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "heavy", traitText: "Your collisions deal +1 to the other mech.", size: "heavy" }),
-  pyre: F("pyre", { name: "Pyre", maker: "redledger", tier: 2, structure: 5, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1.", size: "medium" }),
-  spotter: F("spotter", { name: "Spotter", maker: "lumen", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "back", "back", "armR", "generic"], trait: "rangefinder", traitText: "Ranged cards get +1 maximum range.", size: "medium" }),
-  rampart: F("rampart", { name: "Rampart", maker: "bastion", tier: 2, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "stubborn", traitText: "The first bump each round deals you no damage.", size: "heavy" }),
-  weaver: F("weaver", { name: "Weaver", maker: "kestrel", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "back", "armL", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate.", size: "medium" }),
-  oracle: F("oracle", { name: "Oracle", maker: "meridian", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "generic", "generic"], trait: "foresight", traitText: "Hand limit 5 instead of 4.", size: "light" }),
-  hatamoto: F("hatamoto", { name: "Hatamoto", maker: "hagane", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "warding", traitText: "Your Guard turns melee strikes aside: they deal you 0 that slot.", size: "medium" }),
+  swiftlet: F("swiftlet", { name: "Swiftlet", maker: "kestrel", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back", "legs"], trait: "light", traitName: "LIGHTWEIGHT", traitText: "Your moves go 1 tile further.", size: "light" }),
+  bullhorn: F("bullhorn", { name: "Bullhorn", maker: "brannock", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "bloodrush", traitName: "BLOOD RUSH", traitText: "When a melee attack of yours hits, draw 2.", size: "heavy" }),
+  pyre: F("pyre", { name: "Pyre", maker: "redledger", tier: 2, structure: 5, energy: 5, hardpoints: ["head", "chassis", "back", "armR"], trait: "furnace", traitName: "FURNACE", traitText: "After you take self-damage, your next attack this round deals +1.", size: "medium" }),
+  spotter: F("spotter", { name: "Spotter", maker: "lumen", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "back", "back", "armR"], trait: "doubletap", traitName: "DOUBLE TAP", traitText: "Your ranged cards can hit the same tile twice.", size: "medium" }),
+  rampart: F("rampart", { name: "Rampart", maker: "bastion", tier: 2, structure: 4, energy: 3, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "spiked", traitName: "SPIKED HULL", traitText: "A mech that hits you with melee takes 1.", size: "heavy" }),
+  weaver: F("weaver", { name: "Weaver", maker: "calder", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "back", "armL"], trait: "longshot", traitName: "LONG SHOT", traitText: "Your hits on mechs 3 or more tiles away deal +1 damage.", size: "medium" }),
+  oracle: F("oracle", { name: "Oracle", maker: "meridian", tier: 2, structure: 3, energy: 4, hardpoints: ["head", "chassis", "back"], trait: "foresight", traitName: "FORESIGHT", traitText: "You can see the top card of your deck.", size: "light" }),
+  hatamoto: F("hatamoto", { name: "Hatamoto", maker: "hagane", tier: 2, structure: 4, energy: 4, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "flow", traitName: "FLOWING STEEL", traitText: "Your second melee attack in a row is FAST.", size: "medium" }),
   // ---- flagships: what a champion fights in
-  peregrine: F("peregrine", { name: "Peregrine", maker: "calder", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "light", traitText: "Dash and Step move 1 plate further. Built-in Momentum Governor: after a move, your next strike's first hit deals +1.", passives: { momentum: 1 }, size: "light" }),
-  juggernaut: F("juggernaut", { name: "Juggernaut", maker: "brannock", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "juggernaut", traitText: "Your collisions deal +2 to the other mech. Built-in Retaliation Plate: melee strikes on you cost the striker 1.", passives: { retaliation: 1 }, size: "heavy" }),
-  longsight: F("longsight", { name: "Longsight", maker: "lumen", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "back", "armR", "generic"], trait: "rangefinder", traitText: "Ranged cards get +1 maximum range. Built-in Stabiliser Legs Mk II: hold still for +1 more, and your first ranged hit each round deals +1.", passives: { stabiliser: 2 }, size: "medium" }),
-  citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "citadel", traitText: "The first bump each round deals you no damage, and Guard also stops shoves.", size: "heavy" }),
-  spindle: F("spindle", { name: "Spindle", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR", "generic"], trait: "leverage", traitText: "Your shoves and pulls move targets 1 extra plate. Built-in Fault Tolerance: ignore each round's first shove, pull, throw or status. +1 hand.", passives: { faulttol: 1 }, size: "medium" }),
-  kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR", "generic", "generic"], trait: "furnace", traitText: "After you take self-damage, your next strike this round deals +1. Built-in Redline Governor: in Redline, your strikes' first hit deals +1.", passives: { redline: 1 }, size: "medium" }),
-  shogun: F("shogun", { name: "Shogun", maker: "hagane", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs", "generic"], trait: "deflect", traitText: "Your first melee hit taken each round deals 0 if you haven't moved yet. Built-in Riposte Servos: a melee strike that deals you 0 costs its striker 1.", passives: { riposte: 1 }, size: "medium" }),
-  sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs", "generic", "generic"], trait: "sibyl", traitName: "FORESIGHT+", traitText: "Hand limit 6. Built-in Predictive Suite: each round, see 1 random card in each rival's hand.", passives: { predictive: 1 }, size: "light" }),
+  peregrine: F("peregrine", { name: "Peregrine", maker: "kestrel", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs"], trait: "freemove", traitName: "FIRST FLIGHT", traitText: "Your first move card each round costs 0 actions and happens at the start of the round.", size: "light" }),
+  juggernaut: F("juggernaut", { name: "Juggernaut", maker: "brannock", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "juggernaut", traitName: "SCRAP FEED", traitText: "When a melee attack of yours hits, repair 1 Structure.", size: "heavy" }),
+  longsight: F("longsight", { name: "Longsight", maker: "lumen", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "back", "armR"], trait: "longsight", traitName: "SATURATION", traitText: "Ranged cards that hit 2 or more tiles hit twice as many.", size: "medium" }),
+  citadel: F("citadel", { name: "Citadel", maker: "bastion", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "citadel", traitName: "BULWARK", traitText: "Take 1 less damage from each hit.", size: "heavy" }),
+  spindle: F("spindle", { name: "Spindle", maker: "calder", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "armL", "armR"], trait: "runngun", traitName: "RUN AND GUN", traitText: "A ranged attack in the action right after one of your moves is FAST.", size: "medium" }),
+  kiln: F("kiln", { name: "Kiln", maker: "redledger", tier: 3, structure: 7, energy: 5, hardpoints: ["head", "chassis", "back", "armR"], trait: "kiln", traitName: "LAST STAND", traitText: "At half Structure or less, you get a third action each round.", size: "medium" }),
+  shogun: F("shogun", { name: "Shogun", maker: "hagane", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "armL", "armR", "legs"], trait: "shogun", traitName: "READY GUARD", traitText: "Once a round, a 1-action DEFEND card costs 0 actions and goes up at the start of the round.", size: "medium" }),
+  sibyl: F("sibyl", { name: "Sibyl", maker: "meridian", tier: 3, structure: 6, energy: 5, hardpoints: ["head", "chassis", "back", "legs"], trait: "sibyl", traitName: "SECOND SIGHT", traitText: "You can see the hands of mechs next to you.", size: "light" }),
 };
 
 export const FRAME_ORDER = [
@@ -115,19 +142,33 @@ export const FRAME_ORDER = [
   "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle", "hatamoto",
   "peregrine", "juggernaut", "longsight", "citadel", "spindle", "kiln", "sibyl", "shogun",
 ];
-/** Frames go to Mk II once: +1 energy and +1 Structure. */
+/** Frames go to Mk II once: +1 energy. */
 export const MAX_MK = 2;
 export const MK_NAMES = ["", "MK I", "MK II"];
 /** Credits for a frame's Mk II: half its price (300 at least; the Journeyman's Workhorse takes 25% off). */
 export const frameMkPrice = (f: Frame): number => (f.trait === "workhorse" ? 225 : Math.max(300, Math.round(f.price / 2)));
 
 export const frameEnergy = (f: Frame, mk: number): number => f.energy + (mk >= 2 ? 1 : 0);
-export const frameStructure = (f: Frame, mk: number): number => f.structure + (mk >= 2 ? 1 : 0);
+/** Mk II adds no Structure. */
+export const frameStructure = (f: Frame, _mk = 1): number => f.structure;
+/** The fewest cards a deck on this frame may hold: 4 + 2 for each point of the frame's Mk I energy. */
+export const frameMinDeck = (f: Frame): number => 4 + 2 * f.energy;
+
+/** A frame's passives, as "NAME: TEXT" lines: its maker's built-in module, then its own passive, if it has one. */
+export function frameLines(f: Frame): string[] {
+  const mm = MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES];
+  const out = mm ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
+  if (f.trait !== "none") out.push(`${f.traitName}: ${f.traitText.toUpperCase()}`);
+  return out;
+}
+
+/** The frame's passive name, or its maker module's when it has none of its own. */
+export const frameTag = (f: Frame): string => (f.trait !== "none" ? f.traitName : MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES]?.name ?? "");
 export const hardpointType = (h: Hardpoint): SlotType => (h === "armL" || h === "armR" ? "arm" : h);
 
 // ------------------------------------------------------------------------------------------------ modules
 
-/** A part's tier sets its energy, price, the standing it needs and how many copies of its card a deck holds. */
+/** A part's tier sets its price, the standing it needs and how many copies of its card a deck holds. */
 export type Tier = 1 | 2 | 3;
 export const TIER_NAMES = ["", "CHEAP", "STANDARD", "SIGNATURE"];
 export const TIER_PRICE = [0, 200, 600, 1500];
@@ -139,7 +180,7 @@ export interface ModuleDef {
   maker: keyof typeof MAKERS;
   slot: SlotType;
   tier: Tier;
-  /** Energy: the tier. Mk II costs no more. */
+  /** Energy at Mk I. Mk II costs 1 more. */
   energy: number;
   standing: Standing;
   /** Cards it unlocks. */
@@ -150,84 +191,80 @@ export interface ModuleDef {
   passive?: string;
   /** Rules text for passives at Mk I and Mk II (cards carry their own). */
   text?: [string, string];
+  /** The art to draw it with, when it borrows another part's look. */
+  art?: string;
 }
 
-const M = (d: Omit<ModuleDef, "energy" | "standing">): ModuleDef => ({ ...d, energy: d.tier, standing: TIER_STANDING[d.tier] });
+const M = (d: Omit<ModuleDef, "standing">): ModuleDef => ({ ...d, standing: TIER_STANDING[d.tier] });
+/** A passive's Mk II text: the Mk I text, then what the upgrade adds. */
+const pt = (mk1: string, mk2: string): [string, string] => [mk1, `${mk1} MK II: ${mk2}`];
 
 export const MODULES: Record<string, ModuleDef> = {
-  // Circuit Standard: the old basic cards, and the first parts a new pilot buys
-  jumpjets: M({ id: "jumpjets", name: "Jump Jets", maker: "circuit", slot: "generic", tier: 1, cards: ["dash"] }),
-  armblade: M({ id: "armblade", name: "Arm Blade", maker: "circuit", slot: "arm", tier: 1, cards: ["swipe"] }),
-  missilepod: M({ id: "missilepod", name: "Missile Pod", maker: "circuit", slot: "back", tier: 1, cards: ["missile"] }),
-  bracingstruts: M({ id: "bracingstruts", name: "Bracing Struts", maker: "circuit", slot: "chassis", tier: 1, cards: ["brace"] }),
-  reinforced: M({ id: "reinforced", name: "Reinforced Plating", maker: "circuit", slot: "chassis", tier: 1, cards: [], passive: "reinforced", text: ["+1 max Structure.", "+2 max Structure."] }),
-  twinrack: M({ id: "twinrack", name: "Twin Rack", maker: "circuit", slot: "back", tier: 1, cards: ["salvo"] }),
-  servolegs: M({ id: "servolegs", name: "Servo Legs", maker: "circuit", slot: "legs", tier: 1, cards: ["sidestep"] }),
-  arcwelder: M({ id: "arcwelder", name: "Arc Welder", maker: "circuit", slot: "arm", tier: 1, cards: ["patch"] }),
-  visor: M({ id: "visor", name: "Targeting Visor", maker: "circuit", slot: "head", tier: 1, cards: [], passive: "visor", text: ["Ranged cards that target a plate reach 1 further.", "Ranged cards that target a plate reach 2 further."] }),
-  // Calder & Vey
-  blinkdrive: M({ id: "blinkdrive", name: "Blink Drive", maker: "calder", slot: "chassis", tier: 2, cards: ["blink"] }),
-  wings: M({ id: "wings", name: "Hexweave Wings", maker: "calder", slot: "back", tier: 2, cards: ["flutter"] }),
-  sprint: M({ id: "sprint", name: "Sprint Actuators", maker: "calder", slot: "legs", tier: 1, cards: ["sprint"] }),
-  grapple: M({ id: "grapple", name: "Grapple Line", maker: "calder", slot: "arm", tier: 2, cards: ["zipline"] }),
-  momentum: M({ id: "momentum", name: "Momentum Governor", maker: "calder", slot: "generic", tier: 2, cards: [], passive: "momentum", text: ["If you moved in the slot before, your next strike's first hit deals +1.", "If you moved in the slot before, your next strike's first hit deals +1. If you moved in both slots, draw 1 extra card next round."] }),
-  overdrive: M({ id: "overdrive", name: "Overdrive Leap", maker: "calder", slot: "back", tier: 3, cards: ["leap"] }),
-  // Brannock
-  tusk: M({ id: "tusk", name: "Tusk Ram", maker: "brannock", slot: "head", tier: 1, cards: ["ram"] }),
-  piston: M({ id: "piston", name: "Piston Fist", maker: "brannock", slot: "arm", tier: 2, cards: ["haymaker"] }),
-  cleaver: M({ id: "cleaver", name: "Hydraulic Cleaver", maker: "brannock", slot: "arm", tier: 2, cards: ["cleave"] }),
-  bulldozer: M({ id: "bulldozer", name: "Bulldozer Blade", maker: "brannock", slot: "chassis", tier: 2, cards: ["bulldoze"] }),
-  clamps: M({ id: "clamps", name: "Clamp Hands", maker: "brannock", slot: "arm", tier: 3, cards: ["grab"] }),
-  stomp: M({ id: "stomp", name: "Seismic Stomp", maker: "brannock", slot: "legs", tier: 3, cards: ["quake"] }),
-  // Lumen
-  artillery: M({ id: "artillery", name: "Artillery Mount", maker: "lumen", slot: "back", tier: 1, cards: ["mortar"] }),
-  drone: M({ id: "drone", name: "Spotter Drone", maker: "lumen", slot: "head", tier: 1, cards: ["spot"] }),
-  stabiliser: M({ id: "stabiliser", name: "Stabiliser Legs", maker: "lumen", slot: "legs", tier: 1, cards: [], passive: "stabiliser", text: ["If you didn't move in the slot before, ranged cards get +1 max range.", "If you didn't move in the slot before, ranged cards get +1 max range. Your first ranged hit each round deals +1 if you haven't moved yet this round."] }),
-  rail: M({ id: "rail", name: "Longshot Rail", maker: "lumen", slot: "arm", tier: 2, cards: ["railshot"] }),
-  clusterpod: M({ id: "clusterpod", name: "Cluster Pod", maker: "lumen", slot: "back", tier: 3, cards: ["cluster"] }),
-  siegecannon: M({ id: "siegecannon", name: "Siege Cannon", maker: "lumen", slot: "back", tier: 3, cards: ["siege"] }),
-  // Bastion
-  ablative: M({ id: "ablative", name: "Ablative Plates", maker: "bastion", slot: "chassis", tier: 1, cards: ["fortify"] }),
-  anchorspikes: M({ id: "anchorspikes", name: "Anchor Spikes", maker: "bastion", slot: "legs", tier: 1, cards: ["anchor"] }),
-  towershield: M({ id: "towershield", name: "Tower Shield", maker: "bastion", slot: "arm", tier: 2, cards: ["shieldwall"] }),
-  emitter: M({ id: "emitter", name: "Barrier Emitter", maker: "bastion", slot: "back", tier: 2, cards: ["barrier"] }),
-  repairrig: M({ id: "repairrig", name: "Repair Rig", maker: "bastion", slot: "chassis", tier: 3, cards: ["fieldrepair"] }),
-  retaliation: M({ id: "retaliation", name: "Retaliation Plate", maker: "bastion", slot: "generic", tier: 2, cards: [], passive: "retaliation", text: ["A mech that hits you with a melee strike takes 1.", "A mech that hits you with a melee strike takes 2."] }),
-  counterweight: M({ id: "counterweight", name: "Counterweight Core", maker: "bastion", slot: "chassis", tier: 3, cards: [], passive: "counterweight", text: ["+2 max Structure. Mechs that bump into you take +1.", "+3 max Structure. Mechs that bump into you take +1."] }),
-  // Kestrel
-  minelayer: M({ id: "minelayer", name: "Mine Layer", maker: "kestrel", slot: "back", tier: 1, cards: ["mine"] }),
-  harpoon: M({ id: "harpoon", name: "Tether Harpoon", maker: "kestrel", slot: "arm", tier: 2, cards: ["harpoon"] }),
-  emp: M({ id: "emp", name: "EMP Emitter", maker: "kestrel", slot: "head", tier: 1, cards: ["jam"] }),
-  repulsor: M({ id: "repulsor", name: "Repulsor Field", maker: "kestrel", slot: "chassis", tier: 2, cards: ["repulse"] }),
-  interdictor: M({ id: "interdictor", name: "Interdictor", maker: "kestrel", slot: "generic", tier: 3, cards: ["disrupt"] }),
-  gravitywell: M({ id: "gravitywell", name: "Gravity Well", maker: "kestrel", slot: "back", tier: 3, cards: ["singularity"] }),
-  // Red Ledger
-  overclock: M({ id: "overclock", name: "Overclock Coil", maker: "redledger", slot: "chassis", tier: 1, cards: ["overclock"] }),
-  jaws: M({ id: "jaws", name: "Salvage Jaws", maker: "redledger", slot: "head", tier: 1, cards: ["bite"] }),
-  furnacecannon: M({ id: "furnacecannon", name: "Furnace Cannon", maker: "redledger", slot: "arm", tier: 2, cards: ["furnace"] }),
-  scrapcharge: M({ id: "scrapcharge", name: "Scrap Burst Charge", maker: "redledger", slot: "chassis", tier: 3, cards: ["scrapburst"] }),
-  redlinegov: M({ id: "redlinegov", name: "Redline Governor", maker: "redledger", slot: "generic", tier: 2, cards: [], passive: "redline", text: ["In Redline, your strikes' first hit deals +1.", "In Redline, your strikes' first hit deals +1 and your move cards go 1 plate further."] }),
-  allin: M({ id: "allin", name: "All-In Pistons", maker: "redledger", slot: "arm", tier: 2, cards: ["allin"] }),
-  martyr: M({ id: "martyr", name: "Martyr Engine", maker: "redledger", slot: "chassis", tier: 3, cards: [], passive: "martyr", text: ["Once per match, when you would be destroyed (not rung out), stay at 1 Structure and deal 2 to every adjacent mech.", "Once per match, when you would be destroyed (not rung out), stay at 2 Structure and deal 2 to every adjacent mech."] }),
-  // Meridian
-  epu: M({ id: "epu", name: "Expanded Processing Unit", maker: "meridian", slot: "generic", tier: 1, cards: [], mk2Cards: ["reboot"], passive: "epu", text: ["Draw 1 extra card each round.", "Draw 1 extra card each round, and unlocks Reboot."] }),
-  cache: M({ id: "cache", name: "Cache Module", maker: "meridian", slot: "generic", tier: 1, cards: ["stash"] }),
-  predictive: M({ id: "predictive", name: "Predictive Suite", maker: "meridian", slot: "head", tier: 2, cards: [], passive: "predictive", text: ["Each round, see 1 random card in each rival's hand.", "Each round, see 2 random cards in each rival's hand."] }),
-  uplink: M({ id: "uplink", name: "Tactical Uplink", maker: "meridian", slot: "back", tier: 2, cards: ["recalibrate"] }),
-  faulttol: M({ id: "faulttol", name: "Fault Tolerance", maker: "meridian", slot: "generic", tier: 2, cards: [], passive: "faulttol", text: ["Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1.", "Ignore the first shove, pull, throw, Jam, Mark or Pin on you each round. Hand limit +1, and draw 1 extra card each round."] }),
-  echo: M({ id: "echo", name: "Echo Processor", maker: "meridian", slot: "chassis", tier: 2, cards: ["echo"] }),
-  // Hagane
-  katana: M({ id: "katana", name: "Katana Arm", maker: "hagane", slot: "arm", tier: 1, cards: ["cut"] }),
-  mempo: M({ id: "mempo", name: "Mempo Faceplate", maker: "hagane", slot: "head", tier: 1, cards: [], passive: "zanshin", text: ["End a round Untouched (no Structure lost): draw 1 extra card.", "End a round Untouched (no Structure lost): draw 1 extra card, and your first strike next round deals +1."] }),
-  lamellar: M({ id: "lamellar", name: "Lamellar Core", maker: "hagane", slot: "chassis", tier: 1, cards: ["stance"] }),
-  bracer: M({ id: "bracer", name: "Parrying Bracer", maker: "hagane", slot: "arm", tier: 2, cards: ["parry"] }),
-  wingstep: M({ id: "wingstep", name: "Windstep Greaves", maker: "hagane", slot: "legs", tier: 2, cards: ["passcut"] }),
-  riposte: M({ id: "riposte", name: "Riposte Servos", maker: "hagane", slot: "generic", tier: 2, cards: [], passive: "riposte", text: ["When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 1.", "When a melee strike on you deals nothing (a parry, dodge, shield or block), its striker takes 2."] }),
-  nodachi: M({ id: "nodachi", name: "Nodachi", maker: "hagane", slot: "arm", tier: 3, cards: ["issen"] }),
+  // ---- movement
+  jumpjets: M({ id: "jumpjets", name: "Jump Jets", maker: "circuit", slot: "legs", tier: 1, energy: 1, cards: ["dash"] }),
+  leapstruts: M({ id: "leapstruts", name: "Leap Struts", maker: "kestrel", slot: "legs", tier: 1, energy: 1, cards: ["leap"], art: "sprint" }),
+  grapple: M({ id: "grapple", name: "Grapple Line", maker: "calder", slot: "arm", tier: 1, energy: 2, cards: ["zipline"] }),
+  bulldozer: M({ id: "bulldozer", name: "Bulldozer Blade", maker: "redledger", slot: "chassis", tier: 1, energy: 1, cards: ["bulldoze"] }),
+  rampistons: M({ id: "rampistons", name: "Ram Pistons", maker: "redledger", slot: "legs", tier: 1, energy: 1, cards: ["ram"], art: "stomp" }),
+  reflex: M({ id: "reflex", name: "Reflex Greaves", maker: "kestrel", slot: "legs", tier: 2, energy: 1, cards: ["quickstep"], art: "servolegs" }),
+  blinkdrive: M({ id: "blinkdrive", name: "Blink Drive", maker: "kestrel", slot: "chassis", tier: 2, energy: 2, cards: ["blink"] }),
+  wings: M({ id: "wings", name: "Hexweave Wings", maker: "kestrel", slot: "back", tier: 2, energy: 2, cards: ["flutter"] }),
+  phantom: M({ id: "phantom", name: "Phantom Greaves", maker: "kestrel", slot: "legs", tier: 3, energy: 3, cards: ["trance"], art: "wingstep" }),
+  // ---- melee
+  breaker: M({ id: "breaker", name: "Breaker Legs", maker: "brannock", slot: "legs", tier: 1, energy: 1, cards: ["kick"], art: "stomp" }),
+  wingstep: M({ id: "wingstep", name: "Windstep Greaves", maker: "hagane", slot: "legs", tier: 1, energy: 1, cards: ["passcut"] }),
+  clamps: M({ id: "clamps", name: "Clamp Hands", maker: "redledger", slot: "arm", tier: 1, energy: 1, cards: ["grab"] }),
+  piston: M({ id: "piston", name: "Piston Fists", maker: "brannock", slot: "arm", tier: 1, energy: 1, cards: ["haymaker"] }),
+  armblade: M({ id: "armblade", name: "Arm Blade", maker: "circuit", slot: "arm", tier: 1, energy: 1, cards: ["swipe"] }),
+  bladering: M({ id: "bladering", name: "Blade Ring", maker: "brannock", slot: "chassis", tier: 1, energy: 2, cards: ["whirl"], art: "repulsor" }),
+  katana: M({ id: "katana", name: "Katana Arm", maker: "hagane", slot: "arm", tier: 2, energy: 1, cards: ["cut"] }),
+  shockgauntlet: M({ id: "shockgauntlet", name: "Shock Gauntlet", maker: "hagane", slot: "arm", tier: 2, energy: 2, cards: ["stun"], art: "bracer" }),
+  allin: M({ id: "allin", name: "All-In Pistons", maker: "redledger", slot: "arm", tier: 2, energy: 1, cards: ["allin"] }),
+  scrapcharge: M({ id: "scrapcharge", name: "Scrap Charge", maker: "redledger", slot: "chassis", tier: 2, energy: 2, cards: ["scrapburst"] }),
+  flail: M({ id: "flail", name: "Flail Arm", maker: "brannock", slot: "arm", tier: 2, energy: 3, cards: ["cyclone"], art: "cleaver" }),
+  stomp: M({ id: "stomp", name: "Seismic Core", maker: "brannock", slot: "chassis", tier: 3, energy: 3, cards: ["quake"], art: "overclock" }),
+  grudge: M({ id: "grudge", name: "Grudge Hammer", maker: "redledger", slot: "arm", tier: 3, energy: 2, cards: ["vendetta"], art: "piston" }),
+  nodachi: M({ id: "nodachi", name: "Nodachi", maker: "hagane", slot: "arm", tier: 3, energy: 2, cards: ["issen"] }),
+  // ---- ranged
+  missilepod: M({ id: "missilepod", name: "Missile Pod", maker: "circuit", slot: "back", tier: 1, energy: 1, cards: ["missile"] }),
+  artillery: M({ id: "artillery", name: "Artillery Mount", maker: "lumen", slot: "back", tier: 1, energy: 1, cards: ["mortar"] }),
+  minelayer: M({ id: "minelayer", name: "Mine Layer", maker: "calder", slot: "back", tier: 1, energy: 2, cards: ["mine"] }),
+  rail: M({ id: "rail", name: "Longshot Rail", maker: "calder", slot: "arm", tier: 1, energy: 2, cards: ["railshot"] }),
+  harpoon: M({ id: "harpoon", name: "Tether Harpoon", maker: "calder", slot: "arm", tier: 2, energy: 1, cards: ["harpoon"] }),
+  barrage: M({ id: "barrage", name: "Barrage Rack", maker: "lumen", slot: "back", tier: 2, energy: 1, cards: ["bombard"], art: "twinrack" }),
+  clusterpod: M({ id: "clusterpod", name: "Bomb Bay", maker: "lumen", slot: "back", tier: 2, energy: 2, cards: ["cluster"] }),
+  strafing: M({ id: "strafing", name: "Strafing Pods", maker: "calder", slot: "back", tier: 2, energy: 2, cards: ["strafe"], art: "twinrack" }),
+  hellfire: M({ id: "hellfire", name: "Hellfire Battery", maker: "lumen", slot: "back", tier: 3, energy: 2, cards: ["hellfire"], art: "siegecannon" }),
+  skirmish: M({ id: "skirmish", name: "Skirmish Rig", maker: "calder", slot: "back", tier: 3, energy: 2, cards: ["scoot"], art: "missilepod" }),
+  // ---- defend
+  bracingstruts: M({ id: "bracingstruts", name: "Bracing Struts", maker: "circuit", slot: "chassis", tier: 1, energy: 1, cards: ["fortify"] }),
+  damping: M({ id: "damping", name: "Damping Frame", maker: "bastion", slot: "chassis", tier: 1, energy: 1, cards: ["endure"], art: "ablative" }),
+  repairrig: M({ id: "repairrig", name: "Repair Rig", maker: "bastion", slot: "chassis", tier: 1, energy: 1, cards: ["fieldrepair"] }),
+  lamellar: M({ id: "lamellar", name: "Lamellar Core", maker: "hagane", slot: "chassis", tier: 1, energy: 1, cards: ["stance"] }),
+  anchorspikes: M({ id: "anchorspikes", name: "Anchor Spikes", maker: "bastion", slot: "legs", tier: 1, energy: 1, cards: ["anchor"] }),
+  emitter: M({ id: "emitter", name: "Barrier Emitter", maker: "bastion", slot: "back", tier: 2, energy: 1, cards: ["barrier"] }),
+  bracer: M({ id: "bracer", name: "Parrying Bracer", maker: "hagane", slot: "arm", tier: 2, energy: 2, cards: ["parry"] }),
+  towershield: M({ id: "towershield", name: "Tower Shield", maker: "bastion", slot: "arm", tier: 2, energy: 2, cards: ["shieldwall"] }),
+  lockdowncore: M({ id: "lockdowncore", name: "Lockdown Core", maker: "bastion", slot: "chassis", tier: 3, energy: 3, cards: ["lockdown"], art: "counterweight" }),
+  // ---- passives
+  reinforced: M({ id: "reinforced", name: "Reinforced Plating", maker: "circuit", slot: "chassis", tier: 1, energy: 1, cards: [], passive: "reinforced", text: pt("+1 max Structure.", "+2 max Structure.") }),
+  visor: M({ id: "visor", name: "Targeting Visor", maker: "circuit", slot: "head", tier: 1, energy: 1, cards: [], passive: "visor", text: pt("Your ranged attacks get +1 range.", "+2 range.") }),
+  afterburner: M({ id: "afterburner", name: "Afterburner", maker: "kestrel", slot: "back", tier: 1, energy: 1, cards: [], passive: "afterburner", text: pt("Your first move each round goes 1 tile further.", "Every move goes 1 tile further."), art: "overdrive" }),
+  hydraulics: M({ id: "hydraulics", name: "Hydraulic Pistons", maker: "brannock", slot: "arm", tier: 2, energy: 2, cards: [], passive: "hydraulics", text: pt("Your melee PUSHes move mechs 1 tile further.", "Bumps you cause also deal 1 extra."), art: "piston" }),
+  stabiliser: M({ id: "stabiliser", name: "Stabiliser Legs", maker: "lumen", slot: "legs", tier: 1, energy: 1, cards: [], passive: "stabiliser", text: pt("If you haven't moved this round, your ranged attacks get +1 range.", "+2 range.") }),
+  firecontrol: M({ id: "firecontrol", name: "Fire Control Unit", maker: "lumen", slot: "head", tier: 2, energy: 2, cards: [], passive: "firecontrol", text: pt("Your first ranged hit each round deals +1.", "Your first 2 ranged hits each round."), art: "drone" }),
+  retaliation: M({ id: "retaliation", name: "Retaliation Plate", maker: "bastion", slot: "chassis", tier: 2, energy: 2, cards: [], passive: "retaliation", text: pt("A mech that hits you with melee takes 1.", "Takes 2.") }),
+  magboots: M({ id: "magboots", name: "Mag Boots", maker: "bastion", slot: "legs", tier: 2, energy: 2, cards: [], passive: "magboots", text: pt("The first PUSH each round that would ring you out stops at the edge instead.", "The first 2 each round."), art: "anchorspikes" }),
+  counterweight: M({ id: "counterweight", name: "Counterweight Core", maker: "bastion", slot: "chassis", tier: 3, energy: 3, cards: [], passive: "counterweight", text: pt("+2 max Structure. Mechs that bump into you take 1 extra.", "+3 max Structure.") }),
+  momentum: M({ id: "momentum", name: "Momentum Governor", maker: "calder", slot: "head", tier: 2, energy: 2, cards: [], passive: "momentum", text: pt("After you move, your next attack this round deals +1 to the first mech it hits.", "+1 to every mech it hits.") }),
+  redlinegov: M({ id: "redlinegov", name: "Redline Governor", maker: "redledger", slot: "head", tier: 2, energy: 2, cards: [], passive: "redline", text: pt("At half Structure or less, your attacks deal +1 to the first mech they hit.", "Your moves also go 1 tile further.") }),
+  martyr: M({ id: "martyr", name: "Martyr Engine", maker: "redledger", slot: "chassis", tier: 3, energy: 3, cards: [], passive: "martyr", text: pt("Once a match, when you'd be destroyed (not rung out), stay at 1 Structure and deal 2 to every adjacent mech.", "Stay at 2 Structure.") }),
+  mempo: M({ id: "mempo", name: "Mempo Faceplate", maker: "hagane", slot: "head", tier: 1, energy: 1, cards: [], passive: "zanshin", text: pt("If you lost no Structure this round, draw 1 extra card at the end of it.", "Your first attack next round also deals +1.") }),
+  riposte: M({ id: "riposte", name: "Riposte Servos", maker: "hagane", slot: "arm", tier: 2, energy: 2, cards: [], passive: "riposte", text: pt("When a melee attack on you deals no damage, its attacker takes 1.", "Takes 2.") }),
 };
 
-/** Energy a part takes: its tier, at any Mk (Mk II costs credits and standing, not energy). */
-export const moduleEnergy = (m: ModuleDef, _mk = 1): number => m.energy;
+/** Energy a part takes: its energy, +1 at Mk II. */
+export const moduleEnergy = (m: ModuleDef, mk = 1): number => m.energy + (mk >= 2 ? 1 : 0);
 export const modulePrice = (m: ModuleDef): number => TIER_PRICE[m.tier];
 /** Mk II costs the part's price again. */
 export const upgradePrice = (m: ModuleDef): number => TIER_PRICE[m.tier];
@@ -236,13 +273,15 @@ export const tierCopies = (t: Tier): number => (t >= 3 ? 1 : 3);
 /** The tier of the part that unlocks a card (0 for the stock cards). */
 export const cardTier = (card: CardId): number => (CARD_MODULE[card] ? MODULES[CARD_MODULE[card]].tier : 0);
 export const moduleCards = (m: ModuleDef, mk: number): CardId[] => [...m.cards, ...(mk >= 2 ? m.mk2Cards ?? [] : [])];
+/** The art a part is drawn with. */
+export const moduleArt = (id: string): string => MODULES[id]?.art ?? id;
 
 /** Which module unlocks a card (basic cards: none). */
 export const CARD_MODULE: Record<CardId, string> = {};
 for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) CARD_MODULE[c] = m.id;
 
-/** Can a module go in this hardpoint? */
-export const fits = (m: ModuleDef, h: Hardpoint): boolean => hardpointType(h) === m.slot;
+/** Can a module go in this hardpoint? A GENERIC hardpoint (Circuit's League Mount) takes any module. */
+export const fits = (m: ModuleDef, h: Hardpoint): boolean => h === "generic" || hardpointType(h) === m.slot;
 
 // ------------------------------------------------------------------------------------------------ loadouts
 
@@ -272,111 +311,124 @@ export interface Prebuilt {
   personality: "brawler" | "sniper" | "cautious" | "edgehunter";
 }
 
-/** The stock deck plus two copies of each card the modules unlock (one of an Instant's). */
-export function partsDeck(modules: (string | [string, number])[]): CardId[] {
+/** The stock deck plus two copies of each card the modules unlock (one of a signature card's), topped up with stock
+ *  cards to `min`. */
+export function partsDeck(modules: (string | [string, number])[], min = 8): CardId[] {
   const out = [...BASIC_DECK];
   for (const entry of modules) {
     const [id, mmk] = typeof entry === "string" ? [entry, 1] : entry;
     const def = MODULES[id];
     if (!def) continue;
-    for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(isInstant(c) || def.tier >= 3 ? 1 : 2).fill(c));
+    for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(def.tier >= 3 ? 1 : 2).fill(c));
+  }
+  // top up to the frame's minimum: stock cards with the fewest copies first, then more copies of the parts' cards
+  const count = (c: CardId) => out.filter((x) => x === c).length;
+  const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : BASIC_DECK.includes(c) ? 4 : 3);
+  const pool: CardId[] = ["step", "guard", "jab", "potshot", ...new Set(out.filter((c) => !BASIC_DECK.includes(c)))];
+  while (out.length < min) {
+    const next = pool.filter((c) => count(c) < most(c)).sort((a, b) => count(a) - count(b))[0];
+    if (!next) break;
+    out.push(next);
   }
   return out;
 }
 
-/** Builds a loadout from module ids, putting each in the first free hardpoint that fits. No deck: stock + parts. */
-export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck: CardId[] = partsDeck(modules)): Loadout {
+/** Builds a loadout from module ids, putting each in the first free hardpoint that fits (its own slot before a
+ *  GENERIC one). No deck: stock + parts, at least the frame's minimum. */
+export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck?: CardId[]): Loadout {
   const f = FRAMES[frame];
   const slots: (Equip | null)[] = f.hardpoints.map(() => null);
   for (const entry of modules) {
     const [id, mmk] = typeof entry === "string" ? [entry, 1] : entry;
     const def = MODULES[id];
-    const i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(def, h));
+    if (!def) throw new Error(`unknown module ${id}`);
+    let i = f.hardpoints.findIndex((h, j) => !slots[j] && h !== "generic" && fits(def, h));
+    if (i < 0) i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(def, h));
     if (i < 0) throw new Error(`${id} doesn't fit ${frame}`);
     slots[i] = { module: id, mk: mmk };
   }
-  return { frame, mk, slots, deck };
+  return { frame, mk, slots, deck: deck ?? partsDeck(modules, frameMinDeck(f)) };
 }
 
 /** A deck from how many copies it holds of each card. */
 const deckOf = (counts: Record<CardId, number>): CardId[] => Object.entries(counts).flatMap(([card, n]) => Array<CardId>(n).fill(card));
 
 /**
- * The multiplayer prebuilts. Their decks are tuned by hand: the cards average Tier 1 or better (stock cards count 0,
- * a Mk II part's cards one more than its tier), stock cards are at most half the deck, and every deck can move.
+ * The multiplayer prebuilts. Their decks are tuned by hand and sized to the frame's minimum (4 + 2 x its Mk I energy).
+ * Meridian's builds need UTILITY cards, which are on hold: CLOCKWORK flies a placeholder deck of Circuit parts.
  */
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["missilepod", ["jumpjets", 2]], deckOf({ dash: 3, missile: 3, step: 2, guard: 1 })),
+    loadout: buildLoadout("journeyman", 1, ["missilepod", "jumpjets"], deckOf({ dash: 3, missile: 3, step: 1, guard: 1 })),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 1, ["blinkdrive", "wings"], deckOf({ blink: 2, flutter: 3, step: 1, jab: 3 })),
+    loadout: buildLoadout("swiftlet", 1, ["leapstruts", "blinkdrive", "afterburner"], deckOf({ leap: 3, blink: 3, jab: 3, potshot: 2, step: 1 })),
   },
   {
-    id: "ram", name: "BATTERING RAM", blurb: "Closes fast and shoves you out.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 1, ["tusk", "piston", "servolegs"], deckOf({ ram: 2, haymaker: 2, sidestep: 3, guard: 2 })),
+    id: "ram", name: "BATTERING RAM", blurb: "Closes in and kicks you out of the ring.", personality: "brawler",
+    loadout: buildLoadout("bullhorn", 1, ["piston", "breaker", "hydraulics"], deckOf({ haymaker: 3, kick: 3, step: 3, jab: 2, guard: 1 })),
   },
   {
-    id: "longwatch", name: "LONG WATCH", blurb: "Lines up the long shot, then shells the plate.", personality: "sniper",
-    loadout: buildLoadout("spotter", 1, ["drone", "artillery", "rail"], deckOf({ spot: 2, mortar: 3, railshot: 3, step: 2 })),
+    id: "longwatch", name: "LONG WATCH", blurb: "Shells the plate you're on, and the one you'll run to.", personality: "sniper",
+    loadout: buildLoadout("spotter", 1, ["artillery", "barrage", "rail"], deckOf({ mortar: 3, bombard: 3, railshot: 3, step: 3 })),
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", 1, ["ablative", ["armblade", 2]], deckOf({ fortify: 2, swipe: 3, step: 2, guard: 1 })),
+    loadout: buildLoadout("rampart", 1, ["damping", "armblade", "anchorspikes"], deckOf({ endure: 2, swipe: 3, anchor: 2, step: 2, guard: 1 })),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "drone"], deckOf({ harpoon: 3, mine: 2, spot: 2, step: 3 })),
+    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "reinforced"], deckOf({ harpoon: 3, mine: 3, step: 3, potshot: 2, guard: 1 })),
   },
   {
-    id: "bonfire", name: "BONFIRE", blurb: "Huge hits, and it only burns when it misses.", personality: "brawler",
-    loadout: buildLoadout("pyre", 1, ["scrapcharge", "furnacecannon"], deckOf({ scrapburst: 1, furnace: 3, step: 3, guard: 1 })),
+    id: "bonfire", name: "BONFIRE", blurb: "Burns itself down, then hits like a furnace.", personality: "brawler",
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "allin", "redlinegov"], deckOf({ scrapburst: 3, allin: 3, step: 3, jab: 2, potshot: 2, guard: 1 })),
   },
   {
-    id: "duelist", name: "DUELIST", blurb: "Turns your blade aside, then cuts you in half.", personality: "brawler",
-    loadout: buildLoadout("hatamoto", 1, [["katana", 2], "wingstep", "lamellar"], deckOf({ cut: 3, passcut: 2, stance: 2, step: 2, guard: 1 })),
+    id: "duelist", name: "DUELIST", blurb: "Stands firm, then cuts you in half.", personality: "brawler",
+    loadout: buildLoadout("hatamoto", 1, [["katana", 2], "wingstep", "lamellar"], deckOf({ cut: 3, passcut: 3, stance: 2, step: 2, guard: 2 })),
   },
   {
-    id: "clockwork", name: "CLOCKWORK", blurb: "Always holds the right card.", personality: "cautious",
-    loadout: buildLoadout("oracle", 1, [["missilepod", 2], "cache", "epu"], deckOf({ missile: 3, stash: 2, step: 3 })),
+    id: "clockwork", name: "CLOCKWORK", blurb: "Always knows what it draws next.", personality: "cautious",
+    loadout: buildLoadout("oracle", 1, [["missilepod", 2], "bracingstruts", "visor"], deckOf({ missile: 3, fortify: 3, step: 3, potshot: 2, guard: 1 })),
   },
 ];
 
 /** The career doc's example builds, used by the simulator and as career rivals. */
 export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
-    id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, Missile from range 3.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", 2, ["blinkdrive", "wings", "sprint"]),
+    id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, then Rockets from range 3.", personality: "sniper",
+    loadout: buildLoadout("swiftlet", 2, ["blinkdrive", "leapstruts", "missilepod", "visor"]),
   },
   {
-    id: "wrecker", name: "WRECKING BALL", blurb: "Close fast, then shove rivals out of the ring.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", 2, ["tusk", "piston", "bulldozer"]),
+    id: "wrecker", name: "WRECKING BALL", blurb: "Close in, then spin rivals out of the ring.", personality: "brawler",
+    loadout: buildLoadout("bullhorn", 2, ["piston", "breaker", "flail"]),
   },
   {
-    id: "gunline", name: "GUN LINE", blurb: "Mark, then cover the escape plates with Mortar.", personality: "sniper",
-    loadout: buildLoadout("spotter", 2, ["artillery", "twinrack", "visor", "rail"]),
+    id: "gunline", name: "GUN LINE", blurb: "Shells every plate you could run to.", personality: "sniper",
+    loadout: buildLoadout("spotter", 2, ["artillery", "barrage", "visor", "rail"]),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", 2, ["ablative", "anchorspikes", "armblade"]),
+    loadout: buildLoadout("rampart", 2, ["damping", "anchorspikes", "towershield"]),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", 2, ["harpoon", "emp", "minelayer"]),
+    loadout: buildLoadout("weaver", 2, ["harpoon", "minelayer", "momentum"]),
   },
   {
-    id: "redliner", name: "REDLINER", blurb: "Burn down to Redline, then heal by biting.", personality: "brawler",
-    loadout: buildLoadout("pyre", 2, ["scrapcharge", "redlinegov", "jaws"]),
+    id: "redliner", name: "REDLINER", blurb: "Burn down to half, then swing the hammer.", personality: "brawler",
+    loadout: buildLoadout("pyre", 2, ["scrapcharge", "redlinegov", "grudge"]),
   },
   {
     id: "untouch", name: "UNTOUCHABLE", blurb: "Never takes the hit, never misses the opening.", personality: "brawler",
-    loadout: buildLoadout("hatamoto", 2, ["bracer", "katana", "wingstep"]),
+    loadout: buildLoadout("hatamoto", 2, ["bracer", "katana", "wingstep", "mempo"]),
   },
   {
-    id: "engine", name: "CARD ENGINE", blurb: "Read rivals' hands and always hold the right answer.", personality: "cautious",
-    loadout: buildLoadout("oracle", 2, [["epu", 2], "cache", "uplink"]),
+    id: "engine", name: "CARD ENGINE", blurb: "A placeholder until Meridian's cards return.", personality: "cautious",
+    loadout: buildLoadout("oracle", 2, ["missilepod", "bracingstruts", "visor"]),
   },
 ];
 

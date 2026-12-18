@@ -36,6 +36,8 @@ import {
   pinnedIn,
   movesYou,
   costOf,
+  extraKind,
+  extraAllows,
   cardLevel,
   aimOf,
   type PlanningMove,
@@ -1459,7 +1461,7 @@ class App {
     // what the hovered choice would cover
     const hov = hoverHex ? opts.find((c) => eq(c.at, hoverHex)) : undefined;
     if (hov?.done)
-      for (const ar of footprint(b, me, hov.action, f.origin, f.movedBefore)) this.scene.marks.set(key(ar.at), { fill: "#ffffff", fillAlpha: ar.dmg > 0 ? 0.35 : 0.2, ring: "#ffffff", ringAlpha: 1 });
+      for (const ar of footprint(b, me, hov.action, f.origin, f.aim)) this.scene.marks.set(key(ar.at), { fill: "#ffffff", fillAlpha: ar.dmg > 0 ? 0.35 : 0.2, ring: "#ffffff", ringAlpha: 1 });
     // what's been picked so far
     const part = this.plan.partial;
     if (part) {
@@ -1467,7 +1469,7 @@ class App {
       for (const h of picked) this.scene.marks.set(key(h), { fill: "#ffffff", fillAlpha: 0.45, ring: color, ringAlpha: 1 });
     }
     // ghost of the origin for a later slot
-    if (slot === 1 && !eq(f.origin, me.pos)) {
+    if (slot > 0 && !eq(f.origin, me.pos)) {
       const o = this.scene.feet(f.origin);
       const g = (c: CanvasRenderingContext2D) => badge(c, o.x - 3, o.y + 9, 1, color);
       ov.flat.push(g);
@@ -1619,7 +1621,7 @@ class App {
     return sanitizePlan(m, me, this.outgoing());
   }
 
-  frames(): [SlotFrame, SlotFrame] {
+  frames(): SlotFrame[] {
     const me = this.myMech()!, m = this.room!.match!;
     return slotFrames(m, me, this.draft());
   }
@@ -1628,10 +1630,14 @@ class App {
   prune(): void {
     const me = this.myMech(), m = this.room?.match;
     if (!me || !m || !me.alive) return;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       const d = this.draft();
       const f = slotFrames(m, me, d);
-      for (let k = 0; k < 2; k++) {
+      for (let k = 0; k < this.plan.slots.length; k++) {
+        if (!f[k]) {
+          this.plan.slots[k] = null;
+          continue;
+        }
         const a = this.plan.slots[k];
         if (!a) continue;
         if (!f[k].open || (a.kind !== "idle" && d[k].kind !== a.kind) || (isRecal(a) && !isRecal(d[k]))) this.plan.slots[k] = null;
@@ -1641,11 +1647,31 @@ class App {
 
   /** The slot the next card goes into: the first open, empty one (card mode), or the selected one (classic). */
   targetSlot(): number {
-    const me = this.myMech();
-    if (!me || !this.room?.match) return -1;
+    return this.targetSlotFor(this.plan.move);
+  }
+
+  /**
+   * The slot a card would go into. A frame's extra action (FIRST FLIGHT, READY GUARD: before the first; LAST STAND:
+   * after the second) takes the cards it allows: first, when it comes first; once both actions are set, when it comes
+   * last. A card that takes both actions goes in the first, with the second free.
+   */
+  targetSlotFor(card: CardId | null): number {
+    const me = this.myMech(), m = this.room?.match;
+    if (!me || !m) return -1;
     const f = this.frames();
-    if (!this.view.cardMode) return f[this.plan.sel].open ? this.plan.sel : -1;
-    return [0, 1].find((k) => f[k].open && !this.plan.slots[k]) ?? -1;
+    if (!this.view.cardMode) return f[this.plan.sel]?.open ? this.plan.sel : -1;
+    const open = (k: number) => !!f[k]?.open && !this.plan.slots[k];
+    const x = extraKind(m, me);
+    const real = card === LURCH ? LURCH : card;
+    const extraOk = (c: CardId | null) => !!c && extraAllows(me, c);
+    if (x === "pre" && open(2) && extraOk(real)) return 2;
+    const main = [0, 1].find(open);
+    if (main !== undefined) {
+      if (real && costOf(me, real) > 1 && (main !== 0 || !open(1))) return -1;
+      return main;
+    }
+    if (x && open(2) && (!real || extraOk(real))) return 2;
+    return -1;
   }
 
   /** What the order slots show: chosen cards, windups, charges and spent Instants. */
@@ -1654,7 +1680,7 @@ class App {
     if (!me || !this.room?.match) return this.plan.slots;
     const d = this.draft();
     const f = slotFrames(this.room.match, me, d);
-    return [0, 1].map((k) => {
+    return f.map((_, k) => {
       if (f[k].held === "charge") return { kind: "lock", of: me.st.charge?.action.kind };
       if (f[k].held === "wind") return { kind: "wind", of: k > 0 ? d[k - 1].kind : undefined };
       if (f[k].held === "spent" || f[k].held === "fixed") return d[k];
@@ -1668,7 +1694,7 @@ class App {
     if (!me || !m || slot < 0) return [];
     if (this.missileSpent(slot) && card === "missile") return [];
     const f = this.frames()[slot];
-    const all = aimChoices(boardOf(m), me, card, f.origin, f.movedBefore, this.plan.partial, card === "echo" ? f.prev : null);
+    const all = aimChoices(boardOf(m), me, card, f.origin, f.aim, this.plan.partial, card === "echo" ? f.prev : null);
     return this.tutorOn ? all.filter((c) => this.tutor.allowChoice(card, c.action)) : all;
   }
 
@@ -1676,7 +1702,7 @@ class App {
     if (!inRect(this.view.layout.arena, x, y) || (this.view.cardMode && inRect(this.view.layout.hand, x, y))) return null;
     const h = this.hexAt(x, y);
     if (!h) return null;
-    return this.choices(card, this.targetSlot()).find((c) => eq(c.at, h)) ?? null;
+    return this.choices(card, this.targetSlotFor(card)).find((c) => eq(c.at, h)) ?? null;
   }
 
   /** Pick the plate under the pointer for the card being aimed. */
@@ -1700,12 +1726,15 @@ class App {
     if (!real) return "";
     const aim = aimOf(me, real);
     const part = this.plan.partial;
-    if (aim.type === "tiles") {
+    const twice = "dup" in aim && aim.dup ? " (ONE PLATE MAY BE PICKED TWICE)" : "";
+    const volley = (n: number, of: number) => (n ? `${n}/${of} PICKED. PICK ANOTHER, OR CLICK A PICKED PLATE TO FIRE${twice}` : `PICK UP TO ${of} PLATES${twice}`);
+    if (aim.type === "tiles") return volley(part?.targets?.length ?? 0, aim.n);
+    if (aim.type === "strafe") return part?.dist === undefined ? "PICK WHERE TO MOVE" : `FROM THERE: ${volley(part?.targets?.length ?? 0, aim.n)}`;
+    if (aim.type === "scoot") {
       const n = part?.targets?.length ?? 0;
-      return n ? `${n}/${aim.n} PICKED. PICK ANOTHER, OR CLICK A PICKED PLATE TO FIRE` : `PICK UP TO ${aim.n} PLATES`;
+      return n >= aim.n || part?.dist === 0 ? "NOW PICK WHERE TO MOVE AFTER FIRING" : volley(n, aim.n);
     }
-    if (aim.type === "grab") return part ? "NOW PICK WHERE TO THROW THEM" : "PICK WHO TO GRAB";
-    if (aim.type === "allin") return part ? `NOW PICK HOW FAR: X PLATES OF SHOVE, 2X+2 DAMAGE, ${cardLevel(me.kit, real) >= 2 ? "X-1" : "X"} TO YOU IF IT HITS` : "PICK WHO TO HIT";
+    if (aim.type === "allin") return part ? `NOW PICK X: ${cardLevel(me.kit, real) >= 2 ? "X-1" : "X"} DAMAGE TO YOU IF IT HITS` : "PICK WHO TO HIT";
     return "";
   }
 
@@ -1716,7 +1745,7 @@ class App {
     if (this.tutorOn && !this.tutor.allowCard(id)) return false;
     // a RECALIBRATE needs both actions: no Instant may spend one
     if (isInstant(id)) return m.mode === "cards" && !instantProblem(m, me, id) && !(isRecal(this.plan.slots[0]) && costOf(me, id) > 0);
-    const slot = this.targetSlot();
+    const slot = this.targetSlotFor(id);
     if (slot < 0) return false;
     const card = id === LURCH ? of : id;
     if (!card || (id === LURCH && (m.mode !== "cards" || !m.lurch))) return false;
@@ -1741,7 +1770,7 @@ class App {
       sfx.play();
       return;
     }
-    const slot = this.targetSlot();
+    const slot = this.targetSlotFor(id);
     if (slot < 0) return;
     const prev = this.frames()[slot].prev;
     this.setSlot(id === "echo" ? { kind: "echo", of: prev ?? undefined } : { kind: id });
@@ -1814,7 +1843,7 @@ class App {
   }
 
   setSlot(a: Action, sound = true): void {
-    const s = this.targetSlot();
+    const s = this.targetSlotFor(a.kind);
     if (s < 0) return;
     if (a.kind === LURCH) {
       if (!this.plan.of) return;
@@ -1845,7 +1874,9 @@ class App {
 
   /** The plan as it goes to the room: an empty slot holds. */
   outgoing(): Plan {
-    return [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE] as Plan;
+    const out = [this.plan.slots[0] ?? IDLE, this.plan.slots[1] ?? IDLE];
+    if (this.plan.slots[2]) out.push(this.plan.slots[2]);
+    return out as Plan;
   }
 
   /** Are cards in hand being marked to discard for a RECALIBRATE? */
@@ -2111,8 +2142,9 @@ class App {
   canSelfDestruct(): boolean {
     const r = this.room, me = this.myMech();
     if (this.screen !== "room" || r?.phase !== "planning" || !me?.alive || this.locked() || (this.replaying() && this.replayKind === "live")) return false;
+    // it takes both actions of one round
     const f = this.frames();
-    return f[0].open || f[1].open;
+    return f[0].open && f[1].open;
   }
 
   /** Where the Self Destruct switch sits this frame: right of RECALIBRATE (or of LOCK IN, classic), while you plan. */
@@ -2249,11 +2281,10 @@ class App {
     }
   }
 
-  /** Plan Self Destruct in the first free slot (it winds up through the next) and lock in. */
+  /** Plan Self Destruct (it takes both actions of the round) and lock in. */
   selfDestruct(): void {
-    const f = this.frames();
-    const k = f[0].open ? 0 : 1;
-    this.plan.slots = k === 0 ? [{ kind: SELF_DESTRUCT }, null] : [this.plan.slots[0], { kind: SELF_DESTRUCT }];
+    if (!this.canSelfDestruct()) return;
+    this.plan.slots = [{ kind: SELF_DESTRUCT }, null];
     this.plan.saved = null;
     this.plan.move = null;
     this.plan.partial = null;
@@ -3202,7 +3233,7 @@ class App {
         ]
       : [
           "1 YOU START WITH 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT.",
-          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: BRACES, THEN DASHES, THEN STRIKES.",
+          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: DEFENDS, FAST ATTACKS, MOVES, ATTACKS, SLOW CARDS, THEN PUSHES.",
           "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
           "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
           `5 UNPLAYED CARDS STAY IN HAND. ${perRound === "0" ? "THERE'S NO DRAW AT ROUND END" : "YOU DRAW 1 A ROUND"}${

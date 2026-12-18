@@ -2,7 +2,7 @@
 // follows the pointer. Tooltips are built from parts (a title, a row of chips, a card with its rules, wrapped
 // text), measured, then drawn beside the pointer and kept on screen.
 
-import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
 import { C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
@@ -287,7 +287,7 @@ export function moduleTip(id: string, mk = 1, o: { locked?: string | null; owned
   for (const card of moduleCards(md, mk)) parts.push({ k: "card", id: card, level: mk });
   if (o.next) {
     parts.push({ k: "rule" });
-    parts.push({ k: "text", text: `MK II: ${md.text ? md.text[1].toUpperCase() : "ITS CARDS GET STRONGER (SHOWN WITH A +)."}`, color: ENERGY });
+    parts.push({ k: "text", text: `MK II (+1 ENERGY): ${md.text ? md.text[1].toUpperCase() : "ITS CARDS GET STRONGER (SHOWN WITH A +)."}`, color: ENERGY });
   }
   if (o.owned) parts.push({ k: "text", text: `YOU OWN ${o.owned}.`, color: C.gold });
   if (o.locked) parts.push({ k: "chips", chips: [{ k: "icon", name: "lock", color: C.hazard }, { k: "text", label: o.locked.toUpperCase(), color: C.hazard }] });
@@ -297,11 +297,11 @@ export function moduleTip(id: string, mk = 1, o: { locked?: string | null; owned
 /** What upgrading a part to Mk II does: each card before and after, or the passive's new text. */
 export function upgradeTip(id: string, cost: number, why: string | null): Tip {
   const md = MODULES[id];
-  const parts: Part[] = [{ k: "title", text: `UPGRADE ${md.name.toUpperCase()}`, logo: md.maker, sub: `MK II: ${cost} CR, SAME ENERGY`, subColor: ENERGY }];
+  const parts: Part[] = [{ k: "title", text: `UPGRADE ${md.name.toUpperCase()}`, logo: md.maker, sub: `MK II: ${cost} CR, +1 ENERGY`, subColor: ENERGY }];
   for (const card of md.cards) parts.push({ k: "pair", id: card });
   if (md.text) {
     parts.push({ k: "text", text: `NOW: ${md.text[0].toUpperCase()}`, color: C.dim });
-    parts.push({ k: "text", text: `MK II: ${md.text[1].toUpperCase()}`, color: "#ffe08a" });
+    parts.push({ k: "text", text: `AFTER: ${md.text[1].toUpperCase()}`, color: "#ffe08a" });
   }
   for (const card of md.mk2Cards ?? []) {
     parts.push({ k: "text", text: "MK II ALSO UNLOCKS:", color: "#ffe08a" });
@@ -329,7 +329,7 @@ export function frameTip(id: string, o: { locked?: string | null; owned?: boolea
     { k: "chips", chips: [{ k: "text", label: "STRUCTURE", color: C.dim }, { k: "pips", n: f.structure, of: f.structure, color: "#5bff8a" }] },
     { k: "chips", chips: [{ k: "text", label: "ENERGY", color: C.dim }, { k: "energy", n: f.energy, of: f.energyCap }, { k: "text", label: `${f.energy} (MK II: ${f.energyCap})`, color: ENERGY }] },
     { k: "chips", chips: f.hardpoints.map((h): Chip => ({ k: "tag", label: SLOT_NAMES[h], color: "#c9c3e0" })) },
-    { k: "text", text: `${f.traitName}: ${f.traitText.toUpperCase()}`, color: "#e8b8ff" },
+    ...frameLines(f).map((text): Part => ({ k: "text", text, color: "#e8b8ff" })),
   ];
   if (o.owned) parts.push({ k: "text", text: "YOU OWN ONE.", color: C.gold });
   if (o.locked) parts.push({ k: "chips", chips: [{ k: "icon", name: "lock", color: C.hazard }, { k: "text", label: o.locked.toUpperCase(), color: C.hazard }] });

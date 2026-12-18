@@ -1,9 +1,11 @@
-// Aiming a card on the board, one click at a time. Most cards take one plate; some take several (Salvo, Mortar,
-// two Mines) or two steps (Grab & Throw: who, then where; All In: who, then how hard). Each step offers a set of
+// Aiming a card on the board, one click at a time. Most cards take one plate; some take several (Rockets, Mortar,
+// two Mines) or two steps (All In: who, then how hard; Strafe: where to, then what to hit; Skirmish: what to hit,
+// then where to). Each step offers a set of
 // plates to click; plates off the arena (a shove into the drop) show as ghost outlines so they can still be picked.
 
 import {
   type Action,
+  type AimCtx,
   type Board,
   type CardId,
   type Hex,
@@ -12,11 +14,10 @@ import {
   aimOf,
   aimTiles,
   eq,
+  lineReach,
   lineTiles,
-  railLength,
+  standable,
   step,
-  HARPOON_RANGE,
-  ZIP_RANGE,
   CARDS,
   movesYou,
   plannedEnd,
@@ -48,24 +49,50 @@ export function aimSteps(p: Pilot, card: CardId, of?: CardId | null): number {
   const aim = aimOf(p, real);
   if (aim.type === "none") return 0;
   if (aim.type === "tiles") return aim.n;
+  if (aim.type === "strafe" || aim.type === "scoot") return aim.n + 1;
   if (aim.type === "grab" || aim.type === "allin") return 2;
   return 1;
 }
 
+/**
+ * The next pick of a several-plate aim: a new plate adds to the volley (done once it holds `n`); a plate already
+ * picked fires early with what's picked, or (where the card may hit one plate twice) is picked again.
+ */
+function volleyPicks(b: Board, tiles: Hex[], chosen: Hex[], n: number, dup: boolean, done: (next: Hex[], full: boolean) => [Action, boolean], push: (at: Hex, a: Action, done: boolean) => void): void {
+  const doubled = chosen.some((c, i) => chosen.findIndex((x) => eq(x, c)) !== i);
+  for (const t of tiles) {
+    const times = chosen.filter((c) => eq(c, t)).length;
+    const again = dup && times === 1 && !doubled && chosen.length < n;
+    const next = times === 0 || again ? [...chosen, t] : chosen;
+    const [a, d] = done(next, next.length >= n || (times > 0 && !again));
+    push(t, a, d);
+  }
+  void b;
+}
+
 /** Plates to click for the next step of aiming, given what has been picked so far (`partial`). */
-export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, movedBefore: boolean, partial: Action | null, of?: CardId | null): Choice[] {
+export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, ctx: AimCtx, partial: Action | null, of?: CardId | null): Choice[] {
   const real = realCard(card, of);
   if (!real || !CARDS[real]) return [];
-  const aim = aimOf(p, real, movedBefore);
+  const aim = aimOf(p, real, ctx);
   const mk = (fields: Partial<Action>): Action => ({ kind: card, ...(card === "echo" ? { of: real } : {}), ...fields });
   const out: Choice[] = [];
   const push = (at: Hex, action: Action, done = true) => out.push({ at, action, done, ghost: !b.exists(at) });
+  /** Straight-line moves of `min`-`max` plates, every plate on the way standable. */
+  const lineMoves = (min: number, max: number, fields: Partial<Action>) => {
+    for (let d = 0; d < 6; d++)
+      for (let n = 1; n <= max; n++) {
+        const at = step(from, d, n);
+        if (!standable(b, at)) break;
+        if (n >= min) push(at, mk({ ...fields, dir: d, dist: n }));
+      }
+  };
   switch (aim.type) {
     case "none":
     case "echo":
       return [];
     case "dir": {
-      const reach = real === "railshot" ? railLength(p, movedBefore) : real === "harpoon" ? HARPOON_RANGE : real === "zipline" ? ZIP_RANGE : 1;
+      const reach = real === "railshot" || real === "harpoon" ? lineReach(p, ctx) : 1;
       for (let d = 0; d < 6; d++) {
         if (reach <= 1) {
           push(step(from, d), mk({ dir: d }));
@@ -79,22 +106,37 @@ export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, movedBef
       return out;
     }
     case "line":
-      for (const a of aimActions(b, p, real, from, movedBefore)) push(step(from, a.dir!, a.dist!), mk({ dir: a.dir, dist: a.dist }));
+      for (const a of aimActions(b, p, real, from, ctx)) push(step(from, a.dir!, a.dist!), mk({ dir: a.dir, dist: a.dist }));
       return out;
     case "tile":
     case "near":
-      for (const t of aimTiles(b, p, real, from, movedBefore)) push(t, mk({ target: t }));
+      for (const t of aimTiles(b, p, real, from, ctx)) push(t, mk({ target: t }));
       return out;
-    case "tiles": {
-      const chosen = partial?.targets ?? [];
-      for (const t of aimTiles(b, p, real, from, movedBefore)) {
-        // a plate already picked fires early with what's picked
-        if (chosen.some((c) => eq(c, t))) push(t, mk({ targets: chosen }), true);
-        else {
-          const next = [...chosen, t];
-          push(t, mk({ targets: next }), next.length >= aim.n);
+    case "tiles":
+      volleyPicks(b, aimTiles(b, p, real, from, ctx), partial?.targets ?? [], aim.n, !!aim.dup, (next, full) => [mk({ targets: next }), full], push);
+      return out;
+    case "strafe": {
+      // first where it moves, then the plates it fires at from there
+      if (partial?.dir === undefined || partial.dist === undefined) {
+        for (const a of aimActions(b, p, real, from, ctx)) {
+          const at = step(from, a.dir!, a.dist!);
+          if (!out.some((c) => eq(c.at, at))) push(at, mk({ dir: a.dir, dist: a.dist }), false);
         }
+        return out;
       }
+      const land = step(from, partial.dir, partial.dist);
+      const base = { dir: partial.dir, dist: partial.dist };
+      volleyPicks(b, aimTiles(b, p, real, land, ctx), partial.targets ?? [], aim.n, !!aim.dup, (next, full) => [mk({ ...base, targets: next }), full], push);
+      return out;
+    }
+    case "scoot": {
+      // first the plates it fires at, then where it moves (dist 0 marks a volley fired early)
+      const chosen = partial?.targets ?? [];
+      if (!chosen.length || (chosen.length < aim.n && partial?.dist !== 0)) {
+        volleyPicks(b, aimTiles(b, p, real, from, ctx), chosen, aim.n, !!aim.dup, (next, full) => [mk({ targets: next, ...(full ? { dist: 0 } : {}) }), false], push);
+        return out;
+      }
+      lineMoves(aim.mmin, aim.mmax, { targets: chosen });
       return out;
     }
     case "grab":
@@ -113,6 +155,8 @@ export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, movedBef
       else for (let x = 1; x <= aim.max; x++) push(step(adj, d, x), mk({ dir: d, x }));
       return out;
     }
+    default:
+      return [];
   }
 }
 

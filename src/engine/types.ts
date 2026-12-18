@@ -57,10 +57,16 @@ export interface Action {
   fixed?: boolean;
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
+  /** A card that fills both actions (or HELLFIRE's third volley): which part of it this is (2 or 3). Set by the
+   *  resolver only. */
+  part?: number;
 }
 
-/** One action per slot. Slot 2 is planned from where slot 1 leaves the mech. */
-export type Plan = [Action, Action];
+/**
+ * One action per slot. Slot 2 is planned from where slot 1 leaves the mech. A third entry is a frame's extra action
+ * (FIRST FLIGHT, READY GUARD: at the start of the round; LAST STAND: after the second action), when it has one.
+ */
+export type Plan = [Action, Action, ...Action[]];
 
 /** A card (or, in classic, a move) a pilot played. Public once the round resolves. */
 export interface PlayedCard {
@@ -80,6 +86,8 @@ export interface Kit {
   trait: string | null;
   /** Hand limit: the opening hand, and what RECALIBRATE draws back up to. */
   hand: number;
+  /** The fewest cards its deck may hold. */
+  minDeck?: number;
   modules: { id: string; mk: number }[];
   energy: number;
   energyUsed: number;
@@ -119,8 +127,8 @@ export interface Status {
   anchorStrike: number;
   /** A multi-AP card winding up. */
   charge: Charge | null;
-  /** Moved under your own power in each slot this round. */
-  moved: [boolean, boolean];
+  /** Moved under your own power in each slot this round (index 2: the frame's extra action). */
+  moved: boolean[];
   /** Moved in the last slot of the round before. */
   lastMoved: boolean;
   /** Furnace trait: self-damage this round makes your next strike hit harder. */
@@ -152,6 +160,50 @@ export interface Status {
   deflectUsed?: boolean;
   /** Mempo Faceplate Mk II: ended last round Untouched, so the first strike this round deals +1. */
   calm?: boolean;
+  /** The DEFEND card up right now: until its action ends, or (Kata Servos) the round, unless it breaks first. */
+  defend?: { card: CardId; level: number; dir?: number; kata: boolean; at: Hex; spent?: boolean; pre?: boolean } | null;
+  /** ENDURE: each hit deals at most 1 until the end of this round (0: none). */
+  endureUntil?: number;
+  /** ENDURE Mk II: can't be PUSHed until the end of this round. */
+  endurePush?: number;
+  /** LOCKDOWN: no damage and can't be moved until the end of this round. */
+  lockUntil?: number;
+  /** LOCKDOWN Mk II: repair 1 at the end of this round. */
+  lockRepair?: boolean;
+  /** WINGS: in the air (nothing can damage or PUSH it) until it lands. */
+  flying?: boolean;
+  /** TRANCE: the first hit is dodged while this is the slot (or the slot after, for a Mk II with an empty one). */
+  trance?: number[];
+  /** TRANCE has been spent this round. */
+  tranceUsed?: boolean;
+  /** GRAPPLE: held by this mech; can't move itself. */
+  heldBy?: string;
+  /** Where the holder stood when it grabbed: the hold ends if it moves. */
+  heldAt?: Hex;
+  /** The hold ends with this round (0: when the holder is hurt or moved). */
+  heldUntil?: number;
+  /** QUICKSTEP: your next attack this round is FAST. */
+  quick?: boolean;
+  /** MOMENTUM GOVERNOR: you've moved, so your next attack this round deals +1. */
+  momentum?: boolean;
+  /** RACE TELEMETRY: you've moved, so your next ranged attack this round gets +1 range. */
+  telemetry?: boolean;
+  /** IRON STANCE Mk II: your next melee attack this round deals +1. */
+  stanceUp?: boolean;
+  /** FIRE CONTROL UNIT: ranged hits this round that have had the bonus. */
+  fireUsed?: number;
+  /** MAG BOOTS: ring-out PUSHes stopped this round. */
+  magUsed?: number;
+  /** STUNNING FIST Mk II: the first action next round is lost. */
+  stunNext?: boolean;
+  /** WHIRLING BLADES Mk II: hits again at the end of the second action. */
+  whirl?: boolean;
+  /** HELLFIRE: the plates its second volley hits. */
+  volley?: Hex[];
+  /** BLOOD RUSH: cards to draw at the end of the round for melee hits. */
+  rush?: number;
+  /** TELEPORT: damage taken this action cancels it. */
+  hurtAt?: number;
 }
 
 /** Planning-time choices that only the pilot sees until the reveal. */

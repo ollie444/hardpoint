@@ -30,6 +30,7 @@ import {
   MAX_DECK,
   frameEnergy,
   frameStructure,
+  frameMinDeck,
   fits,
   moduleEnergy,
   modulePrice,
@@ -501,6 +502,9 @@ export const energyOf = (f: OwnedFrame): number => frameEnergy(FRAMES[f.frame], 
 /** Cards a frame's modules allow. */
 export const allowedFor = (c: Career, uid = c.active): Set<CardId> => allowedCards(kitOf(loadoutOf(c, uid)));
 
+/** The fewest cards a frame's deck may hold: 4 + 2 per energy at Mk I. */
+export const minDeckFor = (f: OwnedFrame): number => frameMinDeck(FRAMES[f.frame] ?? FRAMES.journeyman);
+
 /**
  * Fit a module (or take one out, with null). A module fitted to another frame moves here. The deck loses cards the
  * new fit no longer allows.
@@ -519,7 +523,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
     if (used > energyOf(f)) return `not enough energy: ${used}/${energyOf(f)}`;
     const other = fittedIn(c, moduleUid);
     if (other) other.slots[other.slots.indexOf(moduleUid)] = null;
-    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid));
+    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid), minDeckFor(other));
   }
   const fresh = moduleUid !== null && !f.slots.includes(moduleUid);
   f.slots[slot] = moduleUid;
@@ -533,7 +537,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
       while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
     }
   }
-  if (f.deck.length < 8) f.deck = fixDeck(f.deck, allowed);
+  if (f.deck.length < minDeckFor(f)) f.deck = fixDeck(f.deck, allowed, minDeckFor(f));
   return null;
 }
 
@@ -549,7 +553,7 @@ export function setCopies(c: Career, frameUid: number, card: CardId, n: number):
   return null;
 }
 
-export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid));
+export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid), minDeckFor(frameOf(c, uid)!));
 
 export function setActive(c: Career, uid: number): void {
   if (frameOf(c, uid)) c.active = uid;
@@ -577,23 +581,18 @@ export interface ShopItem {
 export type Role = "attack" | "move" | "block" | "utility";
 export const ROLE_ORDER: Role[] = ["attack", "move", "block", "utility"];
 export const ROLE_NAMES: Record<Role, string> = { attack: "ATTACK", move: "MOVEMENT", block: "BLOCKING", utility: "UTILITY" };
-// parts whose first card's phase doesn't say what they're for
+// passive parts, by what they help with (a card part goes by its card's type)
 const ROLE_OVERRIDES: Record<string, Role> = {
-  tusk: "attack", // Reckless Ram moves, but it is a charge attack
-  echo: "utility",
-  emp: "utility", // Jam and Disrupt hit, but to stop plans, not to deal damage
-  interdictor: "utility",
-  emitter: "block",
-  reinforced: "block", retaliation: "block", counterweight: "block", martyr: "block",
-  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack",
-  epu: "utility", predictive: "utility", faulttol: "utility",
+  reinforced: "block", retaliation: "block", counterweight: "block", martyr: "block", magboots: "block",
+  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack", firecontrol: "attack", hydraulics: "attack", mempo: "attack", riposte: "block",
+  afterburner: "move",
 };
 
 export function moduleRole(id: string): Role {
   if (ROLE_OVERRIDES[id]) return ROLE_OVERRIDES[id];
   const card = moduleCards(MODULES[id], 1)[0] ?? MODULES[id].mk2Cards?.[0];
-  const phase = card ? CARDS[card].phase : null;
-  return phase === "strike" ? "attack" : phase === "move" ? "move" : phase === "guard" ? "block" : "utility";
+  const cat = card ? CARDS[card].cat : null;
+  return cat === "melee" || cat === "ranged" ? "attack" : cat === "move" ? "move" : cat === "defend" ? "block" : "utility";
 }
 
 /** Why a part or frame is locked by standing. In the Pit, makers aren't dealing in standing yet. */
@@ -685,7 +684,7 @@ export function cancelCart(c: Career): void {
     f.slots = ok ? [...was.slots] : now;
     for (const u of f.slots) if (u !== null) used.add(u);
     const allowed = allowedFor(c, f.uid);
-    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed);
+    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed, minDeckFor(f));
   }
   // a part the old fit put back can't also stay fitted to a frame we kept as it is
   for (const f of c.frames) {
@@ -704,6 +703,9 @@ export function upgradeProblem(c: Career, m: OwnedModule): string | null {
   const def = MODULES[m.id];
   if (def.maker !== "circuit" && !atLeast(standing(c, def.maker), "customer")) return `needs CUSTOMER standing with ${MAKERS[def.maker].short} (${c.rep[def.maker] ?? 0}/100 rep)`;
   if (c.credits < upgradeCost(c, m)) return "not enough credits";
+  // Mk II costs 1 more energy on the frame it's fitted to
+  const f = fittedIn(c, m.uid);
+  if (f && energyUsed(c, f) + 1 > energyOf(f)) return `Mk II needs 1 more energy than ${f.name} has free`;
   return null;
 }
 
@@ -864,7 +866,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     deck.push(card);
     if (card === "step") steps++;
   }
-  const l: Loadout = { ...base, deck: fixDeck(deck, allowed) };
+  const l: Loadout = { ...base, deck: fixDeck(deck, allowed, frameMinDeck(f)) };
   return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
 }
 
@@ -1303,7 +1305,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
 }
 
 /** The part Mags Vey gives you when you beat her: off her own Junkyard Dog. */
-export const MAGS_GIFT = "jaws";
+export const MAGS_GIFT = "allin";
 
 /** Fights kept in the history (endless mode goes on forever). */
 export const HISTORY_MAX = 1000;
@@ -1392,8 +1394,22 @@ export function migrate(raw: unknown): Career {
   for (const f of c.frames) {
     if (!FRAMES[f.frame]) f.frame = "journeyman";
     const hp = FRAMES[f.frame].hardpoints;
-    f.slots = hp.map((_, i) => (f.slots[i] !== undefined && moduleOf(c, f.slots[i]) ? f.slots[i] : null));
-    // a frame whose energy went down sheds parts, last slot first, until they fit
+    // parts go back in a hardpoint that fits them (frames' hardpoints change with balance passes): their own slot
+    // first, then any that fits, then a GENERIC one; a part with nowhere to go comes off
+    const had = (f.slots ?? []).filter((u): u is number => u !== null && u !== undefined && !!moduleOf(c, u));
+    const slots: (number | null)[] = hp.map(() => null);
+    (f.slots ?? []).forEach((u, i) => {
+      if (u !== null && u !== undefined && had.includes(u) && i < hp.length && hp[i] !== "generic" && fits(MODULES[moduleOf(c, u)!.id], hp[i])) slots[i] = u;
+    });
+    for (const u of had) {
+      if (slots.includes(u)) continue;
+      const def = MODULES[moduleOf(c, u)!.id];
+      let i = hp.findIndex((h, j) => slots[j] === null && h !== "generic" && fits(def, h));
+      if (i < 0) i = hp.findIndex((h, j) => slots[j] === null && fits(def, h));
+      if (i >= 0) slots[i] = u;
+    }
+    f.slots = slots;
+    // a frame whose energy went down (or whose parts now cost more) sheds parts, last slot first, until they fit
     for (let i = f.slots.length - 1; i >= 0 && energyUsed(c, f) > energyOf(f); i--) f.slots[i] = null;
   }
   // v1 -> v2: Dash, Swipe, Missile and Brace became Circuit parts, and Step, Jab, Potshot and Guard the stock deck
@@ -1413,7 +1429,7 @@ export function migrate(raw: unknown): Career {
     c.credits += refund;
     note(c, `FRAMES NOW STOP AT MK II. REFUNDED ${refund} CR FOR THE MKS ABOVE.`);
   }
-  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid));
+  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid), minDeckFor(f));
   // a cart left open when the game closed: hand the parts back
   if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);
   if (!frameOf(c)) c.active = c.frames[0].uid;

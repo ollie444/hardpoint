@@ -10,7 +10,7 @@
 // changes without editing the catalogue. SEED=n plays a fresh set of matches.
 
 import { spawn } from "node:child_process";
-import { PREBUILTS, EXAMPLE_BUILDS, VENUES, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, mulberry32, hashString, type Prebuilt, type CardId, type League } from "../src/engine";
+import { CARDS, PREBUILTS, EXAMPLE_BUILDS, VENUES, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, mulberry32, hashString, type Prebuilt, type CardId, type League } from "../src/engine";
 import { makeBuild } from "../src/career/career";
 import { playMatch, type Skill } from "./headless";
 
@@ -206,7 +206,8 @@ function report(results: Result[], secs: number): void {
   if (process.env.CARDS) {
     console.log("cards (played, hits that landed on a rival per play, damage per play):");
     for (const [k, v] of Object.entries(cards).sort((a, b) => b[1].played - a[1].played))
-      if (v.hits || ["haymaker", "railshot", "mortar", "grab", "allin", "ram", "missile", "swipe", "jab", "potshot", "furnace", "bite", "salvo", "cleave", "quake", "siege", "cluster", "scrapburst", "harpoon"].includes(k))
+      if (!v.played && v.hits) console.log(`  ${k.padEnd(11)}     -  passive: ${v.hits} hits, ${v.dmg} damage in all`);
+      else if (v.hits || CARDS[k]?.cat === "melee" || CARDS[k]?.cat === "ranged")
         console.log(`  ${k.padEnd(11)} ${String(v.played).padStart(5)}  ${(v.hits / Math.max(1, v.played)).toFixed(2)}  ${(v.dmg / Math.max(1, v.played)).toFixed(2)}`);
   }
   const spread = rows.map((b) => (100 * (wins[b] ?? 0)) / seats[b]);

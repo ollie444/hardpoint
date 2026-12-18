@@ -46,7 +46,7 @@ if (mode === "skins" || mode === "bosses") {
   // every frame with every hardpoint filled by a module that fits, Mk II
   FRAME_ORDER.forEach((f, i) => {
     const hps = FRAMES[f].hardpoints;
-    const pick: Record<string, string[]> = { head: ["visor", "drone", "tusk", "emp", "jaws", "predictive"], chassis: ["reinforced", "bulldozer", "repulsor", "repairrig", "overclock", "ablative"], back: ["artillery", "wings", "clusterpod", "uplink", "minelayer", "siegecannon", "emitter", "gravitywell"], arm: ["piston", "rail", "cleaver", "towershield", "harpoon", "furnacecannon", "clamps", "grapple"], legs: ["sprint", "anchorspikes", "stomp", "stabiliser"], generic: ["jumpjets", "epu", "cache", "momentum"] };
+    const pick: Record<string, string[]> = { head: ["visor", "mempo", "momentum", "redlinegov", "firecontrol"], chassis: ["reinforced", "bulldozer", "bladering", "repairrig", "stomp", "damping", "lamellar"], back: ["artillery", "wings", "clusterpod", "minelayer", "hellfire", "emitter", "barrage", "skirmish"], arm: ["piston", "rail", "flail", "towershield", "harpoon", "katana", "clamps", "grapple"], legs: ["leapstruts", "anchorspikes", "breaker", "stabiliser", "rampistons"], generic: ["jumpjets", "missilepod", "momentum"] };
     const used: Record<string, number> = {};
     const mods = hps.map((h) => {
       const t = h === "armL" || h === "armR" ? "arm" : h;

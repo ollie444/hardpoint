@@ -28,6 +28,8 @@ export interface DeckGridOpts {
   fresh?: ReadonlySet<CardId>;
   /** Shown under the header instead of the rules, e.g. what's wrong. */
   note?: { text: string; color: string };
+  /** The fewest cards this frame's deck may hold (4 + 2 per energy at Mk I). */
+  min?: number;
 }
 
 const TYPE_ORDER: CardType[] = ["MOVE", "ATTACK", "DEFEND", "EFFECT", "INSTANT"];
@@ -60,14 +62,14 @@ export function drawDeckMix(ctx: CanvasRenderingContext2D, deck: readonly CardId
 }
 
 /** The deck size against its limits: one segment per card up to 20, a notch at the minimum. */
-function sizeBar(ctx: CanvasRenderingContext2D, x: number, y: number, n: number): number {
-  const ok = n >= MIN_DECK && n <= MAX_DECK;
+function sizeBar(ctx: CanvasRenderingContext2D, x: number, y: number, n: number, min = MIN_DECK): number {
+  const ok = n >= min && n <= MAX_DECK;
   for (let i = 0; i < MAX_DECK; i++) {
-    ctx.fillStyle = i < n ? (ok ? C.gold : C.hazard) : i < MIN_DECK ? "#3a2633" : "#221e33";
+    ctx.fillStyle = i < n ? (ok ? C.gold : C.hazard) : i < min ? "#3a2633" : "#221e33";
     ctx.fillRect(x + i * 4, y, 3, 5);
   }
   ctx.fillStyle = C.text;
-  ctx.fillRect(x + MIN_DECK * 4 - 1, y - 1, 1, 7);
+  ctx.fillRect(x + min * 4 - 1, y - 1, 1, 7);
   return MAX_DECK * 4;
 }
 
@@ -79,12 +81,13 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
   const counts = new Map<CardId, number>();
   for (const id of deck) counts.set(id, (counts.get(id) ?? 0) + 1);
   // header: the count, the size bar and the mix by type
-  const bad = deck.length < MIN_DECK || deck.length > MAX_DECK;
+  const min = o.min ?? MIN_DECK;
+  const bad = deck.length < min || deck.length > MAX_DECK;
   let x = R.x + 4;
   x += drawText(ctx, `${deck.length}/${MAX_DECK} CARDS`, x, R.y + 2, bad ? C.hazard : "#ffffff") + 6;
-  x += sizeBar(ctx, x, R.y + 3, deck.length) + 8;
+  x += sizeBar(ctx, x, R.y + 3, deck.length, min) + 8;
   if (R.x + R.w - x > 120) drawDeckMix(ctx, deck, x, R.y + 3);
-  const note = o.note ?? { text: `${MIN_DECK}-${MAX_DECK} CARDS. UP TO 3 OF EACH, 1 OF A TIER III CARD. CLICK A CARD TO ADD A COPY.`, color: C.faint };
+  const note = o.note ?? { text: `${min}-${MAX_DECK} CARDS. UP TO 3 OF EACH (4 STOCK), 1 OF A TIER III CARD. CLICK A CARD TO ADD A COPY.`, color: C.faint };
   drawText(ctx, note.text, R.x + 4, R.y + 13, note.color, { font: "mini" });
   // the grid: full card faces when they all fit, small cards when they don't
   const G: Rect = { x: R.x, y: R.y + 23, w: R.w, h: R.h - 23 };

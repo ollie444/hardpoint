@@ -64,6 +64,41 @@ says it belongs, so dealing, playing, taking back and discarding all animate the
 source of truth. Card art is drawn in code (`src/client/cardart.ts`) as placeholders until the painted art
 arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 
+## The module rebalance (Dec 18 2026): current card rules
+
+Ollie's full card, module and passive rebalance. Its spec is the "Final catalogue" tab of the review doc; the
+sections below this one describe earlier versions where they differ.
+
+- **Actions.** Two a round, one card each; nothing carries into the next round (bar HELLFIRE Mk II's third volley).
+  No card costs more than 2 actions, and a 2-action card fills both actions of one round (`sanitizePlan`: slot 0 with
+  slot 1 free; the second is a `wind` the resolver plays as `part: 2`).
+- **Order within an action** (`runAction`): DEFEND cards go up, FAST attacks, moves (PRIORITY ones first: Reflex
+  Core), PRIORITY attacks, other attacks (and the hits of moves, like Passing Cut and Reckless Ram), SLOW moves, SLOW
+  attacks, then every PUSH and PULL at once, then mines are laid. BOMBARDMENT lands as the round ends, before plates
+  drop. QUICKSTEP makes the next attack FAST; RUN AND GUN (Spindle) a ranged attack right after a move; FLOWING STEEL
+  (Hatamoto) a second melee attack in a row.
+- **Damage.** Reductions don't stack (the biggest counts: DEFEND 1, FORTIFY 2/3, Citadel 1). "Can't be reduced"
+  (`pierce`: Katana, Railgun) skips reductions and ENDURE, not blocks. Blocks ("deals you no damage"): FORCEFIELD,
+  PARRY, SHIELD WALL, IRON STANCE's first melee hit, WINGS in the air, LOCKDOWN. Half Structure is `floor(max / 2)`.
+- **Extra actions** (`extraKind`, plan slot 2): FIRST FLIGHT (Peregrine) takes a MOVEMENT card and READY GUARD
+  (Shogun) a 1-action DEFEND card before the first action (a READY GUARD defence holds through action 1); LAST STAND
+  (Kiln) adds a third action after the second at half Structure or less, as the round is planned. The hand shows
+  the slot left of the others, marked +.
+- **Hagane's Kata Servos:** a DEFEND card stays up until the round ends, unless damage gets through, the mech moves
+  or it plays another DEFEND card.
+- **Frames and modules.** Every frame has its maker's module built in for free (`MAKER_MODULES`; League Mount gives
+  Circuit frames their GENERIC hardpoint, the only ones left). Frame Mk II is +1 energy only. A module's Mk II costs 1
+  more energy (`moduleEnergy`). Tier is apart from energy: it sets price, standing and copies (1 of a Tier 3 card).
+  Bird mechs (Kitehawk, Swiftlet, Peregrine) are Kestrel's; Shrike, Weaver and Spindle are Calder & Vey's.
+- **Decks.** At least 4 + 2 per energy of the frame at Mk I (`frameMinDeck`: 8 to 14), at most 20. Up to 3 copies
+  of a card, 4 of a stock card (so a bare 5-energy frame can still make 14), 1 of a Tier 3 card. Hand 4 for all.
+- **Saves.** On load, parts go back into a hardpoint that fits them (their own slot first), a frame sheds parts it no
+  longer has the energy for, and decks are topped up to the frame's minimum. Mags Vey's gift is now her All-In
+  Pistons (`MAGS_GIFT`); the script's line says so.
+- **Tests:** `src/engine/rebalance.test.ts` (each keyword, card, maker module and frame passive), the catalogue
+  checks in `keywords.test.ts`, and `tools/rebalance.mjs` (a Peregrine in a real browser: the third slot, Strafe's
+  two-step aim, a few rounds with no page errors).
+
 ## v2: cards, mechs and keywords
 
 - **AP.** 2 AP per round, one per slot. A card costing more fills that many slots, resolves in the last and can
@@ -340,7 +375,7 @@ once a fight); and the finale after the Crucible.
 The story (Ollie's brief, Dec 16): an unknown pilot and a scrap-heap Journeyman rebuilt by **Tali Voss**, a
 sarcastic mechanic who claims she's only in it for the engineering, climb from rent money to the world title.
 Champions, each a philosophy: **Mags Vey** (the Pit's Scrap Saint, Junkyard Dog: reckless, self-damaging,
-protects the Pit; gives you her Salvage Jaws when beaten, `MAGS_GIFT`), **Cassian Rook** (Regional, the Golden Boy,
+protects the Pit; gives you her All-In Pistons when beaten, `MAGS_GIFT`), **Cassian Rook** (Regional, the Golden Boy,
 Aurelius: money and targeting), **Sera Kade** (Prime, the Last Mentor, Event Horizon: control; warns you about the
 Crown) and **the Crown** (CROWN-0, four-time Crucible champion, thought to be a machine). Rule: until
 `league:crucible:end` nothing may hint that anyone is inside CROWN-0 (its placeholder portrait is a helm with a red
