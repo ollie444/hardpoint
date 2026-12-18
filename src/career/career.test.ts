@@ -232,6 +232,14 @@ describe("the shop and the hangar", () => {
     expect(upgradeModule(c, m.uid)).toBeNull();
     expect(m.mk).toBe(2);
     expect(energyUsed(c, f)).toBe(2);
+    // no energy left on the frame: a second part can't go to Mk II
+    equip(c, f.uid, 1, null);
+    buyModule(c, "visor");
+    const v = c.modules.at(-1)!;
+    buyModule(c, "reinforced");
+    expect(equip(c, f.uid, 0, v.uid)).toBeNull();
+    expect(equip(c, f.uid, 1, c.modules.at(-1)!.uid)).toBeNull();
+    expect(upgradeModule(c, v.uid)).toMatch(/energy/);
   });
   it("sells for half and unfits first", () => {
     const c = rich(newCareer(1, "T", 0, 3), 200);

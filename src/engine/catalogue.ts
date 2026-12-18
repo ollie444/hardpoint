@@ -153,6 +153,17 @@ export const frameEnergy = (f: Frame, mk: number): number => f.energy + (mk >= 2
 export const frameStructure = (f: Frame, _mk = 1): number => f.structure;
 /** The fewest cards a deck on this frame may hold: 4 + 2 for each point of the frame's Mk I energy. */
 export const frameMinDeck = (f: Frame): number => 4 + 2 * f.energy;
+
+/** A frame's passives, as "NAME: TEXT" lines: its maker's built-in module, then its own passive, if it has one. */
+export function frameLines(f: Frame): string[] {
+  const mm = MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES];
+  const out = mm ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
+  if (f.trait !== "none") out.push(`${f.traitName}: ${f.traitText.toUpperCase()}`);
+  return out;
+}
+
+/** The frame's passive name, or its maker module's when it has none of its own. */
+export const frameTag = (f: Frame): string => (f.trait !== "none" ? f.traitName : MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES]?.name ?? "");
 export const hardpointType = (h: Hardpoint): SlotType => (h === "armL" || h === "armR" ? "arm" : h);
 
 // ------------------------------------------------------------------------------------------------ modules

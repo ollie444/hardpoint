@@ -163,7 +163,7 @@ export class HandUI {
   drawShown = 0;
   discardShown = 0;
   private pilePop = { draw: 0, discard: 0 };
-  private slotFlash = [0, 0];
+  private slotFlash = [0, 0, 0];
   private time = 0;
   /** What last round's RECALIBRATE did, said over the hand for a moment as the next deal shows it. */
   private recalSaid: { text: string; until: number } | null = null;
@@ -192,11 +192,18 @@ export class HandUI {
     return { x: L.W - PW - 8, y: L.H - PH - (this.portrait ? 8 : 10), w: PW, h: PH };
   }
 
+  /** An order slot. Slot 2 is a frame's extra action (FIRST FLIGHT, READY GUARD, LAST STAND), left of the others. */
   slotRect(s: number): Rect {
     const S = this.strip, L = this.host.view.layout;
     if (this.portrait) return { x: S.x + 8 + s * (MW + 5), y: S.y + 4, w: MW, h: MH };
     const right = this.discardPile().x - 10;
+    if (s === 2) return { x: right - 3 * MW - 2 * 5 - 4, y: L.H - MH - 10, w: MW, h: MH };
     return { x: right - (2 - s) * MW - (1 - s) * 5, y: L.H - MH - 10, w: MW, h: MH };
+  }
+
+  /** How many order slots show: 3 with a frame's extra action. */
+  private slotCount(): number {
+    return Math.min(3, Math.max(2, this.host.slots().length));
   }
 
   lockRect(): Rect {
@@ -229,7 +236,7 @@ export class HandUI {
   private handBand(): { top: number; left: number; right: number; cx: number } {
     const L = this.host.view.layout;
     const left = this.drawPile().x + PW + 8;
-    const right = this.portrait ? this.discardPile().x - 8 : this.slotRect(0).x - 10;
+    const right = this.portrait ? this.discardPile().x - 8 : this.slotRect(this.slotCount() > 2 ? 2 : 0).x - 10;
     const cx = Math.max(left + CW / 2, Math.min(right - CW / 2, L.W / 2));
     return { top: L.H - CH - (this.portrait ? 6 : 4), left, right, cx };
   }
@@ -508,7 +515,7 @@ export class HandUI {
     let k = 0;
     for (const [id, n] of want) for (let i = seen.get(id) ?? 0; i < n; i++) this.spawn(id, ++order, this.drawPile(), 0.1 + k++ * 0.09);
     const slots = this.host.slots();
-    for (let s = 0; s < 2; s++) {
+    for (let s = 0; s < 3; s++) {
       const a = slots[s];
       // a LURCH is played with the card it was flipped from, showing its LURCH side
       const lurch = a?.kind === LURCH;
@@ -1133,7 +1140,7 @@ export class HandUI {
     const pv = this.recalPreview();
     const lim = h.limit();
     const rule = h.recalRule();
-    for (let s = 0; s < 2; s++) {
+    for (let s = 0; s < this.slotCount(); s++) {
       const r = this.slotRect(s);
       const playing = rep && rep.slot === s;
       const ghost = recalPlanned && isRecal(slots[s]);
@@ -1164,7 +1171,7 @@ export class HandUI {
       } else if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);
       else if (a && (a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
       else if (a && CARDS[a.kind] && !filled) ctx.drawImage(cardMini(a.kind, h.level(a.kind)), r.x, r.y);
-      else if (!a || !filled) drawText(ctx, `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, nextSlot ? color : C.faint, { font: "big", align: "center" });
+      else if (!a || !filled) drawText(ctx, s === 2 ? "+" : `${s + 1}`, r.x + r.w / 2, r.y + r.h / 2 - 3, nextSlot ? color : C.faint, { font: "big", align: "center" });
       if (this.slotFlash[s] > 0) {
         ctx.globalAlpha = this.slotFlash[s] * 0.5;
         ctx.fillStyle = color;

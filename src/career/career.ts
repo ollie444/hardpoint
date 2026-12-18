@@ -703,6 +703,9 @@ export function upgradeProblem(c: Career, m: OwnedModule): string | null {
   const def = MODULES[m.id];
   if (def.maker !== "circuit" && !atLeast(standing(c, def.maker), "customer")) return `needs CUSTOMER standing with ${MAKERS[def.maker].short} (${c.rep[def.maker] ?? 0}/100 rep)`;
   if (c.credits < upgradeCost(c, m)) return "not enough credits";
+  // Mk II costs 1 more energy on the frame it's fitted to
+  const f = fittedIn(c, m.uid);
+  if (f && energyUsed(c, f) + 1 > energyOf(f)) return `Mk II needs 1 more energy than ${f.name} has free`;
   return null;
 }
 

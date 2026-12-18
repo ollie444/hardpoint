@@ -22,6 +22,8 @@ import {
   copiesAllowed,
   fits,
   fixDeck,
+  frameLines,
+  minDeckOf,
   frameEnergy,
   garageProblems,
   kitOf,
@@ -452,7 +454,7 @@ export class Hangar {
     bolts(ctx, ex + 28, y - 1, loadoutEnergy(l), frameEnergy(f, l.mk));
     drawText(ctx, `HAND ${k.hand}`, ex + 32 + frameEnergy(f, l.mk) * 5, y, C.faint, { font: "mini" });
     y += 9;
-    for (const line of wrap(`${f.traitName}: ${f.traitText.toUpperCase()}`, tw, "mini").slice(0, 2)) {
+    for (const line of frameLines(f).flatMap((t) => wrap(t, tw, "mini")).slice(0, 3)) {
       drawText(ctx, line, x, y, "#e8b8ff", { font: "mini" });
       y += 7;
     }
@@ -517,7 +519,7 @@ export class Hangar {
   private refitDeck(before: Set<CardId>): void {
     const l = this.draft!.loadout;
     const allowed = allowedCards(kitOf(l));
-    let deck = fixDeck(l.deck, allowed);
+    let deck = fixDeck(l.deck, allowed, minDeckOf(l));
     const added: string[] = [];
     for (const id of deckOrder(allowed)) {
       if (before.has(id) || CARDS[id].maker === "basic" || deck.includes(id)) continue;
@@ -616,7 +618,7 @@ export class Hangar {
         if (loadoutEnergy(next) > frameEnergy(f, mk)) this.toast("take a part off first: mk i has less energy");
         else d.loadout = next;
       }
-      if (mk === 2) this.hint(r, () => textTip("MK II", ["+1 STRUCTURE AND +1 ENERGY.", `COSTS ${fmt(buildCost({ ...l, mk: 2 }) - buildCost({ ...l, mk: 1 }))} CR MORE.`], ENERGY));
+      if (mk === 2) this.hint(r, () => textTip("MK II", ["+1 ENERGY.", `COSTS ${fmt(buildCost({ ...l, mk: 2 }) - buildCost({ ...l, mk: 1 }))} CR MORE.`], ENERGY));
     }
     y += 16;
     // stats
@@ -636,7 +638,7 @@ export class Hangar {
     y += 9;
     // the trait in full: the column has room below it, so don't cut long ones (a Shogun's) short
     if (!portrait)
-      for (const line of wrap(`${f.traitName}: ${f.traitText.toUpperCase()}`, cw, "mini").slice(0, Math.max(4, Math.floor((L.y + L.h - 4 - y) / 7)))) {
+      for (const line of frameLines(f).flatMap((t) => wrap(t, cw, "mini")).slice(0, Math.max(4, Math.floor((L.y + L.h - 4 - y) / 7)))) {
         drawText(ctx, line, cx, y, "#e8b8ff", { font: "mini" });
         y += 7;
       }
@@ -668,6 +670,7 @@ export class Hangar {
           allowed: allowedCards(k),
           level: (id) => cardLevel(k, id),
           fresh: this.fresh,
+          min: minDeckOf(l),
           set: (id, n) => {
             const rest = l.deck.filter((c) => c !== id);
             l.deck = [...rest, ...Array<CardId>(Math.max(0, n)).fill(id)];

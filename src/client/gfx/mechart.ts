@@ -2,7 +2,7 @@
 // their overlay in their maker's colours. Mk II parts get a glow pixel; a battered or Damaged frame gets scorch marks.
 
 import { Buf, type RGBA, fromHex, mix, bayer } from "./pix";
-import { FRAMES, MODULES, MAKERS, hardpointType, type Hardpoint } from "../../engine";
+import { FRAMES, MODULES, MAKERS, hardpointType, moduleArt, type Hardpoint } from "../../engine";
 import { FRAME_ART, type FrameArt, type Pt } from "./framesart";
 import { SKIN_ART } from "./skinsart";
 
@@ -42,7 +42,9 @@ export function fitsOf(frame: string, modules: readonly { id: string; mk: number
   for (const m of modules) {
     const def = MODULES[m.id];
     if (!def) continue;
-    const i = hps.findIndex((h, k) => !used.has(k) && hardpointType(h) === def.slot);
+    let i = hps.findIndex((h, k) => !used.has(k) && hardpointType(h) === def.slot);
+    // a Circuit frame's GENERIC hardpoint takes anything: it hangs on the hip rack
+    if (i < 0) i = hps.findIndex((h, k) => !used.has(k) && h === "generic");
     if (i < 0) continue;
     used.add(i);
     out.push({ hp: hps[i], id: m.id, mk: m.mk });
@@ -318,7 +320,7 @@ function box(b: Buf, x: number, y: number, w: number, h: number, m: MakerPal): v
 
 function backModule(b: Buf, f: Fit, [ax, ay]: [number, number], P: PoseParams, S: RGBA[]): void {
   const m = makerPal(MODULES[f.id].maker);
-  switch (f.id) {
+  switch (moduleArt(f.id)) {
     case "wings":
       b.poly([[ax + 4, ay + 6], [ax - 5, ay - 5], [ax + 1, ay + 6]], m.main);
       b.poly([[ax + 7, ay + 5], [ax - 1, ay - 6], [ax + 4, ay + 5]], m.lit);
@@ -327,7 +329,7 @@ function backModule(b: Buf, f: Fit, [ax, ay]: [number, number], P: PoseParams, S
       break;
     case "artillery":
     case "siegecannon": {
-      const long = f.id === "siegecannon";
+      const long = moduleArt(f.id) === "siegecannon";
       box(b, ax, ay + 2, 6, 5, m);
       const ex = long ? ax + 16 : ax + 6, ey = long ? ay - 1 : ay - 5;
       b.line(ax + 3, ay + 2, ex, ey, S[3]);
@@ -392,16 +394,16 @@ function chassisModule(b: Buf, f: Fit, g: Geometry, S: RGBA[], A: RGBA[]): void 
   const [ax, ay] = g.anchors.chassis;
   const { tx, T, hipY } = g;
   const body = { tw: g.tw };
-  switch (f.id) {
+  switch (moduleArt(f.id)) {
     case "blinkdrive":
     case "echo":
     case "martyr":
     case "overclock": {
-      const core = f.id === "martyr" ? FIRE : f.id === "overclock" ? EMBER : m.accent;
+      const core = moduleArt(f.id) === "martyr" ? FIRE : moduleArt(f.id) === "overclock" ? EMBER : m.accent;
       b.rect(ax, ay, 4, 4, m.dark);
       b.rect(ax + 1, ay + 1, 2, 2, core);
       b.set(ax + 1, ay + 1, WHITE);
-      if (f.id === "overclock") for (let i = 0; i < 4; i++) b.set(ax - 1 + i * 2, ay + 4, EMBER);
+      if (moduleArt(f.id) === "overclock") for (let i = 0; i < 4; i++) b.set(ax - 1 + i * 2, ay + 4, EMBER);
       mk2(b, f, ax + 3, ay - 1, m);
       break;
     }
@@ -448,7 +450,7 @@ function chassisModule(b: Buf, f: Fit, g: Geometry, S: RGBA[], A: RGBA[]): void 
       b.rect(tx + 2, T + 4, w, 1, m.dark);
       b.set(tx + 3, T + 3, S[4]);
       b.set(tx + w, T + 5, S[4]);
-      if (f.id === "counterweight") b.rect(tx + 1, T + 7, w + 2, 3, S[1]);
+      if (moduleArt(f.id) === "counterweight") b.rect(tx + 1, T + 7, w + 2, 3, S[1]);
       mk2(b, f, tx + w - 1, T + 3, m);
     }
   }
@@ -459,7 +461,7 @@ function headModule(b: Buf, f: Fit, g: Geometry, S: RGBA[]): void {
   const m = makerPal(MODULES[f.id].maker);
   const [ax, ay] = g.anchors.head;
   const [front, T] = g.face;
-  switch (f.id) {
+  switch (moduleArt(f.id)) {
     case "visor":
       b.rect(front - 6, T + 2, 7, 1, m.main);
       b.rect(front - 5, T + 3, 5, 2, m.accent);
@@ -528,17 +530,17 @@ function legModule(b: Buf, f: Fit, g: Geometry, fx: number, bl: number, S: RGBA[
     b.rect(x, y, gw + 1, 3, x === fx + gx ? m.main : m.dark);
     b.rect(x, y, gw + 1, 1, x === fx + gx ? m.lit : m.main);
   }
-  if (f.id === "wingstep") {
+  if (moduleArt(f.id) === "wingstep") {
     // a red streak on the heel: the greaves that carry a cut past you
     b.rect(fx + gx - 2, BASE - 3, 2, 1, m.accent);
     b.set(fx + gx - 3, BASE - 2, m.accent);
   }
-  if (f.id === "sprint" || f.id === "overdrive") {
+  if (moduleArt(f.id) === "sprint" || moduleArt(f.id) === "overdrive") {
     b.rect(fx + gx - 2, BASE - 4, 2, 2, S[1]);
     b.set(fx + gx - 3, BASE - 3, EMBER);
   }
-  if (f.id === "anchorspikes") for (const x of [bl + gx - 1, fx + gx - 1, fx + gx + gw + 2]) b.rect(x, BASE + 1, 1, 2, S[4]);
-  if (f.id === "stomp") b.rect(fx + gx - 1, y - 3, gw + 3, 2, m.accent);
+  if (moduleArt(f.id) === "anchorspikes") for (const x of [bl + gx - 1, fx + gx - 1, fx + gx + gw + 2]) b.rect(x, BASE + 1, 1, 2, S[4]);
+  if (moduleArt(f.id) === "stomp") b.rect(fx + gx - 1, y - 3, gw + 3, 2, m.accent);
   mk2(b, f, fx + gx + 1, y + 1, m);
 }
 
@@ -698,12 +700,12 @@ function blade(b: Buf, hx: number, hy: number, arm: string, S: RGBA[], big: bool
 function armTool(b: Buf, f: Fit, hx: number, hy: number, arm: string, m: MakerPal, S: RGBA[], far: boolean): void {
   const [dx, dy] = DIRS[arm];
   const at = (k: number): [number, number] => [Math.round(hx + dx * k), Math.round(hy + dy * k)];
-  switch (f.id) {
+  switch (moduleArt(f.id)) {
     case "piston":
     case "allin": {
       // a big fist (All-In: on a spring)
       const [x, y] = at(2);
-      if (f.id === "allin") b.line(hx, hy, x, y, m.accent);
+      if (moduleArt(f.id) === "allin") b.line(hx, hy, x, y, m.accent);
       b.rect(x - 1, y - 1, 5, 5, m.main);
       b.rect(x - 1, y - 1, 5, 1, m.lit);
       b.rect(x + 3, y, 1, 4, m.dark);
@@ -717,7 +719,7 @@ function armTool(b: Buf, f: Fit, hx: number, hy: number, arm: string, m: MakerPa
       break;
     case "rail":
     case "furnacecannon": {
-      const thick = f.id === "furnacecannon";
+      const thick = moduleArt(f.id) === "furnacecannon";
       const [x1, y1] = at(thick ? 7 : 11);
       b.line(hx, hy, x1, y1, S[3]);
       b.line(hx, hy + 1, x1, y1 + 1, thick ? S[2] : m.main);
@@ -749,7 +751,7 @@ function armTool(b: Buf, f: Fit, hx: number, hy: number, arm: string, m: MakerPa
     case "katana":
     case "nodachi": {
       // a blade with a lacquered hilt and a guard in the maker's red; the nodachi is a great deal longer
-      const long = f.id === "nodachi";
+      const long = moduleArt(f.id) === "nodachi";
       const [x1, y1] = at(long ? 14 : 10);
       b.line(hx, hy, x1, y1, S[5]);
       b.line(hx + 1, hy + 1, x1 + 1, y1 + 1, S[3]);

@@ -2,7 +2,7 @@
 // frame and modules, passives, whole deck list, hand, draw and discard sizes, and every card it has played this
 // match. Nothing secret: hand contents and draw order stay hidden for rivals.
 
-import { CARDS, FRAMES, MODULES, MK_NAMES, HIDDEN, cardRules, type CardId, type Mech, type MatchState } from "../engine";
+import { CARDS, FRAMES, MODULES, MK_NAMES, HIDDEN, cardRules, frameLines, type CardId, type Mech, type MatchState } from "../engine";
 import type { RoomView } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
 import type { View, Rect } from "./view";
@@ -129,7 +129,7 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     hoverTip({ x: x0, y: y - 1, w: P.w - 16, h: 8 }, () => frameTip(frame.id));
     row("FRAME", `${frame.name.toUpperCase()} ${MK_NAMES[kit.mk]}${seat.mechName ? `  "${seat.mechName}"` : ""}`);
     drawLogo(ctx, frame.maker, P.x + P.w - 14, y - 8);
-    const trait = wrap(`${frame.traitName}: ${frame.traitText.toUpperCase()}`, P.w - 68, "mini");
+    const trait = frameLines(frame).flatMap((t) => wrap(t, P.w - 68, "mini"));
     trait.forEach((l, i) => drawText(ctx, l, x0 + 52, y + i * 7, C.dim, { font: "mini" }));
     drawText(ctx, "TRAIT", x0, y, C.faint, { font: "mini" });
     y += trait.length * 7 + 1;

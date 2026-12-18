@@ -33,6 +33,7 @@ import {
   equip,
   setCopies,
   deckIssue,
+  minDeckFor,
   setActive,
   myThreat,
   fightThreat,
@@ -132,7 +133,7 @@ import { type CareerStore, LocalCareerStore } from "./careerstore";
 import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
 import { sfx } from "./audio";
 import { load as lsLoad, save as lsSave } from "./store";
-import { BOSSES, bossOf, LEAGUE_ORDER, type League } from "../engine";
+import { BOSSES, bossOf, frameTag, LEAGUE_ORDER, type League } from "../engine";
 
 /** Champions beaten on this device, so their mechs stay unlocked if the career that beat them is deleted. */
 const UNLOCKS_KEY = "hp.unlocks";
@@ -1399,7 +1400,7 @@ export class CareerUI {
     bolts(ctx, x + 40, y - 1, energyUsed(c, f), energyOf(f));
     y += 9;
     if (f.bills) drawText(ctx, `DAMAGED: ${f.owed} CR OWED`, x, y, C.hazard, { font: "mini" });
-    else drawText(ctx, clip(def.traitName.toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
+    else drawText(ctx, clip(frameTag(def).toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
     // the frame's own buttons, two to a row, from the bottom
     const btns: [string, { color?: string; disabled?: boolean }, () => void][] = [];
     const cost = frameUpgradeCost(f);
@@ -1876,7 +1877,7 @@ export class CareerUI {
     const bottom = drawDeckGrid(
       { ctx, ui: this.ui, pointer: this.h.view.pointer, time: () => this.h.time(), hint: (r, t) => this.hint(r, t) },
       { x: P.x + 4, y: P.y + 5, w: W, h: P.h - 9 - foot },
-      { deck: f.deck, allowed: allowedFor(c, f.uid), level: (id) => cardLevel(kit, id), fresh: new Set(fresh), note, set: (id, n) => void this.act(() => setCopies(c, f.uid, id, n)) },
+      { deck: f.deck, allowed: allowedFor(c, f.uid), level: (id) => cardLevel(kit, id), fresh: new Set(fresh), note, min: minDeckFor(f), set: (id, n) => void this.act(() => setCopies(c, f.uid, id, n)) },
       this.deckScroll,
     );
     // where more cards come from
@@ -2136,7 +2137,7 @@ export class CareerUI {
       drawLogo(ctx, f.maker, r.x + 5, r.y + 4);
       drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 3, it.locked ? C.faint : "#ffffff", { font: "mini" });
       tag(ctx, r.x + 20 + measure(f.name.toUpperCase(), "mini"), r.y + 1, FRAME_TIER_NAMES[f.tier], it.locked ? C.faint : TIER_COLOR[f.tier], f.tier === 3 && !it.locked);
-      drawText(ctx, clip(`${f.size.toUpperCase()}  ${f.traitName.toUpperCase()}`, Math.floor(r.w * 0.42) - 20), r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
+      drawText(ctx, clip(`${f.size.toUpperCase()}  ${frameTag(f).toUpperCase()}`, Math.floor(r.w * 0.42) - 20), r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
       let cx = r.x + Math.floor(r.w * 0.42);
       this.pips(cx, r.y + 9, f.structure, f.structure, "#5bff8a");
       cx += f.structure * 4 + 8;
