@@ -1,7 +1,7 @@
 // Aiming: what each card can target from a plate, the path a move takes, and the plates an action covers. The
 // planner, the resolver, the AI and the telegraph all use these, so a card is aimed the same way everywhere.
 
-import { type Hex, key, eq, step, distance, hexesWithin, add, dirIndex, opposite, ringOf, roughDir, DIRS } from "./hex";
+import { type Hex, key, eq, step, distance, hexesWithin, add, dirIndex, ringOf, roughDir, DIRS } from "./hex";
 import type { Action, ArenaObject, CardId, Kit, MatchState, Mech, Terrain } from "./types";
 import { CARDS, type Aim } from "./carddefs";
 
@@ -54,48 +54,82 @@ export interface Pilot {
   st?: { off: string[] };
 }
 
-export const levelOf = (p: Pilot, card: CardId): number => p.kit?.levels[card] ?? 1;
-const passive = (p: Pilot, id: string): number => (p.st?.off.includes(id) ? 0 : p.kit?.passives[id] ?? 0);
-export const inRedline = (p: Pilot): boolean => p.hp <= Math.floor(p.maxHp / 2);
-
-/** The card an action plays: Echo plays the card it repeats. */
-export const playedCard = (a: Action): CardId => (a.kind === "echo" && a.of ? a.of : a.kind);
-/** The level an action plays at. */
-/** How far Grab & Throw throws at a level. */
-export const throwRange = (level: number): number => (level >= 2 ? 4 : 3);
-export const playedLevel = (p: Pilot, a: Action): number => levelOf(p, playedCard(a));
-
-/** Extra range for ranged cards: Rangefinder, and Stabiliser Legs when you held still the slot before. */
-function rangeBonus(p: Pilot, movedBefore: boolean): number {
-  return (p.kit?.trait === "rangefinder" ? 1 : 0) + (passive(p, "stabiliser") && !movedBefore ? 1 : 0);
+/**
+ * Where an action falls in its pilot's round, for the passives that stretch aims. The planner works it out from the
+ * plan (slotFrames); the resolver from what has happened so far.
+ */
+export interface AimCtx {
+  /** Moved under its own power earlier this round (Stabiliser Legs). */
+  moved?: boolean;
+  /** Moved earlier this round, with no ranged attack since (Race Telemetry). */
+  telemetry?: boolean;
+  /** A move card earlier this round (Afterburner Mk I only helps the first). */
+  movedCard?: boolean;
 }
 
-/** A card's aim for this pilot, with every trait and passive applied. */
-export function aimOf(p: Pilot, card: CardId, movedBefore = false, level = levelOf(p, card)): Aim {
+export const levelOf = (p: Pilot, card: CardId): number => p.kit?.levels[card] ?? 1;
+const passive = (p: Pilot, id: string): number => (p.st?.off.includes(id) ? 0 : p.kit?.passives[id] ?? 0);
+/** At half Structure or less (rounded down). */
+export const inRedline = (p: Pilot): boolean => p.hp <= Math.floor(p.maxHp / 2);
+
+/** The card an action plays. */
+export const playedCard = (a: Action): CardId => (a.kind === "echo" && a.of ? a.of : a.kind);
+/** How far Grab & Throw threw at a level (no card throws now). */
+export const throwRange = (level: number): number => (level >= 2 ? 4 : 3);
+/** The level an action plays at. */
+export const playedLevel = (p: Pilot, a: Action): number => levelOf(p, playedCard(a));
+
+/** Extra range for ranged attacks: Targeting Visor, Rangefinder, Stabiliser Legs and Race Telemetry. */
+export function rangeBonus(p: Pilot, ctx: AimCtx = {}): number {
+  return (
+    Math.min(2, passive(p, "visor")) +
+    (passive(p, "rangefinder") ? 1 : 0) +
+    (passive(p, "stabiliser") && !ctx.moved ? Math.min(2, passive(p, "stabiliser")) : 0) +
+    (passive(p, "telemetry") && ctx.telemetry ? 1 : 0)
+  );
+}
+
+/** Extra tiles for move cards: Lightweight, Afterburner and Redline Governor Mk II. */
+export function moveBonus(p: Pilot, ctx: AimCtx = {}): number {
+  const ab = passive(p, "afterburner");
+  return (p.kit?.trait === "light" ? 1 : 0) + (ab >= 2 || (ab && !ctx.movedCard) ? 1 : 0) + (passive(p, "redline") >= 2 && inRedline(p) ? 1 : 0);
+}
+
+/** Cards whose reach the move passives stretch. */
+const stretches = (card: CardId): boolean => card !== "passcut" && card !== "lurch" && (CARDS[card]?.phase === "move" || card === "scoot");
+
+/** A card's aim for this pilot, with every frame passive and module applied. */
+export function aimOf(p: Pilot, card: CardId, ctx: AimCtx = {}, level = levelOf(p, card)): Aim {
   const def = CARDS[card];
   if (!def) return { type: "none" };
   const base = def.aim[level >= 2 ? 1 : 0];
   const ranged = def.tags.includes("ranged");
-  if (base.type === "tile" || base.type === "tiles") {
-    let max = base.max;
-    if (ranged) max += rangeBonus(p, movedBefore) + Math.min(2, passive(p, "visor"));
-    if ((card === "potshot" || card === "missile") && p.kit?.trait === "lookout") max += 1;
-    return { ...base, max };
+  const more = stretches(card) ? moveBonus(p, ctx) : 0;
+  const dup = ranged && p.kit?.trait === "doubletap" ? { dup: true } : {};
+  const twice = (n: number) => (ranged && p.kit?.trait === "longsight" && n >= 2 ? n * 2 : n);
+  switch (base.type) {
+    case "tile":
+      if (ranged) return { ...base, max: base.max + rangeBonus(p, ctx) };
+      return { ...base, max: base.max + (def.tags.includes("teleport") ? more : 0) };
+    case "tiles":
+      return { ...base, n: twice(base.n), max: base.max + (ranged ? rangeBonus(p, ctx) : 0), ...dup };
+    case "line":
+      return { ...base, max: base.max + more };
+    case "strafe":
+      return { ...base, max: base.max + more, n: twice(base.n), rmax: base.rmax + rangeBonus(p, ctx), ...dup };
+    case "scoot":
+      return { ...base, mmax: base.mmax + more, n: twice(base.n), max: base.max + rangeBonus(p, ctx), ...dup };
+    default:
+      return base;
   }
-  if (base.type === "line") {
-    let max = base.max;
-    if ((card === "dash" || card === "step") && p.kit?.trait === "light") max += 1;
-    if (card === "step" && p.kit?.trait === "nimble") max += 1;
-    if (passive(p, "redline") >= 2 && inRedline(p)) max += 1;
-    return { ...base, max };
-  }
-  return base;
 }
 
-/** Railshot's reach. */
-export const railLength = (p: Pilot, movedBefore = false): number => 6 + rangeBonus(p, movedBefore);
+/** Railgun's and Harpoon's reach: 3, and range passives stretch it. */
+export const lineReach = (p: Pilot, ctx: AimCtx = {}): number => 3 + rangeBonus(p, ctx);
+/** Kept for older call sites: the Railgun's reach. */
+export const railLength = (p: Pilot, ctx: AimCtx = {}): number => lineReach(p, ctx);
 export const HARPOON_RANGE = 3;
-export const ZIP_RANGE = 4;
+export const ZIP_RANGE = 3;
 
 // ------------------------------------------------------------------------------------------------ checks
 
@@ -111,18 +145,40 @@ export function straightDir(from: Hex, to: Hex): number {
   return -1;
 }
 
-function tileOk(b: Board, from: Hex, t: Hex, aim: Extract<Aim, { type: "tile" | "tiles" }>): boolean {
+type TileAim = { min: number; max: number; straight?: boolean; land?: boolean; empty?: boolean; self?: boolean; type?: string };
+
+function tileOk(b: Board, from: Hex, t: Hex, aim: TileAim): boolean {
   const n = distance(from, t);
   const self = aim.type === "tile" && aim.self;
   if (!(n >= aim.min && n <= aim.max) && !(self && n === 0)) return false;
   if (!b.exists(t)) return false;
-  if (aim.type === "tile" && aim.straight && straightDir(from, t) < 0) return false;
-  if (aim.type === "tile" && aim.land && !standable(b, t)) return false;
+  if (aim.straight && straightDir(from, t) < 0) return false;
+  if (aim.land && !standable(b, t)) return false;
   if (aim.empty && (b.terrain(t) || b.object(t) || b.mech(t))) return false;
   return true;
 }
 
-/** Sidestep Mk II: the path to a plate within 2, turning at most once, or null. */
+/** Several plates for one card: each legal, none picked more than once (twice with `dup`, one plate only). */
+function tilesOk(b: Board, from: Hex, ts: unknown, aim: TileAim & { n: number; dup?: boolean }): boolean {
+  if (!Array.isArray(ts) || ts.length < 1 || ts.length > aim.n) return false;
+  const seen = new Map<string, number>();
+  for (const t of ts) {
+    if (!isHex(t) || !tileOk(b, from, t, aim)) return false;
+    seen.set(key(t), (seen.get(key(t)) ?? 0) + 1);
+  }
+  const twice = [...seen.values()].filter((n) => n === 2).length;
+  return [...seen.values()].every((n) => n <= (aim.dup ? 2 : 1)) && twice <= 1;
+}
+
+/** A walk in a straight line: every plate on the way standable (`walk`), or just the first. */
+function lineOk(b: Board, from: Hex, d: unknown, dist: unknown, min: number, max: number, walk: boolean): boolean {
+  if (!isDir(d) || !isInt(dist) || dist < min || dist > max) return false;
+  const n = walk ? dist : 1;
+  for (let i = 1; i <= n; i++) if (!standable(b, step(from, d, i))) return false;
+  return true;
+}
+
+/** Sidestep Mk II's old path: a plate within 2, turning at most once, or null. */
 export function nearPath(b: Board, from: Hex, t: Hex, max = 2): Hex[] | null {
   const n = distance(from, t);
   if (n < 1 || n > max || !standable(b, t)) return null;
@@ -134,10 +190,13 @@ export function nearPath(b: Board, from: Hex, t: Hex, max = 2): Hex[] | null {
   return null;
 }
 
-/** Is this action legal for the pilot from `from`? Hand and AP are checked elsewhere. */
-export function aimOk(b: Board, p: Pilot, a: Action, from: Hex, movedBefore = false): boolean {
+/** Where a STRAFE lands, as planned. */
+export const strafeLanding = (from: Hex, a: Action): Hex => (isDir(a.dir) && isInt(a.dist) ? step(from, a.dir, a.dist) : from);
+
+/** Is this action legal for the pilot from `from`? Hand and actions are checked elsewhere. */
+export function aimOk(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx = {}): boolean {
   const card = playedCard(a);
-  const aim = aimOf(p, card, movedBefore);
+  const aim = aimOf(p, card, ctx);
   switch (aim.type) {
     case "none":
       return true;
@@ -145,54 +204,64 @@ export function aimOk(b: Board, p: Pilot, a: Action, from: Hex, movedBefore = fa
       return false;
     case "dir":
       return isDir(a.dir);
-    case "line": {
-      if (!isDir(a.dir) || !isInt(a.dist) || a.dist < aim.min || a.dist > aim.max) return false;
-      const n = aim.walk ? a.dist : 1;
-      for (let i = 1; i <= n; i++) if (!standable(b, step(from, a.dir, i))) return false;
-      return true;
-    }
+    case "line":
+      return lineOk(b, from, a.dir, a.dist, aim.min, aim.max, aim.walk);
     case "tile":
       return isHex(a.target) && tileOk(b, from, a.target, aim);
-    case "tiles": {
-      const ts = a.targets;
-      if (!Array.isArray(ts) || ts.length < 1 || ts.length > aim.n) return false;
-      const seen = new Set<string>();
-      for (const t of ts) {
-        if (!isHex(t) || seen.has(key(t)) || !tileOk(b, from, t, aim)) return false;
-        seen.add(key(t));
-      }
-      return true;
-    }
+    case "tiles":
+      return tilesOk(b, from, a.targets, aim);
     case "near":
       return isHex(a.target) && !!nearPath(b, from, a.target, aim.max);
     case "grab":
       return isDir(a.dir) && isDir(a.dir2);
     case "allin":
       return isDir(a.dir) && isInt(a.x) && a.x >= 1 && a.x <= aim.max;
+    case "strafe":
+      return lineOk(b, from, a.dir, a.dist, aim.min, aim.max, true) && tilesOk(b, strafeLanding(from, a), a.targets, { min: aim.rmin, max: aim.rmax, n: aim.n, dup: aim.dup });
+    case "scoot":
+      return tilesOk(b, from, a.targets, aim) && lineOk(b, from, a.dir, a.dist, aim.mmin, aim.mmax, true);
   }
 }
 
-/** Plates a tile or tiles aim may pick, one at a time. */
-export function aimTiles(b: Board, p: Pilot, card: CardId, from: Hex, movedBefore = false): Hex[] {
-  const aim = aimOf(p, card, movedBefore);
-  if (aim.type === "tile" || aim.type === "tiles") {
-    const out: Hex[] = [];
-    for (const d of hexesWithin(aim.max)) {
-      const t = add(from, d);
-      if (tileOk(b, from, t, aim)) out.push(t);
-    }
-    return out;
-  }
+/** Plates a tile or tiles aim may pick, one at a time (STRAFE: from where it lands, `from` being that plate). */
+export function aimTiles(b: Board, p: Pilot, card: CardId, from: Hex, ctx: AimCtx = {}): Hex[] {
+  const aim = aimOf(p, card, ctx);
+  const pick = (t: TileAim) => hexesWithin(t.max).map((d) => add(from, d)).filter((h) => tileOk(b, from, h, t));
+  if (aim.type === "tile" || aim.type === "tiles" || aim.type === "scoot") return pick(aim);
+  if (aim.type === "strafe") return pick({ min: aim.rmin, max: aim.rmax });
   if (aim.type === "near") return hexesWithin(aim.max).map((d) => add(from, d)).filter((t) => !!nearPath(b, from, t, aim.max));
   return [];
+}
+
+/** The straight-line moves an aim allows from `from`. */
+function lineMoves(b: Board, from: Hex, min: number, max: number, walk: boolean): { dir: number; dist: number }[] {
+  const out: { dir: number; dist: number }[] = [];
+  for (let d = 0; d < 6; d++) for (let n = min; n <= max; n++) if (lineOk(b, from, d, n, min, max, walk)) out.push({ dir: d, dist: n });
+  return out;
+}
+
+/** Volleys of up to `n` plates from `tiles`, built around `focus` (or one per plate without it). */
+function volleys(tiles: Hex[], n: number, focus?: Hex[]): Hex[][] {
+  if (!tiles.length) return [];
+  const hot = focus?.length ? tiles.filter((t) => focus.some((f) => eq(f, t))) : [];
+  const around = focus?.length ? tiles.filter((t) => focus.some((f) => distance(f, t) === 1)) : [];
+  if (!hot.length) return (focus ? tiles.slice(0, 1) : tiles).map((h) => [...tiles].sort((x, y) => distance(x, h) - distance(y, h)).slice(0, n));
+  // every focus plate as the centre of the spread, filled out with the plates closest to it: focus lists the likeliest
+  // plates first, so a short volley covers "it goes there" and "it stays put"
+  const rank = new Map(focus!.map((f, i) => [key(f), i]));
+  return hot.map((h) => {
+    const byNear = (x: Hex, y: Hex) => distance(x, h) - distance(y, h) || (rank.get(key(x)) ?? 999) - (rank.get(key(y)) ?? 999);
+    const rest = [...hot.filter((x) => !eq(x, h)).sort(byNear), ...around.sort(byNear)];
+    return dedupe([h, ...rest]).slice(0, n);
+  });
 }
 
 /**
  * Every legal aim for a card from `from`. Multi-plate aims can have thousands of choices, so they are built from
  * `focus`: plates worth hitting (the AI passes where rivals could be). Without focus, each valid plate is tried alone.
  */
-export function aimActions(b: Board, p: Pilot, card: CardId, from: Hex, movedBefore = false, focus?: Hex[]): Action[] {
-  const aim = aimOf(p, card, movedBefore);
+export function aimActions(b: Board, p: Pilot, card: CardId, from: Hex, ctx: AimCtx = {}, focus?: Hex[]): Action[] {
+  const aim = aimOf(p, card, ctx);
   const out: Action[] = [];
   switch (aim.type) {
     case "none":
@@ -202,23 +271,19 @@ export function aimActions(b: Board, p: Pilot, card: CardId, from: Hex, movedBef
       for (let dir = 0; dir < 6; dir++) out.push({ kind: card, dir });
       break;
     case "line":
-      for (let dir = 0; dir < 6; dir++)
-        for (let dist = aim.min; dist <= aim.max; dist++) {
-          const a = { kind: card, dir, dist };
-          if (aimOk(b, p, a, from, movedBefore)) out.push(a);
-        }
+      for (const m of lineMoves(b, from, aim.min, aim.max, aim.walk)) out.push({ kind: card, ...m });
       break;
     case "tile":
     case "near": {
-      const tiles = aimTiles(b, p, card, from, movedBefore);
+      const tiles = aimTiles(b, p, card, from, ctx);
       const pick = focus && aim.type === "tile" && !aim.land && !aim.empty ? tiles.filter((t) => focus.some((f) => eq(f, t))) : tiles;
       for (const target of pick) out.push({ kind: card, target });
       break;
     }
     case "tiles": {
-      const tiles = aimTiles(b, p, card, from, movedBefore);
+      const tiles = aimTiles(b, p, card, from, ctx);
       if (!tiles.length) break;
-      if (aim.empty) {
+      if (card === "mine") {
         // placements: a few spread-out choices near the focus, or around you
         const near = focus?.length ? tiles.filter((t) => focus.some((f) => distance(f, t) <= 1)) : tiles;
         const pool = (near.length ? near : tiles).slice(0, 8);
@@ -229,22 +294,21 @@ export function aimActions(b: Board, p: Pilot, card: CardId, from: Hex, movedBef
         }
         break;
       }
-      const hot = focus?.length ? tiles.filter((t) => focus.some((f) => eq(f, t))) : [];
-      const around = focus?.length ? tiles.filter((t) => focus.some((f) => distance(f, t) === 1)) : [];
-      if (!hot.length) {
-        // nowhere to aim: one volley will do. Not told where to look: every plate, with the ones beside it
-        for (const h of focus ? tiles.slice(0, 1) : tiles)
-          out.push({ kind: card, targets: [...tiles].sort((x, y) => distance(x, h) - distance(y, h)).slice(0, aim.n) });
-        break;
+      for (const targets of volleys(tiles, aim.n, focus)) out.push({ kind: card, targets });
+      break;
+    }
+    case "strafe":
+      for (const m of lineMoves(b, from, aim.min, aim.max, true)) {
+        const land = step(from, m.dir, m.dist);
+        const tiles = hexesWithin(aim.rmax).map((d) => add(land, d)).filter((h) => tileOk(b, land, h, { min: aim.rmin, max: aim.rmax }));
+        const vs = volleys(tiles, aim.n, focus ?? []);
+        if (vs.length) out.push({ kind: card, ...m, targets: vs[0] });
       }
-      // every focus plate as the centre of the spread, filled out with the plates closest to it: focus lists the
-      // likeliest plates first, so a short volley covers "it goes there" and "it stays put"
-      const rank = new Map(focus!.map((f, i) => [key(f), i]));
-      for (const h of hot) {
-        const byNear = (x: Hex, y: Hex) => distance(x, h) - distance(y, h) || (rank.get(key(x)) ?? 999) - (rank.get(key(y)) ?? 999);
-        const rest = [...hot.filter((x) => !eq(x, h)).sort(byNear), ...around.sort(byNear)];
-        out.push({ kind: card, targets: dedupe([h, ...rest]).slice(0, aim.n) });
-      }
+      break;
+    case "scoot": {
+      const tiles = aimTiles(b, p, card, from, ctx);
+      const vs = volleys(tiles, aim.n, focus ?? []).slice(0, 3);
+      for (const targets of vs) for (const m of lineMoves(b, from, aim.mmin, aim.mmax, true)) out.push({ kind: card, targets, ...m });
       break;
     }
     case "grab":
@@ -275,11 +339,13 @@ function dedupe(hs: Hex[]): Hex[] {
 /** True for cards that move you under your own power. */
 export function movesYou(_p: Pilot, a: Action): boolean {
   const card = playedCard(a);
-  // Flutter Dodge is a guard card that also steps
-  return card === "flutter" || CARDS[card]?.phase === "move";
+  return CARDS[card]?.phase === "move" || card === "scoot";
 }
 
-/** Zipline: where the reel ends from `from`, and the mech it reached (if any). */
+/** Cards that jump straight to their plate. */
+export const isJump = (card: CardId): boolean => card === "blink" || card === "leap" || card === "passcut" || card === "flutter";
+
+/** Zipline's old reel (no card reels now): where it ends, and the mech it reached. */
 export function zipEnd(b: Board, from: Hex, dir: number, selfId?: string): { end: Hex; dist: number; reached: Mech | null } {
   let at = from, dist = 0;
   for (let i = 1; i <= ZIP_RANGE; i++) {
@@ -294,21 +360,15 @@ export function zipEnd(b: Board, from: Hex, dir: number, selfId?: string): { end
 }
 
 /**
- * The plates a move action walks through, in order, as planned (no mechs in the way). Teleports return just the
+ * The plates a move action walks through, in order, as planned (no mechs in the way). Jumps return just the
  * landing plate. Non-moves return [].
  */
 export function movePath(b: Board, p: Pilot, a: Action, from: Hex): Hex[] {
   if (!movesYou(p, a)) return [];
   const card = playedCard(a);
-  if (card === "blink" || card === "leap" || card === "passcut") return a.target && standable(b, a.target) ? [a.target] : [];
-  if (card === "sidestep" && playedLevel(p, a) >= 2) return (a.target && nearPath(b, from, a.target)) || [];
-  if (card === "zipline") {
-    if (!isDir(a.dir)) return [];
-    const z = zipEnd(b, from, a.dir, p.id);
-    return Array.from({ length: z.dist }, (_, i) => step(from, a.dir!, i + 1));
-  }
+  if (isJump(card)) return a.target && standable(b, a.target) && !eq(a.target, from) ? [a.target] : [];
   if (!isDir(a.dir)) return [];
-  const dist = card === "flutter" ? 1 : a.dist ?? 0;
+  const dist = a.dist ?? 0;
   const out: Hex[] = [];
   for (let i = 1; i <= dist; i++) {
     const next = step(from, a.dir, i);
@@ -332,88 +392,90 @@ export interface Area {
   dmg: number;
   /** Shove direction and plates, if any. */
   shove?: { dir: number; n: number };
+  /** Pulled this many plates toward the attacker. */
+  pull?: number;
 }
 
+/** The plates two side by side from `from`, starting at `dir` and turning clockwise. */
+const pair = (from: Hex, dir: number): { at: Hex; d: number }[] => [dir, dirIndex(dir + 1)].map((d) => ({ at: step(from, d), d }));
+const arc = (from: Hex, dir: number): { at: Hex; d: number }[] => [dirIndex(dir - 1), dir, dirIndex(dir + 1)].map((d) => ({ at: step(from, d), d }));
+
 /**
- * The plates a strike, effect or guard card covers from `from`, with damage and shoves, before any target
- * modifiers. The resolver's blows and the telegraph both come from this.
+ * The plates an attack (or a guard card that faces somewhere) covers from `from`, with damage and pushes, before any
+ * bonuses. The resolver's blows and the telegraph both come from this. STRAFE fires from where it lands: pass
+ * that plate as `from`.
  */
-export function footprint(b: Board, p: Pilot, a: Action, from: Hex, movedBefore = false): Area[] {
+export function footprint(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx = {}): Area[] {
   const card = playedCard(a);
   const lv = playedLevel(p, a);
   const mk2 = lv >= 2;
   const dir = isDir(a.dir) ? a.dir : 0;
   const adj = (d: number) => step(from, d);
-  const around = () => [0, 1, 2, 3, 4, 5].map((d) => adj(d));
+  const around = () => [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), d }));
+  const each = (dmg: number) => (a.targets ?? []).map((t) => ({ at: t, dmg }));
   switch (card) {
-    case "swipe":
-      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 3 : 2, shove: { dir: dirIndex(dir + o), n: 1 } }));
     case "jab":
       return [{ at: adj(dir), dmg: 2, shove: { dir, n: 1 } }];
     case "potshot":
-    case "salvo":
-    case "spot":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: 1 }));
-    case "missile":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: 2 }));
-    case "furnace":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: 3 }));
-    case "jam":
     case "mortar":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: mk2 ? 2 : 1 }));
-    case "disrupt":
-      return (a.targets ?? []).map((t) => ({ at: t, dmg: mk2 ? 3 : 2 }));
-    case "haymaker":
-      // the punch carries through to the plate beyond, unless a wall stops it
-      return lineTiles(b, from, dir, 2).map((at, i) => ({ at, dmg: i > 0 ? 2 : mk2 ? 4 : 3, shove: { dir, n: mk2 ? 2 : 1 } }));
-    case "cleave":
-      return [0, -1, 1, -2, 2].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o === 0 && mk2 ? 3 : 2, shove: { dir: dirIndex(dir + o), n: 1 } }));
-    case "grab":
-      return [{ at: adj(dir), dmg: mk2 ? 4 : 3 }];
-    case "quake":
-      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 3, shove: { dir: d, n: mk2 ? 2 : 1 } }));
-    case "scrapburst":
-      return [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), dmg: 4, shove: { dir: d, n: 1 } }));
-    case "railshot":
-      return railTiles(b, from, dir, railLength(p, movedBefore)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
+      return each(1);
+    case "missile":
+    case "scoot":
+      return each(2);
+    case "strafe":
+      return each(mk2 ? 2 : 1);
+    case "bombard":
+      return each(mk2 ? 3 : 2);
+    case "hellfire":
+      return each(2);
+    case "mine":
+      return each(1);
     case "cluster":
-      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? 2 : 1 })) : [];
-    case "siege": {
-      if (!a.target) return [];
-      const away = roughDir(from, a.target);
-      return [{ at: a.target, dmg: 5, shove: { dir: away, n: 2 } }, ...[0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: 3 }))];
-    }
-    case "bite":
-      return [0, -1, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: o !== 0 ? 1 : mk2 ? 3 : 2 }));
+      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? (mk2 ? 4 : 3) : 1 })) : [];
+    case "railshot":
+      return lineTiles(b, from, dir, lineReach(p, ctx)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
+    case "harpoon":
+      return lineTiles(b, from, dir, lineReach(p, ctx)).map((at) => ({ at, dmg: mk2 ? 2 : 1, pull: 2 }));
+    case "kick":
+      return [{ at: adj(dir), dmg: 1, shove: { dir, n: mk2 ? 3 : 2 } }];
+    case "grab":
+      return pair(from, dir).map(({ at }) => ({ at, dmg: 0 }));
+    case "haymaker":
+      return (mk2 ? arc(from, dir) : pair(from, dir)).map(({ at, d }) => ({ at, dmg: 2, shove: { dir: d, n: 1 } }));
+    case "swipe":
+      return arc(from, dir).map(({ at }) => ({ at, dmg: mk2 ? 3 : 2 }));
+    case "whirl":
+      return around().map(({ at }) => ({ at, dmg: 1 }));
+    case "cut":
+      return (mk2 ? [adj(dir), step(from, dir, 2)] : [adj(dir)]).map((at) => ({ at, dmg: 3 }));
+    case "stun":
+      return [{ at: adj(dir), dmg: 2 }];
     case "allin": {
       const x = isInt(a.x) ? a.x : 1;
-      return [{ at: adj(dir), dmg: 2 * x + 2, shove: { dir, n: x } }];
+      return [{ at: adj(dir), dmg: 2 * x + 1, shove: { dir, n: x } }];
     }
-    case "barrier":
-    case "mine":
-      return (a.targets ?? (a.target ? [a.target] : [])).map((at) => ({ at, dmg: 0 }));
-    case "harpoon":
-      return lineTiles(b, from, dir, HARPOON_RANGE).map((at) => ({ at, dmg: mk2 ? 3 : 2, shove: { dir: opposite(dir), n: 2 } }));
-    case "repulse":
-      return around().map((at, d) => ({ at, dmg: 1, shove: { dir: d, n: mk2 ? 3 : 2 } }));
-    case "selfdestruct":
-      return around().map((at, d) => ({ at, dmg: 1, shove: { dir: d, n: 1 } }));
-    case "singularity": {
-      if (!a.target) return [];
-      const c = a.target;
-      return hexesWithin(2).map((d) => add(c, d)).map((at) => ({ at, dmg: distance(at, c) <= 1 ? 2 : 0 }));
+    case "scrapburst":
+      return around().map(({ at, d }) => ({ at, dmg: 3, shove: { dir: d, n: 1 } }));
+    case "cyclone":
+      return around().map(({ at, d }) => ({ at, dmg: 2, shove: { dir: d, n: 1 } }));
+    case "quake":
+      return hexesWithin(mk2 ? 3 : 1)
+        .map((d) => add(from, d))
+        .filter((at) => distance(at, from) >= 1)
+        .map((at) => ({ at, dmg: 4 - distance(at, from) }));
+    case "vendetta": {
+      const missing = Math.max(0, p.maxHp - p.hp);
+      return [{ at: adj(dir), dmg: Math.min(6, 1 + missing), shove: { dir, n: mk2 ? 2 : 1 } }];
     }
-    case "leap":
-      return a.target ? [0, 1, 2, 3, 4, 5].map((d) => ({ at: step(a.target!, d), dmg: mk2 ? 2 : 1, shove: { dir: d, n: 1 } })) : [];
-    case "shieldwall":
-      return [-1, 0, 1].map((o) => ({ at: adj(dirIndex(dir + o)), dmg: 0 }));
-    case "cut":
-      return [{ at: adj(dir), dmg: mk2 ? 3 : 2 }];
     case "issen":
       return lineTiles(b, from, dir, 2).map((at) => ({ at, dmg: mk2 ? 5 : 4 }));
     case "passcut":
       // the plate between you and where you land
       return a.target && distance(from, a.target) === 2 ? [{ at: step(from, roughDir(from, a.target)), dmg: mk2 ? 2 : 1 }] : [];
+    case "shieldwall":
+      return arc(from, dir).map(({ at }) => ({ at, dmg: 0 }));
+    case "selfdestruct":
+      return around().map(({ at, d }) => ({ at, dmg: 1, shove: { dir: d, n: 1 } }));
     default:
       return [];
   }
@@ -430,7 +492,6 @@ export function lineTiles(b: Board, from: Hex, dir: number, n: number): Hex[] {
   return out;
 }
 
-const railTiles = lineTiles;
 
 /** The six neighbours of a plate. */
 export const neighbours = (h: Hex): Hex[] => DIRS.map((d) => add(h, d));
