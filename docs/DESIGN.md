@@ -380,7 +380,7 @@ protects the Pit; gives you her All-In Pistons when beaten, `MAGS_GIFT`), **Cass
 Aurelius: money and targeting), **Sera Kade** (Prime, the Last Mentor, Event Horizon: control; warns you about the
 Crown) and **the Crown** (CROWN-0, four-time Crucible champion, thought to be a machine). Rule: until
 `league:crucible:end` nothing may hint that anyone is inside CROWN-0 (its placeholder portrait is a helm with a red
-visor). Beaten, the tournament system calls a manual pilot extraction: inside is Isa Renn (`isa`, speaker
+visor). Beaten, the tournament system calls a manual pilot extraction: inside is Isa Vale (`isa`, speaker
 `crownpilot`), Sera's lost apprentice, wired into the Frame. The finale is the epilogue in Tali's workshop.
 Champions' ids are still the first placeholders' (`boss:gravelking` is Mags, `boss:metronome` Cassian,
 `boss:saintrivet` Sera, `boss:nullcrown` the Crown) because saves and unlocks keep them. The player (`src/client/cutscene.ts`) is an overlay that takes the input from the
