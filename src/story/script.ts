@@ -85,7 +85,7 @@ export const CHARACTERS: Record<Speaker, Character> = {
   "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#5fd6c8", side: "right", art: { "": { file: "sera.webp", faces: "left", eyes: [402, 297], face: [237, 132, 330, 330] } } },
   "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#ff2a3a", side: "right", art: { "": { file: "crown.webp", faces: "left", eyes: [387, 322], face: [222, 157, 330, 330] } } },
   // who was inside CROWN-0: only ever speaks after the reveal
-  crownpilot: { name: "ISA VALE", color: "#ff8a94", side: "right", art: { "": ISA_LOOKS.m } }, // see ISA_LOOKS
+  crownpilot: { name: "ISA RENN", color: "#ff8a94", side: "right", art: { "": ISA_LOOKS.m } }, // see ISA_LOOKS
 };
 
 /** The portrait for a speaker in a mood, if there's art. */
