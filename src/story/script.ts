@@ -50,6 +50,11 @@ export const PILOT_LOOKS: Record<PilotLook, Portrait> = {
   f: { file: "pilot.webp", faces: "right", eyes: [490, 325], face: [330, 140, 330, 330] },
   m: { file: "pilot-m.webp", faces: "right", eyes: [496, 373], face: [330, 190, 330, 330] },
 };
+/** Isa, who was inside CROWN-0, by look: the scenes show the opposite of the player's pilot. */
+export const ISA_LOOKS: Record<PilotLook, Portrait> = {
+  f: { file: "isa-f.webp", faces: "right", eyes: [505, 470], face: [340, 320, 330, 330] },
+  m: { file: "isa-m.webp", faces: "right", eyes: [505, 470], face: [340, 320, 330, 330] },
+};
 let pilotLook: PilotLook = "f";
 /** Whose face the player's lines show: set from the career being played. */
 export function setPilotLook(look: PilotLook | undefined): void {
@@ -80,12 +85,13 @@ export const CHARACTERS: Record<Speaker, Character> = {
   "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#5fd6c8", side: "right", art: { "": { file: "sera.webp", faces: "left", eyes: [402, 297], face: [237, 132, 330, 330] } } },
   "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#ff2a3a", side: "right", art: { "": { file: "crown.webp", faces: "left", eyes: [387, 322], face: [222, 157, 330, 330] } } },
   // who was inside CROWN-0: only ever speaks after the reveal
-  crownpilot: { name: "ISA RENN", color: "#ff8a94", side: "right" },
+  crownpilot: { name: "ISA RENN", color: "#ff8a94", side: "right", art: { "": ISA_LOOKS.m } }, // see ISA_LOOKS
 };
 
 /** The portrait for a speaker in a mood, if there's art. */
 export function portraitOf(who: Speaker, mood = ""): Portrait | null {
   if (who === "you") return PILOT_LOOKS[pilotLook];
+  if (who === "crownpilot") return ISA_LOOKS[pilotLook === "f" ? "m" : "f"];
   const art = CHARACTERS[who].art;
   return art?.[mood] ?? art?.[""] ?? null;
 }
