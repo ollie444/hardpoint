@@ -4,6 +4,7 @@ import { newMatch } from "../engine";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars } from "./story";
 import { SCENES, CHARACTERS } from "./script";
 
+const finishedRivals = (c: Career) => c.rivals.find((r) => r.id === "cassian")!;
 const tally = (): Tally => ({ ringouts: 0, destroyed: 1, minHp: 4, startHp: 4, rounds: 4, played: [] });
 
 /** Play every scene the hub asks for, the way the career screens do. */
@@ -81,6 +82,7 @@ describe("the story's scenes", () => {
     fight();
     expect(drain(c)).toEqual(["talk:pit:1"]);
     expect(drain(c)).toEqual([]);
+    c.fame = 0;
     fight();
     expect(drain(c)).toEqual(["talk:pit:2"]);
     // the midway takes this fight's turn; the third chat waits for the 4th fight
@@ -178,6 +180,43 @@ describe("the story's scenes", () => {
 });
 
 describe("league mechanics scenes", () => {
+  it("Cassian is the first rival in Prime: his callout at the hub, then his lines in the grudge match, once a career", () => {
+    const c = newCareer(1, "ACE", 0, 7);
+    c.league = "national";
+    c.fame = LEAGUES.national.floor;
+    c.credits = 5000;
+    c.story.seen.push("league:national:intro");
+    refreshBoard(c);
+    expect(c.board.some((f) => f.kind === "grudge")).toBe(false);
+    // after the first fight in Prime he calls you out
+    const f0 = c.board.find((f) => f.kind === "duel")!;
+    startFight(c, f0.id);
+    finishFight(c, 1, tally());
+    refreshBoard(c);
+    const g = c.board.find((f) => f.kind === "grudge")!;
+    expect(g.rivals[0]).toMatchObject({ name: "CASSIAN ROOK", mechName: "AURELIUS", rival: "cassian" });
+    expect(g.rivals[0].loadout.skin).toBe("boss:metronome");
+    expect(drain(c)).toContain("rivals:intro");
+    startFight(c, g.id);
+    c.pending!.you = "me";
+    const m = newMatch(["me", "cassian"], 1);
+    const play = () => {
+      const id = fightScene(c, m);
+      if (id) markBeat(c, id);
+      return id;
+    };
+    expect(play()).toBe("rival:cassian:start");
+    expect(play()).toBe(null);
+    m.over = true;
+    m.winner = "me";
+    expect(play()).toBe("rival:cassian:win");
+    finishFight(c, 1, tally());
+    // the next time, no lines (they've been said), and he's rebuilt
+    const again = finishedRivals(c);
+    expect(again.losses).toBe(1);
+  });
+
+
   it("the Crucible's intro is followed by the Hall of Champions' the first time a legend is on the board", () => {
     const c = newCareer(1, "ACE", 0, 7);
     c.league = "crucible";

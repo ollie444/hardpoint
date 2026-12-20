@@ -44,7 +44,8 @@
 #   league:L:end         the champion's beaten (the Crucible's plays after the final, before the finale)
 #   loss:first           back at the hub after the first ordinary fight lost
 #   rep:makers           the makers tab, first time (Regional on)
-#   rivals:intro         first grudge match (Prime)          hall:intro   first Hall of Champions fight (Crucible)
+#   rivals:intro         first grudge match (Prime): Cassian's  hall:intro   first Hall of Champions fight (Crucible)
+#   rival:cassian:start/win/lose   during Cassian's grudge matches, once each in a career
 #   boss:B:start/hit/half/win/lose   during a title bout: start, first hit, champion at half, you win, you lose
 #                        (gravelking = Mags, metronome = Cassian, saintrivet = Sera, nullcrown = the Crown)
 #   finale               after the Crucible: the epilogue
@@ -162,100 +163,92 @@ tali: Win fights and the crowd will learn your name. And bring it back in one pi
 == league:pit:intro ==
 place: THE PIT, UNDER THE OVERPASS.
 announcer [hype]: Welcome to the Pit! Fights every night, and anyone can sign up!
-tali: Win and you earn fame. Win with style and you earn more. Lose and the crowd forgets you.
-tali: Earn enough and Mags Vey will come looking for you. She's the Pit's champion.
+tali: Here's how it works. Win and you earn *fame*. Win with some style and the crowd gives you more.
+tali: You're going to lose fights as well. Everyone does down here. A loss only costs a little fame, and the next win gets it back.
+tali: Earn enough and Mags Vey will want to fight you. She runs the Pit, and she's its champion.
 you: What's she like?
-tali: Loud. Fearless. She keeps half the Frames down here running, and she's beaten everyone who's tried her.
+tali: Tough, but fair. Nobody's beaten her in years.
 
 == talk:pit:1 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: Hold the light steady. Here, on the knee.
-tali: See where the plate's bent? That's where you took the hit. The servo underneath held.
-you: Is that good?
-tali: It means the old thing's tougher than I thought. I'll reinforce it before the next fight.
+tali: Hold the light there, on the knee.
+tali: That dent is from a hit you took standing still.
+tali: Remember, moves go before strikes. If you think a hit's coming, step off that plate and it misses.
+you: So keep moving.
+tali: Keep moving. It's cheaper for me, too.
 
 == talk:pit:2 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: Rent's paid?
-you: Paid. First time in months it's on time.
-tali: Good. Keep some back. Repairs won't always be cheap.
-tali: The Journeyman pulls slightly to the left. I'll find out why.
+tali: You've got some purse money now. Don't sit on it.
+tali [point workshop]: Spend it in the workshop. Every part puts new cards in your deck, and cards win fights.
+you: What should I buy?
+tali: Whatever suits how you fight. If you like getting in close, buy something that hits hard up close.
 
 == league:pit:midway ==
 place: THE PIT. AFTER THE FIGHT.
-narrator: The crowd parts. A broad woman in an oil-stained jacket walks straight up to you.
-mags: You're the new one. The pilot in the old Journeyman.
-you: That's me.
-mags: Mags Vey. I keep this place going. Fix the Frames, run the fights, keep the worst of it out.
-mags: Most new pilots burn bright for a week and then disappear. You keep coming back.
-mags: Keep winning. I'm watching.
+narrator: A broad woman in an oil-stained jacket pushes through the crowd and walks straight up to you.
+mags: You're the new one in the old Journeyman. I'm Mags Vey.
+mags: I run the fights down here. Most new pilots quit after a couple of bad nights, but you keep coming back.
+mags: Keep it up and you'll get your title shot.
 
 == talk:pit:3 ==
 place: TALI'S WORKSHOP. LATE.
 backdrop: workshop
-mags: Tali Voss. It's been a while.
-tali: Mags. You came all the way up here?
-mags: Wanted to see who's been keeping that Journeyman alive. I should have guessed.
+mags: Tali Voss. I heard you were the one keeping that Journeyman alive.
+tali: Hi, Mags. It's been a while.
 you: You two know each other?
-tali: Everyone down there knows Mags. She lent me tools when I couldn't afford my own.
-mags: You've got a good mechanic, kid. Better than you know.
-mags: I'll see you in the ring soon enough.
+tali: She lent me tools when I couldn't afford my own.
+mags: She's a better mechanic than that Frame deserves. I'll see you in the ring soon, kid.
 
 == league:pit:challenge ==
 announcer [hype]: The champion of the Pit has made her choice! {champ} has called out... {pilot}!
-mags: You've earned the shot. Now prove you're the one who should carry this place forward.
-mags: Me and the Junkyard Dog. One on one.
-tali: That's a title bout. Win it and the Regional Division will take you.
-tali: Lose it and the crowd will turn on you. Let me go over the Frame first.
+mags: You've earned it. Me and the Junkyard Dog, one on one.
+tali: Win, and the Regional Division will take you. Lose, and you'll have to earn the shot again. That's normal, so don't panic if it happens.
+tali: The Dog hurts itself to hit harder. Stay out of its reach and let it wear itself down.
 
 == boss:gravelking:start ==
 place: THE PIT. TITLE BOUT.
 announcer [hype]: The Scrap Saint of the Pit! MAGS VEY, in the JUNKYARD DOG!
-mags: She's built from scrap, same as yours. Don't let that fool you.
-you: I won't.
-mags: Good. Come on, then.
+mags: The Dog's built from scrap, same as yours. Don't read anything into that.
+mags: Come on, then.
 
 == boss:gravelking:hit ==
-mags: That's it! Don't hold back!
-tali: She doesn't care about her own armour. Watch for the counter.
+mags: That's more like it!
+tali: She'll want to hit back straight away. Be somewhere else when she does.
 
 == boss:gravelking:half ==
-mags: Now the Dog's running hot. Let's see who breaks first.
-tali: She's damaging her own Frame to hit harder. Stay patient.
+mags: Now the Dog's running hot.
+tali: She's hurting her own Frame to hit harder. Don't trade blows, stay patient.
 
 == boss:gravelking:win ==
 narrator: The Junkyard Dog sinks to its knees and goes still.
-mags: ...That's it, then.
+mags: Well, that's that.
 mags: The Pit's yours, kid. Everyone down here saw you earn it.
 announcer [hype]: A NEW CHAMPION OF THE PIT!
 
 == boss:gravelking:lose ==
-mags: Not yet. You're close, but not yet.
-mags: Go home. Let your mechanic do her work. Then come back.
-tali: We'll fix it. We'll win a few more, and we'll come back.
+mags: Not bad. Not good enough yet, though.
+tali: Hardly anyone wins a title on their first try. Win a few more, fix the Frame up, and we'll come back.
 
 == league:pit:end ==
 place: THE PIT. AFTER HOURS.
-mags: Here. All-In Pistons, off the Dog. They've kept me alive for years.
-mags: I won't need it now. You're the one moving up.
-you: You're not leaving the Pit?
-mags: Someone has to stay. These kids need a place to fight that won't chew them up.
-mags: Go show them upstairs what we're made of.
+mags: Here, the All-In Pistons off the Dog. They've kept me in this job for years.
+mags: You need them more than I do now.
+you: You're not coming up with me?
+mags: Somebody has to stay. These kids need a place to fight that won't chew them up.
 narrator: Later that night, a message arrives. A scout from the {next} was in the crowd.
-tali: Real arenas. Sponsors. Bigger purses, and bigger repair bills.
-tali: ...Mags is right. Let's go.
+tali: Real arenas, and real sponsors. Bigger purses, and bigger repair bills.
+tali: Let's go.
 
 # ============================================================ the Regional Division: recognition
 
 == league:regional:intro ==
 place: THE REGIONAL DIVISION. RIVERSIDE ARENA.
-announcer [hype]: Welcome to the Regional Division!
-announcer: Bigger crowds, bigger names, and a new face from the Pit. {pilot}!
-tali: A win's worth ten times the fame up here. The pilots are better, and so are their Frames.
-tali: And the makers are watching. Fly a maker's parts and win, and they'll start to notice you.
-tali: Better parts. Discounts. Even a sponsor, if you earn it.
+announcer [hype]: Welcome to the Regional Division! Put your hands together for a new face from the Pit... {pilot}!
+tali: A win's worth ten times the fame up here. The pilots are better, and you'll lose more often at first.
+tali: The makers are watching too. Win with a maker's parts and they'll start to notice you.
 tali [point makers]: Have a look at the MAKERS board.
 
 == rep:makers ==
@@ -267,17 +260,17 @@ tali: Makers post CONTRACTS on the fight board too. Win their way for a bonus.
 == talk:regional:1 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: The other teams have crews of twenty. Engineers, analysts, people who only do paint.
-you: We have you.
-tali: You do. So I'll have to work smarter than they do.
+tali: Don't skip the brawls on the board. Three or four pilots in one ring.
+tali: You don't have to win them. Second place still gets you half the fame, and the others will spend half the fight hitting each other.
+you: And the duels?
+tali: Duels are all or nothing. Pick them when you're feeling good about the Frame.
 
 == talk:regional:2 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
 tali: People are talking about you. A second-hand Journeyman beating factory Frames.
-you: Is that a good thing?
-tali: It means they'll start studying you. Every fight gets harder from here.
-tali: ...It's a good story, though. I'll give you that.
+you: Is that good?
+tali: It means they'll start studying your fights. If you keep playing the same cards in the same order, they'll see it coming.
 
 == league:regional:midway ==
 place: THE REGIONAL DIVISION. THE PRESS ROOM.
@@ -285,105 +278,110 @@ announcer: Regional champion CASSIAN ROOK is here with us after tonight's card!
 cassian: So you're the pilot from the scrapyard. I've seen your fights.
 cassian: That Frame is older than I am. It's a wonder it still stands up.
 you: It's done fine so far.
-cassian: Against the field, perhaps. Aurelius was built for me by Rook Industries. Every part made to measure.
-cassian: You'll reach me eventually. I'd hate for you to come all this way and be embarrassed.
+cassian: Against the field, maybe. Aurelius was built for me by Rook Industries, every part made to measure.
+cassian: You'll reach me eventually. Try not to embarrass yourself when you do.
 
 == talk:regional:3 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
 cassian: So this is where you work.
 tali: It is. What do you want?
-cassian: Rook Industries would sign you, {pilot}. A new Frame. A full engineering team.
+cassian: My father would sign you, {pilot}. A new Frame, and a full engineering team.
 cassian: You could stop patching up a machine that should have been scrapped years ago.
 you: I'm not interested.
-cassian: The offer stands. Think about it.
-tali: ...He's not wrong about the money. But nobody knows that Frame like I do.
+cassian: You will be, after I beat you.
+tali: ...He's right about the money. But nobody knows that Frame like I do.
 
 == league:regional:challenge ==
 announcer [hype]: It's official! {champ} will defend the Regional title against {pilot}!
-cassian: My father wants this to be quick. Something clean for the sponsors.
-cassian: Try to keep up.
-tali: Aurelius has advanced targeting and fast legs. It won't stand still, and it rarely misses.
+cassian: My father wants this over quickly. Something clean for the sponsors.
+tali: Aurelius shoots from a long way off, and its legs can jump it clear of you.
 tali: Don't chase it. Cut off its space and make it come to you.
 
 == boss:metronome:start ==
 place: THE REGIONAL DIVISION. TITLE BOUT.
 announcer [hype]: In white and gold, from Rook Industries! CASSIAN ROOK, in AURELIUS!
 cassian: Let's see what a scrap heap can do against a real Frame.
-you: Let's find out.
 
 == boss:metronome:hit ==
-cassian: ...You actually hit me.
+cassian: You actually hit me.
 tali: Good. He's not used to that.
 
 == boss:metronome:half ==
 cassian: This isn't right. The targeting had you.
-cassian: Fine. No more holding back.
+tali: He's rattled. Keep pushing him towards the edge.
 
 == boss:metronome:win ==
 narrator: Aurelius drops to one knee. Its targeting array flickers and goes dark.
-cassian: It was the best Frame in the division.
-you: It's a good Frame. But Frames don't win fights on their own.
-cassian: ...No. I suppose they don't.
-cassian: Next time I won't be leaning on it.
+cassian: That wasn't a fair fight. The edge came in on my side.
+you: It came in on both sides.
+cassian: Enjoy it. This isn't over.
 
 == boss:metronome:lose ==
 cassian: That's the difference a real Frame makes.
-cassian: Come back when you've upgraded that relic.
-tali: We'll be back. He's beatable. We just need to get closer.
+tali: He's beatable. Earn the shot back, and next time get in closer.
 
 == league:regional:end ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: Regional champion. Sponsors have been calling all morning.
-narrator: A letter arrives on heavy paper, sealed in gold. It's from Cassian Rook.
-cassian: "Congratulations. The Prime Division is run by Sera Kade. She'll be harder to beat than I was."
-cassian: "I'm told she sees everything. Be ready."
-you: That's almost kind.
-tali: It's the closest he'll get. Come on. The {next} is waiting.
+tali: Regional champion. The sponsors have been calling all morning.
+tali: There's other news, too. Rook Industries has dropped Cassian. His own father took the team off him.
+you: Because he lost to me?
+tali: That's how he'll see it. He's entered the {next} on his own, and he's telling everyone he wants a rematch.
+tali: Let him come. The {next} is Sera Kade's, and she's the one we need to worry about.
 
 # ============================================================ the Prime Division (national): consequences
 
 == league:national:intro ==
 place: THE PRIME DIVISION. LIVE ON NATIONAL BROADCAST.
 announcer [hype]: Live across the nation, this is the Prime Division!
-announcer: The elite pilots of the country, and every fight on national broadcast.
-tali: Ten times the fame again. And ten times the pressure.
-tali: The pilots up here are professionals. They'll study you and counter you. Don't get predictable.
-tali: And they remember who beat them. Expect some of them to come back for you.
+tali: Ten times the fame again, and the best pilots in the country.
+tali: They'll study you and counter you, so don't get predictable. And up here, people remember who beat them.
 
 == rivals:intro ==
-announcer: Tonight's card has a grudge on it. Someone has asked for {pilot} by name.
-tali [point fights]: That's a GRUDGE MATCH. A named rival, and they've been studying your fights.
-tali: Beat them and they'll come back built to counter whatever parts you lean on most.
-you: Then I'll keep beating them.
-tali: Or keep changing your build. That's the safer way.
+announcer: Tonight's card has a grudge match on it. CASSIAN ROOK has asked for {pilot} by name.
+tali [point fights]: There it is. A GRUDGE MATCH: one on one against a rival who's been studying you.
+cassian: I lost my team because of you. My sponsors, my name on the Frame, all of it.
+cassian: I rebuilt Aurelius with my own hands. Let's see you get lucky twice.
+tali: Every rival you beat comes back with parts picked to counter the ones you use most. If you keep changing your build, they can't keep up.
+
+== rival:cassian:start ==
+announcer [hype]: The grudge match is on! CASSIAN ROOK, in a rebuilt AURELIUS!
+cassian: No team, no sponsors. Just me this time.
+tali: Same build as the title bout. He'll want distance, so don't give him any.
+
+== rival:cassian:win ==
+cassian: Again. You did it again.
+cassian: Don't look so pleased. Next time I'll be built for you.
+tali: He means it. Expect a new Frame next time you see him.
+
+== rival:cassian:lose ==
+cassian: There. Now everyone's seen it. The first time was luck.
+tali: Let him have that one. We'll see him again.
 
 == talk:national:1 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
 tali: A pilot was carried out after the early card tonight. His Frame barely had a scratch.
-tali: He pushed it too far for too long. The Frame kept going. He didn't.
+tali: He pushed it too hard for too long. The Frame was fine, but he wasn't.
 you: Is he all right?
 tali: Nobody's saying.
-tali: I've fitted a cutoff to your reactor. If you redline for too long, it shuts down. Please don't take it out.
+tali: I've put a cutoff in your reactor. If you redline for too long, it shuts down. Please don't take it out.
 
 == talk:national:2 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
 tali: Do you ever think about stopping?
 you: Do you?
-tali: Sometimes. Then I look at this Frame and think about what else I could do with it.
-tali: I keep telling myself I'm here for the engineering.
+tali: Sometimes. I keep telling myself I'm only here for the engineering.
 you: Are you?
 tali: ...Mostly.
 
 == league:national:midway ==
 place: THE PRIME DIVISION. THE PILOTS' TUNNEL.
-narrator: An older woman is waiting in the tunnel. She doesn't move aside.
+narrator: An older woman is waiting in the tunnel. She doesn't step aside.
 sera: Sera Kade. I hold the Prime title.
-sera: I've watched you fight. You're hungry. That makes you fast.
-sera: Hungry pilots get faster. Then they get reckless. Then they're gone.
+sera: I've watched you fight. You're hungry, and that makes you fast. It also makes you reckless, eventually.
 you: Is that a warning?
 sera: It's what I've seen. I used to train pilots. I don't any more.
 
@@ -394,24 +392,21 @@ sera: Your reactor has a cutoff in it.
 tali: How do you know that?
 sera: Twice this season your Frame stepped back when it should have pushed on. Someone told it to.
 sera: I had a student once. She wanted to be the best more than she wanted anything else.
-sera: I taught her everything I knew. It wasn't enough for her, so she went to find someone who could teach her more.
-sera: I never saw her again. That's when I stopped teaching.
-sera: Most mechanics build Frames to win, {pilot}. Yours builds one to bring you home. Don't forget that.
+sera: I taught her everything I knew, and it wasn't enough for her. She left to find someone who could teach her more, and I never saw her again.
+sera: Most mechanics build a Frame to win. Yours built one to bring you home. Don't forget that.
 
 == league:national:challenge ==
 announcer [hype]: The champion of the Prime Division, {champ}, will defend her title against {pilot}!
-sera: Before we fight, tell me. What do you want?
-you: To win.
-sera: Everyone says that. Think about it. I'll ask again in the ring.
-tali: Event Horizon doesn't hit hard. It controls where you stand and what you're holding.
-tali: Don't play into her plan. Keep her guessing.
+sera: Before we fight, think about what you want. I'll ask you in the ring.
+tali: Event Horizon doesn't hit hard. It harpoons you onto its mines and shoots you from across the arena.
+tali: Watch where you stand, and don't let her drag you into her plan.
 
 == boss:saintrivet:start ==
 place: THE PRIME DIVISION. TITLE BOUT.
 announcer: The champion of the Prime Division... SERA KADE, in EVENT HORIZON.
-sera: I'll ask again. What do you want?
+sera: So, what do you want?
 you: To win. And to go home afterwards.
-sera: That's a better answer. Show me.
+sera: That's a better answer than most. Show me.
 
 == boss:saintrivet:hit ==
 sera: Good. You didn't hesitate.
@@ -421,24 +416,22 @@ sera: You've read me well. Now ask yourself where you'd stop.
 tali: Don't let her get in your head. Just fly.
 
 == boss:saintrivet:win ==
-narrator: Event Horizon steps back from the edge and lowers its arms. It hasn't fallen. It has chosen to stop.
+narrator: Event Horizon steps back from the edge and lowers its arms. It hasn't fallen. Sera has stopped.
 sera: Enough. You've won.
 sera: They'll invite you to the Crucible now. Before you answer them, I'd like to talk.
 
 == boss:saintrivet:lose ==
-sera: Not yet. You're still fighting the scoreboard, not the pilot in front of you.
-sera: Rest. Come back when you know the difference.
-tali: She's right. We rest, then we go again.
+sera: Not yet. You're fighting the scoreboard, not the pilot in front of you.
+tali: She's right. We rest, earn the shot back, and go again.
 
 == league:national:end ==
 place: A QUIET ROOM BEHIND THE ARENA.
 sera: Every four years, the best pilots in the world meet in the Crucible.
-sera: For the last four, the same champion has won. CROWN-0. They call it the Crown.
-sera: Nobody has ever claimed to have built it. Most believe it flies itself.
-sera: It doesn't celebrate. It doesn't tire. It doesn't stop. It just wins.
+sera: The last four were all won by the same champion. CROWN-0. They call it the Crown.
+sera: Nobody has ever claimed to have built it. Most people believe it flies itself.
 you: Have you ever fought it?
 sera: No. I left the Crucible behind when I stopped teaching.
-sera: I've seen what wanting to win does to pilots, {pilot}. Go if you must. But know when to come home.
+sera: Go if you must. But know when to come home.
 tali: We're going, aren't we?
 you: We're going.
 tali: Then so am I.
@@ -447,61 +440,54 @@ tali: Then so am I.
 
 == league:crucible:intro ==
 place: THE CRUCIBLE. LIVE TO THE WORLD.
-announcer [hype]: Broadcasting to the whole world, this is the Crucible!
-announcer: The finest pilots alive, competing for one title. And one champion who has never lost.
+announcer [hype]: Broadcasting to the whole world, this is the Crucible! And one champion who has never lost!
 tali: Every pilot here has a factory behind them. We have a workshop and a forty-year-old Frame.
-tali: It got us this far. It can go a little further.
-tali: The Crown is at the top of the card. We'll deal with that when we get there.
+tali: It got us this far. The Crown's at the top of the card, and we'll deal with it when we get there.
 
 == hall:intro ==
 place: THE HALL OF CHAMPIONS.
 announcer [hype]: Ladies and gentlemen, the Hall of Champions is open!
-announcer: Past champions of the Crucible, back in the ring for exhibition bouts.
 tali [point fights]: Every Crucible winner's Frame is kept here, and their pilots still fly them in exhibitions.
-tali: One legend at a time. Beat one and your name goes up beside theirs, and the crowd pays double.
-tali: The last four plaques all carry the same name. CROWN-0.
-you: Then let's add a new one.
+tali: Beat one and your name goes up beside theirs, and the crowd pays double.
+tali: The last four plaques all say the same thing. CROWN-0.
 
 == talk:crucible:1 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
 backdrop: workshop
-tali: I've rebuilt the cutoff. And the armour around the cockpit.
+tali: I've rebuilt the cutoff, and the armour around the cockpit.
 you: Expecting trouble?
-tali: I'm expecting the best pilots in the world. I want you protected.
-tali: Go on. You've got a fight.
+tali: I'm expecting the best pilots in the world. You'll lose some here, and that's fine. Just come back in one piece.
 
 == talk:crucible:2 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
 backdrop: workshop
 narrator: Two messages are waiting on the workshop terminal.
-mags: The whole Pit is watching you, kid. We're proud of you. Win or lose, come home in one piece.
-cassian: I've been telling people I lost to a future world champion. I'd appreciate it if you proved me right.
-tali: Mags and Cassian, on the same day. You've come a long way.
+mags: The whole Pit is watching you, kid. Win or lose, come home in one piece.
+cassian: If anyone's going to beat you, it'll be me. So don't you dare lose to a machine.
+tali: That's almost nice, coming from him.
 
 == league:crucible:midway ==
 place: THE CRUCIBLE. EVERY SCREEN IN THE ARENA.
-narrator: Every screen in the arena turns red at once. A crown-shaped helm. A single red visor.
+narrator: Every screen in the arena turns red at once, showing a crown-shaped helm with a single red visor.
 crown: PILOT: {pilot}. FRAME: {mech}. RECORD LOGGED.
 crown: ANALYSIS: AGGRESSIVE IN THE OPENING ROUNDS. PREDICTABLE IN THE CLOSING ROUNDS.
 crown: PROBABILITY OF VICTORY AGAINST CROWN-0: 0.3 PERCENT.
 tali: It's trying to rattle you.
 you: It knows how I fight.
-tali: Then we change how you fight.
+tali: Then change how you fight.
 
 == talk:crucible:3 ==
 place: TALI'S WORKSHOP, ON THE ROAD.
 backdrop: workshop
 sera: I told myself I wouldn't come to the Crucible. I came anyway.
-sera: The Crown learns. It will try to make you predictable. Don't let it.
+sera: The Crown learns. It will try to make you predictable, so don't let it.
 sera: I'll be in the stands. If something goes wrong, I want to be close by.
-tali: Thank you.
 
 == league:crucible:challenge ==
 announcer [hype]: Four-time champion of the world, the Crown, will face {pilot} in the final!
 crown: CHALLENGER ACCEPTED. OUTCOME: PREDETERMINED.
-tali: I've watched every fight it's had. It can be as aggressive as Mags and as quick as Cassian.
-tali: And it controls the arena like Sera. Every time you repeat yourself, it learns.
-tali: So don't repeat yourself. And whatever happens, come back.
+tali: It harpoons like Sera and moves faster than Cassian, and it can hit you from right across the arena with that rail.
+tali: Every time you repeat yourself, it learns. So don't repeat yourself.
 
 == boss:nullcrown:start ==
 place: THE CRUCIBLE. THE FINAL.
@@ -519,7 +505,7 @@ crown: OVERRIDE. ALL LIMITERS DISENGAGED.
 tali: It's pushing itself past its limits. Be careful.
 
 == boss:nullcrown:win ==
-narrator: CROWN-0 staggers. Sparks pour from its seams. Its visor flickers, then goes dark.
+narrator: CROWN-0 staggers. Sparks pour from its seams, and its visor goes dark.
 system: CRITICAL FRAME FAILURE. CROWN-0 STRUCTURE AT 0 PERCENT.
 system: PILOT VITAL SIGNS DETECTED. MANUAL PILOT EXTRACTION REQUIRED.
 announcer: ...Pilot?
@@ -527,39 +513,37 @@ tali: {pilot}, stay where you are. Something's opening.
 
 == boss:nullcrown:lose ==
 crown: OUTCOME: AS PREDICTED. CHALLENGER ARCHIVED.
-tali: You're alive. That's what matters. Come home, and we'll try again.
+tali: You're alive, and that's what matters. Nobody beats it the first time. We'll earn another shot.
 
 == league:crucible:end ==
 place: THE CRUCIBLE. THE ARENA FLOOR.
-narrator: The crown-shaped helm splits open. Steam pours out. The arena falls silent.
-narrator: Inside, held in place by hundreds of cables, is a person. Thin. Pale. Barely breathing.
+narrator: The crown-shaped helm splits open, and steam pours out. The arena goes quiet.
+narrator: Inside, held in place by hundreds of cables, is a person. They're barely breathing.
 isa: ...Did I lose?
-narrator: Someone is running across the arena floor. Sera Kade.
+narrator: Someone is running across the arena floor. It's Sera Kade.
 sera: Isa.
 isa: Teacher. You came to watch.
 sera: I've watched every one of your fights for sixteen years. I never knew it was you.
 isa: Nobody was supposed to know. A champion doesn't need a name.
-isa: Every year they put more of me into the Frame. I kept winning. It never felt like enough.
-sera: It was never going to. I should have stopped you.
+isa: Every year they put more of me into the Frame. I kept winning, and it never felt like enough.
+sera: I should have stopped you.
 isa: You tried. I didn't listen.
 tali: We need medics here, now. And take those cables out slowly.
-tali: A Frame is meant to carry its pilot. Not consume them.
 announcer: Ladies and gentlemen... your new champion of the world. {pilot}.
-narrator: For a moment, nobody cheers. Then someone does. Then everyone does.
+narrator: It takes a moment for the crowd to start cheering.
 
 # ============================================================ epilogue
 
 == finale ==
 place: TALI'S WORKSHOP. A FEW WEEKS LATER.
 backdrop: workshop
-narrator: The Journeyman stands in the corner of the workshop. The world title hangs beside it.
+narrator: The Journeyman stands in the corner of the workshop, with the world title hanging beside it.
 you: How's Isa?
-tali: Recovering. Sera visits her every day.
-tali: She wants to fly again one day. Something simple, built around the pilot instead of the other way round.
-tali: I've started drawing up plans.
-narrator: There's a knock at the door. Mags, with half the Pit behind her. Cassian, a step apart from the rest.
-mags: We came to see the champion. And the mechanic who made it possible.
-cassian: I came to see the Frame. I wanted to know what beat me.
+tali: Recovering. Sera visits every day.
+tali: She wants to fly again one day. Something simple, built around the pilot instead of the other way round. I've started drawing up plans.
+narrator: There's a knock at the door. It's Mags, with half the Pit behind her, and Cassian standing a little apart from the rest.
+mags: We came to see the champion, and the mechanic who made it possible.
+cassian: I came to book a rematch. I'm not leaving until I get a date.
 tali: ...You know I didn't stay for the engineering. Not really.
 you: I know.
 tali: The next Crucible's in four years. We've got work to do.
@@ -571,10 +555,10 @@ announcer [hype]: This is the Pit! Registration is open until midnight!
 == loss:first ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: That one hurt.
-tali: The Frame's mostly fine. But the crowd remembers losses, and you lost some fame tonight.
-you: I'll win the next one.
-tali: Rest first. I'll have it ready by morning.
+tali: That one hurt. The Frame's fine, though.
+tali: Don't worry about it. You're going to lose fights, and so does every champion. Nobody climbs this without a few losses.
+tali: It only cost a little fame. Win the next one and the crowd pays extra for the comeback.
+you: Then I'll win the next one.
 
 # ============================================================ the announcer, during matches
 

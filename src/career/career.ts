@@ -66,6 +66,9 @@ export const saveKey = (slot: number): string => `hp.career.${slot}`;
 //
 // The marks are set in wins, so the money a pilot has made by then (wins pay most, but every fight pays) buys a mech
 // that can stand up to that champion. A pilot who loses more takes longer to get there, and has more money when they do.
+//
+// Losing is part of the climb, so it is cheap: a tenth of a win (a fifth on a streak), a title bout lost costs one win,
+// and the first win after a loss is a comeback the crowd pays half again for.
 
 export interface LeagueInfo {
   id: League;
@@ -77,7 +80,7 @@ export interface LeagueInfo {
   pay: [number, number, number];
   /** Fame for 1st (2nd gets half, 3rd a quarter). */
   fame: number;
-  /** Fame lost on a loss, times the losing streak (up to 3). */
+  /** Fame lost on a loss, times the losing streak (up to 2). */
   fameLoss: number;
   /** Fame lost on losing the title bout. */
   bossLoss: number;
@@ -91,15 +94,18 @@ export interface LeagueInfo {
 }
 
 const league = (id: League, name: string, chapter: number, entry: number, pay: [number, number, number], fame: number, bill: number, floor: number, mark: number): LeagueInfo => ({
-  id, name, chapter, entry, pay, fame, fameLoss: Math.round(fame * 0.2), bossLoss: fame * 3, bill, floor, mark, champion: bossOf(id).name,
+  id, name, chapter, entry, pay, fame, fameLoss: Math.round(fame * 0.1), bossLoss: fame, bill, floor, mark, champion: bossOf(id).name,
 });
 
 export const LEAGUES: Record<League, LeagueInfo> = {
-  pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 500),
-  regional: league("regional", "REGIONAL DIVISION", 2, 50, [300, 140, 60], 1_000, 80, 500, 6_500),
-  national: league("national", "PRIME DIVISION", 3, 100, [650, 300, 110], 10_000, 150, 6_500, 70_000),
-  crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 70_000, 650_000),
+  pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 400),
+  regional: league("regional", "REGIONAL DIVISION", 2, 50, [300, 140, 60], 1_000, 80, 400, 5_000),
+  national: league("national", "PRIME DIVISION", 3, 100, [650, 300, 110], 10_000, 150, 5_000, 55_000),
+  crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 55_000, 500_000),
 };
+
+/** The share of a win's fame added to the first win after a loss. */
+export const COMEBACK_BONUS = 0.5;
 
 /** Fame with thousands separators, as the screens show it. */
 export const fameText = (n: number): string => Math.round(n).toLocaleString("en-US");
@@ -320,6 +326,18 @@ export const repOpen = (c: Career): boolean => c.league !== "pit";
 
 /** Named rivals (grudge matches) start in the National League: before that nobody's famous enough to hate you. */
 export const rivalsOpen = (c: Career): boolean => LEAGUE_ORDER.indexOf(c.league) >= LEAGUE_ORDER.indexOf("national");
+
+/**
+ * Cassian Rook, the Regional champion you beat, is the first named rival: he follows you into the Prime Division and
+ * calls you out after your first fight there. His first grudge match is in Aurelius as you beat it; after that he
+ * rebuilds to counter you, like any rival.
+ */
+export const CASSIAN = "cassian";
+
+function ensureCassian(c: Career): void {
+  if (c.rivals.some((r) => r.id === CASSIAN)) return;
+  c.rivals.unshift({ id: CASSIAN, name: "CASSIAN ROOK", color: 0, maker: "kestrel", counter: null, wins: 0, losses: 0, lastSeen: -1 });
+}
 
 /**
  * The Hall of Champions, in the Crucible: one-on-one exhibitions against famous mechs from the past, one legend at a
@@ -901,6 +919,12 @@ function rivalSpec(c: Career, rand: () => number, league: League, color: number,
 
 function namedSpec(c: Career, r: NamedRival, rand: () => number, color: number): RivalSpec {
   const maker = r.counter ?? r.maker;
+  if (r.id === CASSIAN) {
+    const b = bossOf("regional");
+    // the first rematch in Aurelius as it was; then rebuilt, still in Rook gold
+    const loadout = r.losses === 0 && r.wins === 0 ? { ...b.loadout } : makeBuild(rand, c.league, maker, 1);
+    return { name: b.name, color, loadout: { ...loadout, skin: b.id }, personality: b.personality, difficulty: "ace", rival: r.id, mechName: b.mech };
+  }
   return { name: r.name, color, loadout: makeBuild(rand, c.league, maker, 1), personality: PERSONA_OF[maker], difficulty: LEAGUE_ORDER.indexOf(c.league) >= 1 ? "ace" : "veteran", rival: r.id, mechName: `${r.name}'S ${MAKERS[maker].short}` };
 }
 
@@ -928,7 +952,7 @@ function makeFight(c: Career, kind: FightKind, rand: () => number, league: Leagu
     // an exhibition: the Hall pays the fee
     f.entry = 0;
   } else if (kind === "grudge") {
-    const r = [...c.rivals].sort((a, b) => a.lastSeen - b.lastSeen)[0];
+    const r = c.rivals.find((x) => x.id === CASSIAN && x.lastSeen < 0) ?? [...c.rivals].sort((a, b) => a.lastSeen - b.lastSeen)[0];
     f.rivals = [namedSpec(c, r, rand, colors[0])];
   } else if (kind === "brawl") {
     const n = rand() < 0.5 ? 2 : 3;
@@ -978,7 +1002,9 @@ export function refreshBoard(c: Career): void {
   if (!due) c.board = c.board.filter((f) => f.kind !== "title");
   // grudge matches with named rivals from the National League on (older boards lose theirs below it)
   if (!rivalsOpen(c)) c.board = c.board.filter((f) => f.kind !== "grudge");
-  const grudgeDue = rivalsOpen(c) && c.stats.fights >= 3 && c.stats.fights % 4 === 3 && !c.board.some((f) => f.kind === "grudge");
+  if (rivalsOpen(c)) ensureCassian(c);
+  const cassianDue = rivalsOpen(c) && c.rivals.some((r) => r.id === CASSIAN && r.lastSeen < 0) && c.history.some((h) => h.league === c.league);
+  const grudgeDue = rivalsOpen(c) && (cassianDue || (c.stats.fights >= 3 && c.stats.fights % 4 === 3)) && !c.board.some((f) => f.kind === "grudge");
   if (grudgeDue) c.board.push(makeFight(c, "grudge", rand));
   // the Hall of Champions: always one legend waiting in the Crucible, until you've beaten them all
   const legend = nextLegend(c);
@@ -1181,8 +1207,8 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   const boss = f.kind === "title";
   if (lost) {
     c.streak++;
-    // losing the title bout is a big fall: the champion's fans forget you, and you have to earn the shot again
-    const loss = boss ? L.bossLoss : L.fameLoss * Math.min(3, c.streak);
+    // losing the title bout costs a win's fame, and you have to earn the shot again
+    const loss = boss ? L.bossLoss : L.fameLoss * Math.min(2, c.streak);
     const before = c.fame;
     const floor = LEAGUES[c.league].floor;
     // a good show softens an ordinary loss, but losing never gains fame (and the crowd can't save a title bout)
@@ -1191,6 +1217,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     r.fame = c.fame - before;
     r.hype.fame = c.fame - Math.max(floor, before - loss);
     if (boss) r.lines.push(`${L.champion} SENDS YOU BACK DOWN THE CARD. EARN ${fameText(L.mark)} FAME FOR ANOTHER SHOT.`);
+    else if (c.stats.losses === 0) r.lines.push("EVERY PILOT LOSES SOME. WIN THE NEXT ONE AND THE CROWD PAYS EXTRA FOR THE COMEBACK.");
     const fr = frameOf(c)!;
     if (f.league === "pit") r.lines.push("MAGS VEY'S CREW PATCHED YOU UP FOR FREE.");
     else {
@@ -1199,9 +1226,12 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       r.bill = L.bill;
     }
   } else {
+    // the crowd loves a comeback: the first win after a loss
+    const comeback = won && c.streak > 0 ? Math.round(L.fame * COMEBACK_BONUS) : 0;
     if (won) c.streak = 0;
     const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
-    const base = Math.round(L.fame * share);
+    const base = Math.round(L.fame * share) + comeback;
+    if (comeback) r.lines.push(`A COMEBACK! THE CROWD ADDS ${fameText(comeback)} FAME.`);
     // the crowd pays for style in proportion to where you placed
     const style = Math.round(cheers * Math.max(share, 0.25));
     r.fame = base + style;
