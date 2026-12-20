@@ -116,25 +116,25 @@ const EXPERIMENTS: Experiment[] = [
     name: "EMPTY HAND",
     get: (s) => s.empty ?? (s.refill === false ? "none" : "refill"),
     options: [
+      { v: "none", label: "NOTHING", text: "AN EMPTY HAND WAITS FOR THE ROUND'S DRAW.", set: { empty: "none" } },
       { v: "refill", label: "REFILL", text: "PLAY OUT YOUR HAND AND YOU DRAW BACK UP TO FULL AT ROUND END.", set: { empty: "refill" } },
       { v: "draw", label: "DRAW 1", text: "WHENEVER YOUR HAND RUNS OUT, EVEN MID-TURN, YOU DRAW YOUR TOP CARD AT ONCE.", set: { empty: "draw" } },
-      { v: "none", label: "NOTHING", text: "AN EMPTY HAND WAITS FOR THE ROUND'S DRAW.", set: { empty: "none" } },
     ],
   },
   {
     name: "ROUND DRAW",
-    get: (s) => String(s.roundDraw === 1 ? 1 : 0),
+    get: (s) => String(s.roundDraw === 0 ? 0 : 1),
     options: [
-      { v: "0", label: "0", text: "NO DRAW AT ROUND END. ONLY KIT, THE EMPTY HAND RULE AND RECALIBRATE DRAW.", set: { roundDraw: 0 } },
       { v: "1", label: "1", text: "EVERYONE DRAWS 1 CARD AT THE END OF EACH ROUND.", set: { roundDraw: 1 } },
+      { v: "0", label: "0", text: "NO DRAW AT ROUND END. ONLY KIT, THE EMPTY HAND RULE AND RECALIBRATE DRAW.", set: { roundDraw: 0 } },
     ],
   },
   {
     name: "RECAL",
-    get: (s) => s.recalRule ?? "now",
+    get: (s) => s.recalRule ?? "both",
     options: [
-      { v: "now", label: "SLOT 1 NOW", text: "TAKES YOUR FIRST FREE ACTION. DISCARD AND DRAW UP AT ONCE: CAN'T BE TAKEN BACK.", set: { recalRule: "now" } },
       { v: "both", label: "2 ACTIONS", text: "TAKES BOTH ACTIONS. AT ROUND END: REPAIR 1, DISCARD THE MARKED CARDS, DRAW UP TO FULL.", set: { recalRule: "both" } },
+      { v: "now", label: "SLOT 1 NOW", text: "TAKES YOUR FIRST FREE ACTION. DISCARD AND DRAW UP AT ONCE: CAN'T BE TAKEN BACK.", set: { recalRule: "now" } },
       { v: "slot", label: "1 ACTION", text: "TAKES EITHER ACTION. DISCARD AND DRAW UP AT ROUND END. NO REPAIR.", set: { recalRule: "slot" } },
     ],
   },
@@ -148,10 +148,10 @@ const EXPERIMENTS: Experiment[] = [
   },
   {
     name: "NEXT CARD",
-    get: (s) => (s.peek ? "shown" : "hidden"),
+    get: (s) => (s.peek === false ? "hidden" : "shown"),
     options: [
-      { v: "hidden", label: "HIDDEN", text: "DECKS STAY FACE DOWN.", set: { peek: false } },
       { v: "shown", label: "SHOWN", text: "EVERY PILOT SEES THE TOP CARD OF THEIR OWN DECK.", set: { peek: true } },
+      { v: "hidden", label: "HIDDEN", text: "DECKS STAY FACE DOWN.", set: { peek: false } },
     ],
   },
 ];

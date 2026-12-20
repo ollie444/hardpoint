@@ -34,7 +34,6 @@
 # WHEN SCENES PLAY
 #   opening              a new career            tut:r1 .. tut:r5   as each round of the first bout begins
 #   tut:win              first bout won          tut:sd1, tut:sd2   the player tries to self destruct in it
-#                        (the first bout and the ws:* workshop tutorial are switched off for now: TUTORIAL_ON)
 #   ws:*                 the workshop tutorial, step by step (intro, shop, pay, fit, deck, done)
 #   league:L:intro       arriving in division L (pit = the Pit, regional, national = Prime, crucible)
 #   talk:L:1, 2, 3       Tali's workshop, after the division's 1st, 2nd and 4th fights (never two scenes in a row;
@@ -88,38 +87,34 @@ tali: So what are you going to do with it?
     tali: Everyone wants that. You'll have to earn your *fame* in the Pit first, a fight club underground. Every pilot starts there.
 tali: I'm sure I could get you a fight. Just... don't get yourself hurt. I fix mechs, not people.
 
-# ============================================================ the first bout (tutorial: off for now)
+# ============================================================ the first bout (tutorial)
 
 == tut:r1 ==
 place: THE PIT, UNDER THE OVERPASS.
 announcer [hype]: A new name in the Pit tonight! {pilot}... versus TIN CAN!
 tali: I'm on your comms. Listen and you'll be fine.
-tali [point slots]: Every round you get TWO actions: play two cards from your hand into these two slots.
-tali: He plans his two at the same time. Nothing happens until you both lock in, then it all goes off at once.
-tali: Close the gap. STEP forward, then POTSHOT the plate he's about to walk onto.
+tali [point slots]: Two actions a round: play two cards from your hand into these slots.
+tali: He plans his at the same time. Once you both lock in, it all goes off at once.
+tali: STEP forward, then POTSHOT the plate he's about to walk onto.
 
 == tut:r2 ==
 tali: You both hit at the same moment. Nobody goes first.
-tali [point drawpile]: See your draw pile? Its top card is face up: that's the card you draw at the end of the round.
-tali: That STEP you just drew was sitting there last round. Plan around what's coming.
-tali: Now get close. STEP in and JAB him: 2 damage, and it shoves him back a plate.
+tali [point drawpile]: Your top card is face up. That's the card you draw at the end of the round.
+tali: STEP in and JAB him: 2 damage, and a shove.
 
 == tut:r3 ==
 tali: He shot where you were. Moves happen before strikes, so a STEP can dodge.
-tali [point flagged]: See the glowing plates round the edge? The arena's shrinking. They drop at the end of the round.
-tali: Anyone standing on one when it drops is out of the fight.
-tali: He's backing towards the edge. STEP after him, then GUARD: it takes 1 off every hit in its slot.
-tali [point hand]: Those are the last two cards in your hand. Play them both and you draw back up to full at the end of the round.
+tali [point flagged]: The glowing plates drop at the end of the round. Anyone on one is out.
+tali: STEP after him, then GUARD: 1 less damage from each hit in its slot.
 
 == tut:r4 ==
-tali [point hand]: A fresh hand. But two POTSHOTs won't do much up close, and there's no STEP in it.
-tali [point drawpile]: There's one on top of your pile, though.
-tali [point recal]: So, RECALIBRATE. Mark the cards you don't want. It takes both your actions: at the end of the round you repair 1, discard them and draw back up to full.
+tali [point hand]: Two cards out, one in, every round. Your hand runs dry fast.
+tali [point recal]: So, RECALIBRATE. It takes both actions. At the end of the round you repair 1 and draw back up to full.
 
 == tut:r5 ==
-tali: Recalibrating left you open, and he took the chance.
-tali [point hand]: He's knocked you onto a dropping plate. Good thing you drew that STEP.
-tali: STEP back off it, then JAB him onto the glowing plate behind him. A guard won't stop a shove.
+tali: He hit you while you recalibrated. That's the price.
+tali [point hand]: And you're on a dropping plate with no STEP. Flip any card: it's a LURCH, move 1.
+tali: A LURCH moves after strikes. Get off that plate, then JAB him onto the glowing one behind him.
 
 == tut:win ==
 announcer [hype]: TIN CAN is out of the ring! Your winner... {pilot}!

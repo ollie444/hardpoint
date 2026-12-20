@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { Room } from "./room";
 import type { ServerMsg, RoomView } from "./protocol";
 import { STANDARD_BUILDS, standardLoadout, buildName, buildCost, prebuilt, loadoutProblems, loadoutEnergy, FRAMES, type Loadout } from "../engine";
+import { emptyRule, recalRule, roundDraw } from "../engine/resolve";
 
 const rooms: Room[] = [];
 afterEach(() => rooms.splice(0).forEach((r) => r.dispose()));
@@ -61,15 +62,17 @@ describe("lobby builds", () => {
 });
 
 describe("default rules", () => {
-  it("opens with the standard rules: open hangar, random venue, no round draw, refill, Recalibrate in slot 1, Lurch on, next card hidden", () => {
+  it("opens with the standard rules: open hangar, random venue, round draw 1, no refill, next card shown, 2-action Recalibrate, Lurch on", () => {
     const { room, view } = lobby();
     const s = view().settings;
-    expect(s).toMatchObject({ garage: "open", venue: "random", empty: "refill", roundDraw: 0, recalRule: "now", lurch: true, peek: false });
+    expect(s).toMatchObject({ garage: "open", venue: "random", empty: "none", roundDraw: 1, recalRule: "both", lurch: true, peek: true });
     room.receive("c1", { type: "ready", ready: true });
     room.receive("c0", { type: "start" });
     const m = view().match!;
-    expect(m).toMatchObject({ lurch: true, roundDraw: 0, recalRule: "now" });
-    expect(m.peek).toBeFalsy();
+    expect(m).toMatchObject({ lurch: true, peek: true, empty: "none" });
+    expect(roundDraw(m)).toBe(1);
+    expect(recalRule(m)).toBe("both");
+    expect(emptyRule(m)).toBe("none");
   });
 });
 

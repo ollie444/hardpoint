@@ -337,7 +337,7 @@ export class CareerUI {
     // the player's mech is always red in a career, and their lines show the pilot they picked
     c.color = 0;
     setPilotLook(c.look);
-    // the tutorials are off for now: a save still in one skips it (and is paid the first bout's prize, as SKIP does)
+    // with the tutorials off (TUTORIAL_ON), a save still in one skips it (and is paid the first bout's prize, as SKIP does)
     if (!TUTORIAL_ON && c.story.tutorial !== "done") {
       skipTutorial(c);
       this.store.set(c.slot, serialize(c));

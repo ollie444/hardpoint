@@ -1,28 +1,26 @@
 // The career's first bout: a fully scripted five-round duel against TIN CAN in a small Pit. Every card both pilots
 // hold and draw is fixed, the rival plays a set plan each round, and the player is walked through theirs one click at
-// a time (the client's tutor gates every card, plate and button against TUTORIAL_ROUNDS). It teaches two actions a
-// round, the next card on the draw pile, simultaneous resolution, moves before strikes, the shrinking arena, the
-// hand refilling once it's played out, RECALIBRATE, and ends with the player ringing TIN CAN out.
+// a time (the client's tutor gates every card, plate and button against TUTORIAL_ROUNDS). It plays under the standard
+// rules (draw 1 a round, no refill, next card shown, RECALIBRATE takes both actions and repairs 1, LURCH on) and
+// teaches them in order: two actions a round, simultaneous resolution, the next card, moves before strikes, the
+// shrinking arena, the hand running dry, RECALIBRATE and LURCH, ending with the player ringing TIN CAN out.
 //
 // The plan, round by round (you start at 0,2 facing north, TIN CAN at 0,-2):
 //   1. You STEP to 0,1 and POTSHOT 0,-1; he STEPs to 0,-1 and POTSHOTs 0,1. Both hit: 3 each.
 //   2. You STEP to the centre and JAB him; his POTSHOT hits where you were and he GUARDs: he drops to 2 and is
 //      shoved back to 0,-2. The outer ring is flagged.
-//   3. You STEP to 1,-1 and GUARD, your last two cards; he STEPs off the edge to 0,-1 and GUARDs. The outer ring
-//      drops; ring 2's corners are flagged. Both hands were played out, so both refill to 4.
-//   4. No STEP in your new hand, but one on top of the pile: RECALIBRATE, discarding both POTSHOTs. He JABs you onto
-//      2,-1 (you're at 1, then repair to 2). The corners drop and the rest of ring 2 is flagged, under you.
-//   5. You STEP back to 1,-1 with the card you drew, then JAB him onto the flagged -1,-1. Guarding, he takes 1, and
-//      drops with the plate: a ring-out.
+//   3. You STEP to 1,-1 and GUARD; he STEPs off the edge to 0,-1 and GUARDs. The outer ring drops; ring 2's
+//      corners are flagged. You draw 1: one card left in hand.
+//   4. RECALIBRATE. He JABs you onto 2,-1 (you're at 1, then repair to 2). The corners drop and the rest of ring 2
+//      is flagged, under you, and the full hand you draw has no STEP.
+//   5. You flip a card to LURCH back to 1,-1 (after his strikes), then JAB him onto the flagged -1,-1. Guarding, he
+//      takes 1, and drops with the plate: a ring-out.
 
-import { IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
+import { LURCH, IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
 
-/**
- * The tutorials (this scripted first bout and the workshop walk-through after it) are switched off while the card
- * rules are being rebalanced: a new career starts with them done, and a save still in one skips it on load. The script
- * and its test stay, to be brought up to date before this goes back on.
- */
-export const TUTORIAL_ON = false;
+/** The tutorials: this scripted first bout and the workshop walk-through after it. Off, a new career starts with
+ *  them done and a save still in one skips it on load. */
+export const TUTORIAL_ON = true;
 
 export const TUTORIAL_RIVAL = { name: "TIN CAN", mechName: "TIN CAN" };
 export const TUTORIAL_VENUE = "pit";
@@ -101,18 +99,11 @@ export const TUTORIAL_ROUNDS: TutorRound[] = [
     ],
     lock: "LOCK IN.",
   },
-  {
-    round: 4,
-    moves: "recal",
-    recal: "PRESS RECALIBRATE.",
-    toss: ["potshot", "potshot"],
-    tossSay: "CLICK BOTH POTSHOTS TO DISCARD THEM.",
-    lock: "LOCK IN. IT ALL HAPPENS AT THE END OF THE ROUND.",
-  },
+  { round: 4, moves: "recal", recal: "ONE CARD LEFT. PRESS RECALIBRATE.", lock: "LOCK IN. IT ALL HAPPENS AT THE END OF THE ROUND." },
   {
     round: 5,
     moves: [
-      { card: "step", dir: 5, say: "STEP OFF THE GLOWING PLATE.", aim: "CLICK THE MARKED PLATE." },
+      { card: LURCH, dir: 5, say: "RIGHT-CLICK ANY CARD TO FLIP IT TO LURCH (ON TOUCH: PRESS AND HOLD).", aim: "LURCH ONTO THE MARKED PLATE." },
       { card: "jab", dir: 5, say: "NOW JAB HIM ONTO THE GLOWING PLATE.", aim: "CLICK HIM TO JAB." },
     ],
     lock: "LOCK IN AND FINISH IT.",
@@ -121,7 +112,7 @@ export const TUTORIAL_ROUNDS: TutorRound[] = [
 
 export const tutorRound = (round: number): TutorRound | null => TUTORIAL_ROUNDS.find((r) => r.round === round) ?? null;
 
-/** Is this the card the move asks for? */
+/** Is this the card the move asks for? (A LURCH is flipped from any card: the tutor checks that itself.) */
 export const cardOk = (m: TutorMove, id: CardId): boolean => m.card === id;
 
 /** Does this order (or, for a POTSHOT being aimed, the picks so far) do what the move asks? */
@@ -155,6 +146,10 @@ export function tutorialMatch(you: string, rival: string, yours: Loadout): Match
     venue: TUTORIAL_VENUE,
     radius: TUTORIAL_RADIUS,
     peek: true,
+    lurch: true,
+    empty: "none",
+    roundDraw: 1,
+    recalRule: "both",
   });
   s.cullFrom = TUTORIAL_CULL;
   const [me, foe] = s.mechs;
@@ -176,6 +171,7 @@ export function scriptedPlan(round: number): Plan {
   if (!r) return [IDLE, IDLE];
   if (r.moves === "recal") return [{ kind: "idle", recal: true, toss: [...(r.toss ?? [])] }, { kind: "idle", recal: true }];
   return r.moves.map((m): Action => {
+    if (m.card === LURCH) return { kind: LURCH, dir: m.dir, dist: 1, of: "guard" };
     if (m.first) return { kind: m.card, targets: [m.first] };
     if (m.card === "step") return { kind: "step", dir: m.dir, dist: 1 };
     return m.dir !== undefined ? { kind: m.card, dir: m.dir } : { kind: m.card };

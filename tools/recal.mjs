@@ -101,10 +101,10 @@ await wait(500);
 // the lobby: EXPERIMENTAL opens a panel of toggles; LURCH starts off
 const exp = () => page.evaluate(() => ({ open: window.__hp.expOpen, rects: window.__hp.expRects, settings: { ...window.__hp.room.settings } }));
 let e = await exp();
-check(!!e.rects.button && e.settings.lurch === true && e.settings.empty === "refill" && e.settings.peek === false && e.settings.recalRule === "now",
-  "the lobby has an EXPERIMENTAL button; by default LURCH on, auto-refill on, next card hidden, RECAL in slot 1");
-// this script drives the two-action RECALIBRATE with the top card shown and LURCH starting off
-await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { lurch: false, peek: true, recalRule: "both", roundDraw: 1 } }));
+check(!!e.rects.button && e.settings.lurch === true && e.settings.empty === "none" && e.settings.peek === true && e.settings.recalRule === "both" && e.settings.roundDraw === 1,
+  "the lobby has an EXPERIMENTAL button; by default LURCH on, no refill, next card shown, RECAL 2 ACTIONS, round draw 1");
+// this script drives the two-action RECALIBRATE with auto-refill on and LURCH starting off
+await page.evaluate(() => window.__hp.conn.send({ type: "settings", settings: { lurch: false, empty: "refill" } }));
 await wait(300);
 e = await exp();
 await shot("00-lobby");

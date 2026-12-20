@@ -102,12 +102,16 @@ await wait(300);
 e = await page.evaluate(() => window.__hp.expRects);
 check(e.toggles.length === 5, "the panel has five toggles (empty hand, round draw, recalibrate, lurch, next card)");
 let st = await page.evaluate(() => ({ ...window.__hp.room.settings }));
-check(st.empty === "refill" && st.roundDraw === 0 && st.recalRule === "now" && st.lurch === true && st.peek === false && st.garage === "open" && st.venue === "random",
-  `standard rules: refill, no round draw, RECAL SLOT 1 NOW, Lurch on, next card hidden, open hangar, random venue (${JSON.stringify(st)})`);
+check(st.empty === "none" && st.roundDraw === 1 && st.recalRule === "both" && st.lurch === true && st.peek === true && st.garage === "open" && st.venue === "random",
+  `standard rules: no refill, round draw 1, RECAL 2 ACTIONS, Lurch on, next card shown, open hangar, random venue (${JSON.stringify(st)})`);
 await click(...centre(e.toggles[0]));
+await wait(200);
+await click(...centre(e.toggles[0]));
+await wait(200);
+await click(...centre(e.toggles[2]));
 await wait(300);
 st = await page.evaluate(() => ({ ...window.__hp.room.settings }));
-check(st.empty === "draw" && st.recalRule === "now", `EMPTY HAND steps to DRAW 1; RECAL stays SLOT 1 NOW (${st.empty}, ${st.recalRule})`);
+check(st.empty === "draw" && st.recalRule === "now", `EMPTY HAND steps to DRAW 1 and RECAL to SLOT 1 NOW (${st.empty}, ${st.recalRule})`);
 await shot("01-panel");
 await page.keyboard.press("Escape");
 await wait(200);
