@@ -75,10 +75,10 @@ export const CHARACTERS: Record<Speaker, Character> = {
   // the Crucible's tournament system: a voice over the PA
   system: { name: "TOURNAMENT SYSTEM", color: "#ff3b4a", side: "right", offstage: true },
   // the champions: Mags Vey, Cassian Rook, Sera Kade, the Crown (names from bosses.ts)
-  "boss:gravelking": { name: bossName("boss:gravelking"), color: "#e07a32", side: "right" },
-  "boss:metronome": { name: bossName("boss:metronome"), color: "#f0d070", side: "right" },
-  "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#5fd6c8", side: "right" },
-  "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#ff2a3a", side: "right" },
+  "boss:gravelking": { name: bossName("boss:gravelking"), color: "#e07a32", side: "right", art: { "": { file: "mags.webp", faces: "right", eyes: [418, 285], face: [253, 120, 330, 330] } } },
+  "boss:metronome": { name: bossName("boss:metronome"), color: "#f0d070", side: "right", art: { "": { file: "cassian.webp", faces: "left", eyes: [395, 227], face: [230, 62, 330, 330] } } },
+  "boss:saintrivet": { name: bossName("boss:saintrivet"), color: "#5fd6c8", side: "right", art: { "": { file: "sera.webp", faces: "left", eyes: [402, 297], face: [237, 132, 330, 330] } } },
+  "boss:nullcrown": { name: bossName("boss:nullcrown"), color: "#ff2a3a", side: "right", art: { "": { file: "crown.webp", faces: "left", eyes: [387, 322], face: [222, 157, 330, 330] } } },
   // who was inside CROWN-0: only ever speaks after the reveal
   crownpilot: { name: "ISA RENN", color: "#ff8a94", side: "right" },
 };
