@@ -34,7 +34,7 @@ export interface MatchExtras {
   venue?: string;
   /** Arena radius; default by head count (radiusFor). */
   radius?: number;
-  /** Each pilot sees the top card of their own draw pile. Default off here; rooms turn it on (Settings.peek). */
+  /** Each pilot sees the top card of their own draw pile. Off by default, here and in rooms (Settings.peek). */
   peek?: boolean;
   /** Experimental: LURCH is allowed. Default off. */
   lurch?: boolean;
