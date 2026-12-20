@@ -2240,9 +2240,9 @@ export class CareerUI {
         w: 210,
         parts: [
           { k: "title", text: mk.name.toUpperCase(), logo: m, sub: `${mk.archetype.toUpperCase()}${rival ? `  RIVAL: ${rival}` : ""}`, subColor: mk.colors[0] },
-          { k: "chips", chips: [{ k: "tag", label: "100 CUSTOMER", color: "#ffffff", filled: rep >= 100 }, { k: "text", label: "MK II UPGRADES, CONTRACTS", color: C.text }] },
-          { k: "chips", chips: [{ k: "tag", label: "300 PARTNER", color: "#ffffff", filled: rep >= 300 }, { k: "text", label: "PARTNER PARTS, FRAME, 10% OFF", color: C.text }] },
-          { k: "chips", chips: [{ k: "tag", label: "700 SPONSOR", color: C.gold, filled: rep >= 700 }, { k: "text", label: "TOP PARTS, 50 CR A FIGHT", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.customer} CUSTOMER`, color: "#ffffff", filled: rep >= STANDING_REP.customer }, { k: "text", label: "MK II UPGRADES, CONTRACTS", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.partner} PARTNER`, color: "#ffffff", filled: rep >= STANDING_REP.partner }, { k: "text", label: "PARTNER PARTS, FRAME, 10% OFF", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.sponsor} SPONSOR`, color: C.gold, filled: rep >= STANDING_REP.sponsor }, { k: "text", label: "TOP PARTS, 50 CR A FIGHT", color: C.text }] },
           { k: "text", text: "A SPONSOR'S RIVAL GIVES YOU HALF REPUTATION.", color: C.dim },
         ],
       }));

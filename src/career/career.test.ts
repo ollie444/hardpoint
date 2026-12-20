@@ -45,6 +45,7 @@ import {
   scoreOf,
   PAR_FIGHTS,
   LEGENDS,
+  REP_GAIN,
   type Career,
   type Tally,
 } from "./career";
@@ -176,7 +177,7 @@ describe("the shop and the hangar", () => {
     expect(sponsorOffers(c)).toEqual([]);
     c.league = "regional";
     expect(buyModule(c, "bulldozer")).toBeNull();
-    expect(c.rep.redledger).toBe(20);
+    expect(c.rep.redledger).toBe(REP_GAIN.buy);
     expect(sponsorOffers(c)).toContain("calder");
   });
   it("refuses partner parts, wrong slots and too much energy", () => {

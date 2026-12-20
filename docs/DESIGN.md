@@ -332,7 +332,10 @@ maker you use most) and the title bout. Rewards are credits, fame and maker repu
 style: 1% of the league's winning purse for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
 (up to 100%), shared by where you placed. A flawless win or a comeback adds 50 hype, but only with a knockout of your
 own, so hiding earns neither. Maker reputation only counts from the Regional League on (a tutorial there brings it
-in): in the Pit there are no contracts, sponsors or partner deals, and the shop sells only walk-in parts. On an ordinary loss the bonus fame softens what you lose and never turns it into a
+in): in the Pit there are no contracts, sponsors or partner deals, and the shop sells only walk-in parts. Reputation comes from buying (40) and upgrading (50) a maker's parts and from each of their parts you fight with (20 a
+win, 10 a loss); standings are CUSTOMER 100, PARTNER 250 and SPONSOR 500 (`REP_GAIN`, `STANDING_REP`). Losing is
+cheap: an ordinary loss costs a tenth of a win's fame (a fifth on a streak), a lost title bout one win, and the
+first win after a loss pays half again as a comeback. On an ordinary loss the bonus fame softens what you lose and never turns it into a
 gain; it can't soften a lost title bout, and walking out pays none. Losses past the Pit bring repair bills and, unpaid,
 a damaged mech (the Pit's crew patches you up free, so new pilots learn the loop before it can spiral). While you
 can't afford any fee on the board, one fight becomes a free scrap bout for half pay, so no save can strand itself.

@@ -453,6 +453,13 @@ export function standing(c: Career, maker: string): Standing {
 
 export const atLeast = (s: Standing, need: Standing): boolean => STANDING_ORDER.indexOf(s) >= STANDING_ORDER.indexOf(need);
 
+/**
+ * Reputation with a maker: for buying and upgrading their parts, and for each of their parts you fight with (more for
+ * a win). With the standings at 100 / 250 / 500, a pilot who sticks with one maker is a CUSTOMER within a few fights,
+ * a PARTNER by the end of the Regional Division, and can be sponsored in the Prime Division.
+ */
+export const REP_GAIN = { buy: 40, upgrade: 50, win: 20, loss: 10, salvage: 60 };
+
 /** Reputation gained with a maker, halved with your sponsor's rival. */
 export function addRep(c: Career, maker: string, n: number): number {
   if (!(maker in c.rep) || !repOpen(c)) return 0;
@@ -462,7 +469,7 @@ export function addRep(c: Career, maker: string, n: number): number {
   return got;
 }
 
-/** Makers who'd sponsor you: 700 reputation. */
+/** Makers who'd sponsor you: STANDING_REP.sponsor reputation. */
 export const sponsorOffers = (c: Career): Exclude<MakerId, "basic">[] =>
   repOpen(c) ? MAKER_ORDER.filter((m) => m !== "circuit" && m !== c.sponsor && (c.rep[m] ?? 0) >= STANDING_REP.sponsor) : [];
 
@@ -633,7 +640,7 @@ export function buyModule(c: Career, id: string): string | null {
   c.credits -= item.price;
   c.modules.push({ uid: c.nextUid++, id, mk: 1 });
   const maker = MODULES[id].maker;
-  addRep(c, maker, 20);
+  addRep(c, maker, REP_GAIN.buy);
   note(c, `BOUGHT ${MODULES[id].name.toUpperCase()} FOR ${item.price} CR.`);
   return null;
 }
@@ -675,7 +682,7 @@ export function checkout(c: Career): string | null {
   if (c.credits < total) return `not enough credits: ${total - c.credits} CR short`;
   for (const m of cart) {
     c.credits -= m.unpaid!;
-    addRep(c, MODULES[m.id].maker, 20);
+    addRep(c, MODULES[m.id].maker, REP_GAIN.buy);
     note(c, `BOUGHT ${MODULES[m.id].name.toUpperCase()} FOR ${m.unpaid} CR.`);
     delete m.unpaid;
   }
@@ -719,7 +726,7 @@ export function upgradeProblem(c: Career, m: OwnedModule): string | null {
   if (m.mk >= 2) return "already Mk II";
   if (m.unpaid !== undefined) return "pay for it first";
   const def = MODULES[m.id];
-  if (def.maker !== "circuit" && !atLeast(standing(c, def.maker), "customer")) return `needs CUSTOMER standing with ${MAKERS[def.maker].short} (${c.rep[def.maker] ?? 0}/100 rep)`;
+  if (def.maker !== "circuit" && !atLeast(standing(c, def.maker), "customer")) return `needs CUSTOMER standing with ${MAKERS[def.maker].short} (${c.rep[def.maker] ?? 0}/${STANDING_REP.customer} rep)`;
   if (c.credits < upgradeCost(c, m)) return "not enough credits";
   // Mk II costs 1 more energy on the frame it's fitted to
   const f = fittedIn(c, m.uid);
@@ -739,7 +746,7 @@ export function upgradeModule(c: Career, uid: number): string | null {
   m.mk = 2;
   // a card Mk II unlocks goes straight in the deck
   if (f) for (const card of def.mk2Cards ?? []) if (!f.deck.includes(card) && f.deck.length < MAX_DECK) f.deck.push(card);
-  addRep(c, def.maker, 30);
+  addRep(c, def.maker, REP_GAIN.upgrade);
   note(c, `UPGRADED ${def.name.toUpperCase()} TO MK II.`);
   return null;
 }
@@ -773,7 +780,7 @@ export function buyFrame(c: Career, id: string): string | null {
   c.credits -= item.price;
   const f = FRAMES[id];
   c.frames.push({ uid: c.nextUid++, frame: id, mk: 1, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: f.name.toUpperCase() });
-  addRep(c, f.maker, 20);
+  addRep(c, f.maker, REP_GAIN.buy);
   note(c, `BOUGHT A ${f.name.toUpperCase()} FRAME.`);
   return null;
 }
@@ -792,7 +799,7 @@ export function upgradeFrame(c: Career, uid: number): string | null {
   if (c.credits < cost) return "not enough credits";
   c.credits -= cost;
   f.mk++;
-  addRep(c, FRAMES[f.frame].maker, 30);
+  addRep(c, FRAMES[f.frame].maker, REP_GAIN.upgrade);
   note(c, `${FRAMES[f.frame].name.toUpperCase()} UPGRADED TO ${MK_NAMES[f.mk]}.`);
   return null;
 }
@@ -1244,7 +1251,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   for (const e of lo.slots) {
     if (!e) continue;
     const maker = MODULES[e.module].maker;
-    const got = addRep(c, maker, won ? 10 : 5);
+    const got = addRep(c, maker, won ? REP_GAIN.win : REP_GAIN.loss);
     r.rep[maker] = (r.rep[maker] ?? 0) + got;
     c.stats.makerUse[maker] = (c.stats.makerUse[maker] ?? 0) + 1;
   }
@@ -1323,7 +1330,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     const makers = [...new Set(parts.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
     r.salvage.push({ kind: "credits", credits: Math.round(L.pay[0] * 0.4) });
     if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
-    if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: 40 });
+    if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: REP_GAIN.salvage });
   }
   note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
   c.board = c.board.filter((x) => x.id !== f.id);
@@ -1374,7 +1381,7 @@ export function takeSalvage(c: Career, s: Salvage): void {
     c.modules.push({ uid: c.nextUid++, id: s.module, mk: 1 });
     note(c, `SALVAGED ${MODULES[s.module].name.toUpperCase()}.`);
   }
-  if (s.kind === "rep" && s.maker) addRep(c, s.maker, s.rep ?? 40);
+  if (s.kind === "rep" && s.maker) addRep(c, s.maker, s.rep ?? REP_GAIN.salvage);
 }
 
 /** Walk away from a fight in progress: it counts as a loss. */
