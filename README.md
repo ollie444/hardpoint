@@ -54,25 +54,24 @@ over to another if that one closes. So the host should keep their tab open: when
   of its frame (8 to 14). A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
   You start with a hand of 4 and have **2 actions** a round. Most cards take 1; a 2-action card takes both actions of
   one round. Some frames get a third action (Peregrine, Shogun, and Kiln at half Structure). Cards you don't play
-  **stay in your hand**. At the end
-  of each round you draw 1 card, or, if you played your whole hand, draw back up to your hand limit (**auto-refill**).
-  **RECALIBRATE** refills a hand you haven't played out: an order that takes **both** actions (so not in a round
-  where a charge or an Instant holds one). At the end of the round it repairs 1 Structure, discards the cards you
-  marked and draws back up to your hand limit, instead of the usual draw of 1. By default each pilot also sees the
-  **top card of their own deck**, face up on the draw pile. Your hand is secret but its size is public; your deck
-  list, discard pile and every card you have played are public.
+  **stay in your hand**. At the end of each round you draw 1 card; a hand played out stays empty until then.
+  **RECALIBRATE** refills your hand: an order that takes **both** actions (so not in a round where a charge or an
+  Instant holds one). At the end of the round it repairs 1 Structure, discards the cards you marked and draws back up
+  to your hand limit, instead of the usual draw of 1. Any card can be flipped (right-click, or a long press on a touch
+  screen) and played as **LURCH**: 1 AP, move 1 plate, **SLOW** (after the Strike step, so it can't dodge a strike).
+  Each pilot sees the **top card of their own deck**, face up on the draw pile. Your hand is secret but its size is
+  public; your deck list, discard pile and every card you have played are public.
 - **Experimental settings**: in a card-mode lobby the host's EXPERIMENTAL button opens the card rules of that match,
   each a button that steps through its choices (the first is standard):
-  - EMPTY HAND: REFILL (draw back up to full at round end), DRAW 1 (whenever your hand runs out, even mid-turn, you
-    draw your top card at once; the cards that emptied it are set and can't be taken back), or NOTHING.
-  - ROUND DRAW: 1 or 0 cards for everyone at the end of each round.
+  - EMPTY HAND: NOTHING (standard: an empty hand waits for the round's draw), REFILL (draw back up to full at round
+    end), or DRAW 1 (whenever your hand runs out, even mid-turn, you draw your top card at once; the cards that
+    emptied it are set and can't be taken back).
+  - ROUND DRAW: 1 (standard) or 0 cards for everyone at the end of each round.
   - RECAL: 2 ACTIONS (the standard RECALIBRATE above), SLOT 1 NOW (takes your first free action and discards and
     draws up at once, so it can't be taken back; once a round), or 1 ACTION (either slot; discards and draws up at
     round end). Neither of the last two repairs.
-  - LURCH: OFF or ON. With LURCH on, any card can be flipped (right-click, or a long press on a touch screen) and
-    played as LURCH, 1 AP, move 1 plate, **SLOW**: after the Strike step, so it can't dodge a strike; the flipped
-    card is discarded like any played card.
-  - NEXT CARD: SHOWN or HIDDEN.
+  - LURCH: ON (standard) or OFF.
+  - NEXT CARD: SHOWN (standard) or HIDDEN.
 
   Other pilots see what changed under the lobby's buttons.
 - **Classic**: no decks and no kit. Dash, Swipe, Missile and Brace are available every round from a panel of

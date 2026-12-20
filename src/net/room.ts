@@ -73,7 +73,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "random", garage: "open", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: false, lurch: true, empty: "refill", roundDraw: 0, recalRule: "now" };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "random", garage: "open", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true, lurch: true, empty: "none", roundDraw: 1, recalRule: "both" };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -437,7 +437,7 @@ export class Room {
       seed,
       {},
       this.settings.mode,
-      { loadouts, venue, peek: !!this.settings.peek, lurch: this.settings.lurch !== false, empty: this.settings.empty ?? "refill", roundDraw: this.settings.roundDraw === 1 ? 1 : 0, recalRule: this.settings.recalRule ?? "now" },
+      { loadouts, venue, peek: !!this.settings.peek, lurch: this.settings.lurch !== false, empty: this.settings.empty ?? "none", roundDraw: this.settings.roundDraw === 0 ? 0 : 1, recalRule: this.settings.recalRule ?? "both" },
     );
     this.resolution = null;
     this.beginPlanning();
