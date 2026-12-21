@@ -275,7 +275,7 @@ export class Hangar {
     const ctx = this.ctx, ui = this.h.ui;
     const portrait = this.h.view.layout.portrait;
     const R = this.rules();
-    this.header(P, "HANGAR", forBot ? `WHAT ${forBot} FLIES` : "PICK WHAT YOU FLY, OR BUILD YOUR OWN");
+    this.header(P, "HANGAR", forBot ? `WHAT ${forBot} FLIES` : "");
     // tabs
     const mine = this.h.builds().list();
     const career = forBot ? [] : this.h.careerMechs();
