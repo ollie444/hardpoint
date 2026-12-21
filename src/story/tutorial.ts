@@ -48,7 +48,7 @@ export const RIVAL_SCRIPT: Plan[] = [
 ];
 
 /** A stock Journeyman with the stock deck: TIN CAN's mech. */
-export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", slots: [null, null, null, null, null], deck: ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"] };
+export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"] };
 
 /** One card the player must play, and the coach's prompts for it. */
 export interface TutorMove {

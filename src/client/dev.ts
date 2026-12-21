@@ -36,7 +36,7 @@ export interface DevHost {
 
 const HELP = [
   "CAREER: CR <N>  FAME <N>  LEAGUE <NAME/NEXT>  REP <MAKER/ALL> <N>  UNLOCK  SPONSOR <MAKER>",
-  "        GIVE <PART/ALL> [MK]  FRAME <ID>  UP <E> <S>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
+  "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
   "STORY:  BOSS (CALL THE TITLE BOUT)  BOSSWIN  BOSSLOSE  SKIP [LEAGUES]  AUTO [FIGHTS] [WIN%]",
   "        FINALE (WIN SCREEN)  MECHS <ALL/NONE/EARNED> (CHAMPION MECHS IN MULTIPLAYER)",
   "        SCENE <ID> (PLAY ONE)  SCENES (LIST)  STORY [RESET]  TUTORIAL <FIGHT/WORKSHOP/DONE>",
@@ -123,16 +123,15 @@ export function runDev(host: DevHost, line: string): string[] {
         if (!FRAMES[id]) return [`NO FRAME '${id}'. TRY: FRAMES`];
         const uid = k.nextUid++;
         const def = FRAMES[id];
-        k.frames.push({ uid, frame: id, up: { energy: 0, hp: 0 }, slots: def.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: def.name.toUpperCase() });
+        k.frames.push({ uid, frame: id, mk: 1, slots: def.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: def.name.toUpperCase() });
         k.active = uid;
         return done(`new ${def.name}, now active`);
       }
-      case "up": {
-        // UP <energy> <structure>: set the active frame's upgrades (0-3 each)
+      case "mk": {
         const k = needCareer();
         const f = frameOf(k)!;
-        f.up = { energy: Math.max(0, Math.min(3, num(0, f.up.energy))), hp: Math.max(0, Math.min(3, num(1, f.up.hp))) };
-        return done(`${f.name}: energy +${f.up.energy}, structure +${f.up.hp}`);
+        f.mk = Math.max(1, Math.min(2, num(0, f.mk + 1)));
+        return done(`${f.name}: mk ${f.mk}`);
       }
       case "heal": {
         const k = needCareer();

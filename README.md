@@ -93,8 +93,7 @@ adds cards to what your deck may hold, or gives a passive. Every module has a **
 and the standing it needs: Tier 1 (200 CR, walk-in), Tier 2 (600 CR, Customer) and Tier 3 (1,500 CR, Partner; a
 signature card, 1 copy in a deck). Energy is set per module. A module goes to Mk II for its price again and
 1 more energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
-card before and after. A frame takes upgrades one at a time: +1 energy or +1 Structure, your pick, up to 3 of each.
-Each upgrade costs more than the last on that frame (half the frame's price, then +50% of that per upgrade).
+card before and after. A frame goes to Mk II once (+1 energy); there is no Mk III.
 
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 9 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from

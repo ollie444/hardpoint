@@ -73,7 +73,7 @@ export interface Frame {
   /** 0 the stock Journeyman, 1 entry, 2 line, 3 flagship: sets price and the standing it needs. */
   tier: 0 | 1 | 2 | 3;
   structure: number;
-  /** Energy before upgrades (each energy upgrade adds 1). */
+  /** Energy at Mk I (Mk II adds 1). */
   energy: number;
   energyCap: number;
   hardpoints: Hardpoint[];
@@ -88,39 +88,6 @@ export interface Frame {
   size: FrameSize;
 }
 
-/**
- * Frame upgrades: each one adds 1 energy or 1 Structure, the owner's pick, up to 3 of each. Every upgrade costs more
- * than the one before it on that frame, whichever stat it went to.
- */
-export interface FrameUps {
-  energy: number;
-  hp: number;
-}
-export type FrameStat = keyof FrameUps;
-export const MAX_FRAME_UP = 3;
-/** Module Mk names (modules still go Mk I to Mk II). */
-export const MK_NAMES = ["", "MK I", "MK II"];
-export const NO_UPS: FrameUps = { energy: 0, hp: 0 };
-/** A loadout's or save's upgrades, clamped to 0-3 each (older data has none). */
-export const upsOf = (x: { up?: Partial<FrameUps> } | undefined): FrameUps => ({
-  energy: clampUp(x?.up?.energy),
-  hp: clampUp(x?.up?.hp),
-});
-const clampUp = (n: unknown): number => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(MAX_FRAME_UP, Math.floor(Number(n)))) : 0);
-export const upCount = (u: FrameUps): number => u.energy + u.hp;
-/** Upgrades as a short label: "E+2 S+1", or "" with none. */
-export const upsLabel = (u: FrameUps): string => [u.energy ? `E+${u.energy}` : "", u.hp ? `S+${u.hp}` : ""].filter(Boolean).join(" ");
-/** The first upgrade's price: half the frame's price (300 at least; the Journeyman's Workhorse takes 25% off). */
-export const frameUpBase = (f: Frame): number => (f.trait === "workhorse" ? 225 : Math.max(300, Math.round(f.price / 2)));
-/** What the frame's next upgrade costs once it has `done` of them: +50% of the first's price for each one before it. */
-export const frameUpPrice = (f: Frame, done: number): number => Math.round((frameUpBase(f) * (2 + done)) / 2 / 25) * 25;
-/** Everything paid for a frame's upgrades so far. */
-export const frameUpsCost = (f: Frame, u: FrameUps): number => {
-  let n = 0;
-  for (let k = 0; k < upCount(u); k++) n += frameUpPrice(f, k);
-  return n;
-};
-
 export const FRAME_TIER_NAMES = ["STOCK", "ENTRY", "LINE", "FLAGSHIP"];
 const FRAME_TIER_PRICE = [0, 600, 1400, 3500];
 const FRAME_TIER_STANDING: Standing[] = ["walkin", "walkin", "customer", "partner"];
@@ -132,7 +99,7 @@ const F = (id: string, d: FrameSpec): Frame => ({
   trait: d.trait ?? "none",
   traitName: d.traitName ?? (d.trait ? d.trait.toUpperCase() : "NO PASSIVE"),
   traitText: d.traitText ?? "None.",
-  energyCap: d.energy + MAX_FRAME_UP,
+  energyCap: d.energy + 1,
   price: FRAME_TIER_PRICE[d.tier],
   standing: FRAME_TIER_STANDING[d.tier],
 });
@@ -175,8 +142,15 @@ export const FRAME_ORDER = [
   "swiftlet", "bullhorn", "pyre", "spotter", "rampart", "weaver", "oracle", "hatamoto",
   "peregrine", "juggernaut", "longsight", "citadel", "spindle", "kiln", "sibyl", "shogun",
 ];
-export const frameEnergy = (f: Frame, u: FrameUps = NO_UPS): number => f.energy + u.energy;
-export const frameStructure = (f: Frame, u: FrameUps = NO_UPS): number => f.structure + u.hp;
+/** Frames go to Mk II once: +1 energy. */
+export const MAX_MK = 2;
+export const MK_NAMES = ["", "MK I", "MK II"];
+/** Credits for a frame's Mk II: half its price (300 at least; the Journeyman's Workhorse takes 25% off). */
+export const frameMkPrice = (f: Frame): number => (f.trait === "workhorse" ? 225 : Math.max(300, Math.round(f.price / 2)));
+
+export const frameEnergy = (f: Frame, mk: number): number => f.energy + (mk >= 2 ? 1 : 0);
+/** Mk II adds no Structure. */
+export const frameStructure = (f: Frame, _mk = 1): number => f.structure;
 /** The fewest cards a deck on this frame may hold: 4 + 2 for each point of the frame's Mk I energy. */
 export const frameMinDeck = (f: Frame): number => 4 + 2 * f.energy;
 
@@ -319,8 +293,7 @@ export interface Equip {
 
 export interface Loadout {
   frame: string;
-  /** The frame's upgrades (none if left out). */
-  up?: FrameUps;
+  mk: number;
   /** One entry per frame hardpoint, in the frame's order; null for an empty slot. */
   slots: (Equip | null)[];
   deck: CardId[];
@@ -362,7 +335,7 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
 
 /** Builds a loadout from module ids, putting each in the first free hardpoint that fits (its own slot before a
  *  GENERIC one). No deck: stock + parts, at least the frame's minimum. */
-export function buildLoadout(frame: string, up: Partial<FrameUps>, modules: (string | [string, number])[], deck?: CardId[]): Loadout {
+export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck?: CardId[]): Loadout {
   const f = FRAMES[frame];
   const slots: (Equip | null)[] = f.hardpoints.map(() => null);
   for (const entry of modules) {
@@ -374,8 +347,7 @@ export function buildLoadout(frame: string, up: Partial<FrameUps>, modules: (str
     if (i < 0) throw new Error(`${id} doesn't fit ${frame}`);
     slots[i] = { module: id, mk: mmk };
   }
-  const ups = upsOf({ up });
-  return { frame, ...(upCount(ups) ? { up: ups } : {}), slots, deck: deck ?? partsDeck(modules, frameMinDeck(f)) };
+  return { frame, mk, slots, deck: deck ?? partsDeck(modules, frameMinDeck(f)) };
 }
 
 /** A deck from how many copies it holds of each card. */
@@ -388,39 +360,39 @@ const deckOf = (counts: Record<CardId, number>): CardId[] => Object.entries(coun
 export const PREBUILTS: Prebuilt[] = [
   {
     id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", {}, ["missilepod", "jumpjets"], deckOf({ dash: 3, missile: 3, step: 1, guard: 1 })),
+    loadout: buildLoadout("journeyman", 1, ["missilepod", "jumpjets"], deckOf({ dash: 3, missile: 3, step: 1, guard: 1 })),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", {}, ["leapstruts", "blinkdrive", "afterburner"], deckOf({ leap: 3, blink: 3, jab: 3, potshot: 2, step: 1 })),
+    loadout: buildLoadout("swiftlet", 1, ["leapstruts", "blinkdrive", "afterburner"], deckOf({ leap: 3, blink: 3, jab: 3, potshot: 2, step: 1 })),
   },
   {
     id: "ram", name: "BATTERING RAM", blurb: "Closes in and kicks you out of the ring.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", {}, ["piston", "breaker", "hydraulics"], deckOf({ haymaker: 3, kick: 3, step: 3, jab: 2, guard: 1 })),
+    loadout: buildLoadout("bullhorn", 1, ["piston", "breaker", "hydraulics"], deckOf({ haymaker: 3, kick: 3, step: 3, jab: 2, guard: 1 })),
   },
   {
     id: "longwatch", name: "LONG WATCH", blurb: "Shells the plate you're on, and the one you'll run to.", personality: "sniper",
-    loadout: buildLoadout("spotter", {}, ["artillery", "barrage", "rail"], deckOf({ mortar: 3, bombard: 3, railshot: 3, step: 3 })),
+    loadout: buildLoadout("spotter", 1, ["artillery", "barrage", "rail"], deckOf({ mortar: 3, bombard: 3, railshot: 3, step: 3 })),
   },
   {
     id: "gatehouse", name: "GATEHOUSE", blurb: "Holds the centre and waits for the cull.", personality: "cautious",
-    loadout: buildLoadout("rampart", {}, ["damping", "armblade", "anchorspikes"], deckOf({ endure: 2, swipe: 3, anchor: 2, step: 2, guard: 1 })),
+    loadout: buildLoadout("rampart", 1, ["damping", "armblade", "anchorspikes"], deckOf({ endure: 2, swipe: 3, anchor: 2, step: 2, guard: 1 })),
   },
   {
     id: "snare", name: "SNARE", blurb: "Mines the edge, then reels you over it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", {}, ["minelayer", "harpoon", "reinforced"], deckOf({ harpoon: 3, mine: 3, step: 3, potshot: 2, guard: 1 })),
+    loadout: buildLoadout("weaver", 1, ["minelayer", "harpoon", "reinforced"], deckOf({ harpoon: 3, mine: 3, step: 3, potshot: 2, guard: 1 })),
   },
   {
     id: "bonfire", name: "BONFIRE", blurb: "Burns itself down, then hits like a furnace.", personality: "brawler",
-    loadout: buildLoadout("pyre", {}, ["scrapcharge", "allin", "redlinegov"], deckOf({ scrapburst: 3, allin: 3, step: 3, jab: 2, potshot: 2, guard: 1 })),
+    loadout: buildLoadout("pyre", 1, ["scrapcharge", "allin", "redlinegov"], deckOf({ scrapburst: 3, allin: 3, step: 3, jab: 2, potshot: 2, guard: 1 })),
   },
   {
     id: "duelist", name: "DUELIST", blurb: "Stands firm, then cuts you in half.", personality: "brawler",
-    loadout: buildLoadout("hatamoto", {}, [["katana", 2], "wingstep", "lamellar"], deckOf({ cut: 3, passcut: 3, stance: 2, step: 2, guard: 2 })),
+    loadout: buildLoadout("hatamoto", 1, [["katana", 2], "wingstep", "lamellar"], deckOf({ cut: 3, passcut: 3, stance: 2, step: 2, guard: 2 })),
   },
   {
     id: "clockwork", name: "CLOCKWORK", blurb: "Always knows what it draws next.", personality: "cautious",
-    loadout: buildLoadout("oracle", {}, [["missilepod", 2], "bracingstruts", "visor"], deckOf({ missile: 3, fortify: 3, step: 3, potshot: 2, guard: 1 })),
+    loadout: buildLoadout("oracle", 1, [["missilepod", 2], "bracingstruts", "visor"], deckOf({ missile: 3, fortify: 3, step: 3, potshot: 2, guard: 1 })),
   },
 ];
 
@@ -428,35 +400,35 @@ export const PREBUILTS: Prebuilt[] = [
 export const EXAMPLE_BUILDS: Prebuilt[] = [
   {
     id: "hitrun", name: "HIT AND RUN", blurb: "Dodge every telegraph, then Rockets from range 3.", personality: "sniper",
-    loadout: buildLoadout("swiftlet", { energy: 1 }, ["blinkdrive", "leapstruts", "missilepod", "visor"]),
+    loadout: buildLoadout("swiftlet", 2, ["blinkdrive", "leapstruts", "missilepod", "visor"]),
   },
   {
     id: "wrecker", name: "WRECKING BALL", blurb: "Close in, then spin rivals out of the ring.", personality: "brawler",
-    loadout: buildLoadout("bullhorn", { energy: 1 }, ["piston", "breaker", "flail"]),
+    loadout: buildLoadout("bullhorn", 2, ["piston", "breaker", "flail"]),
   },
   {
     id: "gunline", name: "GUN LINE", blurb: "Shells every plate you could run to.", personality: "sniper",
-    loadout: buildLoadout("spotter", { energy: 1 }, ["artillery", "barrage", "visor", "rail"]),
+    loadout: buildLoadout("spotter", 2, ["artillery", "barrage", "visor", "rail"]),
   },
   {
     id: "fortress", name: "FORTRESS", blurb: "Hold the centre and let the cull do the work.", personality: "cautious",
-    loadout: buildLoadout("rampart", { energy: 1 }, ["damping", "anchorspikes", "towershield"]),
+    loadout: buildLoadout("rampart", 2, ["damping", "anchorspikes", "towershield"]),
   },
   {
     id: "puppeteer", name: "PUPPETEER", blurb: "Mine the edge, then pull rivals across it.", personality: "edgehunter",
-    loadout: buildLoadout("weaver", { energy: 1 }, ["harpoon", "minelayer", "momentum"]),
+    loadout: buildLoadout("weaver", 2, ["harpoon", "minelayer", "momentum"]),
   },
   {
     id: "redliner", name: "REDLINER", blurb: "Burn down to half, then swing the hammer.", personality: "brawler",
-    loadout: buildLoadout("pyre", { energy: 1 }, ["scrapcharge", "redlinegov", "grudge"]),
+    loadout: buildLoadout("pyre", 2, ["scrapcharge", "redlinegov", "grudge"]),
   },
   {
     id: "untouch", name: "UNTOUCHABLE", blurb: "Never takes the hit, never misses the opening.", personality: "brawler",
-    loadout: buildLoadout("hatamoto", { energy: 1 }, ["bracer", "katana", "wingstep", "mempo"]),
+    loadout: buildLoadout("hatamoto", 2, ["bracer", "katana", "wingstep", "mempo"]),
   },
   {
     id: "engine", name: "CARD ENGINE", blurb: "A placeholder until Meridian's cards return.", personality: "cautious",
-    loadout: buildLoadout("oracle", { energy: 1 }, ["missilepod", "bracingstruts", "visor"]),
+    loadout: buildLoadout("oracle", 2, ["missilepod", "bracingstruts", "visor"]),
   },
 ];
 

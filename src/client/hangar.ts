@@ -11,10 +11,6 @@ import {
   MODULES,
   MAKER_ORDER,
   MK_NAMES,
-  MAX_FRAME_UP,
-  upsOf,
-  upsLabel,
-  type FrameStat,
   MAX_DECK,
   STANDARD_BUILDS,
   BASIC_DECK,
@@ -167,7 +163,7 @@ export class Hangar {
   private rules() {
     const r = this.h.room()!;
     const s = r.settings;
-    return { open: s.garage === "open", cap: s.costCap ?? 0, upCap: s.upCap ?? MAX_FRAME_UP, energyCap: s.energyCap, tierCap: s.tierCap ?? 3 };
+    return { open: s.garage === "open", cap: s.costCap ?? 0, mkCap: s.mkCap, energyCap: s.energyCap, tierCap: s.tierCap ?? 3 };
   }
 
   /** Why this build can't be flown in this lobby, or null. */
@@ -178,7 +174,7 @@ export class Hangar {
     if (it.locked) return it.locked;
     if (it.build) return null;
     if (!R.open) return "THE HOST ALLOWS PREBUILTS ONLY";
-    const p = garageProblems(it.loadout, R.upCap, R.energyCap, R.tierCap, R.cap);
+    const p = garageProblems(it.loadout, R.mkCap, R.energyCap, R.tierCap, R.cap);
     return p.length ? p[0].toUpperCase() : null;
   }
 
@@ -441,7 +437,7 @@ export class Hangar {
     const ctx = this.ctx;
     const f = FRAMES[l.frame];
     const k = kitOf(l);
-    const fl = `${f.name.toUpperCase()} ${upsLabel(upsOf(l))}`.trim();
+    const fl = `${f.name.toUpperCase()} ${MK_NAMES[l.mk]}`;
     drawText(ctx, fl, x, y, C.dim, { font: "mini" });
     drawLogo(ctx, f.maker, x + measure(fl, "mini") + 4, y - 1);
     drawText(ctx, MAKERS[f.maker].short, x + measure(fl, "mini") + 14, y, makerColor(f.maker), { font: "mini" });
@@ -455,8 +451,8 @@ export class Hangar {
     }
     const ex = x + 42 + Math.max(hp, 4) * 4 + 8;
     drawText(ctx, "ENERGY", ex, y, C.faint, { font: "mini" });
-    bolts(ctx, ex + 28, y - 1, loadoutEnergy(l), frameEnergy(f, upsOf(l)));
-    drawText(ctx, `HAND ${k.hand}`, ex + 32 + frameEnergy(f, upsOf(l)) * 5, y, C.faint, { font: "mini" });
+    bolts(ctx, ex + 28, y - 1, loadoutEnergy(l), frameEnergy(f, l.mk));
+    drawText(ctx, `HAND ${k.hand}`, ex + 32 + frameEnergy(f, l.mk) * 5, y, C.faint, { font: "mini" });
     y += 9;
     for (const line of frameLines(f).flatMap((t) => wrap(t, tw, "mini")).slice(0, 3)) {
       drawText(ctx, line, x, y, "#e8b8ff", { font: "mini" });
@@ -551,9 +547,9 @@ export class Hangar {
       const i = f.hardpoints.findIndex((h, j) => !slots[j] && fits(m, h));
       if (i >= 0) slots[i] = e;
     }
-    d.loadout = { frame: id, ...(d.loadout.up ? { up: d.loadout.up } : {}), slots, deck: d.loadout.deck };
+    d.loadout = { frame: id, mk: d.loadout.mk, slots, deck: d.loadout.deck };
     // energy: drop parts from the end until they fit
-    for (let i = slots.length - 1; i >= 0 && loadoutEnergy(d.loadout) > frameEnergy(f, upsOf(d.loadout)); i--) slots[i] = null;
+    for (let i = slots.length - 1; i >= 0 && loadoutEnergy(d.loadout) > frameEnergy(f, d.loadout.mk); i--) slots[i] = null;
     this.slot = Math.min(this.slot, f.hardpoints.length - 1);
     this.refitDeck(before);
   }
@@ -570,7 +566,7 @@ export class Hangar {
     }
     slots[slot] = id ? { module: id, mk } : null;
     const next = { ...d.loadout, slots };
-    if (loadoutEnergy(next) > frameEnergy(f, upsOf(next))) return this.toast(`not enough energy: the ${f.name} has ${frameEnergy(f, upsOf(next))}`);
+    if (loadoutEnergy(next) > frameEnergy(f, next.mk)) return this.toast(`not enough energy: the ${f.name} has ${frameEnergy(f, next.mk)}`);
     d.loadout = next;
     this.refitDeck(before);
   }
@@ -613,27 +609,17 @@ export class Hangar {
     this.hint(fr, () => frameTip(f.id));
     if (ui.hover(fr) && this.h.view.pointer.wheel) step(Math.sign(this.h.view.pointer.wheel));
     y += 17;
-    // frame upgrades: each button steps its stat 0 > 1 > 2 > 3 > 0
+    // Mk
     const half = Math.floor((cw - 3) / 2);
-    const ups = upsOf(l);
-    ([["energy", "ENERGY", ENERGY], ["hp", "STRUCT", GREEN]] as [FrameStat, string, string][]).forEach(([stat, name, color], i) => {
-      const r = { x: cx + i * (half + 3), y, w: half, h: 12 };
-      if (ui.button(r, `${name} +${ups[stat]}`, { font: "mini", selected: ups[stat] > 0, color })) {
-        const up = { ...ups, [stat]: (ups[stat] + 1) % (MAX_FRAME_UP + 1) };
-        const next: Loadout = { ...l, up };
-        if (!up.energy && !up.hp) delete next.up;
-        if (loadoutEnergy(next) > frameEnergy(f, up)) this.toast("take a part off first: that's less energy");
+    for (const mk of [1, 2]) {
+      const r = { x: cx + (mk - 1) * (half + 3), y, w: half, h: 12 };
+      if (ui.button(r, MK_NAMES[mk], { font: "mini", selected: l.mk === mk, color: ENERGY })) {
+        const next = { ...l, mk };
+        if (loadoutEnergy(next) > frameEnergy(f, mk)) this.toast("take a part off first: mk i has less energy");
         else d.loadout = next;
       }
-      this.hint(r, () => {
-        const more = { ...ups, [stat]: Math.min(MAX_FRAME_UP, ups[stat] + 1) };
-        const extra = buildCost({ ...l, up: more }) - buildCost(l);
-        return textTip(stat === "energy" ? "ENERGY UPGRADES" : "STRUCTURE UPGRADES", [
-          `+1 ${stat === "energy" ? "ENERGY" : "STRUCTURE"} EACH, UP TO ${MAX_FRAME_UP}. CLICK TO STEP ${ups[stat]} > ${(ups[stat] + 1) % (MAX_FRAME_UP + 1)}.`,
-          extra > 0 ? `THE NEXT ONE COSTS ${fmt(extra)} CR. EACH UPGRADE COSTS MORE THAN THE LAST.` : `ALL ${MAX_FRAME_UP} TAKEN.`,
-        ], color);
-      });
-    });
+      if (mk === 2) this.hint(r, () => textTip("MK II", ["+1 ENERGY.", `COSTS ${fmt(buildCost({ ...l, mk: 2 }) - buildCost({ ...l, mk: 1 }))} CR MORE.`], ENERGY));
+    }
     y += 16;
     // stats
     const k = kitOf(l);
@@ -643,7 +629,7 @@ export class Hangar {
       ctx.fillRect(cx + 42 + i * 4, y + 1, 3, 3);
     }
     y += 9;
-    const used = loadoutEnergy(l), cap = frameEnergy(f, upsOf(l));
+    const used = loadoutEnergy(l), cap = frameEnergy(f, l.mk);
     drawText(ctx, "ENERGY", cx, y, C.faint, { font: "mini" });
     bolts(ctx, cx + 42, y - 1, used, cap);
     drawText(ctx, `${used}/${cap}`, cx + 46 + cap * 5, y, ENERGY, { font: "mini" });
@@ -805,7 +791,7 @@ export class Hangar {
     const p = this.h.view.pointer;
     if (p.wheel && inRect(box, p.x, p.y)) this.scroll.parts += Math.sign(p.wheel);
     this.scroll.parts = Math.max(0, Math.min(max, this.scroll.parts));
-    const energyLeft = frameEnergy(f, upsOf(l)) - loadoutEnergy(l) + (cur ? moduleEnergy(MODULES[cur.module], cur.mk) : 0);
+    const energyLeft = frameEnergy(f, l.mk) - loadoutEnergy(l) + (cur ? moduleEnergy(MODULES[cur.module], cur.mk) : 0);
     rest.slice(this.scroll.parts, this.scroll.parts + n).forEach((m, i) => {
       const r = { x: box.x, y: box.y + i * rh, w: box.w - (max ? 6 : 0), h: rh - 2 };
       const fitted = cur?.module === m.id;
@@ -844,10 +830,10 @@ export class Hangar {
 const TIER_PRICES = [0, 200, 600, 1500];
 const TIER_PRICE_OF = (t: number) => TIER_PRICES[t] ?? 0;
 
-/** "SWIFTLET E+1 S+2" */
+/** "SWIFTLET MK II" */
 function frameLine(l: Loadout): string {
   const f = FRAMES[l.frame];
-  return `${(f?.name ?? "?").toUpperCase()} ${upsLabel(upsOf(l))}`.trim();
+  return `${(f?.name ?? "?").toUpperCase()} ${MK_NAMES[l.mk] ?? ""}`.trim();
 }
 
 /** "MY SKYLARK", cut to a template name's length. */

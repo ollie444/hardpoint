@@ -395,7 +395,7 @@ class App {
       builds: () => this.builds,
       careerMechs: () => {
         const s = this.room?.settings;
-        return s ? this.career.garageMechs(s.upCap ?? 3, s.energyCap, s.tierCap ?? 3) : [];
+        return s ? this.career.garageMechs(s.mkCap, s.energyCap, s.tierCap ?? 3) : [];
       },
       unlockedBosses: () => this.career.unlockedBosses(),
       editText: (r, initial, max, done) => this.editText(r, initial, max, done),
@@ -485,7 +485,7 @@ class App {
     const scene = this.story.backdrop === "workshop";
     this.hub.setStage({ alone: scene && this.story.staging.includes("alone"), live: this.story.cueAge("power on") });
     if (c) this.hub.setMech(loadoutOf(c), c.color);
-    else this.hub.setMech({ frame: "journeyman", slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] }, 0);
+    else this.hub.setMech({ frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] }, 0);
     this.hub.canvas.style.display = "block";
     return this.hub;
   }

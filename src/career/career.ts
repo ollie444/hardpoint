@@ -16,12 +16,9 @@ import {
   moduleCards,
   MAKERS,
   MAKER_ORDER,
-  frameUpPrice,
-  MAX_FRAME_UP,
-  upCount,
-  upsOf,
-  type FrameUps,
-  type FrameStat,
+  frameMkPrice,
+  MAX_MK,
+  MK_NAMES,
   FRAME_ORDER,
   STANDING_ORDER,
   STANDING_REP,
@@ -120,8 +117,7 @@ export const nextLeague = (l: League): League | null => LEAGUE_ORDER[LEAGUE_ORDE
 export interface OwnedFrame {
   uid: number;
   frame: string;
-  /** Energy and Structure upgrades bought for it (0-3 each). */
-  up: FrameUps;
+  mk: number;
   /** Module uids, one per hardpoint. */
   slots: (number | null)[];
   deck: CardId[];
@@ -400,7 +396,7 @@ export function newCareer(slot: number, pilot: string, color: number, seed = Dat
     fame: 0,
     league: "pit",
     champion: false,
-    frames: [{ uid: 1, frame: "journeyman", up: { energy: 0, hp: 0 }, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: "STOCK JOURNEYMAN" }],
+    frames: [{ uid: 1, frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: "STOCK JOURNEYMAN" }],
     active: 1,
     modules: [],
     nextUid: 2,
@@ -513,7 +509,7 @@ export function loadoutOf(c: Career, uid = c.active): Loadout {
   const f = frameOf(c, uid)!;
   return {
     frame: f.frame,
-    ...(upCount(f.up) ? { up: { ...f.up } } : {}),
+    mk: f.mk,
     slots: f.slots.map((u) => {
       const m = moduleOf(c, u);
       return m ? { module: m.id, mk: m.mk } : null;
@@ -530,7 +526,7 @@ export function energyUsed(c: Career, f: OwnedFrame): number {
   }, 0);
 }
 
-export const energyOf = (f: OwnedFrame): number => frameEnergy(FRAMES[f.frame], f.up);
+export const energyOf = (f: OwnedFrame): number => frameEnergy(FRAMES[f.frame], f.mk);
 
 /** Cards a frame's modules allow. */
 export const allowedFor = (c: Career, uid = c.active): Set<CardId> => allowedCards(kitOf(loadoutOf(c, uid)));
@@ -594,7 +590,7 @@ export function setActive(c: Career, uid: number): void {
 
 /** Threat: Structure plus energy, the fight board's yardstick. */
 export const threatOf = (l: Loadout): number =>
-  kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], upsOf(l)) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
+  kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], l.mk) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
 export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
 export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
 
@@ -787,31 +783,28 @@ export function buyFrame(c: Career, id: string): string | null {
   if (c.credits < item.price) return "not enough credits";
   c.credits -= item.price;
   const f = FRAMES[id];
-  c.frames.push({ uid: c.nextUid++, frame: id, up: { energy: 0, hp: 0 }, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: f.name.toUpperCase() });
+  c.frames.push({ uid: c.nextUid++, frame: id, mk: 1, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: f.name.toUpperCase() });
   addRep(c, f.maker, REP_GAIN.buy);
   note(c, `BOUGHT A ${f.name.toUpperCase()} FRAME.`);
   return null;
 }
 
-/** The price of the frame's next upgrade to this stat, or null once that stat has had all 3. Each upgrade a frame
- *  gets costs more than the last, whichever stat it went to. */
-export function frameUpgradeCost(f: OwnedFrame, stat: FrameStat): number | null {
-  if (f.up[stat] >= MAX_FRAME_UP) return null;
-  return frameUpPrice(FRAMES[f.frame], upCount(f.up));
+/** Mk II's price: frames go up one Mk, once. */
+export function frameUpgradeCost(f: OwnedFrame): number | null {
+  if (f.mk >= MAX_MK) return null;
+  return frameMkPrice(FRAMES[f.frame]);
 }
 
-const STAT_NAME: Record<FrameStat, string> = { energy: "ENERGY", hp: "STRUCTURE" };
-
-export function upgradeFrame(c: Career, uid: number, stat: FrameStat): string | null {
+export function upgradeFrame(c: Career, uid: number): string | null {
   const f = frameOf(c, uid);
   if (!f) return "no such frame";
-  const cost = frameUpgradeCost(f, stat);
-  if (cost === null) return `${stat === "hp" ? "structure" : "energy"} is already upgraded ${MAX_FRAME_UP} times`;
+  const cost = frameUpgradeCost(f);
+  if (cost === null) return "already Mk II";
   if (c.credits < cost) return "not enough credits";
   c.credits -= cost;
-  f.up = { ...f.up, [stat]: f.up[stat] + 1 };
+  f.mk++;
   addRep(c, FRAMES[f.frame].maker, REP_GAIN.upgrade);
-  note(c, `${FRAMES[f.frame].name.toUpperCase()}: ${STAT_NAME[stat]} +1 (${f.up[stat]}/${MAX_FRAME_UP}).`);
+  note(c, `${FRAMES[f.frame].name.toUpperCase()} UPGRADED TO ${MK_NAMES[f.mk]}.`);
   return null;
 }
 
@@ -855,14 +848,8 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const want = [r < 0.65 ? 0 : 1, r < 0.5 ? 1 : 2, 2, r < 0.4 ? 2 : 3][tier] + (boost && tier < 3 && r < 0.5 ? 1 : 0);
   const frameId = (want === 0 ? "journeyman" : frameOfTier(Math.min(3, want))) ?? "journeyman";
   const f = FRAMES[frameId];
-  // frame upgrades: none in the Pit, then more and more of them, energy more often than Structure
-  const upChance = [0, 0.2, 0.6, 0.8][tier] + (boost ? 0.3 : 0);
-  const up: FrameUps = { energy: 0, hp: 0 };
-  // (one draw from the board's dice seeds them, so the rest of the build rolls as it always has)
-  const roll = mulberry32(Math.floor(rand() * 2 ** 32));
-  for (let k = 0; k < tier + (boost ? 1 : 0); k++) if (roll() < upChance) up[roll() < 0.6 ? "energy" : "hp"]++;
-  up.energy = Math.min(MAX_FRAME_UP, up.energy);
-  up.hp = Math.min(MAX_FRAME_UP, up.hp);
+  const mk2Chance = [0, 0.2, 0.6, 0.8][tier] + (boost ? 0.3 : 0);
+  const mk = Math.min(MAX_MK, rand() < mk2Chance ? 2 : 1);
   // each league caps its rivals' tiers: stock and one Tier 1 part, then Tier 1 and one Tier 2, Tier 2 and one Tier 3, anything
   const topTier = Math.min(3, tier + 1);
   const oneTop = tier < 3;
@@ -870,7 +857,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const stock = shuffled(Object.values(MODULES).filter((m) => m.maker === "circuit"), rand);
   // the best part first, so a rival always shows its league's signature
   own.sort((a, b) => b.tier - a.tier);
-  const energy = frameEnergy(f, up);
+  const energy = frameEnergy(f, mk);
   const slots: ({ module: string; mk: number } | null)[] = f.hardpoints.map(() => null);
   let used = 0;
   // the Undercard is where pilots learn: its rivals fly the stock deck and at most one cheap part (none, a third of the time)
@@ -891,7 +878,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     parts++;
     if (def.tier === topTier) tops++;
   }
-  const base: Loadout = { frame: frameId, ...(upCount(up) ? { up } : {}), slots, deck: [] };
+  const base: Loadout = { frame: frameId, mk, slots, deck: [] };
   const allowed = allowedCards(kitOf(base));
   // their cards first (more copies in the higher leagues), then stock cards, always with Steps to outrun the cull
   const deck: CardId[] = [];
@@ -909,7 +896,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     if (card === "step") steps++;
   }
   const l: Loadout = { ...base, deck: fixDeck(deck, allowed, frameMinDeck(f)) };
-  return loadoutProblems(l).length ? { frame: "journeyman", slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
+  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
 }
 
 function difficultyFor(league: League, rand: () => number): Difficulty {
@@ -1493,20 +1480,6 @@ export function migrate(raw: unknown): Career {
   const c = x as Career;
   // Parts the catalogue no longer has are dropped, so balance changes never break a save.
   c.modules = c.modules.filter((m) => MODULES[m.id]);
-  // frames used to go up by Mk: Mk II (+1 energy) is one energy upgrade now. Mks III-V, from before frames stopped at
-  // Mk II, are refunded at their old prices
-  const OLD_MK_PRICE = [0, 0, 300, 500, 800, 1200];
-  let refund = 0;
-  for (const f of c.frames) {
-    const old = f as OwnedFrame & { mk?: number };
-    if (!f.up) {
-      const mk = Number(old.mk) || 1;
-      for (let k = 3; k <= Math.min(5, mk); k++) refund += Math.round(OLD_MK_PRICE[k] * (FRAMES[f.frame]?.trait === "workhorse" ? 0.75 : 1));
-      f.up = { energy: mk >= 2 ? 1 : 0, hp: 0 };
-    }
-    f.up = upsOf(f);
-    delete old.mk;
-  }
   for (const f of c.frames) {
     if (!FRAMES[f.frame]) f.frame = "journeyman";
     const hp = FRAMES[f.frame].hardpoints;
@@ -1532,6 +1505,15 @@ export function migrate(raw: unknown): Career {
   if (x.version < 2) migrateBasics(c);
   // v2 -> v3: the leagues became The Pit, Regional, National and The Crucible, with fame ten times over each
   if (x.version < 3) migrateLeagues(c);
+  // frames now go to Mk II once: anything above comes down, and the old Mk III-V upgrades are refunded
+  const OLD_MK_PRICE = [0, 0, 300, 500, 800, 1200];
+  let refund = 0;
+  for (const f of c.frames)
+    if (f.mk > MAX_MK) {
+      for (let k = MAX_MK + 1; k <= Math.min(5, f.mk); k++) refund += Math.round(OLD_MK_PRICE[k] * (FRAMES[f.frame].trait === "workhorse" ? 0.75 : 1));
+      f.mk = MAX_MK;
+      for (let i = f.slots.length - 1; i >= 0 && energyUsed(c, f) > energyOf(f); i--) f.slots[i] = null;
+    }
   if (refund) {
     c.credits += refund;
     note(c, `FRAMES NOW STOP AT MK II. REFUNDED ${refund} CR FOR THE MKS ABOVE.`);

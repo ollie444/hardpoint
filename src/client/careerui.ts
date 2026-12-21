@@ -99,9 +99,7 @@ import {
   STANDING_NAMES,
   STANDING_REP,
   STANDING_ORDER,
-  MAX_FRAME_UP,
-  upsLabel,
-  upsOf,
+  MK_NAMES,
   FRAME_TIER_NAMES,
   VENUES,
   cardRules,
@@ -315,7 +313,7 @@ export class CareerUI {
   }
 
   /** Mechs from your careers that an Open Garage with these caps allows (damage doesn't come along). */
-  garageMechs(upCap: number, energyCap: number, tierCap = 3): { name: string; pilot: string; loadout: Loadout }[] {
+  garageMechs(mkCap: number, energyCap: number, tierCap = 3): { name: string; pilot: string; loadout: Loadout }[] {
     if (this.store.state !== "ready") return [];
     const out: { name: string; pilot: string; loadout: Loadout }[] = [];
     for (let s = 1; s <= SAVE_SLOTS; s++) {
@@ -323,7 +321,7 @@ export class CareerUI {
       for (const f of c?.frames ?? []) {
         const l = loadoutOf(c!, f.uid);
         delete l.damaged;
-        if (!garageProblems(l, upCap, energyCap, tierCap).length) out.push({ name: f.name, pilot: c!.pilot, loadout: l });
+        if (!garageProblems(l, mkCap, energyCap, tierCap).length) out.push({ name: f.name, pilot: c!.pilot, loadout: l });
       }
     }
     return out;
@@ -1249,7 +1247,7 @@ export class CareerUI {
     let y = bay.y + 2;
     drawText(ctx, f.name, x, y, "#ffffff");
     y += 10;
-    drawText(ctx, `${def.name.toUpperCase()} ${upsLabel(f.up)}`.trim(), x, y, C.dim, { font: "mini" });
+    drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
     y += 10;
     const l = loadoutOf(c, f.uid);
     drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
@@ -1397,7 +1395,7 @@ export class CareerUI {
     let y = P.y + 6;
     drawText(ctx, clip(f.name, tw, "big"), x, y, "#ffffff");
     y += 10;
-    const fn = `${def.name.toUpperCase()} ${upsLabel(f.up)}`.trim();
+    const fn = `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`;
     drawText(ctx, fn, x, y, C.dim, { font: "mini" });
     drawLogo(ctx, def.maker, x + measure(fn, "mini") + 4, y - 1);
     y += 9;
@@ -1411,19 +1409,9 @@ export class CareerUI {
     if (f.bills) drawText(ctx, `DAMAGED: ${f.owed} CR OWED`, x, y, C.hazard, { font: "mini" });
     else drawText(ctx, clip(frameTag(def).toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
     // the frame's own buttons, two to a row, from the bottom
-    const btns: [string, { color?: string; disabled?: boolean }, () => void, (() => Tip)?][] = [];
-    // frame upgrades: +1 energy or +1 Structure, 3 of each, every one dearer than the last
-    for (const [stat, name, color] of [["energy", "ENERGY", ENERGY], ["hp", "STRUCT", "#5bff8a"]] as const) {
-      const cost = frameUpgradeCost(f, stat);
-      const n = f.up[stat];
-      const label = cost === null ? `${name} MAX` : `${name}+ ${cost}`;
-      const tip = (): Tip =>
-        textTip(stat === "energy" ? "ENERGY UPGRADE" : "STRUCTURE UPGRADE", [
-          `+1 ${stat === "energy" ? "ENERGY" : "STRUCTURE"}. ${n}/${MAX_FRAME_UP} BOUGHT FOR THIS FRAME.`,
-          cost === null ? "ALL 3 BOUGHT." : `COSTS ${cost} CR. EACH UPGRADE COSTS MORE THAN THE LAST, ENERGY OR STRUCTURE.`,
-        ], color);
-      btns.push([label, { color, disabled: cost === null || c.credits < cost }, () => this.act(() => upgradeFrame(c, f.uid, stat)), tip]);
-    }
+    const btns: [string, { color?: string; disabled?: boolean }, () => void][] = [];
+    const cost = frameUpgradeCost(f);
+    if (cost !== null) btns.push([`${MK_NAMES[f.mk + 1]} ${cost}`, { color: ENERGY, disabled: c.credits < cost }, () => this.act(() => upgradeFrame(c, f.uid))]);
     if (f.owed) btns.push([`REPAIR ${f.owed}`, { color: C.hazard, disabled: c.credits < f.owed }, () => this.act(() => repair(c, f.uid))]);
     btns.push(["RENAME", {}, () => this.h.editText({ x: P.x + 4, y: P.y + 4, w: Math.min(P.w - 8, 140), h: 14 }, f.name, 14, (v) => this.act(() => renameFrame(c, f.uid, v.toUpperCase())))]);
     if (c.frames.length > 1) {
@@ -1436,10 +1424,9 @@ export class CareerUI {
     }
     const bw = Math.floor((tw - 3) / 2);
     const rows = Math.ceil(btns.length / 2);
-    btns.forEach(([label, o, fn, tip], i) => {
+    btns.forEach(([label, o, fn], i) => {
       const r = { x: x + (i % 2) * (bw + 3), y: P.y + P.h - 4 - (rows - Math.floor(i / 2)) * 14, w: bw, h: 12 };
       if (this.ui.button(r, label, { font: "mini", ...o })) fn();
-      if (tip) this.hint(r, tip);
     });
   }
 
@@ -2401,7 +2388,7 @@ export class CareerUI {
       const tx = P.x + spr.buf.w + 6;
       drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
       drawText(ctx, rv.mechName ?? "", tx, P.y + 15, C.dim, { font: "mini" });
-      drawText(ctx, `${`${fr.name.toUpperCase()} ${upsLabel(upsOf(rv.loadout))}`.trim()}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
+      drawText(ctx, `${fr.name.toUpperCase()} ${MK_NAMES[rv.loadout.mk]}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
       this.hint({ x: tx, y: P.y + 21, w: P.w - (tx - P.x) - 4, h: 9 }, () => frameTip(fr.id));
       const kit = kitOf(rv.loadout);
       const hp = kitStructure(kit);

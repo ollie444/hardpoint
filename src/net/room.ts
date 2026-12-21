@@ -2,7 +2,6 @@
 // play runs the very same class inside the browser.
 
 import {
-  MAX_FRAME_UP,
   newMatch,
   resolveRound,
   sanitizePlan,
@@ -74,7 +73,7 @@ export class Room {
   private seats: Seat[] = [];
   private conns = new Map<string, { conn: Conn; playerId: string | null }>();
   private spectators = new Map<string, string>(); // connId -> name
-  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "random", garage: "open", upCap: MAX_FRAME_UP, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true, lurch: true, empty: "none", roundDraw: 1, recalRule: "both" };
+  private settings: Settings = { planSeconds: 30, difficulty: "veteran", mode: "cards", venue: "random", garage: "open", mkCap: 2, energyCap: ENERGY_CAPS.at(-1)!, tierCap: 3, costCap: 0, peek: true, lurch: true, empty: "none", roundDraw: 1, recalRule: "both" };
   private setup: RoomSetup | null = null;
   /** Solo hooks: the career saves the match at the start of every round and tallies each one. */
   onPlanning: ((m: MatchState) => void) | null = null;
@@ -176,14 +175,14 @@ export class Room {
             for (const seat of this.seats)
               if (s.garage === "standard" && seat.build === "garage") this.refit(seat);
           }
-          if (typeof s.upCap === "number") this.settings.upCap = Math.max(0, Math.min(MAX_FRAME_UP, Math.round(s.upCap)));
+          if (typeof s.mkCap === "number") this.settings.mkCap = Math.max(1, Math.min(2, Math.round(s.mkCap)));
           if (typeof s.tierCap === "number") this.settings.tierCap = Math.max(0, Math.min(3, Math.round(s.tierCap)));
           if (typeof s.energyCap === "number") this.settings.energyCap = Math.max(ENERGY_CAPS[0], Math.min(ENERGY_CAPS.at(-1)!, Math.round(s.energyCap)));
           if (typeof s.costCap === "number" && COST_CAPS.includes(s.costCap)) this.settings.costCap = s.costCap;
           // a lower cap sends mechs over it back to a fair pick
           for (const seat of this.seats) {
             const l = this.loadoutOf(seat);
-            if (seat.build === "garage" && l && garageProblems(l, this.settings.upCap, this.settings.energyCap, this.settings.tierCap).length) this.refit(seat);
+            if (seat.build === "garage" && l && garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap).length) this.refit(seat);
             else if (!this.affordable(l)) this.refit(seat);
           }
         }
@@ -214,7 +213,7 @@ export class Room {
         const target = msg.id && isHost ? this.seats.find((x) => x.id === msg.id && x.kind === "ai") : msg.id ? undefined : me;
         if (!target) break;
         const l = cleanLoadout(msg.loadout);
-        const problems = l ? garageProblems(l, this.settings.upCap, this.settings.energyCap, this.settings.tierCap, this.settings.costCap ?? 0) : ["that isn't a mech"];
+        const problems = l ? garageProblems(l, this.settings.mkCap, this.settings.energyCap, this.settings.tierCap, this.settings.costCap ?? 0) : ["that isn't a mech"];
         if (l && !problems.length) {
           if (target === me) target.ready = false;
           target.build = "garage";
