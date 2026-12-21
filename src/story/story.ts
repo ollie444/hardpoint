@@ -13,7 +13,7 @@
 // league's 1st, 2nd and 4th fights. A chat waits for a fight after any other scene, so two never play back to back.
 // and after the Crucible's end, the finale, then the champion's screen.
 
-import { LEAGUES, nextLeague, titleDue, type Career } from "../career/career";
+import { CASSIAN, LEAGUES, nextLeague, titleDue, type Career } from "../career/career";
 import { LEAGUE_ORDER, bossById, type League, type MatchState } from "../engine";
 import { SCENES, TALKS, bossScene, leagueScene, talkScene } from "./script";
 
@@ -72,7 +72,8 @@ export function finaleScenes(c: Career): string[] {
 /**
  * The scene to play now in a career fight, between rounds (call it only when no replay is running). The first bout
  * has one as each round begins and one for the win; a title bout has the champion's start, first hit, half
- * Structure, and the win or the loss. Each plays once a fight: the caller marks it with markBeat.
+ * Structure, and the win or the loss; Cassian's first grudge match has his start, win and loss. Each plays once a
+ * fight: the caller marks it with markBeat.
  */
 export function fightScene(c: Career, m: MatchState): string | null {
   const p = c.pending;
@@ -83,6 +84,12 @@ export function fightScene(c: Career, m: MatchState): string | null {
   if (p.fight.tutorial) {
     if (m.over) return m.winner === you ? fresh("tut:win") : null;
     return fresh(`tut:r${m.round}`);
+  }
+  // Cassian's grudge matches: his own lines, once each across the career
+  if (p.fight.kind === "grudge" && p.fight.rivals[0]?.rival === CASSIAN) {
+    const once = (id: string) => (seen(c, id) ? null : fresh(id));
+    if (m.over) return m.draw ? null : once(`rival:cassian:${m.winner === you ? "win" : "lose"}`);
+    return once("rival:cassian:start");
   }
   if (p.fight.kind !== "title") return null;
   const bossId = p.fight.rivals[0]?.boss;
@@ -102,6 +109,8 @@ export function fightScene(c: Career, m: MatchState): string | null {
 export function markBeat(c: Career, id: string): void {
   const p = c.pending;
   if (p && !(p.beats ??= []).includes(id)) p.beats.push(id);
+  // a rival's lines play once a career, not once a fight (without counting as a hub scene)
+  if (id.startsWith("rival:") && !c.story.seen.includes(id)) c.story.seen.push(id);
 }
 
 /** What a scene's {words} stand for: the player, and the league it belongs to (a league's end names the next one). */
