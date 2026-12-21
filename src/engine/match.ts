@@ -5,7 +5,7 @@ import { newDeck } from "./cards";
 import { hashString } from "./rng";
 import { BASIC_DECK, allowedCards, deckProblem, fixDeck, kitOf, kitStructure, stockKit } from "./kit";
 import type { Loadout } from "./catalogue";
-import { VENUES, PILLAR_HP } from "./venues";
+import { VENUES, PILLAR_HP, venueLayout } from "./venues";
 import { dealOpening, freshPrivate, freshStatus, startRound } from "./resolve";
 import { freshHype } from "./hype";
 
@@ -60,10 +60,10 @@ export function newMatch(
   if (ids.length < 2 || ids.length > MAX_PILOTS) throw new Error(`a match needs 2-${MAX_PILOTS} pilots`);
   const radius = extras.radius ?? radiusFor(ids.length);
   const venue = VENUES[extras.venue ?? "pit"] ?? VENUES.pit;
-  // venues are laid out at radius 5: a smaller arena keeps what's inside its rim
-  const inside = (h: Hex) => ringOf(h) <= radius;
-  const terrain = venue.terrain.filter((t) => inside(t.at)).map((t) => ({ at: { ...t.at }, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
-  const voids = venue.voids.filter(inside).map((h) => ({ ...h }));
+  // the venue laid out for this size of arena (and, for a random venue, this seed)
+  const layout = venueLayout(venue, radius, seed);
+  const terrain = layout.terrain.map((t) => ({ at: t.at, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
+  const voids = layout.voids;
   const blockedKeys = new Set([...terrain.map((t) => key(t.at)), ...voids.map(key)]);
   const spawns = spawnPoints(ids.length, radius, (h) => blockedKeys.has(key(h)));
   let rng = seed >>> 0;

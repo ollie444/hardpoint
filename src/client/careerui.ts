@@ -103,12 +103,13 @@ import {
   FRAME_TIER_NAMES,
   VENUES,
   cardRules,
-  hexesWithin,
   radiusFor,
   spawnPoints,
   frameLines,
   type Hex,
   key,
+  hexesWithin,
+  venueLayout,
   kitOf,
   kitStructure,
   cardLevel,
@@ -2341,10 +2342,10 @@ export class CareerUI {
     // the arena, in words (the picture is in the map panel)
     if (venue) {
       const R = radiusFor(pilots);
-      const plates = hexesWithin(R).length - venue.voids.filter((h) => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r)) <= R).length;
+      const laid = venueLayout(venue, R, 1);
+      const plates = hexesWithin(R).length - laid.voids.length;
       // a small deck can leave a venue's walls, pillars or holes outside it
-      const inside = (h: Hex): boolean => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r)) <= R;
-      const cut = (venue.terrain.length || venue.voids.length) && !venue.terrain.some((t) => inside(t.at)) && !venue.voids.some(inside);
+      const cut = (venue.terrain.length || venue.voids.length) && !laid.terrain.length && !laid.voids.length;
       fact("MAP", "#33c4ff", [`${venue.name}: ${venue.blurb.toUpperCase()}`, `${["", "", "SMALL", "MEDIUM", "LARGE"][R] ?? "LARGE"} DECK, ${plates} PLATES, ${pilots} PILOTS. OFF THE EDGE IS A RING-OUT.${cut ? " AT THIS SIZE NONE OF ITS WALLS, PILLARS OR HOLES ARE IN PLAY." : ""}`]);
     }
     // the maker in the stands
@@ -2464,8 +2465,10 @@ export class CareerUI {
     this.ui.panel(M, C.edge, "#100e1e");
     const R = radiusFor(pilots);
     const ring = (h: Hex): number => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r));
-    const voids = new Set(v.voids.map(key));
-    const terrain = new Map(v.terrain.map((t) => [key(t.at), t.kind]));
+    // laid out at this size (a random venue shows one roll of it)
+    const l = venueLayout(v, R, 1);
+    const voids = new Set(l.voids.map(key));
+    const terrain = new Map(l.terrain.map((t) => [key(t.at), t.kind]));
     const starts = new Set(spawnPoints(pilots, R, (h) => voids.has(key(h)) || terrain.has(key(h))).map(key));
     // flat-top hexes sized to fit the panel's left part, the key on the right
     const keyW = 92;
@@ -2525,6 +2528,7 @@ export class CareerUI {
       ky += 2;
     }
   }
+
 
   // ------------------------------------------------------------------------------------------ record
 

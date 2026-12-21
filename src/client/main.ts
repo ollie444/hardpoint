@@ -45,6 +45,9 @@ import {
   PREBUILTS,
   VENUES,
   VENUE_ORDER,
+  LEAGUE_ORDER,
+  radiusFor,
+  type League,
   kitOf,
   FRAMES,
   standardLoadout,
@@ -77,6 +80,7 @@ import { LocalBuildStore, RemoteBuildStore, type BuildStore } from "./buildstore
 import { Hangar } from "./hangar";
 import { DemoMatch } from "./demo";
 import { clip } from "./careerwidgets";
+import { drawVenueMap, venueMapSize } from "./venuemap";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
 import { DIFFICULTIES } from "../ai/ai";
 import { Cinematic, IDLE_SECONDS } from "./cinematic";
@@ -251,6 +255,9 @@ class App {
   expOpen = false;
   /** Where the lobby's EXPERIMENTAL button and the panel's toggles were last drawn (for the browser test). */
   expRects: { button: Rect | null; toggles: Rect[] } = { button: null, toggles: [] };
+  /** The lobby's venue picker is open, on this league's page (or the random venues'). */
+  venueOpen = false;
+  venueTab: League | "random" = "pit";
   /** The audio settings panel (music and effects volume) is open over the screen. */
   audioPanel = false;
   copied = 0;
@@ -538,6 +545,7 @@ class App {
     this.hangar.close();
     this.showHelp = false;
     this.expOpen = false;
+    this.venueOpen = false;
     this.career.open();
     this.screen = "career";
   }
@@ -2945,7 +2953,7 @@ class App {
     // an open hangar owns the pointer
     if (this.hangar.seat && !r.seats.some((s) => s.id === this.hangar.seat)) this.hangar.close();
     if (r.settings.mode !== "cards") this.expOpen = false;
-    this.ui.muted = this.hangar.isOpen || this.expOpen;
+    this.ui.muted = this.hangar.isOpen || this.expOpen || this.venueOpen;
     if (!solo && !this.discord) {
       const link = `${pageUrl()}?room=${r.roomId}`;
       drawText(ctx, `ROOM ${r.roomId}`, px, y, C.gold);
@@ -3066,15 +3074,19 @@ class App {
       if (this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MODE ${modeName}`, { font: "mini", color: C.gold }))
         this.conn?.send({ type: "settings", settings: { mode: r.settings.mode === "cards" ? "classic" : "cards" } });
       y += 22;
-      const venues = ["random", ...VENUE_ORDER];
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
       const cards = r.settings.mode === "cards";
       // card mode shares the row with the next-card rule, so the venue button keeps to a quarter
       const vb = { x: px, y, w: cards ? quarter : quarter * 2 + 4, h: 18 };
       const vLabel = measure(`VENUE ${vName}`, "mini") <= vb.w - 8 ? `VENUE ${vName}` : vName;
-      if (this.ui.button(vb, vLabel, { font: "mini" }))
-        this.conn?.send({ type: "settings", settings: { venue: venues[(venues.indexOf(r.settings.venue) + 1) % venues.length] } });
-      if (this.ui.hover(vb)) drawText(ctx, "THE VENUE. TAP TO CHANGE IT.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+      if (this.ui.button(vb, vLabel, { font: "mini" })) {
+        const cur = VENUES[r.settings.venue];
+        this.venueTab = r.settings.venue === "random" || cur?.random ? "random" : cur?.league ?? "pit";
+        this.venueOpen = true;
+        this.ui.consume();
+        sfx.select();
+      }
+      if (this.ui.hover(vb)) drawText(ctx, `${VENUE_ORDER.length} VENUES. TAP TO PICK ONE.`, W / 2, y + 20, C.text, { font: "mini", align: "center" });
       if (cards) {
         // the card rules a host may bend for this match (the next card, auto-refill, Lurch): a panel of their own
         const nb = { x: px + quarter + 4, y, w: quarter, h: 18 };
@@ -3145,7 +3157,77 @@ class App {
     this.ui.muted = false;
     if (this.hangar.isOpen) this.hangar.draw();
     else if (this.expOpen) this.drawExperimental(isHost);
+    else if (this.venueOpen) this.drawVenuePicker();
     if (this.showHelp) this.drawHelp();
+  }
+
+  /**
+   * The lobby's venue picker, for the host: a page of venues per league, each with its map at the size this room
+   * would play it, plus a page for the venues that are new every match and RANDOM, which draws any venue.
+   */
+  drawVenuePicker(): void {
+    const r = this.room;
+    if (!r) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
+    const tabs: (League | "random")[] = [...LEAGUE_ORDER, "random"];
+    const list = VENUE_ORDER.map((id) => VENUES[id]).filter((v) => (this.venueTab === "random" ? v.random : !v.random && v.league === this.venueTab));
+    const R = radiusFor(Math.max(2, r.seats.length));
+    const pw = Math.min(380, W - 8), cols = pw >= 300 ? 2 : 1;
+    const tw = Math.floor((pw - 12 - (cols - 1) * 4) / cols);
+    const rows = Math.ceil((list.length + (this.venueTab === "random" ? 1 : 0)) / cols);
+    // the biggest maps that fit the screen
+    let cell = 6;
+    while (cell > 2 && 50 + rows * (Math.max(30, venueMapSize(R, cell).h + 6) + 3) + 22 > H - 8) cell--;
+    const map = venueMapSize(R, cell), th = Math.max(30, map.h + 6);
+    const ph = 50 + rows * (th + 3) + 22;
+    const box = { x: Math.round(W / 2 - pw / 2), y: Math.max(4, Math.round(H / 2 - ph / 2)), w: pw, h: ph };
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    this.ui.panel(box, C.gold, "#100e1e");
+    drawText(ctx, "PICK A VENUE", box.x + 8, box.y + 7, C.gold);
+    drawText(ctx, `MAPS SHOWN AT THE SIZE THIS ROOM PLAYS (${r.seats.length < 3 ? "A DUEL" : `${r.seats.length} PILOTS`})`, box.x + 8, box.y + 19, C.dim, { font: "mini" });
+    // the league tabs
+    const tabW = Math.floor((pw - 16 - 4 * (tabs.length - 1)) / tabs.length);
+    tabs.forEach((t, i) => {
+      const b = { x: box.x + 8 + i * (tabW + 4), y: box.y + 28, w: tabW, h: 14 };
+      const label = t === "random" ? "NEW EACH TIME" : t.toUpperCase();
+      if (this.ui.button(b, measure(label, "mini") <= tabW - 4 ? label : t === "random" ? "RANDOM" : label.slice(0, 5), { font: "mini", color: t === "random" ? "#c58aff" : C.gold, selected: this.venueTab === t })) {
+        this.venueTab = t;
+        sfx.select();
+      }
+    });
+    const pick = (id: string) => {
+      this.conn?.send({ type: "settings", settings: { venue: id } });
+      sfx.select();
+    };
+    const tiles: { id: string; name: string; blurb: string; random: boolean }[] = list.map((v) => ({ id: v.id, name: v.name, blurb: v.blurb, random: !!v.random }));
+    if (this.venueTab === "random") tiles.unshift({ id: "random", name: "ANY VENUE", blurb: `A DIFFERENT ONE OF ALL ${VENUE_ORDER.length} VENUES EVERY MATCH.`, random: true });
+    tiles.forEach((t, i) => {
+      const tr = { x: box.x + 6 + (i % cols) * (tw + 4), y: box.y + 48 + Math.floor(i / cols) * (th + 3), w: tw, h: th };
+      const on = r.settings.venue === t.id;
+      const hover = this.ui.hover(tr);
+      ctx.fillStyle = on ? "#2a2440" : hover ? "#1d1a30" : "#151226";
+      ctx.fillRect(tr.x, tr.y, tr.w, tr.h);
+      ctx.fillStyle = on ? C.gold : hover ? C.edgeLit : C.edge;
+      ctx.fillRect(tr.x, tr.y, on ? 2 : 1, tr.h);
+      if (t.id === "random") drawText(ctx, "?", tr.x + 4 + map.w / 2, tr.y + th / 2 - 3, "#c58aff", { align: "center" });
+      else drawVenueMap(ctx, tr.x + 4 + map.w / 2, tr.y + Math.round((th - map.h) / 2), t.id, R, cell);
+      const tx = tr.x + map.w + 10, textW = tr.w - map.w - 14;
+      drawText(ctx, t.name, tx, tr.y + 4, on ? C.gold : t.random ? "#c58aff" : C.text, { font: "mini" });
+      let ly = tr.y + 12;
+      for (const l of wrap(t.blurb.toUpperCase(), textW, "mini").slice(0, Math.floor((th - 12) / 7))) (drawText(ctx, l, tx, ly, C.dim, { font: "mini" }), (ly += 7));
+      if (this.ui.zone(tr)) pick(t.id);
+    });
+    const by = box.y + box.h - 20;
+    const cur = r.settings.venue === "random" ? "ANY VENUE" : VENUES[r.settings.venue]?.name ?? "THE PIT";
+    drawText(ctx, `PLAYING: ${cur}`, box.x + 8, by + 4, C.text, { font: "mini" });
+    const done = this.ui.button({ x: box.x + box.w - 56, y: by, w: 50, h: 14 }, "DONE", { font: "mini" });
+    if (done || (p.pressed && !inRect(box, p.x, p.y)) || this.view.keys.includes("Escape")) {
+      this.venueOpen = false;
+      this.ui.consume();
+    }
   }
 
   /**
