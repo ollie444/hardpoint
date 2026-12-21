@@ -554,13 +554,17 @@ export function drawPointer(ctx: CanvasRenderingContext2D, r: Rect, t: number, c
   ctx.strokeRect(Math.round(r.x) - 1.5, Math.round(r.y) - 1.5, Math.round(r.w) + 3, Math.round(r.h) + 3);
   const bob = Math.round(Math.abs(Math.sin(t * 5)) * 3);
   const ax = Math.round(r.x + r.w / 2);
+  // below a target near the top of the screen, pointing up; else above it, pointing down. The tip is nearest the
+  // target, and each row k steps `away` from it: the head widens over k = 0..3, then a 3-wide shaft.
   const up = r.y < 30;
-  const ay = up ? Math.round(r.y + r.h) + 4 + bob : Math.round(r.y) - 5 - bob;
+  const tip = up ? Math.round(r.y + r.h) + 3 + bob : Math.round(r.y) - 4 - bob;
+  const away = up ? 1 : -1;
   ctx.fillStyle = C.ink;
-  for (let i = 0; i < 5; i++) ctx.fillRect(ax - 5 + i, up ? ay + i - 1 : ay - i - 1, (5 - i) * 2 + 1, 3);
+  for (let k = -1; k <= 4; k++) ctx.fillRect(ax - Math.min(k, 3) - 1, tip + away * k, 2 * Math.min(k, 3) + 3, 1);
+  ctx.fillRect(ax - 2, Math.min(tip + away * 4, tip + away * 8), 5, 5);
   ctx.fillStyle = color;
-  for (let i = 0; i < 4; i++) ctx.fillRect(ax - 4 + i, up ? ay + i : ay - i, (4 - i) * 2 + 1, 1);
-  ctx.fillRect(ax - 1, up ? ay + 4 : ay - 8, 3, 4);
+  for (let k = 0; k <= 3; k++) ctx.fillRect(ax - k, tip + away * k, 2 * k + 1, 1);
+  ctx.fillRect(ax - 1, Math.min(tip + away * 4, tip + away * 7), 3, 4);
 }
 
 /**

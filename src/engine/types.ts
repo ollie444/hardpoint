@@ -410,7 +410,8 @@ export type GameEvent =
   | { t: "guard"; guards: { id: string; kind: GuardKind; card: CardId; amount?: number; dir?: number; hp?: number }[] }
   /** Kept for the classic replay: the ids that braced this slot. */
   | { t: "brace"; ids: string[] }
-  | { t: "move"; tick: number; moves: MoveStep[]; blocked: Blocked[]; teleports?: string[] }
+  /** `cards`: the card each mover played, so the client can animate it (absent in older replays). */
+  | { t: "move"; tick: number; moves: MoveStep[]; blocked: Blocked[]; teleports?: string[]; cards?: Record<string, CardId> }
   | { t: "bump"; bumps: Bump[]; damage: DamageNote[] }
   | { t: "strikes"; strikes: Strike[] }
   | { t: "hits"; hits: Hit[] }
