@@ -7,7 +7,7 @@ const YOU = "you", RIVAL = "rival";
 
 /** Play the scripted bout through the real rules, the player doing exactly what the tutor asks. */
 function playThrough(): { states: MatchState[]; events: string[][] } {
-  let s = tutorialMatch(YOU, RIVAL, { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: [...TUTORIAL_RIVAL_LOADOUT.deck] });
+  let s = tutorialMatch(YOU, RIVAL, { frame: "journeyman", slots: [null, null, null, null, null], deck: [...TUTORIAL_RIVAL_LOADOUT.deck] });
   const states = [s];
   const events: string[][] = [];
   for (let round = 1; round <= TUTORIAL_ROUNDS.length && !s.over; round++) {

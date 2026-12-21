@@ -36,7 +36,8 @@ export interface Settings {
   /** "standard": pick a prebuilt or a stock frame. "open": bring your own career mech, within the caps. */
   garage: "standard" | "open";
   /** Open Garage: the highest frame Mk allowed. */
-  mkCap: number;
+  /** Most upgrades of each kind (energy, Structure) an own frame may have: 0 to 3. */
+  upCap: number;
   /** Open Garage: the most module energy a mech may fit. */
   energyCap: number;
   /** Open Garage: the highest part and frame tier (0: the stock Journeyman and no parts). */

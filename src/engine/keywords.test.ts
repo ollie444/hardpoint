@@ -53,7 +53,8 @@ interface Spec {
   hp?: number;
   /** Module ids (Mk I) or [id, mk]; the frame defaults to whatever fits them. */
   frame?: string;
-  mk?: number;
+  /** Frame upgrades. */
+  up?: { energy?: number; hp?: number };
   modules?: (string | [string, number])[];
   /** Cards in hand. Omit for no hand limit. */
   hand?: string[];
@@ -62,8 +63,8 @@ interface Spec {
 
 function pilot(id: string, sp: Spec): Mech {
   const frame = sp.frame ?? "journeyman";
-  let lo: Loadout = bareLoadout(frame, sp.mk ?? 1);
-  if (sp.modules?.length) lo = buildLoadout(frame, sp.mk ?? 1, sp.modules, lo.deck);
+  let lo: Loadout = bareLoadout(frame);
+  if (sp.modules?.length) lo = buildLoadout(frame, sp.up ?? {}, sp.modules, lo.deck);
   const kit = sp.modules?.length || sp.frame ? kitOf(lo) : stockKit();
   // these tests were written with the four Circuit cards that used to be the basics
   kit.levels = { dash: 1, swipe: 1, missile: 1, brace: 1, ...kit.levels };
@@ -209,12 +210,16 @@ describe("frames, modules and kits", () => {
     expect(loadoutProblems(short).join()).toMatch(/at least 12/);
   });
 
-  it("frame Mk II adds 1 energy and no Structure; a module's Mk II costs 1 more energy", () => {
-    expect([1, 2].map((mk) => frameEnergy(FRAMES.rampart, mk))).toEqual([3, 4]);
-    expect(kitStructure(kitOf(bareLoadout("journeyman", 2)))).toBe(kitStructure(kitOf(bareLoadout("journeyman", 1))));
-    expect(loadoutProblems(bareLoadout("journeyman", 3)).join()).toMatch(/Mk must be I or II/);
+  it("frame upgrades add 1 energy or 1 Structure each, up to 3 of each; a module's Mk II costs 1 more energy", () => {
+    expect([0, 1, 3].map((n) => frameEnergy(FRAMES.rampart, { energy: n, hp: 0 }))).toEqual([3, 4, 6]);
+    const base = kitStructure(kitOf(bareLoadout("journeyman")));
+    expect(kitStructure(kitOf({ ...bareLoadout("journeyman"), up: { energy: 3, hp: 0 } }))).toBe(base);
+    expect(kitStructure(kitOf({ ...bareLoadout("journeyman"), up: { energy: 0, hp: 2 } }))).toBe(base + 2);
+    expect(kitOf({ ...bareLoadout("journeyman"), up: { energy: 2, hp: 0 } }).energy).toBe(4);
+    expect(loadoutProblems({ ...bareLoadout("journeyman"), up: { energy: 4, hp: 0 } }).join()).toMatch(/0 to 3/);
+    expect(loadoutProblems({ ...bareLoadout("journeyman"), up: { energy: 3, hp: 3 } })).toEqual([]);
     expect([1, 2].map((mk) => moduleEnergy(MODULES.blinkdrive, mk))).toEqual([2, 3]);
-    expect(kitOf(buildLoadout("swiftlet", 1, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
+    expect(kitOf(buildLoadout("swiftlet", {}, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
   });
 
   it("a part's tier sets its price and standing, apart from its energy; a Tier 3 card is 1 copy", () => {
@@ -223,14 +228,14 @@ describe("frames, modules and kits", () => {
       [2, 1, "customer", 600],
       [3, 2, "partner", 1500],
     ]);
-    const sig = buildLoadout("hatamoto", 1, ["nodachi"]);
+    const sig = buildLoadout("hatamoto", {}, ["nodachi"]);
     expect(sig.deck.filter((c) => c === "issen").length).toBe(1);
     sig.deck.push("issen");
     expect(loadoutProblems(sig).join()).toMatch(/signature/);
   });
 
   it("checks energy, slots and decks", () => {
-    const lo = buildLoadout("journeyman", 1, ["visor", "missilepod"]);
+    const lo = buildLoadout("journeyman", {}, ["visor", "missilepod"]);
     expect(lo.deck.filter((c) => c === "missile").length).toBe(2);
     expect(loadoutProblems(lo)).toEqual([]);
     lo.slots[0] = { module: "visor", mk: 2 };
@@ -250,13 +255,13 @@ describe("frames, modules and kits", () => {
     expect(stockKit().hand).toBe(4);
     for (const [part, card] of [["jumpjets", "dash"], ["armblade", "swipe"], ["missilepod", "missile"], ["bracingstruts", "fortify"]]) {
       expect(MODULES[part]).toMatchObject({ maker: "circuit", energy: 1, standing: "walkin", cards: [card] });
-      expect(loadoutProblems(buildLoadout("journeyman", 1, [part]))).toEqual([]);
+      expect(loadoutProblems(buildLoadout("journeyman", {}, [part]))).toEqual([]);
     }
-    expect(loadoutProblems(buildLoadout("journeyman", 1, ["jumpjets", "missilepod", "armblade"])).join()).toMatch(/energy/);
+    expect(loadoutProblems(buildLoadout("journeyman", {}, ["jumpjets", "missilepod", "armblade"])).join()).toMatch(/energy/);
   });
 
   it("tops a deck back up with stock cards when a module comes off", () => {
-    const lo = buildLoadout("journeyman", 1, ["missilepod"]);
+    const lo = buildLoadout("journeyman", {}, ["missilepod"]);
     const fixed = fixDeck(lo.deck, allowedCards(stockKit()), 8);
     expect(fixed.length).toBe(8);
     expect(fixed.every((c) => BASIC_CARDS.includes(c))).toBe(true);

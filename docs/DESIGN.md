@@ -87,7 +87,8 @@ sections below this one describe earlier versions where they differ.
 - **Hagane's Kata Servos:** a DEFEND card stays up until the round ends, unless damage gets through, the mech moves
   or it plays another DEFEND card.
 - **Frames and modules.** Every frame has its maker's module built in for free (`MAKER_MODULES`; League Mount gives
-  Circuit frames their GENERIC hardpoint, the only ones left). Frame Mk II is +1 energy only. A module's Mk II costs 1
+  Circuit frames their GENERIC hardpoint, the only ones left). Frames take upgrades one at a time (`FrameUps`): +1 energy or +1 Structure each, up to 3
+  of each (`MAX_FRAME_UP`); the nth upgrade costs `frameUpPrice` (half the frame's price × (1 + n/2), whichever stat). A module's Mk II costs 1
   more energy (`moduleEnergy`). Tier is apart from energy: it sets price, standing and copies (1 of a Tier 3 card).
   Bird mechs (Kitehawk, Swiftlet, Peregrine) are Kestrel's; Shrike, Weaver and Spindle are Calder & Vey's.
 - **Decks.** At least 4 + 2 per energy of the frame at Mk I (`frameMinDeck`: 8 to 14), at most 20. Up to 3 copies
@@ -417,7 +418,7 @@ jumps the tutorials.
 ## Multiplayer and saves
 
 - **Standard lobby:** the stock Journeyman, a prebuilt, or any frame in stock trim (`STANDARD_BUILDS`).
-- **Open Garage:** pilots bring a mech from their careers. The host sets a frame Mk cap (1–5) and an energy cap
+- **Open Garage:** pilots bring a mech from their careers. The host sets a frame upgrade cap (`upCap`, 0–3 of each) and an energy cap
   (4–9, default 6). The room checks every mech with `garageProblems` and sends the reason back if it refuses one;
   lowering a cap sends mechs over it back to a standard pick.
 - **Saves:** outside Discord, in the browser (`LocalCareerStore`). In the Discord Activity, on the game server

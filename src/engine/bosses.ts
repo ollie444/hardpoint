@@ -22,7 +22,7 @@ export interface Boss {
   loadout: Loadout;
 }
 
-const build = (frame: string, mk: number, modules: (string | [string, number])[]): Loadout => ({ ...buildLoadout(frame, mk, modules) });
+const build = (frame: string, energyUps: number, modules: (string | [string, number])[]): Loadout => ({ ...buildLoadout(frame, { energy: energyUps }, modules) });
 
 export const BOSSES: Boss[] = [
   // ids are kept from the first placeholders (saves keep them): Mags Vey was the Gravel King, and so on
@@ -30,25 +30,25 @@ export const BOSSES: Boss[] = [
     id: "boss:gravelking", league: "pit", name: "MAGS VEY", mech: "JUNKYARD DOG",
     blurb: "The Scrap Saint. Ugly, fast, and happy to break itself to break you.",
     personality: "brawler", difficulty: "veteran",
-    loadout: build("tinder", 1, ["allin", "scrapcharge"]),
+    loadout: build("tinder", 0, ["allin", "scrapcharge"]),
   },
   {
     id: "boss:metronome", league: "regional", name: "CASSIAN ROOK", mech: "AURELIUS",
     blurb: "The Golden Boy. Rook Industries' finest: never there when you swing.",
     personality: "sniper", difficulty: "veteran",
-    loadout: build("kitehawk", 2, ["visor", ["missilepod", 2], "leapstruts"]),
+    loadout: build("kitehawk", 1, ["visor", ["missilepod", 2], "leapstruts"]),
   },
   {
     id: "boss:saintrivet", league: "national", name: "SERA KADE", mech: "EVENT HORIZON",
     blurb: "The Last Mentor. Decides where you stand, then makes you pay for it.",
     personality: "cautious", difficulty: "ace",
-    loadout: build("weaver", 2, ["momentum", "harpoon", "minelayer"]),
+    loadout: build("weaver", 1, ["momentum", "harpoon", "minelayer"]),
   },
   {
     id: "boss:nullcrown", league: "crucible", name: "THE CROWN", mech: "CROWN-0",
     blurb: "The Unbeaten. Four Crucibles. No known builder. Learns you.",
     personality: "edgehunter", difficulty: "ace",
-    loadout: build("spindle", 2, [["harpoon", 2], "rail", "skirmish"]),
+    loadout: build("spindle", 1, [["harpoon", 2], "rail", "skirmish"]),
   },
 ];
 

@@ -55,7 +55,7 @@ import {
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, FRAMES, bossOf, modulePrice } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -257,7 +257,7 @@ describe("the shop and the hangar", () => {
     expect(c.credits).toBe(100);
     expect(f.slots[1]).toBeNull();
   });
-  it("sells entry frames to walk-ins, line frames to customers and flagships to partners; Mk II once", () => {
+  it("sells entry frames to walk-ins, line frames to customers and flagships to partners; upgrades frames stat by stat", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     expect(buyFrame(c, "picket")).toBeNull();
     expect(c.credits).toBe(10_000 - 600);
@@ -266,13 +266,24 @@ describe("the shop and the hangar", () => {
     expect(buyFrame(c, "rampart")).toBeNull();
     expect(buyFrame(c, "citadel")).toMatch(/PARTNER/);
     const ramp = c.frames.at(-1)!;
-    expect(frameUpgradeCost(ramp)).toBe(700);
-    expect(frameUpgradeCost(frameOf(c)!)).toBe(225);
-    expect(upgradeFrame(c, ramp.uid)).toBeNull();
-    expect(ramp.mk).toBe(2);
-    expect(energyOf(ramp)).toBe(4);
-    expect(frameUpgradeCost(ramp)).toBeNull();
-    expect(upgradeFrame(c, ramp.uid)).toMatch(/Mk II/);
+    expect(frameUpgradeCost(ramp, "energy")).toBe(700);
+    expect(frameUpgradeCost(frameOf(c)!, "hp")).toBe(225);
+    // each upgrade costs half the first one's price more than the last, whichever stat it went to
+    c.credits = 20_000;
+    const paid: number[] = [];
+    for (const stat of ["energy", "hp", "energy", "energy", "hp", "hp"] as const) {
+      const before = c.credits;
+      expect(upgradeFrame(c, ramp.uid, stat)).toBeNull();
+      paid.push(before - c.credits);
+    }
+    expect(paid).toEqual([700, 1050, 1400, 1750, 2100, 2450]);
+    expect(ramp.up).toEqual({ energy: 3, hp: 3 });
+    expect(energyOf(ramp)).toBe(6);
+    expect(kitStructure(kitOf(loadoutOf(c, ramp.uid)))).toBe(FRAMES.rampart.structure + 3);
+    expect(frameUpgradeCost(ramp, "energy")).toBeNull();
+    expect(frameUpgradeCost(ramp, "hp")).toBeNull();
+    expect(upgradeFrame(c, ramp.uid, "hp")).toMatch(/3 times/);
+    c.credits = 10_000;
     c.rep.bastion = 300;
     expect(buyFrame(c, "citadel")).toBeNull();
     expect(kitStructure(kitOf(loadoutOf(c, c.frames.at(-1)!.uid)))).toBe(7);
@@ -729,6 +740,20 @@ describe("saves", () => {
     expect(back.board.every((f) => f.league === "national" && !f.below)).toBe(true);
     expect(back.stats.earned).toBe(0);
     expect(back.history).toEqual([]);
+  });
+  it("turns an old frame Mk into upgrades: Mk II is one energy upgrade, and Mks above it are refunded", () => {
+    const c = newCareer(1, "OLD", 0, 5);
+    const raw = JSON.parse(serialize(c));
+    delete raw.frames[0].up;
+    raw.frames[0].mk = 2;
+    raw.frames.push({ ...raw.frames[0], uid: 90, mk: 4 });
+    delete raw.frames[1].up;
+    const credits = raw.credits;
+    const back = migrate(raw);
+    expect(back.frames.map((f) => f.up)).toEqual([{ energy: 1, hp: 0 }, { energy: 1, hp: 0 }]);
+    expect(back.frames.some((f) => "mk" in f)).toBe(false);
+    expect(energyOf(back.frames[0])).toBe(3);
+    expect(back.credits).toBe(credits + Math.round((500 + 800) * 0.75));
   });
   it("refuses newer saves and junk", () => {
     expect(() => migrate({ version: 99, frames: [] })).toThrow(/newer/);

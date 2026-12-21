@@ -10,7 +10,7 @@ import {
   MODULES,
   fits,
   frameEnergy,
-  frameMkPrice,
+  frameUpsCost,
   frameStructure,
   modulePrice,
   upgradePrice,
@@ -20,7 +20,9 @@ import {
   moduleEnergy,
   PREBUILTS,
   FRAME_ORDER,
-  MAX_MK,
+  MAX_FRAME_UP,
+  upsOf,
+  upCount,
   prebuilt,
   cardTier,
   type Loadout,
@@ -38,7 +40,7 @@ export const MAX_DAMAGE = 1;
 
 /** The stock kit: a Journeyman Mk I with nothing fitted. */
 export function stockKit(): Kit {
-  return kitOf({ frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] });
+  return kitOf({ frame: "journeyman", slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] });
 }
 
 /** Works out a kit from a loadout. It doesn't check the loadout: see loadoutProblem. */
@@ -62,13 +64,14 @@ export function kitOf(l: Loadout): Kit {
   const mm = MAKER_MODULES[f.maker];
   if (mm) passives[mm.passive] = Math.max(passives[mm.passive] ?? 0, 1);
   for (const [id, n] of Object.entries(f.passives ?? {})) passives[id] = Math.max(passives[id] ?? 0, n);
-  const energy = frameEnergy(f, l.mk);
+  const up = upsOf(l);
+  const energy = frameEnergy(f, up);
   const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
   // faulty parts: 15% malfunction chance, 5% less per spare energy, never below 5%
   const faulty = damaged > 0 ? Math.max(0.05, 0.15 - 0.05 * Math.max(0, energy - used)) : 0;
   return {
     frame: f.id,
-    mk: l.mk,
+    up,
     levels,
     passives,
     trait: f.trait,
@@ -85,7 +88,7 @@ export function kitOf(l: Loadout): Kit {
 /** Max Structure for a kit, before repair damage. */
 export function kitStructure(k: Kit, damaged = 0): number {
   const f = FRAMES[k.frame] ?? FRAMES.journeyman;
-  let hp = frameStructure(f, k.mk);
+  let hp = frameStructure(f, upsOf(k));
   if (k.passives.reinforced) hp += k.passives.reinforced >= 2 ? 2 : 1;
   if (k.passives.counterweight) hp += k.passives.counterweight >= 2 ? 3 : 2;
   return Math.max(1, hp - Math.min(MAX_DAMAGE, damaged));
@@ -104,7 +107,8 @@ export function loadoutProblems(l: Loadout): string[] {
   const out: string[] = [];
   const f = FRAMES[l.frame];
   if (!f) return [`unknown frame ${l.frame}`];
-  if (!Number.isInteger(l.mk) || l.mk < 1 || l.mk > MAX_MK) out.push("frame Mk must be I or II");
+  for (const [stat, n] of Object.entries(l.up ?? {}))
+    if (!Number.isInteger(n) || n < 0 || n > MAX_FRAME_UP) out.push(`frame ${stat} upgrades must be 0 to ${MAX_FRAME_UP}`);
   if (l.slots.length !== f.hardpoints.length) out.push("wrong number of slots for the frame");
   let used = 0;
   l.slots.forEach((e, i) => {
@@ -118,7 +122,7 @@ export function loadoutProblems(l: Loadout): string[] {
   });
   const ids = l.slots.filter(Boolean).map((e) => e!.module);
   if (new Set(ids).size !== ids.length) out.push("each module can be fitted once");
-  const energy = frameEnergy(f, l.mk);
+  const energy = frameEnergy(f, upsOf(l));
   if (used > energy) out.push(`modules need ${used} energy; the frame has ${energy}`);
   const deck = deckProblem(l.deck, allowedCards(kitOf(l)), frameMinDeck(f));
   if (deck) out.push(deck);
@@ -171,10 +175,10 @@ export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>, m
   return out;
 }
 
-/** A frame at a Mk with nothing fitted and the basic deck, topped up to the frame's minimum: the Standard lobby's frame pick. */
-export function bareLoadout(frame: string, mk = 1): Loadout {
+/** A frame with nothing fitted and the basic deck, topped up to the frame's minimum: the Standard lobby's frame pick. */
+export function bareLoadout(frame: string): Loadout {
   const f = FRAMES[frame] ?? FRAMES.journeyman;
-  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), frameMinDeck(f)) };
+  return { frame: f.id, slots: f.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), frameMinDeck(f)) };
 }
 
 /**
@@ -207,12 +211,13 @@ export function buildName(build: string): string {
 export function cleanLoadout(raw: unknown): Loadout | null {
   const x = raw as Record<string, unknown> | null;
   if (!x || typeof x !== "object" || typeof x.frame !== "string" || !FRAMES[x.frame]) return null;
-  const mk = Number(x.mk);
+  // older clients sent a frame Mk: Mk II was +1 energy, the same as one energy upgrade
+  const up = upsOf(x.up && typeof x.up === "object" ? (x as { up: object }) : { up: { energy: Number(x.mk) === 2 ? 1 : 0 } });
   const slots = Array.isArray(x.slots) ? x.slots.slice(0, 8) : [];
   const deck = Array.isArray(x.deck) ? x.deck.slice(0, MAX_DECK + 1).filter((c): c is CardId => typeof c === "string") : [];
   return {
     frame: x.frame,
-    mk: Number.isInteger(mk) ? mk : 1,
+    ...(upCount(up) ? { up } : {}),
     slots: slots.map((e) => {
       const q = e as Record<string, unknown> | null;
       return q && typeof q === "object" && typeof q.module === "string" ? { module: q.module, mk: Number(q.mk) === 2 ? 2 : 1 } : null;
@@ -226,11 +231,11 @@ export const loadoutEnergy = (l: Loadout): number => l.slots.reduce<number>((n, 
 
 export const ENERGY_CAPS = [4, 5, 6, 7, 8, 9];
 
-/** What a build costs in the career's credits: the frame and its Mk II, each part and its Mk II. Cards are free. */
+/** What a build costs in the career's credits: the frame and its upgrades, each part and its Mk II. Cards are free. */
 export function buildCost(l: Loadout): number {
   const f = FRAMES[l.frame];
   if (!f) return 0;
-  let n = f.price + (l.mk >= 2 ? frameMkPrice(f) : 0);
+  let n = f.price + frameUpsCost(f, upsOf(l));
   for (const e of l.slots) {
     const m = e && MODULES[e.module];
     if (m) n += modulePrice(m) + (e.mk >= 2 ? upgradePrice(m) : 0);
@@ -242,11 +247,12 @@ export function buildCost(l: Loadout): number {
 export const COST_CAPS = [0, 1000, 2000, 2500, 3500, 5000, 8000];
 
 /** Open Garage: problems with a mech brought to a lobby with these caps (costCap 0: none). */
-export function garageProblems(l: Loadout, mkCap: number, energyCap = Infinity, tierCap = 3, costCap = 0): string[] {
+export function garageProblems(l: Loadout, upCap: number, energyCap = Infinity, tierCap = 3, costCap = 0): string[] {
   const out = loadoutProblems(l);
   const cost = buildCost(l);
   if (costCap > 0 && cost > costCap) out.push(`this build costs ${cost} cr; this lobby allows ${costCap}`);
-  if (l.mk > mkCap) out.push(`this lobby allows frames up to Mk ${mkCap}`);
+  const ups = upsOf(l);
+  if (Math.max(ups.energy, ups.hp) > upCap) out.push(upCap === 0 ? "this lobby allows no frame upgrades" : `this lobby allows up to ${upCap} of each frame upgrade`);
   const ft = FRAMES[l.frame]?.tier ?? 0;
   if (ft > tierCap) out.push(tierCap === 0 ? "this lobby is stock frames only" : `this lobby allows frames up to tier ${tierCap}`);
   const top = Math.max(0, ...l.slots.map((e) => (e && MODULES[e.module] ? MODULES[e.module].tier : 0)));

@@ -1,5 +1,6 @@
 import type { Hex } from "./hex";
 import type { Deck } from "./cards";
+import type { FrameUps } from "./catalogue";
 
 /** A card names what it plays. The basic four are always available; modules add the rest. */
 export type CardId = string;
@@ -78,7 +79,8 @@ export interface PlayedCard {
 /** What a pilot brought to the fight, worked out from their frame and modules. Public: rivals can scout it. */
 export interface Kit {
   frame: string;
-  mk: number;
+  /** The frame's upgrades. */
+  up: FrameUps;
   /** Card id to its level (1 or 2). Basic cards are level 1 and need no entry. */
   levels: Record<CardId, number>;
   /** Passive id to level. */

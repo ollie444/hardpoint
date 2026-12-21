@@ -23,9 +23,9 @@ function lobby(n = 2) {
   return { room, inbox, view, seat, errors };
 }
 
-const garageMech = (mk = 1): Loadout => {
+const garageMech = (ups = 0): Loadout => {
   const l = structuredClone(prebuilt("ram")!.loadout);
-  l.mk = mk;
+  if (ups) l.up = { energy: ups, hp: ups };
   return l;
 };
 
@@ -86,13 +86,13 @@ describe("open garage", () => {
 
   it("accepts a legal mech under the cap and refuses one over it, with a reason", () => {
     const { room, seat, errors } = lobby();
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 1 } });
+    room.receive("c0", { type: "settings", settings: { garage: "open", upCap: 1 } });
     room.receive("c1", { type: "loadout", loadout: garageMech(1), name: "Big Iron" });
     expect(seat("p1").build).toBe("garage");
     expect(seat("p1").mechName).toBe("BIG IRON");
     room.receive("c1", { type: "loadout", loadout: garageMech(2), name: "Too Big" });
     expect(seat("p1").mechName).toBe("BIG IRON");
-    expect(errors("c1").at(-1)).toMatch(/Mk 1/);
+    expect(errors("c1").at(-1)).toMatch(/up to 1 of each frame upgrade/);
   });
 
   it("refuses an illegal deck or a module that doesn't fit", () => {
@@ -111,10 +111,10 @@ describe("open garage", () => {
 
   it("sends mechs over a lowered cap, and every own mech when the garage closes, back to a fair pick", () => {
     const { room, seat } = lobby(3);
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 2 } });
+    room.receive("c0", { type: "settings", settings: { garage: "open", upCap: 3 } });
     room.receive("c1", { type: "loadout", loadout: garageMech(2), name: "Heavy" });
     room.receive("c2", { type: "loadout", loadout: garageMech(1), name: "Light" });
-    room.receive("c0", { type: "settings", settings: { mkCap: 1 } });
+    room.receive("c0", { type: "settings", settings: { upCap: 1 } });
     expect(seat("p1").build).toBe("standard");
     expect(seat("p1").mechName).toBeUndefined();
     expect(seat("p2").build).toBe("garage");
@@ -133,13 +133,15 @@ describe("open garage", () => {
     expect(seat("p1").build).not.toBe("garage");
   });
 
-  it("prices builds: frame, parts and their Mk IIs", () => {
+  it("prices builds: frame, its upgrades, parts and their Mk IIs", () => {
     expect(buildCost(standardLoadout("standard")!)).toBe(400); // stock Journeyman + two Tier 1 parts
     expect(buildCost(standardLoadout("frame:swiftlet")!)).toBe(1400);
     const l = structuredClone(prebuilt("ram")!.loadout);
     const before = buildCost(l);
-    l.mk = 2;
-    expect(buildCost(l)).toBe(before + 700); // a 1400 frame's Mk II is half its price
+    l.up = { energy: 1, hp: 0 };
+    expect(buildCost(l)).toBe(before + 700); // a 1400 frame's first upgrade is half its price
+    l.up = { energy: 1, hp: 2 };
+    expect(buildCost(l)).toBe(before + 700 + 1050 + 1400); // each one after costs 350 more
   });
 
   it("enforces the host's cost cap on prebuilts, own builds and bots", () => {
@@ -180,7 +182,7 @@ describe("open garage", () => {
 
   it("enforces the energy cap", () => {
     const { room, seat, errors } = lobby(2);
-    room.receive("c0", { type: "settings", settings: { garage: "open", mkCap: 2, energyCap: 5 } });
+    room.receive("c0", { type: "settings", settings: { garage: "open", energyCap: 5 } });
     const heavy = structuredClone(prebuilt("redliner")!.loadout); // a Mk II Pyre fitting 6 energy
     expect(loadoutEnergy(heavy)).toBe(6);
     room.receive("c1", { type: "loadout", loadout: heavy, name: "Heavy" });

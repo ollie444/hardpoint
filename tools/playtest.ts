@@ -74,6 +74,7 @@ import {
   mulberry32,
   type League,
   buildCost,
+  upCount,
 } from "../src/engine";
 import type { Personality } from "../src/ai/ai";
 import { playMatch, type Skill } from "./headless";
@@ -202,7 +203,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
   }
   const f = frameOf(c)!;
   log.endFrame = f.frame;
-  log.endMk = f.mk;
+  log.endMk = upCount(f.up);
   log.endModules = f.slots.map((u) => c.modules.find((m) => m.uid === u)).filter(Boolean).map((m) => `${m!.id}${m!.mk >= 2 ? "+" : ""}`);
   log.sponsor = c.sponsor;
   return log;
@@ -283,9 +284,10 @@ function beginnerShop(c: Career, maker: Maker, log: CareerLog): void {
     }
     return;
   }
-  const cost = frameUpgradeCost(f);
+  const stat = f.up.energy <= f.up.hp ? "energy" : "hp";
+  const cost = frameUpgradeCost(f, stat);
   if (cost !== null && c.credits >= cost + 200) {
-    upgradeFrame(c, f.uid);
+    upgradeFrame(c, f.uid, stat);
     log.spent.upgrades += cost;
   }
 }
@@ -320,11 +322,12 @@ function proShop(c: Career, persona: PersonaId, maker: Maker, log: CareerLog): v
     buy(c, id, log);
     break; // one purchase per visit, like a player checking the shop between fights
   }
-  // 3. a frame Mk, when the parts are in
+  // 3. a frame upgrade, when the parts are in: energy first, then Structure
   const f = frameOf(c)!;
-  const cost = frameUpgradeCost(f);
+  const stat = f.up.energy < 3 ? "energy" : "hp";
+  const cost = frameUpgradeCost(f, stat);
   if (cost !== null && c.credits >= cost + reserve + 150) {
-    upgradeFrame(c, f.uid);
+    upgradeFrame(c, f.uid, stat);
     log.spent.upgrades += cost;
   }
   // 4. Mk II on a fitted maker part, once rich
