@@ -1326,10 +1326,13 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
   if (won) {
     // salvage: credits, a part off a beaten rival, or reputation with a maker you fought
-    const parts = f.rivals.flatMap((rs) => rs.loadout.slots.filter((e): e is { module: string; mk: number } => !!e).map((e) => e.module));
-    const makers = [...new Set(parts.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
-    r.salvage.push({ kind: "credits", credits: Math.round(L.pay[0] * 0.4) });
-    if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
+    const fitted = f.rivals.flatMap((rs) => rs.loadout.slots.filter((e): e is { module: string; mk: number } => !!e).map((e) => e.module));
+    const makers = [...new Set(fitted.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
+    // stock parts are free in the shop, so only bought parts are worth salvaging
+    const parts = fitted.filter((id) => modulePrice(MODULES[id]) > 0);
+    const part = parts.length ? pick(parts, rand) : null;
+    r.salvage.push({ kind: "credits", credits: salvageCredits(L.pay[0], part) });
+    if (part) r.salvage.push({ kind: "module", module: part });
     if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: REP_GAIN.salvage });
   }
   note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
@@ -1370,6 +1373,20 @@ export function scoreOf(c: Career): Score | null {
   const points = Math.round(100_000 * Math.min(1.5, PAR_FIGHTS / Math.max(1, n)));
   const grade = n <= PAR_FIGHTS ? "S" : n <= PAR_FIGHTS * 1.35 ? "A" : n <= PAR_FIGHTS * 1.8 ? "B" : n <= PAR_FIGHTS * 2.5 ? "C" : "D";
   return { fights: n, points, grade };
+}
+
+/** The scrap pick's share of the part on offer's shop price: always more than the part sells for (half its price),
+ * and less than buying it costs (even with the Partner discount), so neither pick can be turned into the other at a profit. */
+export const SCRAP_SHARE: [number, number] = [0.6, 0.8];
+
+/** The credits salvage pick: 40% of the league's winning purse, pulled into the SCRAP_SHARE band of the part on offer. */
+export function salvageCredits(purse: number, part: string | null): number {
+  const base = Math.round(purse * 0.4);
+  if (!part) return base;
+  const price = modulePrice(MODULES[part]);
+  const lo = Math.ceil((price * SCRAP_SHARE[0]) / 10) * 10;
+  const hi = Math.floor((price * SCRAP_SHARE[1]) / 10) * 10;
+  return Math.min(hi, Math.max(lo, base));
 }
 
 export function takeSalvage(c: Career, s: Salvage): void {
