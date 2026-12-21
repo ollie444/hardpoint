@@ -90,6 +90,11 @@ sections below this one describe earlier versions where they differ.
   Circuit frames their GENERIC hardpoint, the only ones left). Frame Mk II is +1 energy only. A module's Mk II costs 1
   more energy (`moduleEnergy`). Tier is apart from energy: it sets price, standing and copies (1 of a Tier 3 card).
   Bird mechs (Kitehawk, Swiftlet, Peregrine) are Kestrel's; Shrike, Weaver and Spindle are Calder & Vey's.
+- **The Revenant** (`STARTER`, `Frame.unique`) is the only mech a career flies: other frames can't be bought. It stays
+  Mk I and carries `up` (energy and Structure bought, no limit; `frameUpPrice` rises by half the first price each time,
+  whichever you raise) and `extra` (hardpoints added, one of each in `EXTRA_SLOTS`; `slotPrice`). `hardpointsOf` and
+  `energyCapOf` read both, so ask them, not `FRAMES[id]`. It has no maker module: its GENERIC hardpoint is its own. Old
+  saves' Journeyman becomes it on load (a Mk II counts as one energy upgrade); frames bought before stay in the hangar.
 - **Decks.** At least 4 + 2 per energy of the frame at Mk I (`frameMinDeck`: 8 to 14), at most 20. Up to 3 copies
   of a card, 4 of a stock card (so a bare 5-energy frame can still make 14), 1 of a Tier 3 card. Hand 4 for all.
 - **Saves.** On load, parts go back into a hardpoint that fits them (their own slot first), a frame sheds parts it no
@@ -381,7 +386,7 @@ two scenes after one fight, the third only after the midway, none once the title
 first ordinary loss; during a title bout the champion's start, first hit, half Structure, win and lose lines (each
 once a fight); and the finale after the Crucible.
 
-The story (Ollie's brief, Dec 16): an unknown pilot and a scrap-heap Journeyman rebuilt by **Tali Voss**, a
+The story (Ollie's brief, Dec 16): an unknown pilot and a scrap-heap Revenant rebuilt by **Tali Voss**, a
 sarcastic mechanic who claims she's only in it for the engineering, climb from rent money to the world title.
 Champions, each a philosophy: **Mags Vey** (the Pit's Scrap Saint, Junkyard Dog: reckless, self-damaging,
 protects the Pit; gives you her All-In Pistons when beaten, `MAGS_GIFT`), **Cassian Rook** (Regional, the Golden Boy,
@@ -416,7 +421,10 @@ jumps the tutorials.
 
 ## Multiplayer and saves
 
-- **Standard lobby:** the stock Journeyman, a prebuilt, or any frame in stock trim (`STANDARD_BUILDS`).
+- **Standard lobby:** a prebuilt, any frame in stock trim, or STOCK, a Journeyman with a missile pod and jump jets
+  (`STANDARD_BUILDS`, `STOCK_LOADOUT`). Pilots start in Standard Issue, a Contender Mk II with four Circuit parts
+  (1,700 CR; against the other prebuilts it wins 40% of 4-mech brawls and 64% of duels, 96 games each; the
+  Journeyman build it replaced won 30% and 51%), or in STOCK when the host's cost cap is under its price.
 - **Open Garage:** pilots bring a mech from their careers. The host sets a frame Mk cap (1–5) and an energy cap
   (4–9, default 6). The room checks every mech with `garageProblems` and sends the reason back if it refuses one;
   lowering a cap sends mechs over it back to a standard pick.

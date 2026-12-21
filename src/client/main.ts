@@ -59,6 +59,7 @@ import {
   type DrawEntry,
   hypeLines,
   SELF_DESTRUCT,
+  bareLoadout,
 } from "../engine";
 import type { RoomView, ServerMsg, Seat, Settings } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
@@ -168,7 +169,7 @@ const expChanges = (s: Settings): string[] => EXPERIMENTS.filter((e) => expPick(
 import { drawInspect } from "./inspect";
 import { CareerUI } from "./careerui";
 import type { HubBackdrop } from "./hubbackdrop";
-import { loadoutOf } from "../career/career";
+import { loadoutOf, STARTER } from "../career/career";
 import { runDev, type DevHost } from "./dev";
 
 type Screen = "title" | "online" | "connecting" | "room" | "error" | "career";
@@ -485,7 +486,7 @@ class App {
     const scene = this.story.backdrop === "workshop";
     this.hub.setStage({ alone: scene && this.story.staging.includes("alone"), live: this.story.cueAge("power on") });
     if (c) this.hub.setMech(loadoutOf(c), c.color);
-    else this.hub.setMech({ frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [] }, 0);
+    else this.hub.setMech(bareLoadout(STARTER), 0);
     this.hub.canvas.style.display = "block";
     return this.hub;
   }
@@ -2772,10 +2773,19 @@ class App {
       // structure pips
       const py = portrait ? y + 11 : y + 13;
       const maxHp = mech?.maxHp ?? 4;
-      for (let k = 0; k < maxHp; k++) {
-        ctx.fillStyle = k < hp ? (hp <= 1 ? C.live : color) : "#2a2638";
-        ctx.fillRect(tx + k * (portrait ? 5 : 7), py, portrait ? 4 : 6, portrait ? 3 : 4);
-      }
+      if (maxHp > 10) {
+        // too many to count: a bar and the number
+        const w = portrait ? 34 : 48, h = portrait ? 3 : 4, tint = hp <= 1 ? C.live : color;
+        ctx.fillStyle = "#2a2638";
+        ctx.fillRect(tx, py, w, h);
+        ctx.fillStyle = tint;
+        ctx.fillRect(tx, py, Math.round((w * hp) / maxHp), h);
+        drawText(ctx, `${hp}/${maxHp}`, tx + w + 3, py - 1, tint, { font: "mini" });
+      } else
+        for (let k = 0; k < maxHp; k++) {
+          ctx.fillStyle = k < hp ? (hp <= 1 ? C.live : color) : "#2a2638";
+          ctx.fillRect(tx + k * (portrait ? 5 : 7), py, portrait ? 4 : 6, portrait ? 3 : 4);
+        }
       ctx.globalAlpha = 1;
       let tag = "";
       let tagColor = C.dim;

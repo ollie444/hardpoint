@@ -36,6 +36,10 @@ export interface FrameArt {
   arm: "thin" | "std" | "heavy";
   /** What the front arm ends in when no arm part is fitted. */
   hand: "blade" | "claw" | "fist" | "talon" | "spike" | "needle" | "katana";
+  /** Its own colours for M, K and m, instead of its maker's. */
+  colors?: [string, string, string];
+  /** False: no stock missile pod on an empty back (it fires from its "p" ports instead). */
+  stockPod?: boolean;
 }
 
 // ------------------------------------------------------------------------------------------------ legs
@@ -255,6 +259,24 @@ const LEG_HAGANE = [
   "1111x..",
 ];
 
+const LEG_REVENANT = [
+  "..333..",
+  "..S4S..",
+  "..2S...",
+  "..2S...",
+  ".eeee..",
+  "edddde.",
+  ".dMMc..",
+  "..bb...",
+  "..2S...",
+  ".e2Sd..",
+  ".d2Sc..",
+  ".d2Sc..",
+  ".c2Sb..",
+  "3444443",
+  "1.11.11",
+];
+
 /** A leg made longer by repeating a row. */
 const stretch = (rows: string[], at: number, n: number): string[] => [...rows.slice(0, at), ...Array<string>(n).fill(rows[at]), ...rows.slice(at)];
 
@@ -274,6 +296,76 @@ const P_CAP = { art: [".eee.", "edAAd", "cAAAc", ".bbb."], at: [0, 0] as Pt };
 // ------------------------------------------------------------------------------------------------ frames
 
 export const FRAME_ART: Record<string, FrameArt> = {
+  // ================================================================ one of a kind: the career pilot's own mech
+  // A dead machine brought back: a hooded skull with a broken halo behind it, an open ribcage around the reactor,
+  // and the rags of a cloak. Nobody's colours but its own.
+  revenant: {
+    torso: [
+      ".....LLMMM..............",
+      "...LMM...MM.............",
+      "..LM.......M............",
+      "..M.....eeee............",
+      ".LM....eddddee..........",
+      ".LM...edAAAAAde.........",
+      ".M....dAAAAAAAde........",
+      ".M...edAAAxxxxxAd.......",
+      ".M...dAAAxxxxxxxc.......",
+      ".MM..dAAAxgggghWx.......",
+      "..M..dAAAxxxxxxxx.......",
+      "..MM.dAAAAx45453........",
+      "...m.cAAAAb.2422........",
+      ".....eeAAAAbb2.eeee.....",
+      "....edAAAAAA444dAAAde...",
+      "....dAAAAAA4xxxcAAAAc...",
+      "....dAAAAAb4xxhhcMMMb...",
+      "....cAAAAAb4xhWWhbbb....",
+      ".....bAAAb.4xhWWhx4.....",
+      "......bbb..34xhhx43.....",
+      "............344443......",
+      "...........MMMYYMMM.....",
+      "............2.S2.2......",
+      "............22S22.......",
+    ],
+    at: [-13, -21],
+    box: [9, 13, 11, 7],
+    face: [17, 7],
+    anchors: { head: [10, 4], armR: [15, 13], armL: [6, 15], chassis: [13, 15], back: [0, 8], back2: [3, 4], generic: [8, 20], generic2: [16, 20] },
+    rear: {
+      art: [
+        "......cbbbb.",
+        ".....cbbbbbb",
+        ".....cbabbbb",
+        "....cbbabbbb",
+        "....cbbabbab",
+        "...cbbabbbab",
+        "...cbbabbbab",
+        "..cbbabbbabb",
+        "..cbbabbbabb",
+        ".cbbbabbbab.",
+        ".cbbabbbbab.",
+        ".cbbabbbabb.",
+        "cbbbabbbab..",
+        "cbbab.bbab..",
+        "cbbab.bba...",
+        "cb.a..bba...",
+        "c..a..b.a...",
+        "...a....a...",
+      ],
+      at: [-1, 15],
+      lit: true,
+    },
+    leg: LEG_REVENANT,
+    squash: 3,
+    legX: [-6, 2],
+    greave: [1, 9, 4],
+    hipW: 8,
+    pauldron: { art: ["..L..L..", "..M.eM..", ".eeddde.", "edAAAAAd", "dApAApAc", "cAAAAAAb", "MMMMMMMm", ".bbbbbb."], at: [-12, -2] },
+    arm: "std",
+    hand: "claw",
+    colors: ["#c9973a", "#fff0b8", "#5e431a"],
+    stockPod: false,
+  },
+
   // ================================================================ Circuit Standard: league stock
   journeyman: {
     torso: [

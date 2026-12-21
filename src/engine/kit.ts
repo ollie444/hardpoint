@@ -9,7 +9,10 @@ import {
   FRAMES,
   MODULES,
   fits,
-  frameEnergy,
+  energyCapOf,
+  hardpointsOf,
+  frameUpsCost,
+  EXTRA_SLOTS,
   frameMkPrice,
   frameStructure,
   modulePrice,
@@ -19,10 +22,12 @@ import {
   moduleCards,
   moduleEnergy,
   PREBUILTS,
+  STOCK_LOADOUT,
   FRAME_ORDER,
   MAX_MK,
   prebuilt,
   cardTier,
+  type Hardpoint,
   type Loadout,
   type Prebuilt,
 } from "./catalogue";
@@ -60,15 +65,17 @@ export function kitOf(l: Loadout): Kit {
   }
   // the maker's own module, built into every frame it makes
   const mm = MAKER_MODULES[f.maker];
-  if (mm) passives[mm.passive] = Math.max(passives[mm.passive] ?? 0, 1);
+  if (mm && !f.unique) passives[mm.passive] = Math.max(passives[mm.passive] ?? 0, 1);
   for (const [id, n] of Object.entries(f.passives ?? {})) passives[id] = Math.max(passives[id] ?? 0, n);
-  const energy = frameEnergy(f, l.mk);
+  const energy = energyCapOf(l);
   const damaged = Math.min(MAX_DAMAGE, l.damaged ?? 0);
   // faulty parts: 15% malfunction chance, 5% less per spare energy, never below 5%
   const faulty = damaged > 0 ? Math.max(0.05, 0.15 - 0.05 * Math.max(0, energy - used)) : 0;
   return {
     frame: f.id,
     mk: l.mk,
+    ...(l.up ? { up: { ...l.up } } : {}),
+    ...(l.extra?.length ? { extra: [...l.extra] } : {}),
     levels,
     passives,
     trait: f.trait,
@@ -85,7 +92,7 @@ export function kitOf(l: Loadout): Kit {
 /** Max Structure for a kit, before repair damage. */
 export function kitStructure(k: Kit, damaged = 0): number {
   const f = FRAMES[k.frame] ?? FRAMES.journeyman;
-  let hp = frameStructure(f, k.mk);
+  let hp = frameStructure(f, k.mk) + (k.up?.hp ?? 0);
   if (k.passives.reinforced) hp += k.passives.reinforced >= 2 ? 2 : 1;
   if (k.passives.counterweight) hp += k.passives.counterweight >= 2 ? 3 : 2;
   return Math.max(1, hp - Math.min(MAX_DAMAGE, damaged));
@@ -105,20 +112,27 @@ export function loadoutProblems(l: Loadout): string[] {
   const f = FRAMES[l.frame];
   if (!f) return [`unknown frame ${l.frame}`];
   if (!Number.isInteger(l.mk) || l.mk < 1 || l.mk > MAX_MK) out.push("frame Mk must be I or II");
-  if (l.slots.length !== f.hardpoints.length) out.push("wrong number of slots for the frame");
+  const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+  if (l.up && !(count(l.up.energy) && count(l.up.hp))) out.push("frame upgrades must be whole numbers");
+  const extra = l.extra ?? [];
+  if (!f.unique && ((l.up && l.up.energy + l.up.hp > 0) || extra.length)) out.push(`the ${f.name} can't take upgrades or extra hardpoints`);
+  if (f.unique && l.mk !== 1) out.push(`the ${f.name} has no Mk II`);
+  if (extra.some((h, i) => !EXTRA_SLOTS.includes(h) || extra.indexOf(h) !== i)) out.push("each extra hardpoint can be added once");
+  const hps = hardpointsOf(l);
+  if (l.slots.length !== hps.length) out.push("wrong number of slots for the frame");
   let used = 0;
   l.slots.forEach((e, i) => {
     if (!e) return;
     const def = MODULES[e.module];
     if (!def) return out.push(`unknown module ${e.module}`);
     if (e.mk !== 1 && e.mk !== 2) out.push(`${def.name}: Mk must be I or II`);
-    const h = f.hardpoints[i];
+    const h = hps[i];
     if (!h || !fits(def, h)) out.push(`${def.name} doesn't fit that slot`);
     used += moduleEnergy(def, e.mk);
   });
   const ids = l.slots.filter(Boolean).map((e) => e!.module);
   if (new Set(ids).size !== ids.length) out.push("each module can be fitted once");
-  const energy = frameEnergy(f, l.mk);
+  const energy = energyCapOf(l);
   if (used > energy) out.push(`modules need ${used} energy; the frame has ${energy}`);
   const deck = deckProblem(l.deck, allowedCards(kitOf(l)), frameMinDeck(f));
   if (deck) out.push(deck);
@@ -178,7 +192,7 @@ export function bareLoadout(frame: string, mk = 1): Loadout {
 }
 
 /**
- * What a seat can fly in a Standard lobby: "basic" (the stock Journeyman), a prebuilt, or another stock frame
+ * What a seat can fly in a Standard lobby: "basic" (a Journeyman with a missile pod and jump jets), a prebuilt, or another stock frame
  * ("frame:<id>") with no modules and the basic deck.
  */
 export const STANDARD_BUILDS: string[] = [
@@ -194,7 +208,7 @@ export const anyPrebuilt = (id: string): Prebuilt | undefined => prebuilt(id) ??
 
 export function standardLoadout(build: string): Loadout | undefined {
   if (build.startsWith("frame:")) return FRAMES[build.slice(6)] ? bareLoadout(build.slice(6)) : undefined;
-  return anyPrebuilt(build)?.loadout;
+  return build === "basic" ? STOCK_LOADOUT : anyPrebuilt(build)?.loadout;
 }
 
 export function buildName(build: string): string {
@@ -208,11 +222,17 @@ export function cleanLoadout(raw: unknown): Loadout | null {
   const x = raw as Record<string, unknown> | null;
   if (!x || typeof x !== "object" || typeof x.frame !== "string" || !FRAMES[x.frame]) return null;
   const mk = Number(x.mk);
-  const slots = Array.isArray(x.slots) ? x.slots.slice(0, 8) : [];
+  const slots = Array.isArray(x.slots) ? x.slots.slice(0, 12) : [];
+  const unique = !!FRAMES[x.frame].unique;
+  const up = (unique && x.up && typeof x.up === "object" ? x.up : {}) as Record<string, unknown>;
+  const count = (n: unknown) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(999, Math.floor(Number(n)))) : 0);
+  const extra = unique && Array.isArray(x.extra) ? (x.extra as Hardpoint[]).filter((h, i, all) => EXTRA_SLOTS.includes(h) && all.indexOf(h) === i) : [];
   const deck = Array.isArray(x.deck) ? x.deck.slice(0, MAX_DECK + 1).filter((c): c is CardId => typeof c === "string") : [];
   return {
     frame: x.frame,
     mk: Number.isInteger(mk) ? mk : 1,
+    ...(unique ? { up: { energy: count(up.energy), hp: count(up.hp) } } : {}),
+    ...(extra.length ? { extra } : {}),
     slots: slots.map((e) => {
       const q = e as Record<string, unknown> | null;
       return q && typeof q === "object" && typeof q.module === "string" ? { module: q.module, mk: Number(q.mk) === 2 ? 2 : 1 } : null;
@@ -226,11 +246,11 @@ export const loadoutEnergy = (l: Loadout): number => l.slots.reduce<number>((n, 
 
 export const ENERGY_CAPS = [4, 5, 6, 7, 8, 9];
 
-/** What a build costs in the career's credits: the frame and its Mk II, each part and its Mk II. Cards are free. */
+/** What a build costs in the career's credits: the frame and its Mk II (or its upgrades and hardpoints), each part and its Mk II. Cards are free. */
 export function buildCost(l: Loadout): number {
   const f = FRAMES[l.frame];
   if (!f) return 0;
-  let n = f.price + (l.mk >= 2 ? frameMkPrice(f) : 0);
+  let n = f.price + (l.mk >= 2 ? frameMkPrice(f) : 0) + frameUpsCost(l.up, l.extra?.length);
   for (const e of l.slots) {
     const m = e && MODULES[e.module];
     if (m) n += modulePrice(m) + (e.mk >= 2 ? upgradePrice(m) : 0);

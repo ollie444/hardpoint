@@ -38,14 +38,17 @@ import {
   myThreat,
   fightThreat,
   shopModules,
-  shopFrames,
   tryModule,
   dropFromCart,
   checkout,
   cancelCart,
   cartOf,
   cartTotal,
-  buyFrame,
+  statUpgradeCost,
+  upgradeStat,
+  slotCost,
+  addSlot,
+  STARTER,
   upgradeModule,
   upgradeCost,
   upgradeProblem,
@@ -99,8 +102,11 @@ import {
   STANDING_NAMES,
   STANDING_REP,
   STANDING_ORDER,
-  MK_NAMES,
-  FRAME_TIER_NAMES,
+  hardpointsOf,
+  frameTitle,
+  EXTRA_SLOTS,
+  type FrameStat,
+  type Hardpoint,
   VENUES,
   cardRules,
   radiusFor,
@@ -137,7 +143,7 @@ import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem, cardMini, MW, MH } from "./cardart";
 import { drawDeckGrid, deckOrder } from "./deckgrid";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
-import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
 import { sfx } from "./audio";
 import { load as lsLoad, save as lsSave } from "./store";
 import { BOSSES, bossOf, frameTag, LEAGUE_ORDER, type League } from "../engine";
@@ -746,10 +752,7 @@ export class CareerUI {
   }
 
   private pips(x: number, y: number, n: number, of: number, color: string): void {
-    for (let i = 0; i < of; i++) {
-      this.ctx.fillStyle = i < n ? color : "#2a2638";
-      this.ctx.fillRect(x + i * 4, y, 3, 3);
-    }
+    pips(this.ctx, x, y, n, of, color);
   }
 
   // ------------------------------------------------------------------------------------------ slots
@@ -854,7 +857,7 @@ export class CareerUI {
       if (face) ctx.drawImage(face, r.x + 2, r.y + 2);
       if (this.newLook !== look) ((ctx.fillStyle = "rgba(10, 8, 22, 0.5)"), ctx.fillRect(r.x + 2, r.y + 2, fw - 4, fw - 4));
     });
-    const spr = mechSprite(0, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", "journeyman");
+    const spr = mechSprite(0, Math.floor(this.h.time() * 2) % 2 ? "idle1" : "idle0", STARTER);
     ctx.drawImage(spr.n, Math.round(x + bw - spr.buf.w * 1.5 - 4), y + fw - spr.buf.h * 1.5, spr.buf.w * 1.5, spr.buf.h * 1.5);
     y += fw + 12;
     y += 6;
@@ -979,7 +982,7 @@ export class CareerUI {
     const names: Record<Tab, string> = { home: "HUB", workshop: "WORKSHOP", makers: "MAKERS", fights: "FIGHTS", log: "RECORD" };
     const out = ["HUB", names[this.tab]];
     if (this.tab === "workshop") {
-      if (this.fitting !== null) out.push(`FIT ${SLOT_LABEL[FRAMES[frameOf(this.career!)!.frame].hardpoints[this.fitting]]}`);
+      if (this.fitting !== null) out.push(`FIT ${SLOT_LABEL[hardpointsOf(frameOf(this.career!)!)[this.fitting]]}`);
       else out.push(this.shelfName());
     }
     if (this.tab === "fights" && this.scout !== null) out.push("SCOUTING");
@@ -992,7 +995,7 @@ export class CareerUI {
     if ((ROLE_ORDER as string[]).includes(s)) return `${ROLE_NAMES[s as Role]} PARTS`;
     if (s === "parts") return "YOUR PARTS";
     if (s === "deck") return "DECK";
-    if (s === "frames") return "FRAMES";
+    if (s === "upgrades") return "UPGRADES";
     return MAKERS[s as Exclude<MakerId, "basic">]?.short ?? s.toUpperCase();
   }
 
@@ -1247,7 +1250,7 @@ export class CareerUI {
     let y = bay.y + 2;
     drawText(ctx, f.name, x, y, "#ffffff");
     y += 10;
-    drawText(ctx, `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`, x, y, C.dim, { font: "mini" });
+    drawText(ctx, frameTitle(f), x, y, C.dim, { font: "mini" });
     y += 10;
     const l = loadoutOf(c, f.uid);
     drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
@@ -1332,7 +1335,8 @@ export class CareerUI {
     this.hoverNext = null;
     const lw = portrait ? A.w : 190;
     const P1: Rect = { x: A.x, y: A.y, w: lw, h: 92 };
-    const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + def.hardpoints.length * 15 };
+    const nhp = hardpointsOf(f).length;
+    const P2: Rect = { x: A.x, y: P1.y + P1.h + 4, w: lw, h: 18 + nhp * hardpointRow(nhp) };
     const cart = cartOf(c);
     // the deck shows its cards; with parts in the cart it folds to a line so the receipt has room
     const PD: Rect = { x: A.x, y: P2.y + P2.h + 4, w: lw, h: cart.length && !portrait ? 18 : 48 };
@@ -1358,8 +1362,9 @@ export class CareerUI {
     const spr = mechSprite(c.color, pose, look);
     this.drawBay(bay);
     const { s, dx, dy } = drawInBay(ctx, bay, spr, c.color, look);
-    if (mark !== null && mark < def.hardpoints.length) {
-      const a = anchorsFor(f.frame, PARAMS[pose])[anchorKey(def.hardpoints, mark)];
+    const hps = hardpointsOf(f);
+    if (mark !== null && mark < hps.length) {
+      const a = anchorsFor(f.frame, PARAMS[pose])[anchorKey(hps, mark)];
       if (a && Math.floor(this.h.time() * 4) % 2 === 0) {
         const mx = dx + a[0] * s, my = dy + a[1] * s;
         ctx.strokeStyle = C.gold;
@@ -1390,14 +1395,14 @@ export class CareerUI {
         const v = mark === null ? "no" : this.dropVerdict(f, live!, mark);
         drawText(ctx, v === "ok" ? "DROP TO FIT" : v === "energy" ? "NO ENERGY" : "NO SLOT", bay.x + bay.w / 2, bay.y + 4, v === "ok" ? "#5bff8a" : C.hazard, { font: "mini", align: "center" });
       }
-    } else this.hint(bay, () => frameTip(f.frame, { owned: true }));
+    } else this.hint(bay, () => frameTip(f.frame, { fit: f }));
     const x = bay.x + bay.w + 6, tw = P.x + P.w - 6 - x;
     let y = P.y + 6;
     drawText(ctx, clip(f.name, tw, "big"), x, y, "#ffffff");
     y += 10;
-    const fn = `${def.name.toUpperCase()} ${MK_NAMES[f.mk]}`;
+    const fn = frameTitle(f);
     drawText(ctx, fn, x, y, C.dim, { font: "mini" });
-    drawLogo(ctx, def.maker, x + measure(fn, "mini") + 4, y - 1);
+    if (!def.unique) drawLogo(ctx, def.maker, x + measure(fn, "mini") + 4, y - 1);
     y += 9;
     const l = loadoutOf(c, f.uid);
     drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
@@ -1410,8 +1415,13 @@ export class CareerUI {
     else drawText(ctx, clip(frameTag(def).toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
     // the frame's own buttons, two to a row, from the bottom
     const btns: [string, { color?: string; disabled?: boolean }, () => void][] = [];
-    const cost = frameUpgradeCost(f);
-    if (cost !== null) btns.push([`${MK_NAMES[f.mk + 1]} ${cost}`, { color: ENERGY, disabled: c.credits < cost }, () => this.act(() => upgradeFrame(c, f.uid))]);
+    const cost = statUpgradeCost(f) ?? frameUpgradeCost(f);
+    if (cost !== null)
+      btns.push(["UPGRADE >", { color: ENERGY }, () => {
+        this.shelf = "upgrades";
+        this.fitting = null;
+        this.shopFor = null;
+      }]);
     if (f.owed) btns.push([`REPAIR ${f.owed}`, { color: C.hazard, disabled: c.credits < f.owed }, () => this.act(() => repair(c, f.uid))]);
     btns.push(["RENAME", {}, () => this.h.editText({ x: P.x + 4, y: P.y + 4, w: Math.min(P.w - 8, 140), h: 14 }, f.name, 14, (v) => this.act(() => renameFrame(c, f.uid, v.toUpperCase())))]);
     if (c.frames.length > 1) {
@@ -1463,7 +1473,7 @@ export class CareerUI {
   /** A frame as it will fight: its parts, and soot while repair bills are unpaid. */
   private lookOf(f: ReturnType<typeof frameOf> & object): Look {
     const c = this.career!;
-    const hps = FRAMES[f.frame].hardpoints;
+    const hps = hardpointsOf(f);
     const fits = f.slots.flatMap((u, i) => {
       const m = moduleOf(c, u);
       return m ? [{ hp: hps[i], id: m.id, mk: m.mk }] : [];
@@ -1480,11 +1490,12 @@ export class CareerUI {
     drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
     if (this.upgradeNudge()) drawText(ctx, "NEW: UPGRADE A PART", P.x + 52, P.y + 5, Math.floor(this.h.time() * 2) % 2 ? C.gold : "#ffe08a", { font: "mini" });
     const used = energyUsed(c, f), cap = energyOf(f);
-    bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
+    if (cap <= MANY_PIPS) bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
     drawText(ctx, `${used}/${cap}`, P.x + P.w - 6, P.y + 5, used > cap ? C.hazard : ENERGY, { font: "mini", align: "right" });
     let y = P.y + 16;
-    def.hardpoints.forEach((hpType, i) => {
-      const r = { x: P.x + 4, y, w: P.w - 8, h: 13 };
+    const hps = hardpointsOf(f), pitch = hardpointRow(hps.length);
+    hps.forEach((hpType, i) => {
+      const r = { x: P.x + 4, y, w: P.w - 8, h: Math.min(13, pitch - 1) };
       this.drops.push({ r, slot: i });
       const m = moduleOf(c, f.slots[i]);
       const md = m && MODULES[m.id];
@@ -1526,7 +1537,7 @@ export class CareerUI {
       } else if (verdict === "ok") drawText(ctx, "DROP HERE", nx, r.y + 4, "#5bff8a", { font: "mini" });
       else if (verdict === "energy") drawText(ctx, "NOT ENOUGH ENERGY", nx, r.y + 4, C.hazard, { font: "mini" });
       else drawText(ctx, "EMPTY", nx, r.y + 4, C.faint, { font: "mini" });
-      y += 15;
+      y += pitch;
     });
   }
 
@@ -1670,7 +1681,7 @@ export class CareerUI {
     const c = this.career!, ctx = this.ctx;
     const md = MODULES[m.id];
     const f = fittedIn(c, m.uid);
-    const where = f ? SLOT_LABEL[FRAMES[f.frame].hardpoints[f.slots.indexOf(m.uid)]] : "SPARE";
+    const where = f ? SLOT_LABEL[hardpointsOf(f)[f.slots.indexOf(m.uid)]] : "SPARE";
     const end = r.x + r.w - (remove ? 13 : 0);
     roleIcon(ctx, r.x, r.y, moduleRole(m.id));
     drawText(ctx, `${m.unpaid} CR`, end, r.y + 2, C.gold, { font: "mini", align: "right" });
@@ -1739,7 +1750,7 @@ export class CareerUI {
   private dropVerdict(f: ReturnType<typeof frameOf> & object, d: Drag, slot: number): "ok" | "energy" | "no" {
     const c = this.career!;
     const md = MODULES[d.id];
-    if (!fits(md, FRAMES[f.frame].hardpoints[slot])) return "no";
+    if (!fits(md, hardpointsOf(f)[slot])) return "no";
     if (d.uid !== undefined && f.slots[slot] === d.uid) return "ok";
     const mine = d.uid !== undefined ? moduleOf(c, d.uid) : undefined;
     const e = moduleEnergy(md, mine?.mk ?? 1);
@@ -1752,7 +1763,7 @@ export class CareerUI {
   /** The slot a part would go in: a free one with the energy for it, or (to replace) any it fits. */
   private freeSlot(f: ReturnType<typeof frameOf> & object, md: (typeof MODULES)[string], mk: number, replace: boolean): number | null {
     const c = this.career!;
-    const hps = FRAMES[f.frame].hardpoints;
+    const hps = hardpointsOf(f);
     const free = energyOf(f) - energyUsed(c, f);
     const e = moduleEnergy(md, mk);
     const twin = (i: number) => f.slots.some((u, j) => j !== i && moduleOf(c, u)?.id === md.id);
@@ -1775,7 +1786,7 @@ export class CareerUI {
    */
   private addToCart(id: string, target: number | "mech" | "cart" | null = null): void {
     const c = this.career!, f = frameOf(c)!;
-    const hps = FRAMES[f.frame].hardpoints, md = MODULES[id];
+    const hps = hardpointsOf(f), md = MODULES[id];
     let slot: number | null = null;
     let explicit = target === "mech" || typeof target === "number";
     if (typeof target === "number") {
@@ -1822,7 +1833,7 @@ export class CareerUI {
 
   private drawPicker(P: Rect, f: ReturnType<typeof frameOf> & object, slot: number): void {
     const c = this.career!, ctx = this.ctx;
-    const hp = FRAMES[f.frame].hardpoints[slot];
+    const hp = hardpointsOf(f)[slot];
     const type = hardpointType(hp);
     drawText(ctx, `FIT ${SLOT_LABEL[hp]}`, P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
     const now = moduleOf(c, f.slots[slot]);
@@ -1902,7 +1913,7 @@ export class CareerUI {
   private drawMoreCards(R: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
     const allowed = allowedFor(c, f.uid);
-    const hps = FRAMES[f.frame].hardpoints;
+    const hps = hardpointsOf(f);
     const parts = shopModules(c)
       .filter((i) => hps.some((h) => fits(MODULES[i.id], h)))
       .sort((a, b) => (a.locked ? 1 : 0) - (b.locked ? 1 : 0) || a.price - b.price);
@@ -1936,7 +1947,7 @@ export class CareerUI {
     });
   }
 
-  /** The right side of the workshop: the shop's shelves, your parts, your deck and frames. */
+  /** The right side of the workshop: the shop's shelves, your parts, your deck and the mech's upgrades. */
   private drawShop(A0: Rect): void {
     let A = A0;
     const c = this.career!, ctx = this.ctx;
@@ -1955,7 +1966,7 @@ export class CareerUI {
       this.fitting = null;
       this.shopFor = null;
     };
-    // tabs: the shop, the deck, your parts, frames. The deck sits beside the shop, not inside it.
+    // tabs: the shop, the deck, your parts, upgrades. The deck sits beside the shop, not inside it.
     const isShop = (id: string) => id === "all" || (ROLE_ORDER as string[]).includes(id) || (MAKER_ORDER as string[]).includes(id);
     if (isShop(this.shelf)) this.shopShelf = this.shelf;
     const tab = this.fitting !== null || isShop(this.shelf) ? "shop" : this.shelf;
@@ -1968,7 +1979,7 @@ export class CareerUI {
       { id: "shop", label: "SHOP", icon: "crate" },
       { id: "deck", label: `DECK ${f.deck.length}/${MAX_DECK}`, icon: "cards", alert: why ? "!" : fresh ? `+${fresh}` : undefined },
       { id: "parts", label: `PARTS ${c.modules.length}`, icon: "plate" },
-      { id: "frames", label: "FRAMES", icon: "step" },
+      { id: "upgrades", label: "UPGRADES", icon: "step" },
     ];
     const tw = Math.floor((A.w - 3 * 4) / 4);
     tabs.forEach((t, i) => {
@@ -2028,7 +2039,7 @@ export class CareerUI {
     if (this.fitting !== null) this.drawPicker(main, f, this.fitting);
     else if (this.shelf === "parts") this.drawOwned(main);
     else if (this.shelf === "deck") this.drawDeck(main, f);
-    else if (this.shelf === "frames") this.drawFrameShop(main);
+    else if (this.shelf === "upgrades") this.drawUpgrades(main, f);
     else this.drawModuleShop(main);
   }
 
@@ -2051,7 +2062,7 @@ export class CareerUI {
       roleIcon(ctx, P.x + 5, P.y + 3, role);
       drawText(ctx, `${ROLE_NAMES[role]} PARTS FROM EVERY MAKER`, P.x + 17, P.y + 5, ROLE_COLOR[role].light, { font: "mini" });
     } else drawText(ctx, "EVERY PART, FROM EVERY MAKER", P.x + 6, P.y + 5, C.gold, { font: "mini" });
-    if (this.shopFor !== null && !maker) drawText(ctx, `FOR YOUR ${SLOT_LABEL[FRAMES[f.frame].hardpoints[this.shopFor]]}`, P.x + P.w - 6, P.y + 5, "#5bff8a", { font: "mini", align: "right" });
+    if (this.shopFor !== null && !maker) drawText(ctx, `FOR YOUR ${SLOT_LABEL[hardpointsOf(f)[this.shopFor]]}`, P.x + P.w - 6, P.y + 5, "#5bff8a", { font: "mini", align: "right" });
     // slot filter
     const slots = ["any", "head", "chassis", "back", "arm", "legs", "generic"];
     let sx = P.x + 6;
@@ -2130,34 +2141,71 @@ export class CareerUI {
     });
   }
 
-  private drawFrameShop(P: Rect): void {
+  /** The mech's own upgrades: energy and Structure as often as you can pay, and hardpoints to add. */
+  private drawUpgrades(P0: Rect, f: ReturnType<typeof frameOf> & object): void {
     const c = this.career!, ctx = this.ctx;
-    drawText(ctx, "FRAMES: ENTRY (WALK-IN), LINE (CUSTOMER), FLAGSHIP (PARTNER)", P.x + 6, P.y + 5, "#ffffff", { font: "mini" });
-    const top = P.y + 16;
-    // by tier, then by maker, so the ladder reads top to bottom
-    const items = shopFrames(c).sort((a, b) => FRAMES[a.id].tier - FRAMES[b.id].tier || MAKER_ORDER.indexOf(FRAMES[a.id].maker) - MAKER_ORDER.indexOf(FRAMES[b.id].maker));
-    this.list("frames", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, 21, (it, r) => {
-      const f = FRAMES[it.id];
-      const owned = c.frames.some((x) => x.frame === it.id);
-      this.row(r, false, it.locked ? C.faint : makerColor(f.maker));
-      this.hint(r, () => frameTip(it.id, { locked: it.locked, owned }));
-      drawLogo(ctx, f.maker, r.x + 5, r.y + 4);
-      drawText(ctx, f.name.toUpperCase(), r.x + 16, r.y + 3, it.locked ? C.faint : "#ffffff", { font: "mini" });
-      tag(ctx, r.x + 20 + measure(f.name.toUpperCase(), "mini"), r.y + 1, FRAME_TIER_NAMES[f.tier], it.locked ? C.faint : TIER_COLOR[f.tier], f.tier === 3 && !it.locked);
-      drawText(ctx, clip(`${f.size.toUpperCase()}  ${frameTag(f).toUpperCase()}`, Math.floor(r.w * 0.42) - 20), r.x + 16, r.y + 12, "#e8b8ff", { font: "mini" });
-      let cx = r.x + Math.floor(r.w * 0.42);
-      this.pips(cx, r.y + 9, f.structure, f.structure, "#5bff8a");
-      cx += f.structure * 4 + 8;
-      bolts(ctx, cx, r.y + 8, f.energy);
-      cx += f.energy * 5 + 6;
-      drawText(ctx, `${f.hardpoints.length} SLOTS`, cx, r.y + 8, C.dim, { font: "mini" });
-      const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
-      if (owned) drawText(ctx, "OWNED", br.x + br.w, r.y + 7, C.gold, { font: "mini", align: "right" });
-      else if (it.locked) {
-        drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
-        drawText(ctx, STANDING_NAMES[f.standing], br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
-      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: C.gold, disabled: c.credits < it.price })) this.act(() => buyFrame(c, it.id));
-    });
+    const def = FRAMES[f.frame];
+    let P = P0;
+    // the mech, big, when there's room beside the list
+    if (P0.w > 380) {
+      const bay = { x: P0.x + P0.w - 150, y: P0.y + 6, w: 144, h: Math.min(P0.h - 12, 160) };
+      this.drawMech(bay, f, this.hoverHp);
+      P = { ...P0, w: P0.w - 154 };
+    }
+    drawText(ctx, clip(`${def.name.toUpperCase()}${def.unique ? ": ONE OF A KIND" : ""}`, P.w - 12), P.x + 6, P.y + 5, C.gold, { font: "mini" });
+    let y = P.y + 15;
+    const say = (t: string) => {
+      for (const l of wrap(t, P.w - 12, "mini")) (drawText(ctx, l, P.x + 6, y, C.dim, { font: "mini" }), (y += 7));
+      y += 4;
+    };
+    const buy = (r: Rect, label: string, cost: number, color: string, fn: () => void) => {
+      if (this.ui.button({ x: r.x + r.w - 72, y: r.y + Math.floor((r.h - 14) / 2), w: 68, h: 14 }, label, { font: "mini", color, disabled: c.credits < cost })) fn();
+    };
+    const line = (h: number): Rect => {
+      const r = { x: P.x + 4, y, w: P.w - 8, h };
+      y += h + 3;
+      return r;
+    };
+    if (!def.unique) {
+      say("ONLY THE REVENANT CAN BE UPGRADED WITHOUT LIMIT. THIS FRAME HAS ONE UPGRADE.");
+      const cost = frameUpgradeCost(f);
+      const r = line(26);
+      this.row(r, false, ENERGY);
+      drawText(ctx, "MK II", r.x + 8, r.y + 5, "#ffffff");
+      drawText(ctx, "+1 ENERGY", r.x + 8, r.y + 16, C.dim, { font: "mini" });
+      if (cost === null) drawText(ctx, "FITTED", r.x + r.w - 6, r.y + 10, C.gold, { font: "mini", align: "right" });
+      else buy(r, `${cost} CR`, cost, ENERGY, () => void this.act(() => upgradeFrame(c, f.uid)));
+      return;
+    }
+    say("UPGRADE IT AS OFTEN AS YOU LIKE. EACH UPGRADE COSTS MORE THAN THE LAST, WHICHEVER YOU PICK.");
+    const cost = statUpgradeCost(f)!;
+    const stats: [FrameStat, string, string, number, string][] = [
+      ["energy", "ENERGY", ENERGY, energyOf(f), "ROOM FOR MORE PARTS"],
+      ["hp", "STRUCTURE", "#5bff8a", def.structure + (f.up?.hp ?? 0), "TAKES MORE HITS"],
+    ];
+    for (const [stat, name, color, now, why] of stats) {
+      const r = line(28);
+      this.row(r, false, color);
+      const w = drawText(ctx, name, r.x + 8, r.y + 6, "#ffffff");
+      drawText(ctx, `${now}`, r.x + 14 + w, r.y + 6, color);
+      const n = f.up?.[stat] ?? 0;
+      drawText(ctx, clip(`${n ? `UPGRADED ${n} TIME${n > 1 ? "S" : ""}. ` : ""}${why}`, r.w - 88), r.x + 8, r.y + 18, C.dim, { font: "mini" });
+      buy(r, `+1: ${cost} CR`, cost, color, () => void this.act(() => upgradeStat(c, f.uid, stat)));
+    }
+    y += 5;
+    const next = slotCost(f);
+    drawText(ctx, next === null ? "EVERY HARDPOINT ADDED" : "ADD A HARDPOINT", P.x + 6, y, C.gold, { font: "mini" });
+    y += 10;
+    const fitsWhat: Partial<Record<Hardpoint, string>> = { legs: "A LEGS PART", armL: "A SECOND ARM PART", back: "A SECOND BACK PART", generic: "ANY PART" };
+    for (const hp of EXTRA_SLOTS) {
+      const r = line(18);
+      const have = f.extra?.includes(hp);
+      this.row(r, false, have ? C.gold : undefined);
+      const w = tag(ctx, r.x + 6, r.y + 5, SLOT_LABEL[hp], have ? C.gold : C.faint);
+      drawText(ctx, clip(`FITS ${fitsWhat[hp]}`, r.w - w - 90), r.x + 12 + w, r.y + 7, have ? "#ffffff" : C.text, { font: "mini" });
+      if (have || next === null) drawText(ctx, "ADDED", r.x + r.w - 6, r.y + 7, C.gold, { font: "mini", align: "right" });
+      else buy(r, `${next} CR`, next, C.gold, () => void this.act(() => addSlot(c, f.uid, hp)));
+    }
   }
 
   private drawOwned(P: Rect): void {
@@ -2248,7 +2296,7 @@ export class CareerUI {
         parts: [
           { k: "title", text: mk.name.toUpperCase(), logo: m, sub: `${mk.archetype.toUpperCase()}${rival ? `  RIVAL: ${rival}` : ""}`, subColor: mk.colors[0] },
           { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.customer} CUSTOMER`, color: "#ffffff", filled: rep >= STANDING_REP.customer }, { k: "text", label: "MK II UPGRADES, CONTRACTS", color: C.text }] },
-          { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.partner} PARTNER`, color: "#ffffff", filled: rep >= STANDING_REP.partner }, { k: "text", label: "PARTNER PARTS, FRAME, 10% OFF", color: C.text }] },
+          { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.partner} PARTNER`, color: "#ffffff", filled: rep >= STANDING_REP.partner }, { k: "text", label: "PARTNER PARTS, 10% OFF", color: C.text }] },
           { k: "chips", chips: [{ k: "tag", label: `${STANDING_REP.sponsor} SPONSOR`, color: C.gold, filled: rep >= STANDING_REP.sponsor }, { k: "text", label: "TOP PARTS, 50 CR A FIGHT", color: C.text }] },
           { k: "text", text: "A SPONSOR'S RIVAL GIVES YOU HALF REPUTATION.", color: C.dim },
         ],
@@ -2388,7 +2436,7 @@ export class CareerUI {
       const tx = P.x + spr.buf.w + 6;
       drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
       drawText(ctx, rv.mechName ?? "", tx, P.y + 15, C.dim, { font: "mini" });
-      drawText(ctx, `${fr.name.toUpperCase()} ${MK_NAMES[rv.loadout.mk]}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
+      drawText(ctx, `${frameTitle(rv.loadout)}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
       this.hint({ x: tx, y: P.y + 21, w: P.w - (tx - P.x) - 4, h: 9 }, () => frameTip(fr.id));
       const kit = kitOf(rv.loadout);
       const hp = kitStructure(kit);
@@ -2837,6 +2885,9 @@ function pixLine(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: numb
 }
 
 /** The art anchor for the i-th hardpoint: a second Back or Generic slot has its own. */
+/** The height of a hardpoint's row: closer together when a mech has many, so the receipt keeps its room. */
+const hardpointRow = (n: number): number => (n > 6 ? 13 : 15);
+
 function anchorKey(hps: readonly string[], i: number): string {
   const h = hps[i];
   const before = hps.slice(0, i).filter((x) => x === h).length;

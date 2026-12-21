@@ -2,7 +2,7 @@
 // follows the pointer. Tooltips are built from parts (a title, a row of chips, a card with its rules, wrapped
 // text), measured, then drawn beside the pointer and kept on screen.
 
-import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, type CardId, type MakerId } from "../engine";
+import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, energyCapOf, hardpointsOf, type CardId, type FrameFit, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
 import { C, drawIcon } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
@@ -47,8 +47,31 @@ export function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, color 
   });
 }
 
+/** Past this many, bolts and Structure pips give way to a number. */
+export const MANY_PIPS = 10;
+
+/** Structure as pips, or a bar and a number when there are too many to count: returns the width drawn. */
+export function pips(ctx: CanvasRenderingContext2D, x: number, y: number, n: number, of: number, color: string): number {
+  if (of > MANY_PIPS) {
+    ctx.fillStyle = "#2a2638";
+    ctx.fillRect(x, y, 30, 3);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, Math.round((30 * n) / of), 3);
+    return 33 + drawText(ctx, n < of ? `${n}/${of}` : `${of}`, x + 33, y - 1, color, { font: "mini" });
+  }
+  for (let i = 0; i < of; i++) {
+    ctx.fillStyle = i < n ? color : "#2a2638";
+    ctx.fillRect(x + i * 4, y, 3, 3);
+  }
+  return of * 4;
+}
+
 /** n lit bolts out of `of` (or just n): returns the width drawn. */
 export function bolts(ctx: CanvasRenderingContext2D, x: number, y: number, n: number, of = n, color = ENERGY): number {
+  if (of > MANY_PIPS) {
+    bolt(ctx, x, y, color);
+    return 6 + drawText(ctx, `${n}/${of}`, x + 6, y + 1, color, { font: "mini" });
+  }
   for (let i = 0; i < of; i++) bolt(ctx, x + i * 5, y, i < n ? color : "#2e2a48");
   return of * 5;
 }
@@ -322,17 +345,18 @@ export function cardTip(id: CardId, level: number, note?: string): Tip {
 }
 
 /** A frame: Structure, energy, hardpoints and its trait. */
-export function frameTip(id: string, o: { locked?: string | null; owned?: boolean } = {}): Tip {
+export function frameTip(id: string, o: { fit?: FrameFit } = {}): Tip {
   const f = FRAMES[id];
+  const hp = f.structure + (o.fit?.up?.hp ?? 0), energy = o.fit ? energyCapOf(o.fit) : f.energy;
   const parts: Part[] = [
-    { k: "title", text: f.name.toUpperCase(), logo: f.maker, sub: `${MAKERS[f.maker].name.toUpperCase()}  ${FRAME_TIER_NAMES[f.tier]} ${f.size.toUpperCase()} FRAME`, subColor: makerTitleColor(f.maker) },
-    { k: "chips", chips: [{ k: "text", label: "STRUCTURE", color: C.dim }, { k: "pips", n: f.structure, of: f.structure, color: "#5bff8a" }] },
-    { k: "chips", chips: [{ k: "text", label: "ENERGY", color: C.dim }, { k: "energy", n: f.energy, of: f.energyCap }, { k: "text", label: `${f.energy} (MK II: ${f.energyCap})`, color: ENERGY }] },
-    { k: "chips", chips: f.hardpoints.map((h): Chip => ({ k: "tag", label: SLOT_NAMES[h], color: "#c9c3e0" })) },
+    f.unique
+      ? { k: "title", text: f.name.toUpperCase(), sub: "ONE OF A KIND", subColor: C.gold }
+      : { k: "title", text: f.name.toUpperCase(), logo: f.maker, sub: `${MAKERS[f.maker].name.toUpperCase()}  ${FRAME_TIER_NAMES[f.tier]} ${f.size.toUpperCase()} FRAME`, subColor: makerTitleColor(f.maker) },
+    { k: "chips", chips: [{ k: "text", label: "STRUCTURE", color: C.dim }, hp > MANY_PIPS ? { k: "text", label: `${hp}`, color: "#5bff8a" } : { k: "pips", n: hp, of: hp, color: "#5bff8a" }] },
+    { k: "chips", chips: [{ k: "text", label: "ENERGY", color: C.dim }, ...(f.unique ? [(energy > MANY_PIPS ? { k: "text", label: `${energy}`, color: ENERGY } : { k: "energy", n: energy, of: energy }) as Chip] : [{ k: "energy", n: f.energy, of: f.energyCap } as Chip, { k: "text", label: `${f.energy} (MK II: ${f.energyCap})`, color: ENERGY } as Chip])] },
+    { k: "chips", chips: hardpointsOf(o.fit ?? { frame: id }).map((h): Chip => ({ k: "tag", label: SLOT_NAMES[h], color: "#c9c3e0" })) },
     ...frameLines(f).map((text): Part => ({ k: "text", text, color: "#e8b8ff" })),
   ];
-  if (o.owned) parts.push({ k: "text", text: "YOU OWN ONE.", color: C.gold });
-  if (o.locked) parts.push({ k: "chips", chips: [{ k: "icon", name: "lock", color: C.hazard }, { k: "text", label: o.locked.toUpperCase(), color: C.hazard }] });
   return { parts, accent: makerTitleColor(f.maker), w: 200 };
 }
 

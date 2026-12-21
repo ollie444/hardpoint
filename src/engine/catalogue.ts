@@ -86,6 +86,8 @@ export interface Frame {
   price: number;
   standing: Standing;
   size: FrameSize;
+  /** One of a kind: the career's own mech. It takes FrameUps instead of a Mk II, and isn't sold or picked in lobbies. */
+  unique?: boolean;
 }
 
 export const FRAME_TIER_NAMES = ["STOCK", "ENTRY", "LINE", "FLAGSHIP"];
@@ -106,6 +108,8 @@ const F = (id: string, d: FrameSpec): Frame => ({
 
 export const FRAMES: Record<string, Frame> = {
   journeyman: F("journeyman", { name: "Journeyman", maker: "circuit", tier: 0, structure: 4, energy: 2, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "workhorse", traitName: "WORKHORSE", traitText: "Its Mk II costs 25% less.", size: "medium" }),
+  // ---- the career pilot's own mech: never for sale, and nobody else flies one
+  revenant: F("revenant", { name: "Revenant", maker: "circuit", tier: 0, structure: 4, energy: 2, hardpoints: ["head", "chassis", "back", "armR", "generic"], trait: "limitless", traitName: "LIMITLESS", traitText: "Upgrade its energy and Structure any number of times, and add extra hardpoints.", size: "medium", unique: true }),
   // ---- entry frames: a cheap way into a maker's style
   contender: F("contender", { name: "Contender", maker: "circuit", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "chassis", "back", "armR", "generic"], size: "medium" }),
   kitehawk: F("kitehawk", { name: "Kitehawk", maker: "kestrel", tier: 1, structure: 4, energy: 3, hardpoints: ["head", "back", "legs"], size: "light" }),
@@ -151,13 +155,61 @@ export const frameMkPrice = (f: Frame): number => (f.trait === "workhorse" ? 225
 export const frameEnergy = (f: Frame, mk: number): number => f.energy + (mk >= 2 ? 1 : 0);
 /** Mk II adds no Structure. */
 export const frameStructure = (f: Frame, _mk = 1): number => f.structure;
+
+/**
+ * What a one-of-a-kind frame (the career's Revenant) has been given: energy and Structure upgrades, as many as its
+ * pilot pays for. Every other frame has a Mk instead.
+ */
+export interface FrameUps {
+  energy: number;
+  hp: number;
+}
+export type FrameStat = keyof FrameUps;
+export const NO_UPS: Readonly<FrameUps> = { energy: 0, hp: 0 };
+/** The hardpoints a one-of-a-kind frame can be given, once each. */
+export const EXTRA_SLOTS: Hardpoint[] = ["legs", "armL", "back", "generic"];
+
+/** What the first upgrade costs. */
+export const FRAME_UP_PRICE = 225;
+/** The next upgrade's price after `done` of them, energy and Structure together: half the first one's more each time. */
+export const frameUpPrice = (done: number): number => Math.round((FRAME_UP_PRICE * (1 + done / 2)) / 25) * 25;
+/** The next hardpoint's price after `done` of them. */
+export const slotPrice = (done: number): number => 500 * (done + 1);
+/** Everything paid for upgrades and hardpoints so far. */
+export function frameUpsCost(up: FrameUps = NO_UPS, slots = 0): number {
+  let n = 0;
+  for (let k = 0; k < up.energy + up.hp; k++) n += frameUpPrice(k);
+  for (let k = 0; k < slots; k++) n += slotPrice(k);
+  return n;
+}
+
+/** A mech's frame and what was done to it: enough to know its hardpoints and energy. */
+export interface FrameFit {
+  frame: string;
+  mk?: number;
+  up?: FrameUps;
+  extra?: Hardpoint[];
+}
+/** The hardpoints a mech has: its frame's, then any it was given. */
+export const hardpointsOf = (l: FrameFit): Hardpoint[] => [...(FRAMES[l.frame] ?? FRAMES.journeyman).hardpoints, ...(l.extra ?? [])];
+/** The energy a mech has for its parts. */
+export const energyCapOf = (l: FrameFit): number => frameEnergy(FRAMES[l.frame] ?? FRAMES.journeyman, l.mk ?? 1) + (l.up?.energy ?? 0);
+/** "SWIFTLET MK II"; a one-of-a-kind frame has no Mk, so it shows its upgrades: "REVENANT E+2 S+1". */
+export function frameTitle(l: FrameFit): string {
+  const f = FRAMES[l.frame];
+  if (!f) return "?";
+  const up = l.up ?? NO_UPS;
+  const more = f.unique ? [up.energy ? `E+${up.energy}` : "", up.hp ? `S+${up.hp}` : ""] : [MK_NAMES[l.mk ?? 1] ?? ""];
+  return [f.name.toUpperCase(), ...more].filter(Boolean).join(" ");
+}
+
 /** The fewest cards a deck on this frame may hold: 4 + 2 for each point of the frame's Mk I energy. */
 export const frameMinDeck = (f: Frame): number => 4 + 2 * f.energy;
 
 /** A frame's passives, as "NAME: TEXT" lines: its maker's built-in module, then its own passive, if it has one. */
 export function frameLines(f: Frame): string[] {
   const mm = MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES];
-  const out = mm ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
+  const out = mm && !f.unique ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
   if (f.trait !== "none") out.push(`${f.traitName}: ${f.traitText.toUpperCase()}`);
   return out;
 }
@@ -294,7 +346,10 @@ export interface Equip {
 export interface Loadout {
   frame: string;
   mk: number;
-  /** One entry per frame hardpoint, in the frame's order; null for an empty slot. */
+  /** A one-of-a-kind frame's upgrades and added hardpoints. */
+  up?: FrameUps;
+  extra?: Hardpoint[];
+  /** One entry per hardpoint (hardpointsOf), in order; null for an empty slot. */
   slots: (Equip | null)[];
   deck: CardId[];
   /** Unpaid repair bills (0-2): -1 Structure each, and modules turn faulty. */
@@ -357,10 +412,13 @@ const deckOf = (counts: Record<CardId, number>): CardId[] => Object.entries(coun
  * The multiplayer prebuilts. Their decks are tuned by hand and sized to the frame's minimum (4 + 2 x its Mk I energy).
  * Meridian's builds need UTILITY cards, which are on hold: CLOCKWORK flies a placeholder deck of Circuit parts.
  */
+/** The Standard lobby's STOCK pick, and what a low cost cap leaves you with: a Journeyman with two cheap Circuit parts. */
+export const STOCK_LOADOUT: Loadout = buildLoadout("journeyman", 1, ["missilepod", "jumpjets"], deckOf({ dash: 3, missile: 3, step: 1, guard: 1 }));
+
 export const PREBUILTS: Prebuilt[] = [
   {
-    id: "standard", name: "STANDARD ISSUE", blurb: "League stock. Does everything a bit.", personality: "cautious",
-    loadout: buildLoadout("journeyman", 1, ["missilepod", "jumpjets"], deckOf({ dash: 3, missile: 3, step: 1, guard: 1 })),
+    id: "standard", name: "STANDARD ISSUE", blurb: "League stock, fully kitted: dash in, slash, fire, take a hit.", personality: "cautious",
+    loadout: buildLoadout("contender", 2, ["missilepod", "jumpjets", "armblade", "reinforced"], deckOf({ dash: 3, missile: 3, swipe: 3, guard: 1 })),
   },
   {
     id: "skylark", name: "SKYLARK", blurb: "Never where the shot lands.", personality: "sniper",

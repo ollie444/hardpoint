@@ -11,7 +11,11 @@ import {
   deckIssue,
   upgradeModule,
   sellModule,
-  buyFrame,
+  statUpgradeCost,
+  upgradeStat,
+  slotCost,
+  slotsLeft,
+  addSlot,
   upgradeFrame,
   frameUpgradeCost,
   repair,
@@ -55,7 +59,7 @@ import {
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
+import { FRAMES, bareLoadout, loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -257,25 +261,76 @@ describe("the shop and the hangar", () => {
     expect(c.credits).toBe(100);
     expect(f.slots[1]).toBeNull();
   });
-  it("sells entry frames to walk-ins, line frames to customers and flagships to partners; Mk II once", () => {
+  it("starts every career in the Revenant, which upgrades without limit, each time for more", () => {
     const c = rich(newCareer(1, "T", 0, 3));
-    expect(buyFrame(c, "picket")).toBeNull();
-    expect(c.credits).toBe(10_000 - 600);
-    expect(buyFrame(c, "rampart")).toMatch(/CUSTOMER/);
-    c.rep.bastion = 100;
-    expect(buyFrame(c, "rampart")).toBeNull();
-    expect(buyFrame(c, "citadel")).toMatch(/PARTNER/);
+    const f = frameOf(c)!;
+    expect(f.frame).toBe("revenant");
+    expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    expect(frameUpgradeCost(f)).toBeNull();
+    const paid: number[] = [];
+    for (const stat of ["energy", "hp", "energy", "energy", "energy", "hp"] as const) {
+      const before = c.credits;
+      expect(upgradeStat(c, f.uid, stat)).toBeNull();
+      paid.push(before - c.credits);
+    }
+    expect(paid).toEqual([225, 350, 450, 575, 675, 800]);
+    expect(f.up).toEqual({ energy: 4, hp: 2 });
+    expect(energyOf(f)).toBe(6);
+    expect(kitStructure(kitOf(loadoutOf(c)))).toBe(6);
+    c.credits = 1e9;
+    for (let k = 0; k < 30; k++) expect(upgradeStat(c, f.uid, "hp")).toBeNull();
+    expect(kitStructure(kitOf(loadoutOf(c)))).toBe(36);
+    expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    c.credits = 0;
+    expect(upgradeStat(c, f.uid, "hp")).toMatch(/credits/);
+  });
+  it("adds hardpoints to the Revenant, once each, and parts fit them", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    const f = frameOf(c)!;
+    buyModule(c, "jumpjets");
+    const jets = c.modules.at(-1)!.uid;
+    expect(addSlot(c, f.uid, "head")).toMatch(/can't/);
+    expect(slotCost(f)).toBe(500);
+    expect(addSlot(c, f.uid, "legs")).toBeNull();
+    expect(slotCost(f)).toBe(1000);
+    expect(addSlot(c, f.uid, "legs")).toMatch(/can't/);
+    expect(equip(c, f.uid, 5, jets)).toBeNull();
+    expect(loadoutProblems(loadoutOf(c))).toEqual([]);
+    // a hardpoint added with parts on trial stays, and cancelling the cart still puts the old fit back
+    const pod = tryModule(c, "missilepod") as number;
+    expect(equip(c, f.uid, 2, pod)).toBeNull();
+    expect(addSlot(c, f.uid, "armL")).toBeNull();
+    cancelCart(c);
+    expect(f.slots).toEqual([null, null, null, null, null, jets, null]);
+    for (const h of slotsLeft(f)) expect(addSlot(c, f.uid, h)).toBeNull();
+    expect(slotCost(f)).toBeNull();
+    const back = load(serialize(c));
+    expect(loadoutOf(back)).toEqual(loadoutOf(c));
+  });
+  it("other frames still go to Mk II once, and take no other upgrades", () => {
+    const c = rich(newCareer(1, "T", 0, 3));
+    c.frames.push({ uid: 90, frame: "rampart", mk: 1, slots: FRAMES.rampart.hardpoints.map(() => null), deck: [...bareLoadout("rampart").deck], bills: 0, owed: 0, name: "OLD" });
     const ramp = c.frames.at(-1)!;
+    expect(statUpgradeCost(ramp)).toBeNull();
+    expect(slotCost(ramp)).toBeNull();
+    expect(upgradeStat(c, 90, "energy")).toMatch(/can't/);
     expect(frameUpgradeCost(ramp)).toBe(700);
-    expect(frameUpgradeCost(frameOf(c)!)).toBe(225);
-    expect(upgradeFrame(c, ramp.uid)).toBeNull();
-    expect(ramp.mk).toBe(2);
+    expect(upgradeFrame(c, 90)).toBeNull();
     expect(energyOf(ramp)).toBe(4);
-    expect(frameUpgradeCost(ramp)).toBeNull();
-    expect(upgradeFrame(c, ramp.uid)).toMatch(/Mk II/);
-    c.rep.bastion = 300;
-    expect(buyFrame(c, "citadel")).toBeNull();
-    expect(kitStructure(kitOf(loadoutOf(c, c.frames.at(-1)!.uid)))).toBe(7);
+    expect(upgradeFrame(c, 90)).toMatch(/Mk II/);
+  });
+  it("turns an old save's Journeyman into the Revenant, and leaves frames bought before alone", () => {
+    const raw = JSON.parse(serialize(newCareer(1, "OLD", 0, 5)));
+    raw.modules = [{ uid: 50, id: "visor", mk: 1 }, { uid: 51, id: "missilepod", mk: 1 }, { uid: 52, id: "jumpjets", mk: 1 }];
+    raw.frames[0] = { ...raw.frames[0], frame: "journeyman", mk: 2, name: "STOCK JOURNEYMAN", slots: [50, null, 51, null, 52] };
+    delete raw.frames[0].up;
+    delete raw.frames[0].extra;
+    raw.frames.push({ uid: 90, frame: "citadel", mk: 2, slots: [null, null, null, null, null], deck: [], bills: 0, owed: 0, name: "MY WALL" });
+    const back = migrate(raw);
+    expect(back.frames[0]).toMatchObject({ frame: "revenant", mk: 1, up: { energy: 1, hp: 0 }, name: "REVENANT", slots: [50, null, 51, null, 52] });
+    expect(back.frames[1]).toMatchObject({ frame: "citadel", mk: 2, name: "MY WALL" });
+    expect(loadoutProblems(loadoutOf(back, 1))).toEqual([]);
+    expect(migrate(JSON.parse(serialize(back))).frames[0]).toEqual(back.frames[0]);
   });
 });
 
