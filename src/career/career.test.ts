@@ -25,6 +25,8 @@ import {
   startFight,
   finishFight,
   takeSalvage,
+  salvageCredits,
+  sellPrice,
   forfeit,
   ensureScrapBout,
   fightProblem,
@@ -48,7 +50,7 @@ import {
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf } from "../engine";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -290,6 +292,15 @@ describe("fights and rewards", () => {
     expect(c.board.length).toBe(BOARD_SIZE);
     expect(c.board.some((f) => f.id === duel.id)).toBe(false);
     takeSalvage(c, r.salvage[0]);
+  });
+  it("salvage scrap beats selling the salvaged part, and never pays for buying it with change left over", () => {
+    for (const L of Object.values(LEAGUES))
+      for (const def of Object.values(MODULES)) {
+        if (modulePrice(def) === 0) continue;
+        const cash = salvageCredits(L.pay[0], def.id);
+        expect(cash).toBeGreaterThan(sellPrice({ uid: 0, id: def.id, mk: 1 }));
+        expect(cash).toBeLessThan(Math.round(modulePrice(def) * 0.9));
+      }
   });
   it("hype pays a share of the winning purse (up to 60%) and of its fame (up to 100%)", () => {
     const fight = (over: Partial<Tally>, place = 1) => {
