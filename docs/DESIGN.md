@@ -429,7 +429,10 @@ jumps the tutorials.
 
 1. Add a card to `src/engine/carddefs.ts`: name, maker, AP cost, phase, targeting and rules text per Mk.
 2. Add its effects in `src/engine/resolve.ts`, and a module that unlocks it in `src/engine/catalogue.ts`.
-3. Add a telegraph in `src/client/telegraph.ts` and a beat in `src/client/player.ts`.
+3. Add a telegraph in `src/client/telegraph.ts`, its own animation in `src/client/abilityfx.ts` (a walk or jump
+   style for a move, a strike for an attack, a guard for a DEFEND card) and a staged moment in
+   `src/client/fxscenes.ts`: a test fails until every card has one. Watch it in the ability lab (`/fxlab.html` on
+   the dev server).
 4. Add golden tests in `src/engine/keywords.test.ts`, then run `npm run sim` to check balance.
 
 ## Art
@@ -441,6 +444,20 @@ These are placeholders for the painted art in the art prompts doc.
 Shading uses hue-shifted ramps, selective outlines and rim light (techniques from codixel). Explosions and hit
 sparks come from pixelfx. The juice layer adds screen shake, hitstop, two-frame impact flashes, slow motion on
 the last kill, zoom punches and announcer slams.
+
+**Ability animations.** Every card plays its own animation (`src/client/abilityfx.ts`), and the statuses and
+passive blocks that show in a round get a flourish. Moves: STEP stomps, DASH thrusts, LURCH staggers, QUICKSTEP
+blurs, BARGE trudges, RECKLESS RAM burns, GRAPPLE HOOK reels in on a line, LEAP arcs, TELEPORT glitches out and
+back, WINGS takes off and hovers until it lands, PASSING CUT is just past, TRANCE leaves a phantom. Attacks: blades
+sweep crescents (SWIPE, KICK low, VENDETTA red), KATANA and ISSEN wait, cut in one hairline and open a beat later,
+PUMMEL is a flurry, GRAPPLE throws clamps on chains, STUNNING FIST crackles, ALL IN comes down in fire, WHIRLING
+BLADES and CYCLONE spin, EARTHQUAKE stamps and cracks the deck ring by ring, SCRAP BURST throws shrapnel, SELF
+DESTRUCT overloads. Guns: POTSHOT and STRAFE fire tracers, ROCKETS and SHOOT AND SCOOT launch rockets, MORTAR lobs
+shells high, BOMB scatters bomblets, BOMBARDMENT and HELLFIRE rain out of the sky onto marked plates, RAILGUN
+charges and fires a beam down the line, HARPOON stays on its catch through the pull, MINE is tossed. Defences:
+struts, armour panels, a dome, a cage, shield panels, spikes, a stance circle, welding sparks. The move events say
+which card each mover played (`cards`); older replays without it dash as before. The ability lab (`/fxlab.html`
+on the dev server) plays a staged moment for each card (`src/client/fxscenes.ts`) by the real rules.
 
 **Sound.** Effects are short CC0 samples in `public/audio/` (provenance in `public/audio/CREDITS.md`) played
 through WebAudio in `src/client/audio.ts`, each with a little random pitch and volume so repeats don't sound

@@ -1438,7 +1438,7 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
       m.pos = { ...to };
     }
     if (moves.length) {
-      c.events.push({ t: "move", tick: 0, moves, blocked: [], teleports: moves.map((mv) => mv.id) });
+      c.events.push({ t: "move", tick: 0, moves, blocked: [], teleports: moves.map((mv) => mv.id), cards: Object.fromEntries(moves.map((mv) => [mv.id, "trance"])) });
       checkMines(c, moves.map((mv) => mv.id));
     }
   }
@@ -1549,7 +1549,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
       m.pos = { ...mv.to };
       moved(m, jumps.find((t) => t.id === mv.id)!.card);
     }
-    c.events.push({ t: "move", tick: 0, moves, blocked, teleports: jumps.map((t) => t.id) });
+    c.events.push({ t: "move", tick: 0, moves, blocked, teleports: jumps.map((t) => t.id), cards: Object.fromEntries(jumps.map((t) => [t.id, t.card])) });
     checkMines(c, moves.map((mv) => mv.id));
     for (const t of jumps)
       if (t.card === "passcut" && moves.some((mv) => mv.id === t.id)) {
@@ -1625,7 +1625,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
       }
     }
     const bumps = bumpsOf(r, intents, (bl) => ramHits.has(bl.id) || (!!bl.by && ramHits.has(bl.by) && walkerOf.get(bl.by)?.ram?.hit === true && r.blocked.some((x) => x.id === bl.by && x.by === bl.id)));
-    c.events.push({ t: "move", tick, moves: r.moved, blocked: r.blocked.map(({ id, from, toward }) => ({ id, from, toward })) });
+    c.events.push({ t: "move", tick, moves: r.moved, blocked: r.blocked.map(({ id, from, toward }) => ({ id, from, toward })), cards: Object.fromEntries(active.map((w) => [w.id, w.card])) });
     if (r.fell.length) {
       c.events.push({ t: "push", moves: [], fell: r.fell, blocked: [], pinned: [] });
       fellAll.push(...r.fell.map((f) => f.id));
