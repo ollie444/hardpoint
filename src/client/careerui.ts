@@ -76,6 +76,9 @@ import {
   ensureScrapBout,
   skipTutorial,
   repOpen,
+  fightPay,
+  fitsMaker,
+  WATCHED_REP,
 } from "../career/career";
 import { tutorialMatch, TUTORIAL_ON, TUTORIAL_RIVAL } from "../story/tutorial";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
@@ -102,6 +105,9 @@ import {
   cardRules,
   hexesWithin,
   radiusFor,
+  spawnPoints,
+  frameLines,
+  type Hex,
   key,
   kitOf,
   kitStructure,
@@ -1212,7 +1218,7 @@ export class CareerUI {
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
       const k = fightThreat(f) / Math.max(1, f.rivals.length) / Math.max(1, mine);
       drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", r.x + r.w - 5, r.y + 4, k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a", { font: "mini", align: "right" });
-      const pay = `WIN ${Math.round(LEAGUES[f.league].pay[0] * (f.scrap ? 0.5 : 1)) + (f.contract?.credits ?? 0)} CR`;
+      const pay = `WIN ${fightPay(f) + (f.contract?.credits ?? 0)} CR`;
       drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
       drawText(ctx, clip(`VS ${f.rivals.map((x) => x.name).join(", ")}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
       y += 24;
@@ -2266,7 +2272,7 @@ export class CareerUI {
     }
     const mine = myThreat(c);
     const L = LEAGUES[c.league];
-    drawText(ctx, c.champion ? `ENDLESS: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE.` : `${L.name}: ENTRY ${L.entry} CR. WIN ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE. ${L.champion} AT ${fameText(L.mark)} FAME.`, A.x, A.y, C.dim, { font: "mini" });
+    drawText(ctx, c.champion ? `ENDLESS: ENTRY ${L.entry} CR. WIN ABOUT ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE.` : `${L.name}: ENTRY ${L.entry} CR. WIN ABOUT ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE. ${L.champion} AT ${fameText(L.mark)} FAME.`, A.x, A.y, C.dim, { font: "mini" });
     let y = A.y + 10;
     const portrait = this.h.view.layout.portrait;
     const rh = portrait ? 36 : 30;
@@ -2276,14 +2282,21 @@ export class CareerUI {
       if (this.row(r, false, KIND_COLOR[f.kind])) this.scout = f.id;
       const pilots = f.rivals.length + 1;
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${pilots})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind]);
-      drawText(ctx, (VENUES[f.venue]?.name ?? f.venue).toUpperCase(), r.x + 6, r.y + 14, C.dim, { font: "mini" });
+      const vn = (VENUES[f.venue]?.name ?? f.venue).toUpperCase();
+      drawText(ctx, vn, r.x + 6, r.y + 14, C.dim, { font: "mini" });
+      // the maker in the stands
+      if (f.watcher && !portrait) {
+        const wx = r.x + 12 + measure(vn, "mini");
+        drawLogo(ctx, f.watcher, wx, r.y + 13);
+        drawText(ctx, `${MAKERS[f.watcher].short} WATCHING`, wx + 9, r.y + 14, C.dim, { font: "mini" });
+      }
       const names = f.rivals.map((x) => x.name).join(", ");
       drawText(ctx, `VS ${names}`, portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 5, "#ffffff", { font: "mini" });
       if (f.contract) drawText(ctx, `${MAKERS[f.contract.maker].short}: ${contractText(f.contract)} (+${f.contract.rep} REP)`, portrait ? r.x + 100 : r.x + 130, portrait ? r.y + 14 : r.y + 14, "#5bff8a", { font: "mini" });
       // threat: theirs against yours
       const th = fightThreat(f) / Math.max(1, f.rivals.length);
       const tx = r.x + r.w - 76;
-      drawText(ctx, f.entry ? `${f.entry} CR` : f.scrap ? "FREE, HALF PAY" : "FREE", r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
+      drawText(ctx, `${f.entry ? `ENTRY ${f.entry} CR` : f.scrap ? "FREE, HALF PAY" : "FREE"}  WIN ${fightPay(f)} CR`, r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
       const k = th / Math.max(1, mine);
       const tcol = k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a";
       drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", tx, r.y + 14, tcol, { font: "mini" });
@@ -2297,29 +2310,74 @@ export class CareerUI {
     const c = this.career!, ctx = this.ctx;
     const portrait = this.h.view.layout.portrait;
     const venue = VENUES[f.venue];
+    const pilots = f.rivals.length + 1;
     drawText(ctx, `${kindLabel(f)} AT ${(venue?.name ?? f.venue).toUpperCase()}`, A.x, A.y, KIND_COLOR[f.kind]);
-    let y = A.y + 10;
-    // the venue from above: plates, walls, pillars and holes
-    if (venue && !portrait) {
-      this.miniMap(A.x + A.w - 40, A.y - 2, f.venue, f.rivals.length + 1);
+    // the map: beside the facts in landscape, under them in portrait
+    const mapW = portrait ? A.w : 214;
+    const infoW = portrait ? A.w : A.w - mapW - 10;
+    const LX = 46;
+    let y = A.y + 12;
+    const fact = (label: string, color: string, lines: string[], textColor = "#ffffff"): void => {
+      drawText(ctx, label, A.x, y, color, { font: "mini" });
+      for (const l of lines.flatMap((t) => wrap(t, infoW - LX, "mini"))) (drawText(ctx, l, A.x + LX, y, textColor, { font: "mini" }), (y += 8));
+      y += 2;
+    };
+    // the purse: every place that pays, and how this fight's compares with the league's usual
+    const places = f.kind === "title" || pilots === 2 ? [`WIN ${fightPay(f, 1)} CR`, `LOSE ${fightPay(f, 2)} CR`] : [`1ST ${fightPay(f, 1)} CR`, `2ND ${fightPay(f, 2)} CR`, `${pilots > 3 ? "3RD+" : "3RD"} ${fightPay(f, 3)} CR`];
+    const pct = f.pay ?? 100;
+    drawText(ctx, "PAY", A.x, y, C.gold, { font: "mini" });
+    let px = A.x + LX;
+    for (const [i, t] of places.entries()) {
+      drawText(ctx, t, px, y, i === 0 ? C.gold : C.dim, { font: "mini" });
+      px += measure(t, "mini") + 10;
     }
-    if (venue) for (const l of wrap(venue.blurb.toUpperCase(), A.w, "mini").slice(0, 2)) (drawText(ctx, l, A.x, y, C.dim, { font: "mini" }), (y += 7));
-    if (f.contract) {
-      drawText(ctx, `CONTRACT FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`, A.x, y, "#5bff8a", { font: "mini" });
+    const scale = f.scrap ? "HALF PAY: A SCRAP BOUT" : pct > 100 ? `+${pct - 100}% ON THE USUAL PURSE` : pct < 100 ? `${pct - 100}% ON THE USUAL PURSE` : "THE USUAL PURSE";
+    const scaleColor = f.scrap || pct < 100 ? C.hazard : pct > 100 ? "#5bff8a" : C.dim;
+    if (px + measure(scale, "mini") <= A.x + infoW) drawText(ctx, scale, px, y, scaleColor, { font: "mini" });
+    else drawText(ctx, scale, A.x + LX, (y += 8), scaleColor, { font: "mini" });
+    y += 8;
+    drawText(ctx, "PLUS THE CROWD'S BONUS FOR STYLE.", A.x + LX, y, C.faint, { font: "mini" });
+    y += 10;
+    // the arena, in words (the picture is in the map panel)
+    if (venue) {
+      const R = radiusFor(pilots);
+      const plates = hexesWithin(R).length - venue.voids.filter((h) => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r)) <= R).length;
+      // a small deck can leave a venue's walls, pillars or holes outside it
+      const inside = (h: Hex): boolean => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r)) <= R;
+      const cut = (venue.terrain.length || venue.voids.length) && !venue.terrain.some((t) => inside(t.at)) && !venue.voids.some(inside);
+      fact("MAP", "#33c4ff", [`${venue.name}: ${venue.blurb.toUpperCase()}`, `${["", "", "SMALL", "MEDIUM", "LARGE"][R] ?? "LARGE"} DECK, ${plates} PLATES, ${pilots} PILOTS. OFF THE EDGE IS A RING-OUT.${cut ? " AT THIS SIZE NONE OF ITS WALLS, PILLARS OR HOLES ARE IN PLAY." : ""}`]);
+    }
+    // the maker in the stands
+    if (f.watcher) {
+      const m = MAKERS[f.watcher];
+      const lum = (h: string): number => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16);
+      drawText(ctx, "WATCHING", A.x, y, lum(m.colors[0]) >= lum(m.colors[1]) ? m.colors[0] : m.colors[1], { font: "mini" });
+      drawLogo(ctx, f.watcher, A.x + LX, y - 1);
+      drawText(ctx, m.name.toUpperCase(), A.x + LX + 10, y, "#ffffff", { font: "mini" });
       y += 8;
-    }
+      const mine = fitsMaker(c, f.watcher);
+      for (const l of wrap(mine ? `WIN ON YOUR ${m.short} PARTS FOR +${WATCHED_REP} REP WITH THEM.` : `FIT A ${m.short} PART AND WIN FOR +${WATCHED_REP} REP WITH THEM.`, infoW - LX, "mini")) {
+        drawText(ctx, l, A.x + LX, y, mine ? "#5bff8a" : C.dim, { font: "mini" });
+        y += 8;
+      }
+      y += 2;
+    } else if (f.league === "pit" && !f.tutorial) fact("WATCHING", C.dim, ["NO MAKERS YET. THEY START WATCHING IN THE REGIONAL DIVISION."], C.dim);
+    if (f.contract) fact("CONTRACT", "#5bff8a", [`FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`], "#5bff8a");
     const lg = f.kind === "legend" ? LEGENDS.find((l) => l.id === f.rivals[0]?.legend) : undefined;
-    if (lg) {
-      drawText(ctx, `A LEGEND: ${lg.era}. BEAT THEM FOR DOUBLE FAME AND A PLACE IN THE HALL (${c.hall.length}/${LEGENDS.length} BEATEN).`, A.x, y, KIND_COLOR.legend, { font: "mini" });
-      y += 8;
+    if (lg) fact("LEGEND", KIND_COLOR.legend, [`${lg.era}. BEAT THEM FOR DOUBLE FAME AND A PLACE IN THE HALL (${c.hall.length}/${LEGENDS.length} BEATEN).`], KIND_COLOR.legend);
+    const mapH = portrait ? 74 : Math.max(84, y - A.y - 12);
+    if (venue) {
+      const M = portrait ? { x: A.x, y, w: mapW, h: mapH } : { x: A.x + A.w - mapW, y: A.y, w: mapW, h: mapH };
+      this.arenaMap(M, f.venue, pilots);
+      if (portrait) y += mapH + 4;
     }
-    if (!portrait) y = Math.max(y, A.y + 32);
-    y += 3;
+    if (!portrait) y = Math.max(y, A.y + mapH + 4);
+    y += 2;
     // one card per rival
     const n = f.rivals.length;
     const cols = portrait ? 1 : Math.min(3, n);
     const cw = Math.floor((A.w - (cols - 1) * 6) / cols);
-    const ch = portrait ? Math.min(92, Math.floor((A.y + A.h - y - 30) / n) - 4) : A.y + A.h - y - 30;
+    const ch = portrait ? Math.min(150, Math.floor((A.y + A.h - y - 22) / n) - 4) : A.y + A.h - y - 24;
     f.rivals.forEach((rv, i) => {
       const P = { x: A.x + (i % cols) * (cw + 6), y: y + Math.floor(i / cols) * (ch + 4), w: cw, h: ch };
       this.ui.panel(P, PILOT_COLORS[rv.color], "#100e1e");
@@ -2330,17 +2388,50 @@ export class CareerUI {
       drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
       drawText(ctx, rv.mechName ?? "", tx, P.y + 15, C.dim, { font: "mini" });
       drawText(ctx, `${fr.name.toUpperCase()} ${MK_NAMES[rv.loadout.mk]}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
+      this.hint({ x: tx, y: P.y + 21, w: P.w - (tx - P.x) - 4, h: 9 }, () => frameTip(fr.id));
       const kit = kitOf(rv.loadout);
       const hp = kitStructure(kit);
       this.pips(tx, P.y + 31, hp, hp, PILOT_COLORS[rv.color]);
       let yy = P.y + Math.max(spr.buf.h, 38);
+      const bottom = P.y + P.h - 20;
+      const tw = P.w - 22;
+      // the frame's passives first: its maker's built-in module and its own
+      const passives = frameLines(fr);
+      if (passives.length && yy < bottom) {
+        drawText(ctx, "PASSIVES", P.x + 5, yy, C.gold, { font: "mini" });
+        yy += 9;
+        for (const t of passives) {
+          for (const l of wrap(t, tw, "mini")) {
+            if (yy > bottom) break;
+            drawText(ctx, l, P.x + 17, yy, "#ffe9a0", { font: "mini" });
+            yy += 7;
+          }
+          yy += 2;
+        }
+        yy += 3;
+      }
+      if (yy < bottom && rv.loadout.slots.some((e) => !!e)) {
+        drawText(ctx, "MODULES", P.x + 5, yy, C.dim, { font: "mini" });
+        yy += 10;
+      }
       for (const e of rv.loadout.slots) {
-        if (!e || yy > P.y + P.h - 22) continue;
+        if (!e || yy > bottom) continue;
         const md = MODULES[e.module];
         roleIcon(ctx, P.x + 5, yy - 2, moduleRole(e.module));
-        drawText(ctx, `${md.name.toUpperCase()}${e.mk >= 2 ? " MK II" : ""}`, P.x + 17, yy, C.text, { font: "mini" });
-        this.hint({ x: P.x + 4, y: yy - 2, w: P.w - 8, h: 9 }, () => moduleTip(e.module, e.mk));
-        yy += 10;
+        const label = `${md.name.toUpperCase()}${e.mk >= 2 ? " MK II" : ""}`;
+        drawText(ctx, label, P.x + 17, yy, C.text, { font: "mini" });
+        const y0 = yy;
+        // a passive part says what it does, without a hover
+        if (md.passive && md.text) {
+          const rest = wrap(md.text[e.mk >= 2 ? 1 : 0].toUpperCase(), tw - measure(label, "mini") - 8, "mini");
+          for (const l of rest) {
+            if (yy > bottom) break;
+            drawText(ctx, l, P.x + 17 + measure(label, "mini") + 8, yy, "#ffe9a0", { font: "mini" });
+            yy += 7;
+          }
+          yy += 3;
+        } else yy += 10;
+        this.hint({ x: P.x + 4, y: y0 - 2, w: P.w - 8, h: yy - y0 }, () => moduleTip(e.module, e.mk));
       }
       // the deck, as icons
       const counts = new Map<CardId, number>();
@@ -2365,21 +2456,73 @@ export class CareerUI {
     if (this.ui.button({ x: A.x + A.w - 126, y: by, w: 126, h: 16 }, f.entry ? `FIGHT (${f.entry} CR)` : "FIGHT", { color: C.gold, selected: !why, disabled: !!why })) this.pickFight(f.id);
   }
 
-  /** A small top-down map of a venue, centred on (cx, y). */
-  private miniMap(cx: number, y: number, venueId: string, pilots: number): void {
+  /** The arena from above, as it will be for this many pilots: plates, the edge, walls, pillars, holes and start plates, with a key. */
+  private arenaMap(M: Rect, venueId: string, pilots: number): void {
     const v = VENUES[venueId];
     if (!v) return;
     const ctx = this.ctx;
+    this.ui.panel(M, C.edge, "#100e1e");
     const R = radiusFor(pilots);
+    const ring = (h: Hex): number => Math.max(Math.abs(h.q), Math.abs(h.r), Math.abs(h.q + h.r));
     const voids = new Set(v.voids.map(key));
     const terrain = new Map(v.terrain.map((t) => [key(t.at), t.kind]));
+    const starts = new Set(spawnPoints(pilots, R, (h) => voids.has(key(h)) || terrain.has(key(h))).map(key));
+    // flat-top hexes sized to fit the panel's left part, the key on the right
+    const keyW = 92;
+    const s = Math.max(2, Math.min((M.h - 8) / (Math.sqrt(3) * (2 * R + 1)), (M.w - keyW - 10) / (3 * R + 2)));
+    const cx = M.x + 5 + s * (1.5 * R + 1);
+    const cy = M.y + M.h / 2;
+    const hexAt = (h: Hex, fill: string, line: string): void => {
+      const x = cx + s * 1.5 * h.q, y = cy + s * Math.sqrt(3) * (h.r + h.q / 2);
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (Math.PI / 3) * k;
+        ctx.lineTo(x + (s - 0.6) * Math.cos(a), y + (s - 0.6) * Math.sin(a));
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    };
+    const COL = { floor: "#3a3654", edge: "#6a2a22", wall: "#8a83a8", pillar: "#ffd23d", hole: "#07060d", start: "#ffffff" };
+    const seen = new Set<string>();
     for (const hx of hexesWithin(R)) {
-      if (voids.has(key(hx))) continue;
-      const px = Math.round(cx + hx.q * 4);
-      const py = Math.round(y + R * 3 + (hx.r + hx.q / 2) * 3);
-      const t = terrain.get(key(hx));
-      ctx.fillStyle = t === "wall" ? "#8a83a8" : t === "pillar" ? "#ffd23d" : Math.max(Math.abs(hx.q), Math.abs(hx.r), Math.abs(hx.q + hx.r)) === R ? "#6a2a22" : "#3a3654";
-      ctx.fillRect(px - 2, py - 1, 4, 2);
+      const k = key(hx);
+      const t = terrain.get(k);
+      const kind = voids.has(k) ? "hole" : t === "wall" ? "wall" : t === "pillar" ? "pillar" : ring(hx) === R ? "edge" : "floor";
+      seen.add(kind);
+      hexAt(hx, COL[kind], kind === "hole" ? "#2a2638" : "#100e1e");
+      if (starts.has(k)) {
+        const x = cx + s * 1.5 * hx.q, y = cy + s * Math.sqrt(3) * (hx.r + hx.q / 2);
+        ctx.fillStyle = COL.start;
+        ctx.fillRect(Math.round(x - 1), Math.round(y - 1), 2, 2);
+      }
+    }
+    const keys: [keyof typeof COL, string][] = [
+      ["floor", "PLATE"],
+      ["edge", "EDGE: NEXT TO THE DROP"],
+      ["wall", "WALL: BLOCKS MOVES, SHOTS"],
+      ["pillar", "PILLAR: COVER, BREAKS"],
+      ["hole", "HOLE: A RING-OUT"],
+      ["start", "START PLATE"],
+    ];
+    let ky = M.y + 6;
+    const kx = M.x + M.w - keyW;
+    for (const [kind, label] of keys) {
+      if (kind !== "start" && !seen.has(kind)) continue;
+      for (const [i, l] of wrap(label, keyW - 12, "mini").entries()) {
+        if (i === 0) {
+          ctx.fillStyle = kind === "start" ? "#3a3654" : COL[kind];
+          ctx.fillRect(kx, ky, 7, 5);
+          if (kind === "start") (ctx.fillStyle = COL.start), ctx.fillRect(kx + 3, ky + 2, 2, 2);
+          if (kind === "hole") (ctx.strokeStyle = "#2a2638"), ctx.strokeRect(kx + 0.5, ky + 0.5, 6, 4);
+        }
+        drawText(ctx, l, kx + 10, ky, C.dim, { font: "mini" });
+        ky += 7;
+      }
+      ky += 2;
     }
   }
 
