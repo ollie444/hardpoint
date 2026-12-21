@@ -45,6 +45,10 @@ export const VARIANTS: Record<string, Variant> = {
   veteran: { note: "The shipped veteran AI, for scale (since round 10: vetSoft's settings).", difficulty: "veteran" },
   veteran1: { note: "The veteran before round 10 (10 samples, top 5 at temperature 0.5).", difficulty: "veteran", profile: { samples: 10, pickTop: 5, temp: 0.5 } },
   rookie: { note: "The shipped rookie AI, for scale.", difficulty: "rookie" },
+  // aiming: plates rivals can reach (shipped since the counterplay pass) against the old step-or-two focus
+  aceWide: { note: "The ace aiming the old way: any plate a step or two from a rival, in any slot.", difficulty: "ace", profile: { aim: "wide" } },
+  vetWide: { note: "The veteran aiming the old way.", difficulty: "veteran", profile: { aim: "wide" } },
+  rookieOld: { note: "The rookie before the counterplay pass: aims the old way, always guesses a move, top 12.", difficulty: "rookie", profile: { aim: "wide", hold: 0, pickTop: 12 } },
   ace2: { note: "The ace before round 17 (rival plans from anything left in its deck, no dealt hands).", difficulty: "ace", profile: { deals: 0, brawlSamples: 22, brawlDeals: 0 } },
   ace3: { note: "The ace before round 26 (full search in brawls too).", difficulty: "ace", profile: { brawlSamples: 22, brawlDeals: 4 } },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },

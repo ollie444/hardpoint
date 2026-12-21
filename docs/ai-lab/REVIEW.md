@@ -647,6 +647,40 @@ on the ranged makers' builds it is level with the old one. Personality again mak
 (pro vs `plain` 49.0%), though on Meridian builds `plain` took 64% (a small sample: about 12 builds' worth of
 duels). Worth a look if the sniper ace ever feels soft.
 
+## Round 43: aiming only where a rival can be, and a rookie you can dodge (seed 60, 300 career duels each, no early stop)
+
+Playtesters saw the AI attack plates nobody could have reached that round. Cause: every plate-aimed card aimed at
+any plate a step or two from a rival, in either action, whatever cards the rival held, and melee cards could face
+any way. So a first-action shot two plates off at a rival with only STEP in its deck, or a swipe at empty air,
+cost the AI nothing in its scoring and came up whenever plans tied (often, for the rookie's loose top-12 pick).
+
+Now (`aim: "reach"`, every difficulty) the AI works out, from what the table can see, the plates each rival can
+be on when each attack lands: the move cards it may hold (its deck less its public discard pile, no more cards
+than its hand), one move per action, normal moves before attacks and SLOW moves and LURCH after, a charge holding
+its slots, a frame's extra action, and plates its own shove or pull leaves a rival on. Plate-aimed cards aim only
+at those plates, and an attack whose footprint can't touch one is left out. `tools/ailab/aimcheck.ts` counts
+attacks that miss everything the rival could reach with its real hand:
+
+| | Before | Now |
+| --- | --- | --- |
+| Rookie: impossible even from what the table sees | 7 of 87 attacks | 0 |
+| Veteran: impossible even from what the table sees | 10 of 146 | 0 |
+| Veteran: a guess at a move card the rival didn't hold | 11 of 146 | 12 of 135 |
+
+The rookie also mostly stops reading your move (`hold: 0.8`): on 4 turns in 5 it aims at the plate you stand on
+and expects you to fight from there, so stepping away beats it. 95% of its attacks now cover your current plate
+(82% before). Its top-12 pick is now top 8.
+
+| Duel (career builds) | Share | Verdict |
+| --- | --- | --- |
+| pro vs aceWide (the old aiming) | 48.5% | level |
+| veteran vs vetWide | 45.8% | level |
+| rookie vs rookieOld | 55.2% | level |
+| veteran vs rookie | 66.0% | veteran better (65.5% against the old rookie) |
+
+So it's a fairness fix, not a strength change: the ladder keeps its steps, the AI stops spending cards on
+attacks that can't land, and the rookie can be outplayed by moving.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:

@@ -51,6 +51,8 @@ import {
   extraAllows,
   aimAfter,
   lineReach,
+  footprint,
+  isSlow,
   type AimCtx,
 } from "../engine";
 
@@ -157,13 +159,22 @@ export interface Profile {
   /** Samples per plan for `rollout` (default 6). */
   rolloutSamples?: number;
   rolloutWeight?: number;
+  /** Which plates the AI aims plate-picking attacks at. "reach" (shipped): only plates a rival could actually be on
+   *  when the attack lands, from the move cards it may hold and how many actions it has had by then. "wide": the old
+   *  way, any plate a step or two from where a rival stands, in any slot (it aimed at plates nobody could reach). */
+  aim?: "reach" | "wide";
+  /** Share of turns where the AI doesn't try to read the rival's move: it aims at the plate each rival stands on now
+   *  and expects the rival to fight from there. The rival can then dodge by moving: the rookie's counterplay. */
+  hold?: number;
   /** Lab: share of rival samples where the rival plays what the shipped ace would pick in that dealt world (seeing
    *  only what it could see): an opponent that knows how the ace thinks, to measure how readable the ace is. */
   modelAce?: number;
 }
 
 export const PROFILE: Record<Difficulty, Profile> = {
-  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 12, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
+  // the rookie mostly swings at where you stand now (hold), so stepping away is how you beat it; on the other turns
+  // it guesses from a random plan, as before
+  rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 8, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0, hold: 0.8 },
   // the lab's weights went to every difficulty and left the veteran level with the ace; a thinner rival model (6
   // samples) and a freer pick among its top 6 put it back at about 40% against the ace and 60% against the rookie
   veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
@@ -201,6 +212,156 @@ function focusFor(s: MatchState, me: Mech): Hex[] {
   return [...out.values()];
 }
 
+/**
+ * Where the AI may aim, per moment of the round. A round's actions happen in order: a frame's extra action before
+ * the first (time 0), the two actions (1 and 2), and an extra action after them (3). In each action normal moves
+ * happen before most attacks and SLOW moves after them, so `mid[t]` is where rivals can be when an action's normal
+ * attacks land and `end[t]` where they can be once it's over (and when its SLOW attacks land).
+ */
+interface Aims {
+  mid: Hex[][];
+  end: Hex[][];
+  /** The old focus: a step or two from each rival. For attacks that land in a later round (charges) and mines. */
+  wide: Hex[];
+}
+
+/** Which of a rival's slots happens at time `t`, or null when it has no action then. */
+function slotAt(s: MatchState, r: Mech, t: number): number | null {
+  if (t === 1) return 0;
+  if (t === 2) return 1;
+  const extra = extraKind(s, r);
+  return (t === 0 && extra === "pre") || (t === 3 && extra === "post") ? 2 : null;
+}
+
+/** The time of a plan slot for its owner: slot 2 is the extra action, before or after the other two. */
+function timeOf(s: MatchState, m: Mech, slot: number): number {
+  return slot === 0 ? 1 : slot === 1 ? 2 : extraKind(s, m) === "pre" ? 0 : 3;
+}
+
+/**
+ * The plates a rival can be on at each moment of the round, from what the table can see: the move cards it may hold
+ * (its hand if known, else its deck list), how many cards it holds, LURCH when the match allows it, a charge that
+ * holds its slots, and a frame's extra action. Pushes from other pilots aren't counted (the AI adds its own).
+ */
+export function rivalReach(s: MatchState, r: Mech): { mid: Map<string, Hex>[]; end: Map<string, Hex>[] } {
+  const b = boardOf(s);
+  const counts = movable(s, r);
+  const moves = [...counts].filter(([c, n]) => n > 0 && CARDS[c] && CARDS[c].phase !== "instant" && movesYou(r, { kind: c }));
+  const cards = s.mode === "classic" ? Infinity : r.cards ? r.cards.hand.length : r.handSize ?? Infinity;
+  const lurch = s.mode === "cards" && !!s.lurch;
+  const locked = lockedSlots(s, r);
+  type St = { at: Hex; used: string[]; ctx: AimCtx };
+  const id = (x: St) => `${key(x.at)}|${[...x.used].sort().join()}|${x.ctx.moved ? 1 : 0}`;
+  let cur: St[] = [{ at: r.pos, used: [], ctx: {} }];
+  const mid: Map<string, Hex>[] = [], end: Map<string, Hex>[] = [];
+  for (let t = 0; t < 4; t++) {
+    const slot = slotAt(s, r, t);
+    const normal = new Map<string, St>(), slow = new Map<string, St>();
+    const put = (into: Map<string, St>, x: St) => into.set(id(x), x);
+    if (slot !== null && slot < 2 && slot < locked) {
+      // a charge holds this slot: it goes off where it was locked, or the slot is spent winding it
+      const ch = r.st.charge?.action;
+      const fires = r.st.charge?.slot === slot && ch && movesYou(r, ch);
+      for (const x of cur) put(fires && isSlow(ch) ? slow : normal, fires ? { ...x, at: plannedEnd(b, r, ch, x.at) } : x);
+      if (fires && isSlow(ch)) for (const x of cur) put(normal, x);
+    } else {
+      for (const x of cur) put(normal, x);
+      if (slot !== null)
+        for (const x of cur) {
+          if (x.used.length >= cards) continue;
+          for (const [card, n] of moves) {
+            if (x.used.filter((c) => c === card).length >= n) continue;
+            if (slot === 2 && !extraAllows(r, card)) continue;
+            if (slot === 1 && s.mode !== "classic" && costOf(r, card) > 1) continue;
+            for (const a of aimActions(b, r, card, x.at, x.ctx)) put(isSlow(a) ? slow : normal, { at: plannedEnd(b, r, a, x.at), used: [...x.used, card], ctx: aimAfter(r, x.ctx, a) });
+          }
+          // LURCH turns any card into a slow step
+          if (lurch && slot !== 2)
+            for (const a of aimActions(b, r, LURCH, x.at, x.ctx)) put(slow, { at: plannedEnd(b, r, { ...a, kind: LURCH }, x.at), used: [...x.used, "*"], ctx: x.ctx });
+        }
+    }
+    const m = new Map<string, Hex>();
+    for (const x of normal.values()) m.set(key(x.at), x.at);
+    const e = new Map(m);
+    for (const x of slow.values()) e.set(key(x.at), x.at);
+    mid.push(m);
+    end.push(e);
+    cur = [...normal.values(), ...slow.values()];
+    // keep the walk small: one state per plate and cards used
+    const seen = new Set<string>();
+    cur = cur.filter((x) => (seen.has(id(x)) ? false : (seen.add(id(x)), true)));
+  }
+  return { mid, end };
+}
+
+/** Plates worth aiming at for `me`, per moment of the round. "now": where each rival stands (and where a charge it
+ *  locked will carry it), whenever the attack lands. */
+function aimsFor(s: MatchState, me: Mech, mode: "reach" | "wide" | "now"): Aims {
+  const wide = focusFor(s, me);
+  if (mode === "wide") return { mid: [wide, wide, wide, wide], end: [wide, wide, wide, wide], wide };
+  const mid = [0, 1, 2, 3].map(() => new Map<string, Hex>()), end = [0, 1, 2, 3].map(() => new Map<string, Hex>());
+  const b = boardOf(s);
+  for (const r of s.mechs) {
+    if (!r.alive || r.id === me.id) continue;
+    if (mode === "now") {
+      const ch = r.st.charge?.round === s.round ? r.st.charge.action : null;
+      const land = ch && movesYou(r, ch) ? plannedEnd(b, r, ch, r.pos) : null;
+      for (let t = 0; t < 4; t++) {
+        for (const g of [mid[t], end[t]]) {
+          g.set(key(r.pos), r.pos);
+          if (land && t >= 1) g.set(key(land), land);
+        }
+      }
+      continue;
+    }
+    const rr = rivalReach(s, r);
+    for (let t = 0; t < 4; t++) {
+      for (const [k, h] of rr.mid[t]) mid[t].set(k, h);
+      for (const [k, h] of rr.end[t]) end[t].set(k, h);
+    }
+  }
+  return { mid: mid.map((g) => [...g.values()]), end: end.map((g) => [...g.values()]), wide };
+}
+
+/** Plates an attack shoves or pulls a rival onto, from the plates it could be on: so a shove then a shot at where
+ *  the shove left it stays in the plan list. */
+function pushedTo(s: MatchState, m: Mech, a: Action, from: Hex, ctx: AimCtx, onto: Hex[]): Hex[] {
+  const card = playedCard(a);
+  if (CARDS[card]?.phase !== "strike" && card !== "strafe") return [];
+  const at = new Set(onto.map(key));
+  const out: Hex[] = [];
+  const ex = existsIn(s);
+  for (const area of footprint(boardOf(s), m, a, from, ctx)) {
+    if (!at.has(key(area.at))) continue;
+    const dests: Hex[] = [];
+    if (area.shove) for (let n = 1; n <= area.shove.n; n++) dests.push(step(area.at, area.shove.dir, n));
+    if (area.pull) {
+      const d = roughDir(area.at, from);
+      for (let n = 1; n <= area.pull; n++) dests.push(step(area.at, d, n));
+    }
+    // and a step from there, for the rival's next move
+    for (const h of dests) {
+      out.push(h);
+      for (let d = 0; d < 6; d++) out.push(step(h, d));
+    }
+  }
+  return out.filter(ex);
+}
+
+/** What a rival with a hidden hand can hold this round, from what the table sees: its deck less its discard pile.
+ *  Kept beside the belief state (which keeps the whole deck list for guessing plans) for `rivalReach`. */
+const canHold = new WeakMap<Mech, CardId[]>();
+
+/** The cards a pilot may move with this round, for `rivalReach`: like `playable`, but a hidden hand holds only cards
+ *  that aren't in its discard pile, and no more copies than are left. */
+function movable(s: MatchState, m: Mech): Map<CardId, number> {
+  const list = !m.cards || m.cards.hand.includes(HIDDEN) ? canHold.get(m) : undefined;
+  if (s.mode === "classic" || !list) return playable(s, m);
+  const out = new Map<CardId, number>();
+  for (const c of list) out.set(c, (out.get(c) ?? 0) + 1);
+  return out;
+}
+
 /** The cards a pilot may play into slots this round: its hand, or for a rival with a hidden hand, its deck list. */
 function playable(s: MatchState, m: Mech): Map<CardId, number> {
   if (s.mode === "classic") return new Map(CLASSIC_CARDS.map((c) => [c, c === "missile" ? CLASSIC_MISSILES : 2]));
@@ -217,9 +378,17 @@ function playable(s: MatchState, m: Mech): Map<CardId, number> {
 /** How many options for an extra action at the start of the round the AI weighs, besides none. */
 const EXTRA_OPTIONS = 8;
 
-export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
+export function allPlans(s: MatchState, m: Mech, seed = 1, aim: "reach" | "wide" | "now" = "reach"): Plan[] {
   const b = boardOf(s);
-  const focus = focusFor(s, m);
+  const aims = aimsFor(s, m, aim);
+  /** Where a card played in `slot` should aim: the plates rivals can be on when it lands. Cards that fill the round
+   *  or land later, and mines (which wait), keep the wide focus. */
+  const focusAt = (card: CardId, slot: number, more: Hex[]): Hex[] => {
+    if (card === "mine" || (s.mode !== "classic" && costOf(m, card) > 1)) return aims.wide;
+    const t = timeOf(s, m, slot);
+    const base = isSlow({ kind: card }) ? aims.end[t] : aims.mid[t];
+    return more.length ? [...base, ...more] : base;
+  };
   const counts = playable(s, m);
   const locked = lockedSlots(s, m);
   const extra = extraKind(s, m);
@@ -239,7 +408,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
   const known = !!m.cards && hand.length === m.cards.hand.length;
   // LURCH is the AI's way out with no move card in hand; with one, it moves with that
   const lurchOk = s.mode === "cards" && !!s.lurch && known && !hand.some((c) => movesYou(m, { kind: c }));
-  const optionsAt = (from: Hex, ctx: AimCtx, left: Map<CardId, number>, slot: number): Action[] => {
+  const optionsAt = (from: Hex, ctx: AimCtx, left: Map<CardId, number>, slot: number, more: Hex[] = []): Action[] => {
     const out: Action[] = [IDLE];
     for (const [card, n] of left) {
       if (n <= 0) continue;
@@ -248,7 +417,14 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
       // a card that takes both actions goes in the first, with the second free
       if (s.mode !== "classic" && costOf(m, card) > 1 && slot !== 0) continue;
       if (slot === 2 && !extraAllows(m, card)) continue;
-      out.push(...aimActions(b, m, card, from, ctx, focus));
+      const f = focusAt(card, slot, more);
+      const acts = aimActions(b, m, card, from, ctx, f);
+      if (aim === "wide" || def.phase !== "strike" || f === aims.wide) out.push(...acts);
+      else {
+        // an attack that can't touch a plate any rival could be on when it lands is a wasted card: leave it out
+        const can = new Set(f.map(key));
+        for (const a of acts) if (footprint(b, m, a, from, ctx).some((x) => can.has(key(x.at)))) out.push(a);
+      }
     }
     // LURCH: flip the card it would miss least (not a move card: that only makes it slower)
     if (lurchOk && slot !== 2) {
@@ -258,7 +434,7 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
         const v = topValue(m, card, hand);
         if (v < worst) (worst = v), (of = card);
       }
-      if (of) for (const a of aimActions(b, m, LURCH, from, ctx, focus)) out.push({ ...a, kind: LURCH, of });
+      if (of) for (const a of aimActions(b, m, LURCH, from, ctx, focusAt(LURCH, slot, more))) out.push({ ...a, kind: LURCH, of });
     }
     return out;
   };
@@ -339,7 +515,8 @@ export function allPlans(s: MatchState, m: Mech, seed = 1): Plan[] {
       }
       const [mid, ctx1] = after(st.from, st.ctx, a1);
       const left = minus(st.left, a1);
-      for (const a2 of optionsAt(mid, ctx1, left, 1)) {
+      const shoved = aim === "wide" || a1.kind === "idle" ? [] : pushedTo(s, m, a1, movesYou(m, a1) ? mid : st.from, st.ctx, aims.mid[timeOf(s, m, 0)]);
+      for (const a2 of optionsAt(mid, ctx1, left, 1, shoved)) {
         const [end, ctx2] = after(mid, ctx1, a2);
         finish([a1, a2], st.pre, end, ctx2, minus(left, a2));
       }
@@ -377,9 +554,13 @@ export function beliefState(s: MatchState, me: string, seed = s.round, count = f
   if (cheat) return { ...s, mechs: s.mechs.map((m) => (m.id === me ? hideDraw(m, seed, !!s.peek) : { ...m, priv: freshPrivate() })) };
   return {
     ...s,
-    mechs: s.mechs.map((m) =>
-      m.id === me ? hideDraw(m, seed, !!s.peek) : { ...m, cards: undefined, handSize: m.cards ? seenOf(m).hand : undefined, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList },
-    ),
+    mechs: s.mechs.map((m) => {
+      if (m.id === me) return hideDraw(m, seed, !!s.peek);
+      const out: Mech = { ...m, cards: undefined, handSize: m.cards ? seenOf(m).hand : undefined, priv: freshPrivate(), deckList: count ? unplayed(m) : m.deckList };
+      const left = unplayed(m);
+      if (left && m.cards) canHold.set(out, left);
+      return out;
+    }),
   };
 }
 
@@ -642,6 +823,12 @@ function reachOf(m: Mech, card: CardId): [number, number] {
 }
 
 const STILL: Plan = [{ kind: "brace" }, { kind: "brace" }];
+
+/** A rival's plans that keep it where it stands (it fights from there), or all of them if none do. */
+function staying(s: MatchState, r: Mech, plans: Plan[]): Plan[] {
+  const still = plans.filter((p) => p.every((a) => !movesYou(r, a)));
+  return still.length ? still : plans;
+}
 const IDLE_PLAN: Plan = [IDLE, IDLE];
 
 function weightsFor(p: Personality | undefined): Weights {
@@ -733,6 +920,9 @@ function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
   const rand = mulberry32(opt.seed);
   const w = { ...weightsFor(opt.personality), ...opt.weights };
   const rivals = s.mechs.filter((m) => m.alive && m.id !== id);
+  // a turn where the AI doesn't read the rival's move: it aims at where each rival stands and expects it to stay
+  const hold = (prof.hold ?? 0) > 0 && mulberry32(opt.seed ^ 0x3a9f12c5)() < (prof.hold ?? 0);
+  const aim = hold ? "now" : prof.aim ?? "reach";
 
   // rival hands: either "anything left in its deck" (one world), or a few dealt hands, each a world of its own
   const dealt: MatchState[] = [];
@@ -750,7 +940,7 @@ function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
       const r = sd.mechs.find((m) => m.id === r0.id)!;
       pools.set(`${d}:${r.id}`, {
         greedy: prof.greedyShare > 0 ? greedyPlans(sd, r.id, prof.greedyTop, opt.seed) : [],
-        all: allPlans(sd, r, opt.seed),
+        all: hold ? staying(sd, r, allPlans(sd, r, opt.seed)) : allPlans(sd, r, opt.seed, prof.aim),
       });
     }
   }
@@ -794,7 +984,7 @@ function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
   }
 
   // prefilter with the cheapest sample, then score the best candidates against every sample
-  const mine = allPlans(s, me, opt.seed);
+  const mine = allPlans(s, me, opt.seed, aim);
   if (!mine.length) return IDLE_PLAN;
   const first = mine.map((p) => ({ p, v: evaluate(resolveRound(worlds[0], { ...samples[0], [id]: p }).after, id, w) }));
   first.sort((a, b) => b.v - a.v);
