@@ -100,7 +100,7 @@ frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned arou
 their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
 and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue from a picker with a page per league and a map of each.
 
-**Venues.** There are 36: 33 fixed layouts and 3 that are new every match. Each is built for the size of arena it's
+**Venues.** There are 34: 31 fixed layouts and 3 that are new every match. Each is built for the size of arena it's
 fought in, so a duel on 19 plates gets the same idea as a six-pilot brawl on 61, scaled to fit.
 
 | League | Venues |
