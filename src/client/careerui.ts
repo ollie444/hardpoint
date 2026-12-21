@@ -2361,7 +2361,7 @@ export class CareerUI {
         y += 8;
       }
       y += 2;
-    } else if (f.league === "pit" && !f.tutorial) fact("WATCHING", C.faint, ["NO MAKERS YET. THEY START WATCHING IN THE REGIONAL DIVISION."], C.faint);
+    } else if (f.league === "pit" && !f.tutorial) fact("WATCHING", C.dim, ["NO MAKERS YET. THEY START WATCHING IN THE REGIONAL DIVISION."], C.dim);
     if (f.contract) fact("CONTRACT", "#5bff8a", [`FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`], "#5bff8a");
     const lg = f.kind === "legend" ? LEGENDS.find((l) => l.id === f.rivals[0]?.legend) : undefined;
     if (lg) fact("LEGEND", KIND_COLOR.legend, [`${lg.era}. BEAT THEM FOR DOUBLE FAME AND A PLACE IN THE HALL (${c.hall.length}/${LEGENDS.length} BEATEN).`], KIND_COLOR.legend);
