@@ -52,6 +52,7 @@ import {
   standing,
   atLeast,
   LEAGUES,
+  fightPay,
 } from "../src/career/career";
 import {
   type CardId,
@@ -427,7 +428,7 @@ function chooseFight(c: Career, persona: PersonaId, maker: Maker, rand: () => nu
     const edge = mine - f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0) / f.rivals.length;
     const p = Math.min(0.9, Math.max(0.05, 1 / pilots + 0.08 * edge));
     const contract = f.contract && f.contract.maker === maker ? 0.5 * (f.contract.credits + f.contract.rep * 2) : 0;
-    return p * (L.pay[0] + L.fame * 3 + contract) + (1 - p) * (L.pay[Math.min(2, pilots - 1)] - L.bill * (pilots === 2 ? 1 : 0.4)) - f.entry;
+    return p * (fightPay(f) + L.fame * 3 + contract) + (1 - p) * (fightPay(f, pilots) - L.bill * (pilots === 2 ? 1 : 0.4)) - f.entry;
   };
   return [...rest].sort((a, b) => value(b) - value(a))[0];
 }

@@ -25,6 +25,8 @@ import {
   startFight,
   finishFight,
   takeSalvage,
+  salvageCredits,
+  sellPrice,
   forfeit,
   ensureScrapBout,
   fightProblem,
@@ -46,10 +48,14 @@ import {
   PAR_FIGHTS,
   LEGENDS,
   REP_GAIN,
+  fightPay,
+  fitsMaker,
+  PAY_RANGE,
+  WATCHED_REP,
   type Career,
   type Tally,
 } from "./career";
-import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf } from "../engine";
+import { loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -283,7 +289,7 @@ describe("fights and rewards", () => {
     const before = c.credits;
     const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
     expect(r.won).toBe(true);
-    expect(c.credits).toBe(before + LEAGUES.pit.pay[0]);
+    expect(c.credits).toBe(before + fightPay(duel));
     expect(r.fame).toBe(LEAGUES.pit.fame);
     expect(c.history.at(-1)).toMatchObject({ fame: LEAGUES.pit.fame, league: "pit", won: true });
     expect(r.salvage.length).toBeGreaterThan(0);
@@ -291,6 +297,15 @@ describe("fights and rewards", () => {
     expect(c.board.length).toBe(BOARD_SIZE);
     expect(c.board.some((f) => f.id === duel.id)).toBe(false);
     takeSalvage(c, r.salvage[0]);
+  });
+  it("salvage scrap beats selling the salvaged part, and never pays for buying it with change left over", () => {
+    for (const L of Object.values(LEAGUES))
+      for (const def of Object.values(MODULES)) {
+        if (modulePrice(def) === 0) continue;
+        const cash = salvageCredits(L.pay[0], def.id);
+        expect(cash).toBeGreaterThan(sellPrice({ uid: 0, id: def.id, mk: 1 }));
+        expect(cash).toBeLessThan(Math.round(modulePrice(def) * 0.9));
+      }
   });
   it("hype pays a share of the winning purse (up to 60%) and of its fame (up to 100%)", () => {
     const fight = (over: Partial<Tally>, place = 1) => {
@@ -305,10 +320,11 @@ describe("fights and rewards", () => {
     };
     const hype = (points: number, kos = 1) => ({ points, hits: 0, reads: 0, kos, ringouts: 0 });
     const L = LEAGUES.pit;
+    const purse = fightPay(newCareer(1, "T", 0, 5).board.find((x) => x.kind === "duel")!);
     const quiet = fight({});
     expect([quiet.hype.points, quiet.hype.credits, quiet.hype.fame]).toEqual([0, 0, 0]);
     const loud = fight({ hype: hype(100) });
-    expect([loud.hype.bonus, loud.hype.credits, loud.fame - quiet.fame]).toEqual([0.2, Math.round(L.pay[0] * 0.2), Math.round(L.fame * 0.33)]);
+    expect([loud.hype.bonus, loud.hype.credits, loud.fame - quiet.fame]).toEqual([0.2, Math.round(purse * 0.2), Math.round(L.fame * 0.33)]);
     expect(fight({ hype: hype(5000) }).hype.bonus).toBe(0.6);
     expect(fight({ hype: hype(5000) }).fame).toBe(L.fame * 2);
     // a flawless win or a comeback is a show only if you knocked someone out
@@ -358,6 +374,59 @@ describe("fights and rewards", () => {
     expect(f.bills).toBe(0);
     expect(c.credits).toBe(920);
   });
+  it("each fight's purse is scaled a little, and from the Regional Division a maker watches", () => {
+    const c = newCareer(1, "T", 0, 5);
+    const pays = new Set<number>();
+    for (let i = 0; i < 8; i++) {
+      c.board = [];
+      refreshBoard(c);
+      for (const f of c.board) {
+        expect(f.pay! % 5).toBe(0);
+        expect(f.pay).toBeGreaterThanOrEqual(PAY_RANGE[0]);
+        expect(f.pay).toBeLessThanOrEqual(PAY_RANGE[1]);
+        expect(fightPay(f)).toBe(Math.round((LEAGUES.pit.pay[0] * f.pay!) / 100));
+        // nobody watches the Pit
+        expect(f.watcher).toBeUndefined();
+        pays.add(f.pay!);
+      }
+    }
+    expect(pays.size).toBeGreaterThan(3);
+    // an older save's fight has no scale: the usual purse
+    expect(fightPay({ ...c.board[0], pay: undefined })).toBe(LEAGUES.pit.pay[0]);
+    c.league = "regional";
+    c.fame = 500;
+    c.board = [];
+    refreshBoard(c);
+    expect(c.board.every((f) => f.watcher && f.watcher !== "circuit")).toBe(true);
+    for (const f of c.board) if (f.contract) expect(f.watcher).toBe(f.contract.maker);
+  });
+  it("winning on the watching maker's parts earns bonus reputation with them", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.league = "regional";
+    c.fame = 500;
+    c.credits = 1000;
+    c.board = [];
+    refreshBoard(c);
+    const f = c.board.find((x) => !x.contract)!;
+    const maker = f.watcher!;
+    // stock parts only: no bonus
+    expect(fitsMaker(c, maker)).toBe(false);
+    startFight(c, f.id);
+    let r = finishFight(c, 1, tally())!;
+    expect(r.lines.some((l) => l.includes("WAS WATCHING"))).toBe(false);
+    // now with one of their parts fitted
+    const part = Object.values(MODULES).find((m) => m.maker === maker && m.tier === 1)!;
+    const g = c.board.find((x) => !x.contract)!;
+    g.watcher = maker;
+    c.modules.push({ uid: c.nextUid++, id: part.id, mk: 1 });
+    frameOf(c)!.slots[0] = c.modules.at(-1)!.uid;
+    expect(fitsMaker(c, maker)).toBe(true);
+    const rep = c.rep[maker] ?? 0;
+    startFight(c, g.id);
+    r = finishFight(c, 1, tally())!;
+    expect(r.lines.some((l) => l.includes("WAS WATCHING"))).toBe(true);
+    expect((c.rep[maker] ?? 0) - rep).toBe(REP_GAIN.win + WATCHED_REP);
+  });
   it("a broke pilot always has a free scrap bout, for half pay", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "national";
@@ -373,7 +442,7 @@ describe("fights and rewards", () => {
     expect(fightProblem(c, s.id)).toBeNull();
     startFight(c, s.id);
     const r = finishFight(c, 1, tally())!;
-    expect(r.credits).toBe(325);
+    expect(r.credits).toBe(Math.round((LEAGUES.national.pay[0] * s.pay!) / 100 * 0.5));
     // flush again: the safety net goes
     expect(c.board.some((f) => f.scrap)).toBe(false);
   });

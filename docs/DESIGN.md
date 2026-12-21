@@ -329,7 +329,11 @@ stand up to that champion; a pilot who loses more gets there later and with more
 per league, how many fights in the first title bout came, what the pilot brought to it, and how title bouts went.
 
 The fight board offers duels, brawls, maker contracts, grudge matches with named rivals (whose builds counter the
-maker you use most) and the title bout. Rewards are credits, fame and maker reputation, plus the crowd's bonus for
+maker you use most) and the title bout. Each fight's purse is the league's usual one scaled by a random 80-120% in
+steps of 5 (`PAY_RANGE`, `fightPay`), and from the Regional League on one maker watches each fight (a contract's own
+maker watches it): win with any of their parts fitted for 30 bonus reputation (`WATCHED_REP`). The scouting screen
+shows the pay for each place, the arena as it will be for that head count (plates, edge, walls, pillars, holes and
+start plates), the watching maker, and each rival's passives (maker module, frame passive, passive parts). Rewards are credits, fame and maker reputation, plus the crowd's bonus for
 style: 1% of the league's winning purse for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
 (up to 100%), shared by where you placed. A flawless win or a comeback adds 50 hype, but only with a knockout of your
 own, so hiding earns neither. Maker reputation only counts from the Regional League on (a tutorial there brings it

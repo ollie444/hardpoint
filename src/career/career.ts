@@ -184,6 +184,10 @@ export interface Fight {
   below?: boolean;
   /** The scripted first bout of a new career. */
   tutorial?: boolean;
+  /** This fight's purse against the league's usual one, in percent (PAY_RANGE); older saves have none (100). */
+  pay?: number;
+  /** The maker watching this fight (from the Regional Division on): win with their parts for WATCHED_REP. */
+  watcher?: Exclude<MakerId, "basic">;
 }
 
 export interface NamedRival {
@@ -937,6 +941,25 @@ function namedSpec(c: Career, r: NamedRival, rand: () => number, color: number):
 
 // ================================================================================================ the fight board
 
+/** Each fight's purse is the league's usual one scaled by a random step in this range (percent, steps of 5). */
+export const PAY_RANGE = [80, 120] as const;
+/** Bonus reputation for winning, with their parts fitted, a fight a maker is watching. */
+export const WATCHED_REP = 30;
+
+/** The credits a fight pays for a place (1 = a win), before the crowd: the league's purse, this fight's scale, half for a scrap bout. */
+export function fightPay(f: Fight, place = 1): number {
+  return Math.round((LEAGUES[f.league].pay[Math.min(2, Math.max(1, place) - 1)] * (f.pay ?? 100)) / 100 * (f.scrap ? 0.5 : 1));
+}
+
+/** Makers that can watch a fight: every one but the league's own stock parts. */
+const watchers = (): Exclude<MakerId, "basic">[] => MAKER_ORDER.filter((m) => m !== "circuit");
+
+/** Have you fitted any of this maker's parts (or are you in one of their frames)? */
+export function fitsMaker(c: Career, maker: string): boolean {
+  const lo = loadoutOf(c);
+  return FRAMES[lo.frame]?.maker === maker || lo.slots.some((e) => !!e && MODULES[e.module]?.maker === maker);
+}
+
 export const BOARD_SIZE = 6;
 
 const otherColors = (c: Career): number[] => [0, 1, 2, 3, 4, 5].filter((k) => k !== c.color);
@@ -971,6 +994,10 @@ function makeFight(c: Career, kind: FightKind, rand: () => number, league: Leagu
     const goal = pick<ContractGoal>(["ringout", "makercard", "flawless", "quick", "destroy"], rand);
     f.contract = { maker, goal, rep: 60 + Math.floor(rand() * 10) * 10, credits: Math.round(L.pay[0] * 0.4) };
   }
+  // no two purses quite the same
+  f.pay = PAY_RANGE[0] + 5 * Math.floor(rand() * ((PAY_RANGE[1] - PAY_RANGE[0]) / 5 + 1));
+  // a maker in the stands, once the makers are watching (a contract's maker watches their own contract)
+  if (league !== "pit") f.watcher = f.contract?.maker ?? pick(watchers(), rand);
   return f;
 }
 
@@ -1206,8 +1233,8 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
   const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: hypeOf(tally, won), rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
   const rand = rng(c);
-  r.credits = Math.round(L.pay[Math.min(2, place - 1)] * (f.scrap ? 0.5 : 1));
-  r.hype.credits = Math.round(L.pay[0] * r.hype.bonus * (f.scrap ? 0.5 : 1));
+  r.credits = fightPay(f, place);
+  r.hype.credits = Math.round(fightPay(f) * r.hype.bonus);
   c.credits += r.credits + r.hype.credits;
   c.stats.earned += r.credits + r.hype.credits;
   const cheers = Math.round(L.fame * r.hype.fameBonus);
@@ -1254,6 +1281,14 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     const got = addRep(c, maker, won ? REP_GAIN.win : REP_GAIN.loss);
     r.rep[maker] = (r.rep[maker] ?? 0) + got;
     c.stats.makerUse[maker] = (c.stats.makerUse[maker] ?? 0) + 1;
+  }
+  // the maker in the stands likes a win on their parts
+  if (won && f.watcher && fitsMaker(c, f.watcher)) {
+    const got = addRep(c, f.watcher, WATCHED_REP);
+    if (got) {
+      r.rep[f.watcher] = (r.rep[f.watcher] ?? 0) + got;
+      r.lines.push(`${MAKERS[f.watcher].short} WAS WATCHING. THEY LIKED WHAT THEIR PARTS DID: +${got} REP.`);
+    }
   }
   if (c.sponsor) {
     r.stipend = 50;
@@ -1326,10 +1361,13 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
   if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
   if (won) {
     // salvage: credits, a part off a beaten rival, or reputation with a maker you fought
-    const parts = f.rivals.flatMap((rs) => rs.loadout.slots.filter((e): e is { module: string; mk: number } => !!e).map((e) => e.module));
-    const makers = [...new Set(parts.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
-    r.salvage.push({ kind: "credits", credits: Math.round(L.pay[0] * 0.4) });
-    if (parts.length) r.salvage.push({ kind: "module", module: pick(parts, rand) });
+    const fitted = f.rivals.flatMap((rs) => rs.loadout.slots.filter((e): e is { module: string; mk: number } => !!e).map((e) => e.module));
+    const makers = [...new Set(fitted.map((id) => MODULES[id].maker).filter((m) => m !== "circuit"))];
+    // stock parts are free in the shop, so only bought parts are worth salvaging
+    const parts = fitted.filter((id) => modulePrice(MODULES[id]) > 0);
+    const part = parts.length ? pick(parts, rand) : null;
+    r.salvage.push({ kind: "credits", credits: salvageCredits(L.pay[0], part) });
+    if (part) r.salvage.push({ kind: "module", module: part });
     if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: REP_GAIN.salvage });
   }
   note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
@@ -1370,6 +1408,20 @@ export function scoreOf(c: Career): Score | null {
   const points = Math.round(100_000 * Math.min(1.5, PAR_FIGHTS / Math.max(1, n)));
   const grade = n <= PAR_FIGHTS ? "S" : n <= PAR_FIGHTS * 1.35 ? "A" : n <= PAR_FIGHTS * 1.8 ? "B" : n <= PAR_FIGHTS * 2.5 ? "C" : "D";
   return { fights: n, points, grade };
+}
+
+/** The scrap pick's share of the part on offer's shop price: always more than the part sells for (half its price),
+ * and less than buying it costs (even with the Partner discount), so neither pick can be turned into the other at a profit. */
+export const SCRAP_SHARE: [number, number] = [0.6, 0.8];
+
+/** The credits salvage pick: 40% of the league's winning purse, pulled into the SCRAP_SHARE band of the part on offer. */
+export function salvageCredits(purse: number, part: string | null): number {
+  const base = Math.round(purse * 0.4);
+  if (!part) return base;
+  const price = modulePrice(MODULES[part]);
+  const lo = Math.ceil((price * SCRAP_SHARE[0]) / 10) * 10;
+  const hi = Math.floor((price * SCRAP_SHARE[1]) / 10) * 10;
+  return Math.min(hi, Math.max(lo, base));
 }
 
 export function takeSalvage(c: Career, s: Salvage): void {

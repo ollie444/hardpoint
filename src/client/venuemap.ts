@@ -1,5 +1,5 @@
 // A venue from above, as a small map: plates, walls, pillars and holes, with the rim that drops first in red.
-// Used by the career's fight board and the lobby's venue picker.
+// Used by the lobby's venue picker (the career's fight board draws its own, bigger map with a key).
 
 import { VENUES, venueLayout, hexesWithin, key, ringOf } from "../engine";
 
