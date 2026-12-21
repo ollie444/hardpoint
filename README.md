@@ -98,7 +98,23 @@ card before and after. A frame goes to Mk II once (+1 energy); there is no Mk II
 **Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 9 prebuilt mechs, or any other
 frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
 their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
-and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue: 6 arenas with walls, pillars and holes.
+and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue from a picker with a page per league and a map of each.
+
+**Venues.** There are 36: 33 fixed layouts and 3 that are new every match. Each is built for the size of arena it's
+fought in, so a duel on 19 plates gets the same idea as a six-pilot brawl on 61, scaled to fit.
+
+| League | Venues |
+| --- | --- |
+| Pit | The Pit, The Spire, The Tripod, Potholes, Scrap Heap, Double Tap, The Lanes |
+| Regional | Pillar Hall, The Causeway, The Colonnade, The Hourglass, The Spokes, Rubble Field, The Tollbooth, Stepping Stones |
+| National | Broken Ring, The Gate, The Eye, The Pinwheel, The Fault Line, Archipelago, Bastions, The Lattice, The Sawblade, Switchback |
+| Crucible | The Crucible, The Maw, The Citadel, Shatterpoint, The Throne, The Gauntlet |
+| New every match | The Scrapyard (random pillars), Sinkhole Roulette (random holes), Chaos Deck (all three) |
+
+Every layout is checked at every size: pilots start on free plates at least 2 apart with room to move, every plate
+you can stand on joins up, the last 7 plates keep at most 2 walls or holes, and no more than 45% of the deck is taken.
+A random venue rolls again until it passes. The career's fight board draws the fixed venues of its league and every
+earlier one.
 
 The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Guard ×1:
 

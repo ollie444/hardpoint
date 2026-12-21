@@ -77,6 +77,7 @@ import {
   skipTutorial,
   repOpen,
 } from "../career/career";
+import { drawVenueMap } from "./venuemap";
 import { tutorialMatch, TUTORIAL_ON, TUTORIAL_RIVAL } from "../story/tutorial";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
 import { botSeatId } from "../net/room";
@@ -100,9 +101,7 @@ import {
   FRAME_TIER_NAMES,
   VENUES,
   cardRules,
-  hexesWithin,
   radiusFor,
-  key,
   kitOf,
   kitStructure,
   cardLevel,
@@ -2367,21 +2366,9 @@ export class CareerUI {
 
   /** A small top-down map of a venue, centred on (cx, y). */
   private miniMap(cx: number, y: number, venueId: string, pilots: number): void {
-    const v = VENUES[venueId];
-    if (!v) return;
-    const ctx = this.ctx;
-    const R = radiusFor(pilots);
-    const voids = new Set(v.voids.map(key));
-    const terrain = new Map(v.terrain.map((t) => [key(t.at), t.kind]));
-    for (const hx of hexesWithin(R)) {
-      if (voids.has(key(hx))) continue;
-      const px = Math.round(cx + hx.q * 4);
-      const py = Math.round(y + R * 3 + (hx.r + hx.q / 2) * 3);
-      const t = terrain.get(key(hx));
-      ctx.fillStyle = t === "wall" ? "#8a83a8" : t === "pillar" ? "#ffd23d" : Math.max(Math.abs(hx.q), Math.abs(hx.r), Math.abs(hx.q + hx.r)) === R ? "#6a2a22" : "#3a3654";
-      ctx.fillRect(px - 2, py - 1, 4, 2);
-    }
+    drawVenueMap(this.ctx, cx, y, venueId, radiusFor(pilots));
   }
+
 
   // ------------------------------------------------------------------------------------------ record
 

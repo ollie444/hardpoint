@@ -142,7 +142,7 @@ sections below this one describe earlier versions where they differ.
 - **Catalogue** (`src/engine/catalogue.ts`): 8 frames, 49 modules from 8 makers (since grown to 26 frames, 60 modules and 9 makers), 8 prebuilt mechs and 7 example
   builds. A loadout is a frame at Mk I–V, a module (Mk I or II) per hardpoint within the frame's energy, and a
   deck of 8–20 cards (3 copies at most) drawn from the cards its modules allow. `loadoutProblems` checks one.
-- **Venues** (`src/engine/venues.ts`): 6 arenas. Career leagues unlock them in order.
+- **Venues** (`src/engine/venues.ts`): 36 arenas, most built per arena size (`build(radius)`), three random per match (`random`, seeded by the match). `venueLayout` lays one out; `layoutProblem` is the fairness check the tests run on every venue and size. Career leagues unlock them in order and never draw a random one.
 
 ### Balance
 
