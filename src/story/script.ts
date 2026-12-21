@@ -197,6 +197,7 @@ export const REQUIRED_SCENES: string[] = [
   "loss:first",
   "rep:makers",
   "rivals:intro",
+  ...["start", "win", "lose"].map((k) => `rival:cassian:${k}`),
   "hall:intro",
   ...BOSSES.flatMap((b) => (["start", "hit", "half", "win", "lose"] as const).map((k) => `${b.id}:${k}`)),
   "finale",

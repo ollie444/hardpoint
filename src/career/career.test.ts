@@ -47,6 +47,7 @@ import {
   scoreOf,
   PAR_FIGHTS,
   LEGENDS,
+  REP_GAIN,
   type Career,
   type Tally,
 } from "./career";
@@ -178,7 +179,7 @@ describe("the shop and the hangar", () => {
     expect(sponsorOffers(c)).toEqual([]);
     c.league = "regional";
     expect(buyModule(c, "bulldozer")).toBeNull();
-    expect(c.rep.redledger).toBe(20);
+    expect(c.rep.redledger).toBe(REP_GAIN.buy);
     expect(sponsorOffers(c)).toContain("calder");
   });
   it("refuses partner parts, wrong slots and too much energy", () => {
@@ -348,7 +349,7 @@ describe("fights and rewards", () => {
   it("a loss past the Pit costs fame, never below the floor, and leaves a repair bill", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
-    c.fame = 600;
+    c.fame = LEAGUES.regional.floor + 50;
     c.credits = 500;
     refreshBoard(c);
     const duel = c.board.find((f) => f.rivals.length === 1)!;
@@ -451,7 +452,30 @@ describe("fights and rewards", () => {
     expect(c.champAt).toBe(2);
     expect(c.fame).toBeGreaterThan(LEAGUES.crucible.mark);
   });
-  it("losing the title bout is a big fall, and the champion waits until you earn the shot again", () => {
+  it("losses are cheap: a tenth of a win, a fifth on a streak, and the next win is a comeback worth half again", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.fame = 300;
+    const L = LEAGUES.pit;
+    const duel = () => {
+      refreshBoard(c);
+      const f = c.board.find((x) => x.kind === "duel")!;
+      startFight(c, f.id);
+    };
+    duel();
+    const first = finishFight(c, 2, tally({ minHp: 0 }))!;
+    expect(first.fame).toBe(-L.fameLoss);
+    expect(first.lines.join(" ")).toMatch(/EVERY PILOT LOSES SOME/);
+    duel();
+    expect(finishFight(c, 2, tally({ minHp: 0 }))!.fame).toBe(-2 * L.fameLoss);
+    duel();
+    expect(finishFight(c, 2, tally({ minHp: 0 }))!.fame).toBe(-2 * L.fameLoss);
+    duel();
+    const back = finishFight(c, 1, tally())!;
+    expect(back.fame).toBe(L.fame * 1.5);
+    duel();
+    expect(finishFight(c, 1, tally())!.fame).toBe(L.fame);
+  });
+  it("losing the title bout costs a win, and the champion waits until you earn the shot again", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
     c.fame = LEAGUES.regional.mark + 200;
@@ -461,7 +485,7 @@ describe("fights and rewards", () => {
     startFight(c, t.id);
     const r = finishFight(c, 2, tally({ hype: { points: 5000, hits: 0, reads: 0, kos: 1, ringouts: 0 } }))!;
     expect(r.lost).toBe(true);
-    // three wins' worth, and the crowd can't soften it
+    // a win's worth, and the crowd can't soften it
     expect(c.fame).toBe(LEAGUES.regional.mark + 200 - LEAGUES.regional.bossLoss);
     expect(c.league).toBe("regional");
     expect(c.board.some((f) => f.kind === "title")).toBe(false);

@@ -10,7 +10,7 @@ export type Hardpoint = "head" | "chassis" | "back" | "armL" | "armR" | "legs" |
 export type Standing = "walkin" | "customer" | "partner" | "sponsor";
 
 export const STANDING_ORDER: Standing[] = ["walkin", "customer", "partner", "sponsor"];
-export const STANDING_REP: Record<Standing, number> = { walkin: 0, customer: 100, partner: 300, sponsor: 700 };
+export const STANDING_REP: Record<Standing, number> = { walkin: 0, customer: 100, partner: 250, sponsor: 500 };
 export const STANDING_NAMES: Record<Standing, string> = { walkin: "WALK-IN", customer: "CUSTOMER", partner: "PARTNER", sponsor: "SPONSOR" };
 
 export interface Maker {
