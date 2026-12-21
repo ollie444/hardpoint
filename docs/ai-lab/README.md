@@ -33,6 +33,16 @@ Design experiments, lab only: `EXTRA=step` adds cards to every deck (past the 3-
 starts the cull a round later (`setCullDelay` in `src/engine/resolve.ts`, 0 in the game). The `culls-*.txt`
 files are its output.
 
+## Attacks at plates nobody could reach
+
+```bash
+npx tsx tools/ailab/aimcheck.ts veteran new 30    # or rookie / ace; "old" plays the pre-round-43 aiming
+```
+
+Plays mirror duels and counts the AI's attacks whose footprint touches no plate the rival could reach with its
+real hand, and how many cover the rival's current plate ("!belief" entries: impossible even from what the AI
+could see).
+
 ## Lab-only AI options
 
 Some `Profile` settings exist only for the lab and are 0 or unset in the shipped difficulties: `cheat` (sees
