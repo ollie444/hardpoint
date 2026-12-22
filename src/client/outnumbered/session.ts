@@ -95,10 +95,12 @@ export class Session {
 
   private adopt(link: Link): void {
     this.link = link;
+    this.early.clear();
+    this.behind.clear();
     link.name = this.locals[0].name;
     link.heard = (from, m) => { try { this.heard(from, m); } catch (e) { console.warn("Odd message", e); } };
     link.live = (from, l) => { try { this.live(from, l as Live); } catch (e) { console.warn("Odd state", e); } };
-    link.met = () => { if (this.host) this.all(); for (const [slot] of this.mine) this.tellBuild(slot); this.changed(); };
+    link.met = () => { if (this.host && link.order >= 0) this.all(); for (const [slot] of this.mine) this.tellBuild(slot); this.changed(); };
     link.left = (id) => this.gone(id);
   }
   /** Begin a party others can join, over some wire. */
@@ -143,7 +145,7 @@ export class Session {
   /** Who would play, were it to begin now. */
   roster(): (Seat & { ready: boolean; host: boolean })[] {
     const out: (Seat & { ready: boolean; host: boolean })[] = [], { link } = this;
-    const pages: { page: string; order: number; people: [string, HeroId, number][] }[] = [{ page: this.me, order: link.order < 0 ? 99 : link.order, people: this.locals.map((l) => [l.name, l.hero, l.ready ? 1 : 0]) }];
+    const pages: { page: string; order: number; people: [string, HeroId, number][] }[] = [{ page: this.me, order: link.order < 0 ? 99 : link.order, people: this.locals.map((l) => [this.named(l), l.hero, l.ready ? 1 : 0]) }];
     for (const [page, p] of link.peers) pages.push({ page, order: p.order < 0 ? 99 : p.order, people: this.people(p.live as Live) });
     pages.sort((a, b) => a.order - b.order || (a.page < b.page ? -1 : 1));
     const free = () => HERO_IDS.find((h) => !out.some((o) => o.id === h))!;
@@ -153,6 +155,8 @@ export class Session {
     for (let i = 0; i < this.company && out.length < 4; i++) { const id = wish.find((h) => !out.some((o) => o.id === h))!; out.push({ slot: out.length, id, label: HEROES[id].name, page: this.me, bot: true, ready: true, host: false }); }
     return out;
   }
+  /** "You" is only right on one screen: to friends, somebody without a name goes by their hero's. */
+  private named(l: Local): string { return this.solo || l.name !== "You" ? l.name : HEROES[l.hero].name; }
   private people(live: Live | null): [string, HeroId, number][] {
     if (!live || !Array.isArray(live.L)) return [];
     return live.L.slice(0, 4).filter((l) => Array.isArray(l) && typeof l[0] === "string" && l[1] in HEROES).map((l) => [l[0].replace(/[^\w '.-]/g, "").slice(0, 14) || "Friend", l[1], l[2] ? 1 : 0]);
@@ -523,9 +527,26 @@ export class Session {
     f.hero.attuned.splice(0, 9, ...new Set([f.hero.who.element, ...all]));
   }
 
+  private early = new Map<string, { at: number; m: unknown[] }[]>();
+  private behind = new Map<string, number>();
+  /** Bring back whoever has missed something: this page, or, for the host, another. */
+  private mend(dt: number): void {
+    const { link, party } = this, had = this.early.get(link.host);
+    if (had) { this.early.delete(link.host); for (const { at, m } of had) if (performance.now() - at < 8000 && (m[0] === "e" || (m[1] as Party | null)?.turn! > this.party.turn)) this.heard(link.host, m); }
+    for (const id of this.early.keys()) if (!link.peers.has(id)) this.early.delete(id);
+    if (!this.host || party.turn < 0) return this.behind.clear();
+    for (const [id, p] of link.peers) {
+      const t = (p.live as Live | null)?.T === party.turn ? 0 : (this.behind.get(id) ?? 0) + dt;
+      this.behind.set(id, t > 3 ? 0 : t);
+      if (t > 3) this.all();
+    }
+    for (const id of this.behind.keys()) if (!link.peers.has(id)) this.behind.delete(id);
+  }
   private heard(from: string, m: unknown): void {
     if (!Array.isArray(m)) return;
     const [kind, a, b] = m as [string, unknown, unknown], { party } = this, boss = from === this.link.host;
+    // The old host may still seem to be here when the new one first speaks. What it said is kept until it is host here too.
+    if ((kind === "p" || kind === "e") && !boss) return void this.early.set(from, [...(this.early.get(from) ?? []), { at: performance.now(), m }].slice(-6));
     if (kind === "p" && boss) {
       const p = a as Party;
       if (!p || !num(p.turn) || !num(p.seed) || !Array.isArray(p.seats) || !["lobby", "fight", "spoils", "road", "shrine", "market", "camp", "end"].includes(p.phase)) return;
@@ -571,7 +592,7 @@ export class Session {
   /** This page's part of what changes all the time. */
   private told(): Live {
     const { party, g } = this, l: Live = { T: party.turn };
-    if (party.phase !== "fight" || !this.mine.size) l.L = this.locals.map((p) => [p.name, p.hero, p.ready ? 1 : 0]);
+    if (party.phase !== "fight" || !this.mine.size) l.L = this.locals.map((p) => [this.named(p), p.hero, p.ready ? 1 : 0]);
     if (party.phase !== "fight") { l.S = g.fighters.filter((f): f is Fighter => !!f?.hero.mine).map((f) => [f.hero.slot, f.kills, f.combos, f.links, f.best]); return l; }
     l.h = g.fighters.filter((f): f is Fighter => !!f?.hero.mine).map(({ hero: h, aim }) => {
       const p = this.last.get(h.slot) ?? { x: h.p.x, z: h.p.z }, vx = (h.p.x - p.x) / SEND, vz = (h.p.z - p.z) / SEND;
@@ -653,6 +674,7 @@ export class Session {
         const was = this.g.host;
         this.link.name = this.locals[0].name;
         this.link.tick(this.told());
+        this.mend(SEND);
         this.g.host = this.host;
         if (this.g.host !== was) this.changed();
       }

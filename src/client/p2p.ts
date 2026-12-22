@@ -6,7 +6,8 @@
 // keeps the list, hosts of public rooms tell it about their rooms, and everyone else reads it. If that browser
 // closes, the next one to notice claims the id and the hosts tell it again within a few seconds.
 
-import { Peer, type DataConnection, type PeerOptions } from "peerjs";
+import { Peer, type DataConnection } from "peerjs";
+import { peerOptions } from "./peer-options";
 import { Room } from "../net/room";
 import { frame, Unframer } from "../net/frames";
 import type { ClientMsg, RoomPhase, RoomSummary, ServerMsg } from "../net/protocol";
@@ -23,20 +24,6 @@ const roomPeerId = (code: string) => `${PREFIX}-room-${code}`;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const randomCode = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
 export const cleanCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-
-/** The signalling service: PeerJS's free cloud unless the build names another (VITE_PEER_HOST and friends). */
-function peerOptions(): PeerOptions {
-  const env = import.meta.env;
-  const o: PeerOptions = { debug: 0 };
-  if (env.VITE_PEER_HOST) {
-    o.host = env.VITE_PEER_HOST as string;
-    if (env.VITE_PEER_PORT) o.port = Number(env.VITE_PEER_PORT);
-    if (env.VITE_PEER_PATH) o.path = env.VITE_PEER_PATH as string;
-    if (env.VITE_PEER_SECURE) o.secure = env.VITE_PEER_SECURE !== "0";
-    if (env.VITE_PEER_KEY) o.key = env.VITE_PEER_KEY as string;
-  }
-  return o;
-}
 
 const newPeer = (id?: string) => (id ? new Peer(id, peerOptions()) : new Peer(peerOptions()));
 

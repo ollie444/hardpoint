@@ -14,7 +14,7 @@ import { GOALS, STOPS, TWISTS, type Stop } from "./run";
 import type { Session, Task } from "./session";
 import type { Cast, Held } from "./world";
 
-export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "";
+export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "";
 export interface Hooks {
   sound(name: string): void;
   /** Settings have changed. */
@@ -23,20 +23,26 @@ export interface Hooks {
   /** Open a party for friends, or join one. */
   open(): void;
   join(code: string): void;
+  /** The link that brings a friend to this party, if there is one. */
+  invite(): string;
   /** Whether friends can be reached from here, and how. */
-  reach(): { ok: boolean; how: string; open: Open[]; here: number; busy: string };
+  reach(): { ok: boolean; how: string; link: boolean; open: Open[]; here: number; busy: string };
 }
 const $ = (id: string) => document.getElementById(id)!;
 const KEEP_INK: Record<string, string> = { purse: "#b9763f", ear: "#7fae4a", boots: "#a8693a", whistle: "#a9b6cc", pages: "#e6d9b4", coal: "#ff8a3d", knot: "#e26a8d", stone: "#8d93a8", ring: "#ffc54d" };
 const btn = (act: string, text: string, cls = "", more = "") => `<button type="button" data-act="${act}" class="${cls}" ${more}>${text}</button>`;
 const role = (s: Held | Cast) => { const l = s.leaves && ROWS[s.leaves].name; return `<em class="${s.part}">${s.part === "detonate" ? "Detonates" : s.part === "prime" ? `Primes: ${l}` : `Both: ${l}`}</em>`; };
 const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Skills and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 3</b>Change element</span></p>`;
+/** Said to phones and tablets, which have neither. */
+const TOUCH = matchMedia("(hover: none) and (pointer: coarse)").matches ? `<p class="sh">This one needs a keyboard and mouse, or a gamepad.</p>` : "";
 
 export class Screens {
   view: View = "title";
   /** Open over a fight or another screen. */
   over: View = "";
   private drawn = "";
+  /** The party whose link brought somebody here. */
+  invited = "";
   private at = 0;
   constructor(private s: Session, private meta: Meta, private hud: Hud, private hooks: Hooks) {
     const menu = $("menu");
@@ -46,7 +52,7 @@ export class Screens {
       this.act(b.dataset.act!, b.dataset.v ?? "");
     });
     menu.addEventListener("input", (e) => this.typed(e.target as HTMLInputElement));
-    menu.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target as HTMLElement).id === "code") this.act("join", ""); });
+    menu.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; const { id } = e.target as HTMLElement; if (id === "code") this.act("join", ""); else if (id === "name" && this.view === "invite") (e.target as HTMLElement).blur(), this.act("join", this.invited); });
     menu.addEventListener("pointerover", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>(".stop[data-v]"); if (b) this.tell(Number(b.dataset.v)); });
     menu.addEventListener("focusin", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>(".stop[data-v]"); if (b) this.tell(Number(b.dataset.v)); });
   }
@@ -73,7 +79,7 @@ export class Screens {
     else if (act === "open") hooks.open();
     else if (act === "join") hooks.join(cleanCode(v || (($("code") as HTMLInputElement | null)?.value ?? "")));
     else if (act === "leave") { s.leave(); this.go("party"); }
-    else if (act === "copy") { void navigator.clipboard?.writeText(s.code).then(() => this.hud.toast("Copied")).catch(() => {}); }
+    else if (act === "copy") { const link = hooks.invite(), no = () => this.hud.toast(link ? "Copy this page's address and send that" : "Read the code out instead"); navigator.clipboard ? void navigator.clipboard.writeText(link || s.code).then(() => this.hud.toast(link ? "Link copied. Send it to a friend" : "Copied"), no) : no(); }
     else if (act === "pick") { hooks.sound("choose"); s.pick(v); }
     else if (act === "again") { if (s.again()) hooks.sound("coin"); }
     else if (act === "deal") { const t = s.tasks[0]?.kind; s.choose(Number(v)); hooks.sound(t === "market" ? "coin" : "choose"); }
@@ -116,6 +122,7 @@ export class Screens {
     if (view === "title") return this.title();
     if (view === "party") return this.party();
     if (view === "friends") return this.friends();
+    if (view === "invite") return this.invite();
     if (view === "options") return this.options();
     if (view === "book") return this.book();
     if (view === "how") return this.how();
@@ -128,7 +135,7 @@ export class Screens {
     const { meta } = this, wins = meta.s.wins;
     return this.wrap("title", `<div><h1 class="sh">Out&shy;numbered</h1><p class="sh">There are thousands of them. Pick a hero, bring some friends, and blow up the lot.</p>
       <nav>${meta.s.run ? `${btn("resume-run", `Carry on<small>${esc(meta.s.run.say)}</small>`, "go", "data-first")}${btn("go", "New run", "", 'data-v="party"')}` : btn("go", "Play", "go", 'data-v="party" data-first')}${btn("go", "Play with friends", "", 'data-v="friends"')}${btn("go", "How to play", "", 'data-v="how"')}${btn("go", `Combos: ${meta.s.seen.length} of 88`, "", 'data-v="book"')}${btn("go", "Settings", "", 'data-v="options"')}</nav></div>
-      <div>${meta.s.runs ? `<p class="dim sh">${meta.s.runs} ${meta.s.runs === 1 ? "run" : "runs"}, ${wins} won, ${meta.s.kills.toLocaleString("en")} defeated</p>` : ""}${KEYS}</div>`);
+      <div>${meta.s.runs ? `<p class="dim sh">${meta.s.runs} ${meta.s.runs === 1 ? "run" : "runs"}, ${wins} won, ${meta.s.kills.toLocaleString("en")} defeated</p>` : ""}${TOUCH || KEYS}</div>`);
   }
   private wrap(cls: string, inner: string): string { return `<section class="${cls}">${inner}</section>`; }
 
@@ -143,7 +150,7 @@ export class Screens {
     }).join("");
     const waiting = roster.filter((r) => !r.bot && !r.host && !r.ready).length;
     const keep = KEEPSAKES.find((k) => k.id === meta.s.keep && meta.s.feats.includes(k.id));
-    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
+    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
       <div class="lobby"><div class="heroes">${cards}</div>
       <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Mouse", e.held, art(e.held.art)) + row("Q", e.first, art(e.first.art)) + row("E", e.second, art(e.second.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
       <div class="seats">${seats}</div>
@@ -158,12 +165,19 @@ export class Screens {
     const list = r.open.length ? `<h2>Parties open now</h2><div class="deals">${r.open.map((o) => `<button type="button" class="deal" data-act="join" data-v="${o.code}" ${o.n >= 4 ? "disabled" : ""}><span><b>${esc(o.name)}'s party</b><small>${o.n} of 4${o.busy ? ", already fighting. You join at the next battle" : ""}</small></span><span>${o.n >= 4 ? "Full" : "Join"}</span></button>`).join("")}</div>` : "";
     return this.wrap("page mid", `<div class="top"><h1 class="sh">Friends</h1>${btn("go", "Back", "quiet", 'data-v="title"')}</div>
       <div class="deals"><label class="row"><span style="width:150px">Your name</span><input type="text" id="name" maxlength="14" autocomplete="off" value="${esc(meta.s.name)}" placeholder="You"></label></div>
-      ${s.solo ? `<div class="how"><div><b>Start a party</b><p>You get a code of four letters. Up to three friends type it in.</p>${btn("open", "Start a party", "go", r.ok ? "data-first" : "disabled")}</div>
-      <div><b>Join one</b><p>Type the code a friend gave you.</p><div class="row"><input type="text" id="code" maxlength="4" size="6" autocomplete="off" aria-label="Party code" placeholder="CODE" style="text-transform:uppercase">${btn("join", "Join", "go", r.ok ? "" : "disabled")}</div></div>
-      <div><b>On one computer</b><p>Plug in gamepads. Press A on each one in the hero screen to sit down.</p></div></div>` : `<div class="row"><span class="code">${s.code}</span>${btn("go", "To the heroes", "go", 'data-v="party" data-first')}</div>`}
+      ${s.solo ? `<div class="how"><div><b>Start a party</b><p>${r.link ? "You get a link. Send it to up to three friends, and it brings them straight in." : "You get a code of four letters. Up to three friends type it in."}</p>${btn("open", "Start a party", "go", r.ok ? "data-first" : "disabled")}</div>
+      <div><b>Join one</b><p>${r.link ? "Open the link a friend sent, or type their code." : "Type the code a friend gave you."}</p><div class="row"><input type="text" id="code" maxlength="4" size="6" autocomplete="off" aria-label="Party code" placeholder="CODE" style="text-transform:uppercase">${btn("join", "Join", "go", r.ok ? "" : "disabled")}</div></div>
+      <div><b>On one computer</b><p>Plug in gamepads. Press A on each one in the hero screen to sit down.</p></div></div>` : `<div class="row"><span class="code">${s.code}</span>${btn("copy", hooks.invite() ? "Copy invite link" : "Copy")}${btn("go", "To the heroes", "go", 'data-v="party" data-first')}</div>`}
       ${list}<p class="dim">${esc(r.busy || r.how)}</p>`);
   }
 
+  private invite(): string {
+    const { meta, hooks } = this, r = hooks.reach(), named = !!meta.s.name;
+    return this.wrap("page mid", `<div class="rest"><h1 class="sh">You are invited</h1><p>Hundreds of goblins, eight heroes, and a friend who needs a hand</p></div>
+      <div class="deals"><label class="row"><span style="width:150px">Your name</span><input type="text" id="name" maxlength="14" autocomplete="off" value="${esc(meta.s.name)}" placeholder="What friends call you" ${named ? "" : "data-first"}></label></div>
+      <div class="row" style="justify-content:center">${btn("join", "Join the party", "go", `data-v="${this.invited}" ${r.ok ? (named ? "data-first" : "") : "disabled"}`)}${btn("go", "Not now", "quiet", 'data-v="title"')}</div>
+      <p class="dim" style="text-align:center">${esc(r.busy ? "Finding your friends" : `Party ${this.invited}`)}</p>${KEYS}${TOUCH}`);
+  }
   private options(): string {
     const { s } = this.meta, slide = (id: string, name: string, v: number, most = 1) => `<label for="${id}">${name}<input type="range" id="${id}" min="0" max="${most}" step="0.05" value="${v}"></label>`;
     return this.wrap("page mid", `<div class="options"><h1 class="sh">Settings</h1>${slide("volume", "Sounds", s.volume)}${slide("music", "Music", s.music)}${slide("shake", "Screen shake", s.shake, 1.5)}

@@ -11,7 +11,7 @@ import { HEROES, HERO_IDS, type HeroId } from "./heroes";
 import { Hud } from "./hud";
 import { inkOf } from "./icons";
 import { Meta } from "./meta";
-import { Board, findRoom, newCode, peerWire, roomWire, tabWire, type Room } from "./net/wires";
+import { Board, findRoom, cleanCode, newCode, peerWire, roomWire, tabWire, type Room } from "./net/wires";
 import { GOALS, TWISTS } from "./run";
 import { Screens } from "./screens";
 import { Session, type Phase } from "./session";
@@ -27,7 +27,7 @@ session.said = (text) => hud.toast(text);
 // ---- friends ----
 
 let room: Room | null = null, board: Board | null = null, looking = true, busy = "";
-void findRoom().then((r) => { looking = false; room = r; if (r) board = new Board(r, () => { if (screens.view === "friends") screens.draw(); }); screens.draw(); });
+const found = findRoom().then((r) => { looking = false; room = r; if (r) board = new Board(r, () => { if (screens.view === "friends") screens.draw(); }); screens.draw(); });
 /** Pages opened from claude.ai can reach nobody but through the room of the page. */
 const framed = window.top !== window, tabs = ask.has("tabs");
 const how = (): Session["how"] => (tabs ? "tabs" : room ? "room" : "peer");
@@ -41,9 +41,28 @@ async function gather(code: string, begin: boolean): Promise<void> {
     if (begin) session.open(w, how(), code);
     else if (!(await session.join(w, how(), code))) throw new Error("No party with that code");
     busy = "";
+    screens.invited = "";
     if (session.party.phase === "lobby") screens.go("party");
     sound.play("choose");
-  } catch (e) { busy = ""; hud.toast((e as Error).message || "It did not work. Try again"); session.leave(); screens.go("friends"); }
+    address();
+  } catch (e) { busy = ""; screens.invited = ""; hud.toast((e as Error).message || "It did not work. Try again"); session.leave(); screens.go("friends"); address(); }
+}
+
+/** The link that brings a friend here, or nothing where only a code will do. */
+const invite = () => (session.solo || framed || session.how === "room" ? "" : `${location.origin}${location.pathname}${location.search}#join-${session.code}`);
+/** While a party is on, the page's own address is the invitation. */
+function address(): void {
+  const want = invite(), has = /^#join-/i.test(location.hash);
+  if (framed || busy || looking || (want ? location.href === want : !has)) return;
+  try { history.replaceState(null, "", want || location.pathname + location.search); } catch { /* the button still copies it */ }
+}
+/** Somebody has come by a link. They are asked for a name once, and then go straight in. */
+function arrive(): void {
+  const code = cleanCode(/^#join-([a-z]{4})$/i.exec(location.hash)?.[1] ?? "");
+  if (code.length !== 4 || !session.solo || session.party.phase !== "lobby" || busy) return;
+  screens.invited = code;
+  screens.go("invite");
+  if (meta.s.name && screens.view === "invite") void gather(code, false);
 }
 
 const screens: Screens = new Screens(session, meta, hud, {
@@ -52,10 +71,11 @@ const screens: Screens = new Screens(session, meta, hud, {
   resume() { paused = false; letGo(); (document.activeElement as HTMLElement | null)?.blur(); },
   open: () => void gather(newCode(), true),
   join: (code) => void gather(code, false),
-  reach: () => ({ ok: !busy && (tabs || !!room || (!framed && !looking)), how: room ? (board && board.here > 1 ? `${board.here - 1} other ${board.here === 2 ? "person has" : "people have"} this page open` : "Friends need this page open too. Share it with them first") : looking ? "Looking for a way to reach friends" : framed ? "Friends can't be reached from here. Open the page itself on claude.ai, signed in" : "Friends open this same page and type in the code", open: board?.open ?? [], here: board?.here ?? 1, busy }),
+  invite,
+  reach: () => ({ ok: !busy && (tabs || !!room || (!framed && !looking)), how: room ? (board && board.here > 1 ? `${board.here - 1} other ${board.here === 2 ? "person has" : "people have"} this page open` : "Friends need this page open too. Share it with them first") : looking ? "Looking for a way to reach friends" : framed ? "Friends can't be reached from here. Open the page itself on claude.ai, signed in" : "Up to four can play", link: !framed && !room, open: board?.open ?? [], here: board?.here ?? 1, busy }),
 });
 screens.elementOf = (e) => sample.element(e);
-session.changed = () => { screens.draw(); board?.tell(session.how === "room" && session.host ? { code: session.code, name: session.locals[0].name, n: session.roster().length, busy: session.party.phase !== "lobby" } : null); };
+session.changed = () => { screens.draw(); if (!screens.invited) address(); board?.tell(session.how === "room" && session.host ? { code: session.code, name: session.locals[0].name, n: session.roster().length, busy: session.party.phase !== "lobby" } : null); };
 
 function settings(): void {
   sound.volume = meta.s.volume;
@@ -96,7 +116,7 @@ session.moved = (phase: Phase) => {
   screens.over = "";
   hud.show(phase === "fight");
   const land = session.run.land;
-  if (phase === "lobby") { muster(true); if (screens.view !== "title" && screens.view !== "friends") screens.view = "party"; sound.score("title", "title"); }
+  if (phase === "lobby") { muster(true); if (screens.view !== "title" && screens.view !== "friends" && screens.view !== "invite") screens.view = "party"; sound.score("title", "title"); }
   else if (phase === "fight") {
     const stop = session.run.stop, start = stop.row === 0;
     bots = [];
@@ -314,8 +334,10 @@ function frame(real: number): void { hud.update(real, onScreen); g.draw(); }
 
 // Portraits, taken once, before anything else is on the field.
 function portraits(): void {
-  const { settings } = g, was = { ...look }, lock = settings.lock, wasSize = [canvas.width, canvas.height];
-  void wasSize;
+  const { settings } = g, was = { ...look }, { lock, pixels } = settings, dpr = devicePixelRatio || 1;
+  // Always of one size, or a small window would have rough ones.
+  Object.assign(canvas.style, { width: `${1280 / dpr}px`, height: `${720 / dpr}px` });
+  settings.pixels = 0;
   g.land.dress("greenwood", 12);
   HERO_IDS.forEach((id) => {
     g.seat([{ slot: 0, id, label: "", page: session.me, bot: true }], session.me);
@@ -336,7 +358,8 @@ function portraits(): void {
     d.drawImage(canvas, at.x * k - tall * 0.417, at.y * k - tall * 0.52, tall * 0.833, tall, 0, 0, 120, 144);
     hud.faces[id] = c.toDataURL();
   });
-  settings.lock = lock;
+  Object.assign(settings, { lock, pixels });
+  Object.assign(canvas.style, { width: "", height: "" });
   Object.assign(look, was);
 }
 
@@ -344,6 +367,8 @@ settings();
 portraits();
 screens.view = ask.has("party") ? "party" : "title";
 session.moved("lobby");
+addEventListener("hashchange", arrive);
+if (!looking) arrive(); else void found.then(arrive);
 let last = performance.now(), slow = 0, shownFps = 0;
 const fps = ask.has("fps");
 function loop(now: number): void {

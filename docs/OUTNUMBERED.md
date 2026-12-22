@@ -59,8 +59,8 @@ Every page runs the whole fight. Nobody waits for the network to swing.
 - **Bosses and elites** keep a separate tally of damage per player, so everybody adds up to the same health.
 - **The host** decides who arrives, objectives and what bosses do, and sends round where everyone stands. If the host
   leaves, the next player carries on, since every page has it all.
-- All of it goes over a link that only has to deliver each player's latest state (`net/link.ts`): an artifact's room, a
-  peer connection, or another tab. Anything that must arrive is repeated until it is acknowledged.
+- All of it goes over a link that only has to deliver each player's latest state (`net/link.ts`): an artifact's room,
+  peer connections, or another tab. The host tells anyone who falls out of step where the party is. Anything that must arrive is repeated until it is acknowledged.
 - Also on one screen with gamepads, and with allies played by the computer.
 
 ## Balance
@@ -87,5 +87,15 @@ gives them back. What was aimed for: a clumsy player alone falls at one of the b
 | `session.ts`, `net/` | Who is playing and from where; everything that goes between pages |
 | `hud.ts`, `screens.ts`, `icons.ts`, `sound.ts` | What is seen and heard. Sounds and music are made in code |
 
-Friends on different computers can play over an artifact's room or, on the web build, over a peer connection. For trying
-it alone, open `/outnumbered.html?tabs` in two tabs and join with the code.
+## Playing online
+
+On the website the page is `outnumbered.html` (for example `https://<owner>.github.io/hardpoint/outnumbered.html`), and
+there is no server to run. **Play with friends → Start a party → Copy invite link**; whoever opens the link is asked
+for a name once and is then in the party, even in the middle of a run (they get a hero at the next stop). While a party
+is on, the page's address is the invitation, so reloading comes back to it.
+
+- PeerJS's free service introduces the browsers (`VITE_PEER_HOST` and friends name another, as for HARDPOINT), and then
+  they talk to each other (`net/mesh.ts`). Everyone is joined to everyone, so the party goes on whoever leaves; another
+  page takes over the code. Two who cannot reach each other hear each other through a third.
+- Inside a claude.ai page, where browsers may not connect directly, the page's own room is used and friends type the code.
+- For trying it alone, open `/outnumbered.html?tabs` in two tabs and join with the code.
