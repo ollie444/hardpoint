@@ -125,6 +125,8 @@ check(!e.open, "Escape closes the panel");
 await shot("03-lobby-changed");
 await page.evaluate(() => window.__hp.conn.send({ type: "start" }));
 await wait(2600);
+// (the deal takes longer than that where the 3D view runs slowly)
+await page.waitForFunction(() => window.__hp.handUI.shownNext(), null, { timeout: 15000 }).catch(() => {});
 let s = await state();
 check(await page.evaluate(() => window.__hp.room.match.lurch === true && !window.__hp.room.match.empty), "the match carries LURCH on and auto-refill on");
 check(s.peek === true, "the top card is shown when NEXT CARD is SHOWN");
