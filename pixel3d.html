@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3D pixel art test scene</title>
+    <meta name="claude:search" content="An interactive 3D pixel art test scene: 300 to 1,000 tiny soldiers face a stone giant on grass or snow. Turn, zoom and move the camera, switch between formation and fight, and compare pixel sizes and outlines. Also: voxel-style RTS boss battle, low-resolution 3D rendering demo." />
+    <style>
+      html, body { margin: 0; height: 100%; background: #14121f; overflow: hidden; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+      #view:active { cursor: grabbing; }
+      #bar, #info { position: fixed; left: 12px; right: 12px; font: 13px/1.3 system-ui, sans-serif; color: #f3eee2; pointer-events: none; }
+      #bar { bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+      #info { top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
+      #info span:not(:empty) { padding: 4px 8px; background: #1b1829d9; border-radius: 4px; }
+      .group { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 10px; background: #1b1829ee; border: 1px solid #5a4d36; border-radius: 6px; pointer-events: auto; }
+      .group span { margin-right: 6px; color: #b9b0c9; }
+      .group button { min-height: 32px; padding: 0 10px; font: inherit; color: #f3eee2; background: none; border: 0; border-radius: 4px; cursor: pointer; }
+      .group button:hover { background: #37314f; }
+      .group button[aria-pressed="true"] { background: #e2b04a; color: #1b1420; }
+      .group button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+      @media (pointer: coarse) { .group button { min-height: 44px; } }
+      @media (max-width: 760px) {
+        #bar { flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; left: 0; right: 0; padding: 0 12px; scrollbar-width: none; }
+        .group { flex: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" aria-label="A stone giant facing an army of small pixel art soldiers"></canvas>
+    <div id="info"><span id="hint">Drag to turn, scroll or pinch to zoom, WASD or right-drag to move</span><span id="fps"></span></div>
+    <div id="bar"></div>
+    <script type="module" src="/src/client/pixel3d/main.ts"></script>
+  </body>
+</html>
