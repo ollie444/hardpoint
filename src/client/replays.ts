@@ -16,6 +16,8 @@ export interface Clip {
   kind: "ko" | "hit";
   /** Who the camera watches, and who did it (null when nobody did: a fall, a mine). */
   victim: string;
+  /** Everyone the moment happened to: more than one for a double knockout. */
+  victims: string[];
   attacker: string | null;
   cause: "destroyed" | "ringout" | "hit";
   /** For ordering the highlights: knockouts first, then the heaviest hits. */
@@ -98,7 +100,7 @@ export function knockouts(res: Resolution & { seq: number }): Clip[] {
     const slot = slotOf(res.events, idx);
     const from = actionStart(res.events, idx, new Set(e.elims.map((x) => x.id)));
     const victim = e.elims[0].id;
-    out.push({ res, from, slot, key: idx, kind: "ko", victim, attacker: blameFor(res.events, slot, idx, victim), cause: e.elims[0].cause, weight: 10 + e.elims.length });
+    out.push({ res, from, slot, key: idx, kind: "ko", victim, victims: e.elims.map((x) => x.id), attacker: blameFor(res.events, slot, idx, victim), cause: e.elims[0].cause, weight: 10 + e.elims.length });
   });
   return out;
 }
@@ -110,7 +112,7 @@ export function bigHits(res: Resolution & { seq: number }): Clip[] {
     if (e.t !== "hits") return;
     const h = e.hits.filter((x) => x.amount >= 3 && !x.braced && x.src !== x.target && !x.note).sort((a, b) => b.amount - a.amount)[0];
     if (!h) return;
-    out.push({ res, from: actionStart(res.events, idx + 1, new Set([h.target])), slot: slotOf(res.events, idx), key: idx, kind: "hit", victim: h.target, attacker: h.src, cause: "hit", weight: h.amount });
+    out.push({ res, from: actionStart(res.events, idx + 1, new Set([h.target])), slot: slotOf(res.events, idx), key: idx, kind: "hit", victim: h.target, victims: [h.target], attacker: h.src, cause: "hit", weight: h.amount });
   });
   return out;
 }

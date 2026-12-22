@@ -13,8 +13,10 @@ interface Slam {
 }
 
 /** How fast the announcer's lines type out, in characters a second. */
-export const CALL_CPS = 45;
-import { callLine, type CallKind } from "./commentary";
+export const CALL_CPS = 90;
+/** Once a line is out, how long it stays up at least before another may take its place. */
+const CALL_READ = 0.9;
+import { callLine, PRIORITY, type CallKind } from "./commentary";
 
 export class Juice {
   trauma = 0;
@@ -78,24 +80,50 @@ export class Juice {
   /** What the announcer is saying (the app draws him in the corner with a speech box): how long it has been up,
    *  how long it stays, and how much the moment matters. */
   call: { text: string; mood: "" | "hype"; pri: number; t: number; dur: number } | null = null;
+  /** A bigger moment that came up while he was talking, and how long it has waited. */
+  private queued: { kind: CallKind; vars: { name?: string; other?: string }; t: number } | null = null;
   /** Seconds this juice has run, and when the announcer last spoke: small moments don't crowd each other. */
   private clock = 0;
   private lastCall = -99;
 
   /** The announcer reacts to a moment, unless he's busy with a bigger one (or a small one just went by). */
   say(kind: CallKind, vars: { name?: string; other?: string } = {}): void {
-    const l = callLine(kind, vars);
+    const pri = PRIORITY[kind];
     const c = this.call;
-    if (c && (l.pri < c.pri || (l.pri === c.pri && c.t < 1.2))) return;
-    if (!c && l.pri <= 1 && this.clock - this.lastCall < 4) return;
-    this.call = { ...l, t: 0, dur: Math.min(4.5, 1.6 + l.text.length / CALL_CPS) };
+    // he finishes what he's saying: a bigger moment waits its turn, a smaller one passes him by
+    if (c && c.t < 0.12 + c.text.length / CALL_CPS + CALL_READ) {
+      if (pri > c.pri && (!this.queued || pri >= PRIORITY[this.queued.kind])) this.queued = { kind, vars, t: 0 };
+      return;
+    }
+    if (c && pri < c.pri) return;
+    if (!c && pri <= 1 && this.clock - this.lastCall < 4) return;
+    const l = callLine(kind, vars);
+    this.call = { ...l, t: 0, dur: Math.min(4.5, 1.9 + l.text.length / CALL_CPS) };
     this.lastCall = this.clock;
+  }
+
+  /** The announcer stops, and forgets what he was about to say. */
+  hush(): void {
+    this.call = null;
+    this.queued = null;
+  }
+
+  /** The announcer talks at his own pace (real time), however fast the replay runs. */
+  speak(dt: number): void {
+    this.clock += dt;
+    if (this.call && (this.call.t += dt) > this.call.dur) this.call = null;
+    const q = this.queued;
+    if (q && (q.t += dt) > 2.5) this.queued = null; // old news
+    else if (q) {
+      this.queued = null;
+      this.say(q.kind, q.vars);
+      const again = this.queued as typeof q | null; // still talking: it goes on waiting
+      if (again) again.t = q.t;
+    }
   }
 
   /** Real dt in, game dt out (0 during hit-stop, scaled in slow motion). */
   step(dt: number): number {
-    this.clock += dt;
-    if (this.call && (this.call.t += dt) > this.call.dur) this.call = null;
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.kickX *= Math.pow(0.0005, dt);
     this.kickY *= Math.pow(0.0005, dt);

@@ -447,6 +447,19 @@ export class Lobby {
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /** Nobody is looking at the list (career and solo play): a failed connection waits instead of trying again. */
+  private paused = false;
+  private waiting = false;
+
+  /** Set while the room list isn't on show. Links that work stay up; broken ones are mended once it's needed. */
+  set quiet(on: boolean) {
+    if (on === this.paused) return;
+    this.paused = on;
+    if (!on && this.waiting) {
+      this.waiting = false;
+      this.claim();
+    }
+  }
 
   /** Start looking for public rooms (once; it keeps going while the page is open). */
   start(): void {
@@ -645,7 +658,16 @@ export class Lobby {
 
   private retryLater(ms = Math.min(30_000, 2000 * 2 ** Math.min(4, this.failures++))): void {
     if (this.retryTimer) return;
-    this.retryTimer = setTimeout(() => this.claim(), ms);
+    if (this.paused && !this.mine) {
+      this.waiting = true;
+      return;
+    }
+    this.retryTimer = setTimeout(() => {
+      if (this.paused && !this.mine) {
+        this.retryTimer = null;
+        this.waiting = true;
+      } else this.claim();
+    }, ms);
   }
 
   private dropClient(): void {

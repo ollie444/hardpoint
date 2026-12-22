@@ -9,7 +9,7 @@
 
 import type { Scene, MechVis } from "../scene";
 import { plateBuf, inTop, wallBuf, pillarBuf, DECK, HAZARD, WALL_RAMP, PILLAR_RAMP, HEX_D, type PlateKind } from "../gfx/sprites";
-import { plateKind } from "../scene";
+import { plateKind, seeThrough } from "../scene";
 import { fromHex, type RGBA } from "../gfx/pix";
 import { PILLAR_HP } from "../../engine";
 import { type Cam3, type RenderCam, type V3, renderCam, toWorld, FORESHORTEN, RISE, norm, dot, sub } from "./camera";
@@ -724,7 +724,7 @@ export class Stage {
       if (!at) break;
       this.drawMechCell(scene, m, at[0] + 32, at[1] + 42);
       const foot = toWorld(m.x, m.y + 2, ox, oy, m.z);
-      push(foot, m.alpha, at, 64, 48, 32, 42, m.status.recal * 0.6, m.alive && !m.falling ? 1 : 0.6);
+      push(foot, m.alpha * seeThrough(m, 0.12), at, 64, 48, 32, 42, m.status.recal * 0.6, m.alive && !m.falling ? 1 : 0.6);
     }
     // mines and barriers
     for (const ob of scene.objects.values()) {

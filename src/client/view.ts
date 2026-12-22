@@ -29,7 +29,9 @@ export interface Layout {
 export const HAND_STRIP = { land: 68, port: 118 };
 
 const LAND_MIN = { w: 576, h: 312 };
-const PORT_MIN = { w: 336, h: 560 };
+/** Low enough that a phone's screen (360 to 430 points wide, at 3 pixels a point) shows the art four times life size:
+ *  any smaller and the small print can't be read at arm's length. */
+const PORT_MIN = { w: 268, h: 476 };
 
 export class View {
   canvas: HTMLCanvasElement;
@@ -50,6 +52,9 @@ export class View {
   /** Keys held down right now (lower case), for camera keys that act while held. */
   held = new Set<string>();
   cardMode = true;
+  /** The player is on a touch screen (the last press was a finger, or the device has no mouse): bigger buttons, and
+   *  hints that say tap and hold. */
+  touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   private portrait = false;
   private pendingRight = false;
   keys: string[] = [];
@@ -84,6 +89,7 @@ export class View {
     let rightAt: { x: number; y: number } | null = null;
     let pressId = -1;
     canvas.addEventListener("pointerdown", (e) => {
+      this.touch = e.pointerType === "touch";
       if (e.pointerType === "touch") this.touches.set(e.pointerId, at(e));
       pos(e);
       canvas.setPointerCapture(e.pointerId);

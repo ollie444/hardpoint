@@ -14,6 +14,7 @@ import {
   aimOf,
   aimTiles,
   eq,
+  footprint,
   lineReach,
   lineTiles,
   standable,
@@ -77,7 +78,12 @@ export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, ctx: Aim
   const aim = aimOf(p, real, ctx);
   const mk = (fields: Partial<Action>): Action => ({ kind: card, ...(card === "echo" ? { of: real } : {}), ...fields });
   const out: Choice[] = [];
-  const push = (at: Hex, action: Action, done = true) => out.push({ at, action, done, ghost: !b.exists(at) });
+  const push = (at: Hex, action: Action, done = true) => {
+    const ghost = !b.exists(at);
+    // a direction off the edge is only worth offering when the card still covers a plate that way (SWIPE's arc)
+    if (ghost && done && !movesYou(p, action) && !footprint(b, p, action, from, ctx).some((ar) => b.exists(ar.at))) return;
+    out.push({ at, action, done, ghost });
+  };
   /** Straight-line moves of `min`-`max` plates, every plate on the way standable. */
   const lineMoves = (min: number, max: number, fields: Partial<Action>) => {
     for (let d = 0; d < 6; d++)
@@ -142,7 +148,7 @@ export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, ctx: Aim
     case "grab":
     case "allin": {
       if (partial?.dir === undefined) {
-        for (let d = 0; d < 6; d++) push(step(from, d), mk({ dir: d }), false);
+        for (let d = 0; d < 6; d++) if (b.exists(step(from, d))) push(step(from, d), mk({ dir: d }), false);
         return out;
       }
       const d = partial.dir;

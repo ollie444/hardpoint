@@ -18,14 +18,17 @@ export const freshHype = (): HypeTally => ({ points: 0, hits: 0, reads: 0, kos: 
 export const hypeValue = (kind: HypeAward["kind"]): number =>
   kind === "hit" ? HYPE_HIT : kind === "read" ? HYPE_HIT + HYPE_READ : kind === "ko" ? HYPE_KO : HYPE_KO + HYPE_RINGOUT;
 
-/** A match's hype, line by line: what earned it and the points it made. The lines add up to the total. */
+/** A match's hype, line by line: what earned it and the points it made. Each card or knockout is on one line only (a
+ *  read isn't also listed as a hit, nor a ring-out as a KO), and the lines add up to the total. */
 export function hypeLines(h: HypeTally): { label: string; n: number; points: number }[] {
   return [
-    { label: h.hits === 1 ? "HIT" : "HITS", n: h.hits, points: h.hits * HYPE_HIT },
-    { label: h.reads === 1 ? "READ" : "READS", n: h.reads, points: h.reads * HYPE_READ },
-    { label: h.kos === 1 ? "KO" : "KOS", n: h.kos, points: h.kos * HYPE_KO },
-    { label: h.ringouts === 1 ? "RING-OUT" : "RING-OUTS", n: h.ringouts, points: h.ringouts * HYPE_RINGOUT },
-  ].filter((l) => l.n > 0);
+    { label: "HIT", n: h.hits - h.reads, each: hypeValue("hit") },
+    { label: "READ", n: h.reads, each: hypeValue("read") },
+    { label: "KO", n: h.kos - h.ringouts, each: hypeValue("ko") },
+    { label: "RING-OUT", n: h.ringouts, each: hypeValue("ringout") },
+  ]
+    .filter((l) => l.n > 0)
+    .map((l) => ({ label: l.n === 1 ? l.label : `${l.label}S`, n: l.n, points: l.n * l.each }));
 }
 
 /** Scores one award on the mech that earned it. A read is also a hit, and a ring-out is also a knockout. */

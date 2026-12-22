@@ -46,6 +46,8 @@ interface Playing {
   cues: Record<string, number>;
   /** Seconds the cue line that's up has been running (it waits for the backdrop to show first). */
   cueT: number;
+  /** The last press of the pointer started on the choice that's up, once it could be picked. */
+  chose: boolean;
 }
 
 /** A cue line: the beat before the cue, and from it to the next line, by cue. */
@@ -54,7 +56,9 @@ const CUE_DEFAULT: [number, number] = [1.2, 2.2];
 /** What each cue sounds like (script.ts lists the cues). */
 const CUE_SOUND: Record<string, () => void> = { clunk: () => sfx.clunkOn(), sputter: () => sfx.sputter(), "power on": () => sfx.powerOn() };
 
-const CPS = 70; // characters a second
+const CPS = 130; // characters a second
+/** Seconds a choice must be up before it can be picked, so clicking through the talk never answers it by accident. */
+const CHOICE_GUARD = 0.4;
 const NARRATOR = "#b8b0d8";
 
 /** Fill in a line's {words}, in capitals (the pixel fonts have no lower case). */
@@ -119,7 +123,7 @@ export class Cutscene {
 
   private next(): void {
     const q = this.queue.shift();
-    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0 } : null;
+    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0, chose: false } : null;
     this.armed = false;
     this.sides = { left: null, right: null };
   }
@@ -146,6 +150,7 @@ export class Cutscene {
     p.line++;
     p.shown = 0;
     p.t = 0;
+    p.chose = false;
     sfx.select();
   }
 
@@ -162,6 +167,17 @@ export class Cutscene {
     p.line++;
     p.shown = 0;
     p.t = 0;
+    p.chose = false;
+  }
+
+  /** The blinking arrow that says a click moves on, with an optional word before it, ending at x. */
+  private prompt(px: CanvasRenderingContext2D, x: number, y: number, word: string, t: number): void {
+    if (word) drawText(px, this.h.view.touch ? "TAP" : word, x - 9, y, C.dim, { font: "mini", align: "right", outline: C.ink });
+    if (Math.floor(t * 3) % 2) return;
+    px.fillStyle = C.gold;
+    px.fillRect(x - 6, y, 5, 1);
+    px.fillRect(x - 5, y + 1, 3, 1);
+    px.fillRect(x - 4, y + 2, 1, 1);
   }
 
   /** A line's text as shown: filled in, capitals, without the stars that mark emphasis. */
@@ -219,6 +235,8 @@ export class Cutscene {
       this.sides = { left: null, right: null };
       const px = this.h.layer.pixels();
       if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+      // say at once that a click moves it on
+      if (p.age > 0.4) this.prompt(px, W - 12, H - 14, "CLICK", p.age);
       this.h.layer.flush();
       if (!ptr.down) this.armed = true;
       const hurry = (this.armed && ptr.released && p.age > 0.15) || held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight");
@@ -352,8 +370,10 @@ export class Cutscene {
       rest -= r.length + 1;
       y += 10;
     }
-    // the options
+    // the options: a press counts once they've been up a moment
     let picked = -1;
+    const open = p.t >= CHOICE_GUARD;
+    if (ptr.pressed) p.chose = open;
     if (options.length) {
       let oy = box.y + 8;
       options.forEach((o, i) => {
@@ -363,27 +383,21 @@ export class Cutscene {
           ui.hot = true;
           px.fillStyle = shade(who.color, -0.7);
           px.fillRect(r.x, r.y, r.w, r.h);
-          if (this.armed && ptr.released && p.age > 0.15) picked = i;
+          if (this.armed && ptr.released && p.chose) picked = i;
         }
         for (const row of o) {
-          drawText(px, row, box.x + 10, oy, over ? C.gold : "#ffffff");
+          drawText(px, row, box.x + 10, oy, !open ? C.dim : over ? C.gold : "#ffffff");
           oy += 11;
         }
       });
-      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && p.age > 0.15) picked = Number(k) - 1;
+      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && open) picked = Number(k) - 1;
     }
 
     // SKIP, and the blinking arrow once the line is out
-    const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 38, h: 10 };
+    const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 40, h: 12 };
     const overSkip = ptr.inside && ptr.x >= skip.x && ptr.x < skip.x + skip.w && ptr.y >= skip.y && ptr.y < skip.y + skip.h;
     drawText(px, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
-    if (!talking && !options.length && Math.floor(p.t * 3) % 2 === 0) {
-      px.fillStyle = C.gold;
-      const ax = skip.x - 10, ay = skip.y + 3;
-      px.fillRect(ax, ay, 5, 1);
-      px.fillRect(ax + 1, ay + 1, 3, 1);
-      px.fillRect(ax + 2, ay + 2, 1, 1);
-    }
+    if (!talking && !options.length) this.prompt(px, skip.x - 4, skip.y + 3, "", p.t);
     if (overSkip) ui.hot = true;
     layer.flush();
 

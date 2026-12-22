@@ -22,6 +22,8 @@ import {
   IDLE,
   key,
   step,
+  dropsNow,
+  type PushPath,
   type Plan,
 } from "../engine";
 import type { Scene } from "./scene";
@@ -322,4 +324,36 @@ export function badge(ctx: CanvasRenderingContext2D, x: number, y: number, slot:
   ctx.fillStyle = pc?.charge ? "#ffffff" : color;
   ctx.fillRect(x, y, w, 7);
   drawText(ctx, text, x + 1, y + 1, "#07060d", { font: "mini" });
+}
+
+const PUSH_GOLD = "#ffd23d";
+const CRASH_RED = "#ff8a6a";
+
+/** Where PUSHes would send whoever they hit: an arrow over the plates, and in the air what waits at the end of it.
+ *  A plate with nobody on it (yet) gets only a faint arrow. */
+export function drawPushes(ctx: CanvasRenderingContext2D, scene: Scene, paths: PushPath[], layer: PlanLayer = "all"): void {
+  const G = layer !== "air";
+  for (const p of paths) {
+    const from = scene.feet(p.from), to = scene.feet(p.path.length ? p.at : step(p.from, p.dir));
+    const color = p.end === "falls" ? PUSH_GOLD : p.end === "crash" ? CRASH_RED : "#ffffff";
+    const strong = p.id !== null;
+    if (G) {
+      ctx.globalAlpha = strong ? 1 : 0.4;
+      const k = p.path.length || p.end !== "crash" ? 1 : 0.55;
+      const ex = from.x + (to.x - from.x) * k, ey = from.y + (to.y - from.y) * k;
+      dottedLine(ctx, from.x, from.y - 4, ex, ey - 4, color, scene.time);
+      arrowHead(ctx, ex, ey - 4, from.x, from.y - 4, color);
+    }
+    if (p.end === "falls") ghostPlate(ctx, scene, p.at, color, strong ? 0.9 : 0.35);
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** What a push does to whoever is there now, in a word to float over the plate it ends on (nothing for a plain shove). */
+export function pushWord(p: PushPath, state: MatchState): { at: Hex; text: string; color: string } | null {
+  if (p.id === null) return null;
+  const at = p.path.length ? p.at : step(p.from, p.dir);
+  if (p.end === "falls") return { at, text: "RING-OUT!", color: PUSH_GOLD };
+  if (p.end === "crash") return { at, text: "CRASH", color: CRASH_RED };
+  return dropsNow(state, p.at) ? { at, text: "PLATE DROPS", color: PUSH_GOLD } : null;
 }

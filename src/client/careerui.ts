@@ -35,8 +35,6 @@ import {
   deckIssue,
   minDeckFor,
   setActive,
-  myThreat,
-  fightThreat,
   shopModules,
   tryModule,
   dropFromCart,
@@ -68,6 +66,7 @@ import {
   takeSalvage,
   forfeit,
   placeOf,
+  wasDraw,
   fightSetup,
   HYPE_PER_PERCENT,
   HYPE_TOP_BONUS,
@@ -80,6 +79,11 @@ import {
   skipTutorial,
   repOpen,
   fightPay,
+  fameStakes,
+  threatRatio,
+  gradeOf,
+  type Grade,
+  BRAWL_PAY,
   fitsMaker,
   WATCHED_REP,
 } from "../career/career";
@@ -196,6 +200,9 @@ const kindLabel = (f: { kind: string; scrap?: boolean; below?: boolean; league?:
   f.scrap ? "SCRAP BOUT" : f.below ? `${KIND_LABEL[f.kind]} (${f.league?.toUpperCase()}, HALF FAME)` : KIND_LABEL[f.kind];
 const KIND_LABEL: Record<string, string> = { duel: "DUEL", brawl: "BRAWL", contract: "CONTRACT", grudge: "GRUDGE MATCH", title: "TITLE BOUT", legend: "HALL OF CHAMPIONS" };
 const KIND_COLOR: Record<string, string> = { duel: "#33c4ff", brawl: "#ff8c2e", contract: "#5bff8a", grudge: "#d15cff", title: C.gold, legend: "#ffe9a0" };
+const GRADE_COLOR: Record<Grade, string> = { SOFT: "#5bff8a", EVEN: C.gold, TOUGH: C.hazard };
+/** Who you'd be fighting; the ones who remember you are marked. */
+const versus = (f: Fight): string => f.rivals.map((x) => (x.rival ? `${x.name} (RIVAL)` : x.name)).join(", ");
 const DIFF_LABEL: Record<string, string> = { rookie: "ROOKIE", veteran: "VETERAN", ace: "ACE" };
 const ordinal = (n: number): string => `${n}${["TH", "ST", "ND", "RD"][n % 10 > 3 || Math.floor(n / 10) === 1 ? 0 : n % 10] ?? "TH"}`;
 
@@ -207,6 +214,7 @@ export class CareerUI {
   private toastText = "";
   private toastAt = -10;
   private confirm = "";
+  private confirmAt = -9;
   private newName = "";
   private newLook: "f" | "m" = "f";
   /** Hangar: the hardpoint being fitted. */
@@ -220,6 +228,8 @@ export class CareerUI {
   /** Parts' cards you've looked at on the deck tab: the rest are new, and glow. */
   private seenCards = new Set<CardId>();
   private deckScroll = { off: 0 };
+  /** On a phone, the shop's shelves (by type and maker) are folded behind one button. */
+  private shelvesOpen = false;
   /** The deck as it was last frame, to notice cards a part put in it. */
   private deckWas = "";
   private deckPulse = { at: -9, text: "", ids: new Set<CardId>() };
@@ -598,20 +608,30 @@ export class CareerUI {
   /** Show a fight's results (the dev commands settle fights without playing them). */
   showResults(r: Rewards): void {
     this.rewards = r;
-    this.salvaged = r.salvage.length === 0;
+    this.salvaged = this.takeOnly(r);
     this.page = "results";
     this.resumeAsk = false;
+  }
+
+  /** Nothing to pick from: scrap on its own goes straight in the bank. True when there's no choice left to make. */
+  private takeOnly(r: Rewards): boolean {
+    if (r.salvage.length === 1 && r.salvage[0].kind === "credits") {
+      takeSalvage(this.career!, r.salvage[0]);
+      this.persist();
+      return true;
+    }
+    return r.salvage.length === 0;
   }
 
   private settle(): void {
     const c = this.career!;
     const p = c.pending!;
     const place = placeOf(p);
-    const r = finishFight(c, place, p.tally ?? { ringouts: 0, destroyed: 0, minHp: 0, startHp: 1, rounds: 0, played: [] });
+    const r = finishFight(c, place, p.tally ?? { ringouts: 0, destroyed: 0, minHp: 0, startHp: 1, rounds: 0, played: [] }, wasDraw(p));
     this.persist();
     if (!r) return;
     this.rewards = r;
-    this.salvaged = r.salvage.length === 0;
+    this.salvaged = this.takeOnly(r);
     this.page = "results";
     this.resumeAsk = false;
     if (r.won) sfx.win();
@@ -665,6 +685,27 @@ export class CareerUI {
     return !!c && c.stats.wins >= 1 && !c.modules.some((m) => m.mk >= 2) && c.modules.some((m) => m.unpaid === undefined && !upgradeProblem(c, m));
   }
 
+  /** A press that spends a lot asks first: the first one arms it, a second within a few seconds does it. */
+  private sure(key: string): boolean {
+    if (this.asked(key)) {
+      this.confirm = "";
+      return true;
+    }
+    this.confirm = key;
+    this.confirmAt = this.h.time();
+    return false;
+  }
+
+  /** Was this pressed once, a moment ago? Its button says SURE? */
+  private asked(key: string): boolean {
+    return this.confirm === key && this.h.time() - this.confirmAt < 4;
+  }
+
+  /** What you'd say for "click" on this screen. */
+  private get tap(): string {
+    return this.h.view.touch ? "TAP" : "CLICK";
+  }
+
   private hint(r: Rect, tip: () => Tip): void {
     if (this.drag?.live) return;
     if (this.ui.hover(r)) this.tip = tip();
@@ -709,12 +750,14 @@ export class CareerUI {
   private drawToast(): void {
     const age = this.h.time() - this.toastAt;
     if (age > 2.6 || !this.toastText) return;
-    const { W, H } = this.h.view.layout, ctx = this.ctx;
-    const w = Math.min(W - 20, measure(this.toastText, "mini") + 20);
-    const y = H - 26;
+    const { W } = this.h.view.layout, ctx = this.ctx;
+    const text = clip(this.toastText, W - 40);
+    const w = measure(text, "mini") + 20;
+    // under the top bar: the bottom of the screen is where the mechanic talks and the buttons are
+    const y = 37;
     ctx.globalAlpha = Math.min(1, (2.6 - age) * 3);
     this.ui.panel({ x: Math.round(W / 2 - w / 2), y, w, h: 14 }, C.hazard, C.ink);
-    drawText(ctx, this.toastText, W / 2, y + 5, "#ffffff", { font: "mini", align: "center" });
+    drawText(ctx, text, W / 2, y + 5, "#ffffff", { font: "mini", align: "center" });
     ctx.globalAlpha = 1;
   }
 
@@ -818,7 +861,8 @@ export class CareerUI {
       }
       y += 50;
     }
-    drawText(ctx, this.store.where, W / 2, y + 2, C.faint, { font: "mini", align: "center" });
+    for (const l of wrap(this.store.where, bw, "mini")) (drawText(ctx, l, W / 2, y + 2, C.faint, { font: "mini", align: "center" }), (y += 7));
+    y -= 7;
     if (this.store.problem) drawText(ctx, this.store.problem, W / 2, y + 10, C.hazard, { font: "mini", align: "center" });
     if (this.ui.button({ x: Math.round(W / 2 - 40), y: Math.min(H - 22, y + 14), w: 80, h: 16 }, "BACK", { font: "mini" })) this.h.exit();
   }
@@ -845,7 +889,7 @@ export class CareerUI {
     if (this.ui.clicked(nameRect))
       this.h.editText(nameRect, this.newName, 12, (v) => (this.newName = v.toUpperCase().replace(/[^A-Z0-9 \-!?.]/g, "").trim().slice(0, 12) || this.newName));
     y += 26;
-    drawText(ctx, "PILOT", x, y, C.dim, { font: "mini" });
+    drawText(ctx, "PICK YOUR PILOT (LOOKS ONLY)", x, y, C.dim, { font: "mini" });
     y += 8;
     // the two pilots' faces, and the stock Journeyman beside them (career mechs are always red)
     const fw = 40;
@@ -1009,11 +1053,13 @@ export class CareerUI {
   private go(to: Tab | "exit"): void {
     const locked = to === "exit" ? null : this.lockOf(to);
     if (locked) {
+      // (a locked card on the hub says why on itself)
       this.leaveAsk = null;
-      this.toast(locked);
+      if (this.tab !== "home") this.toast(locked);
       sfx.clank();
       return;
     }
+    if (to !== this.tab) this.toastText = "";
     this.leaveAsk = null;
     this.fitting = null;
     this.scout = null;
@@ -1158,14 +1204,17 @@ export class CareerUI {
   /** A hub card that can't be opened yet: dimmed, with a padlock and why. */
   private lockOver(r: Rect, why: string): void {
     const ctx = this.ctx;
-    ctx.globalAlpha = 0.72;
+    // the title dims; what's under it goes, so the reason can be read
+    ctx.fillStyle = "#0d0b18";
+    ctx.fillRect(r.x + 2, r.y + 24, r.w - 3, r.h - 25);
+    ctx.globalAlpha = 0.6;
     ctx.fillStyle = C.ink;
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.globalAlpha = 1;
     const lines = wrap(why.toUpperCase(), r.w - 20, "mini");
-    const y = Math.round(r.y + r.h / 2 - (lines.length * 7 + 12) / 2);
+    const y = Math.round(r.y + 12 + r.h / 2 - (lines.length * 7 + 12) / 2);
     drawIcon(ctx, "lock", Math.round(r.x + r.w / 2 - 4), y, C.dim);
-    lines.forEach((l, i) => drawText(ctx, l, r.x + r.w / 2, y + 13 + i * 7, C.dim, { font: "mini", align: "center" }));
+    lines.forEach((l, i) => drawText(ctx, l, r.x + r.w / 2, y + 13 + i * 7, C.text, { font: "mini", align: "center" }));
   }
 
   /** A hub card: big title and icon; lights up under the pointer. True when clicked. */
@@ -1206,7 +1255,6 @@ export class CareerUI {
       }
       y += 22;
     }
-    const mine = myThreat(c);
     const foot = 50;
     const fit = Math.max(1, Math.floor((F.y + F.h - foot - y) / 24));
     const shown = c.board.slice(0, fit);
@@ -1218,11 +1266,11 @@ export class CareerUI {
         this.scout = f.id;
       }
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
-      const k = fightThreat(f) / Math.max(1, f.rivals.length) / Math.max(1, mine);
-      drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", r.x + r.w - 5, r.y + 4, k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a", { font: "mini", align: "right" });
+      const g = gradeOf(threatRatio(c, f));
+      drawText(ctx, g, r.x + r.w - 5, r.y + 4, GRADE_COLOR[g], { font: "mini", align: "right" });
       const pay = `WIN ${fightPay(f) + (f.contract?.credits ?? 0)} CR`;
       drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
-      drawText(ctx, clip(`VS ${f.rivals.map((x) => x.name).join(", ")}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
+      drawText(ctx, clip(`VS ${versus(f)}`, r.w - 16 - measure(pay, "mini")), r.x + 6, r.y + 13, "#ffffff", { font: "mini" });
       y += 24;
     }
     if (c.board.length > shown.length) drawText(ctx, `AND ${c.board.length - shown.length} MORE`, F.x + 10, y, C.faint, { font: "mini" });
@@ -1484,9 +1532,11 @@ export class CareerUI {
     const live = this.drag?.live ? this.drag : null;
     this.ui.panel(P, undefined, "#100e1e");
     drawText(ctx, "HARDPOINTS", P.x + 6, P.y + 5, C.dim, { font: "mini" });
+    this.hint({ x: P.x, y: P.y, w: P.w, h: 14 }, () => textTip("ENERGY", [`EVERY PART NEEDS THE ENERGY SHOWN ON IT (THE BOLTS). THIS MECH MAKES ${energyOf(f)}: ${energyUsed(c, f)} USED, ${Math.max(0, energyOf(f) - energyUsed(c, f))} FREE.`, "BUY MORE UNDER UPGRADES."], ENERGY));
     if (this.upgradeNudge()) drawText(ctx, "NEW: UPGRADE A PART", P.x + 52, P.y + 5, Math.floor(this.h.time() * 2) % 2 ? C.gold : "#ffe08a", { font: "mini" });
     const used = energyUsed(c, f), cap = energyOf(f);
     if (cap <= MANY_PIPS) bolts(ctx, P.x + P.w - 6 - cap * 5 - 22, P.y + 4, used, cap, used > cap ? C.hazard : ENERGY);
+    if (!this.upgradeNudge()) drawText(ctx, `${Math.max(0, cap - used)} ENERGY FREE`, P.x + P.w - 6 - (cap <= MANY_PIPS ? cap * 5 + 26 : 20), P.y + 5, C.dim, { font: "mini", align: "right" });
     drawText(ctx, `${used}/${cap}`, P.x + P.w - 6, P.y + 5, used > cap ? C.hazard : ENERGY, { font: "mini", align: "right" });
     let y = P.y + 16;
     const hps = hardpointsOf(f), pitch = hardpointRow(hps.length);
@@ -1526,7 +1576,11 @@ export class CareerUI {
           const cost = upgradeCost(c, m);
           const ur = { x: right - 24, y: r.y + 1, w: 20, h: r.h - 2 };
           const nudge = !why && this.upgradeNudge() && Math.floor(this.h.time() * 3) % 2 === 0;
-          if (this.ui.button(ur, "UP", { font: "mini", color: why ? C.faint : nudge ? C.gold : "#ffe08a", selected: nudge })) this.act(() => upgradeModule(c, m.uid));
+          const key = `up${m.uid}`;
+          if (this.ui.button(ur, this.asked(key) ? "OK?" : "UP", { font: "mini", color: why ? C.faint : nudge ? C.gold : "#ffe08a", selected: nudge || this.asked(key) })) {
+            if (why || this.sure(key)) this.act(() => upgradeModule(c, m.uid));
+            else this.toast(`upgrade ${md.name} for ${cost} cr? press again`);
+          }
           this.hint(ur, () => upgradeTip(m.id, cost, why));
         }
         if (verdict === "energy" && inRect(r, p.x, p.y)) drawText(ctx, "NO ENERGY", r.x + r.w - 4, r.y + 4, C.hazard, { font: "mini", align: "right" });
@@ -1919,7 +1973,7 @@ export class CareerUI {
     ctx.fillStyle = C.edge;
     ctx.fillRect(R.x, R.y, R.w, 1);
     drawText(ctx, "MORE CARDS COME WITH PARTS", R.x, R.y + 6, C.gold, { font: "mini" });
-    drawText(ctx, `${more.size} FOR THIS FRAME. CLICK ONE TO FIND ITS PART.`, R.x + R.w, R.y + 6, C.faint, { font: "mini", align: "right" });
+    if (R.w > 300) drawText(ctx, `${more.size} FOR THIS FRAME. ${this.tap} ONE TO FIND ITS PART.`, R.x + R.w, R.y + 6, C.faint, { font: "mini", align: "right" });
     const top = R.y + 16, cw = MW + 6, ch = MH + 11;
     const cols = Math.max(1, Math.floor((R.w + 6) / cw));
     const rows = Math.max(1, Math.floor((R.y + R.h - top) / ch));
@@ -1978,11 +2032,12 @@ export class CareerUI {
       { id: "upgrades", label: "UPGRADES", icon: "step" },
     ];
     const tw = Math.floor((A.w - 3 * 4) / 4);
+    const tight = tabs.some((t) => measure(t.label) + 17 > tw);
     tabs.forEach((t, i) => {
       const r = { x: A.x + i * (tw + 4), y: A.y, w: i === 3 ? A.w - 3 * (tw + 4) : tw, h: 17 };
       const on = tab === t.id;
       const color = t.id === "deck" && why ? C.hazard : C.gold;
-      if (this.ui.button(r, t.label, { icon: t.icon, selected: on || (!!t.alert && blink), color })) pick(t.id === "shop" ? this.shopShelf : t.id);
+      if (this.ui.button(r, t.label, { icon: tight ? undefined : t.icon, font: tight ? "mini" : "big", selected: on || (!!t.alert && blink), color })) pick(t.id === "shop" ? this.shopShelf : t.id);
       if (t.alert && !on) {
         const aw = measure(t.alert, "mini") + 4;
         ctx.fillStyle = C.ink;
@@ -1997,14 +2052,24 @@ export class CareerUI {
     let main: Rect;
     if (tab !== "shop") main = A;
     else if (portrait) {
+      // a phone: one button says what's on the shelves, and opens the choice
       const all = [...byType, ...byMaker];
-      const w = Math.floor(A.w / 4);
-      all.forEach((s, i) => {
-        const r = { x: A.x + (i % 4) * w, y: A.y + Math.floor(i / 4) * 15, w: w - 3, h: 13 };
-        if (this.ui.button(r, s.label.slice(0, 11), { font: "mini", selected: this.shelf === s.id && this.fitting === null, color: s.color })) pick(s.id);
-      });
-      const rows = Math.ceil(all.length / 4);
-      main = { x: A.x, y: A.y + rows * 15 + 2, w: A.w, h: A.h - rows * 15 - 2 };
+      const now = all.find((s) => s.id === this.shelf) ?? all[0];
+      const open = this.shelvesOpen;
+      if (this.ui.button({ x: A.x, y: A.y, w: A.w, h: 16 }, `SHOWING: ${now.label}. ${open ? "CLOSE" : "TAP TO CHANGE"}`, { font: "mini", color: now.color, selected: open })) this.shelvesOpen = !open;
+      let used = 19;
+      if (open) {
+        const w = Math.floor((A.w + 3) / 3);
+        all.forEach((s, i) => {
+          const r = { x: A.x + (i % 3) * w, y: A.y + used + Math.floor(i / 3) * 18, w: w - 3, h: 15 };
+          if (this.ui.button(r, clip(s.label, w - 8), { font: "mini", selected: this.shelf === s.id && this.fitting === null, color: s.color })) {
+            pick(s.id);
+            this.shelvesOpen = false;
+          }
+        });
+        used += Math.ceil(all.length / 3) * 18 + 2;
+      }
+      main = { x: A.x, y: A.y + used, w: A.w, h: A.h - used };
     } else {
       const nw = 94;
       let y = A.y;
@@ -2090,7 +2155,7 @@ export class CareerUI {
     }
     const wide = P.w > 330;
     const budget = c.credits - cartTotal(c);
-    this.list(`shop:${shelf}:${this.slotFilter}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, 21, (it, r) => {
+    this.list(`shop:${shelf}:${this.slotFilter}`, { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, items, this.h.view.layout.portrait ? 25 : 21, (it, r) => {
       const md = MODULES[it.id];
       const role = moduleRole(it.id);
       const owned = c.modules.filter((m) => m.id === it.id && m.unpaid === undefined).length;
@@ -2127,13 +2192,20 @@ export class CareerUI {
           kx += 11;
         }
       }
-      if (inCart) drawText(ctx, "IN CART", r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
-      else if (owned) drawText(ctx, `x${owned}`, r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
-      const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: 12 };
+      if (owned && !inCart) drawText(ctx, owned > 1 ? `OWNED x${owned}` : "OWNED", r.x + r.w - 66, r.y + 8, C.gold, { font: "mini", align: "right" });
+      const br = { x: r.x + r.w - 62, y: r.y + 4, w: 58, h: r.h - 7 };
       if (it.locked) {
         drawIcon(ctx, "lock", br.x, r.y + 5, C.faint);
         drawText(ctx, STANDING_NAMES[md.standing], br.x + br.w, r.y + 7, C.faint, { font: "mini", align: "right" });
-      } else if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: it.price > budget ? C.hazard : C.gold })) this.addToCart(it.id);
+      } else if (inCart) {
+        // in the cart already: the button says so, and takes it back out
+        const last = c.modules.filter((m) => m.id === it.id && m.unpaid !== undefined).at(-1)!;
+        if (this.ui.button(br, "IN CART  X", { font: "mini", color: C.gold, selected: true })) this.act(() => dropFromCart(c, last.uid));
+        this.hint(br, () => textTip("IN YOUR CART", [`NOT PAID FOR YET (${it.price} CR). ${this.tap} TO PUT IT BACK.`], C.gold));
+      } else {
+        if (this.ui.button(br, `${it.price} CR`, { font: "mini", color: it.price > budget ? C.hazard : C.gold })) this.addToCart(it.id);
+        if (it.price > budget) this.hint(br, () => textTip("TOO DEAR FOR NOW", [`IT COSTS ${it.price} CR. YOU HAVE ${budget} CR LEFT TO SPEND.`], C.hazard));
+      }
     });
   }
 
@@ -2155,7 +2227,10 @@ export class CareerUI {
       y += 4;
     };
     const buy = (r: Rect, label: string, cost: number, color: string, fn: () => void) => {
-      if (this.ui.button({ x: r.x + r.w - 72, y: r.y + Math.floor((r.h - 14) / 2), w: 68, h: 14 }, label, { font: "mini", color, disabled: c.credits < cost })) fn();
+      const key = `buy${r.y}`, armed = this.asked(key);
+      const br = { x: r.x + r.w - 72, y: r.y + Math.floor((r.h - 14) / 2), w: 68, h: 14 };
+      if (this.ui.button(br, armed ? "SURE?" : label, { font: "mini", color, selected: armed, disabled: c.credits < cost }) && this.sure(key)) fn();
+      if (c.credits < cost) this.hint(br, () => textTip("NOT YET", [`IT COSTS ${cost} CR. YOU HAVE ${c.credits}.`], C.hazard));
     };
     const line = (h: number): Rect => {
       const r = { x: P.x + 4, y, w: P.w - 8, h };
@@ -2210,7 +2285,7 @@ export class CareerUI {
     drawText(ctx, "DRAG ONE ONTO YOUR MECH TO FIT IT", P.x + P.w - 6, P.y + 5, C.faint, { font: "mini", align: "right" });
     const top = P.y + 16;
     if (!c.modules.length) {
-      drawText(ctx, "NOTHING YET. SHOP BY TYPE OR BY MAKER ON THE LEFT.", P.x + 6, top + 2, C.faint, { font: "mini" });
+      drawText(ctx, "NOTHING YET. PARTS YOU BUY IN THE SHOP TURN UP HERE.", P.x + 6, top + 2, C.faint, { font: "mini" });
       return;
     }
     this.list("owned", { x: P.x + 4, y: top, w: P.w - 8, h: P.y + P.h - 4 - top }, c.modules as OwnedModule[], 21, (m, r) => {
@@ -2242,7 +2317,8 @@ export class CareerUI {
         const cost = upgradeCost(c, m);
         const ur = { x: r.x + r.w - 124, y: r.y + 4, w: 60, h: 12 };
         const why = upgradeProblem(c, m);
-        if (this.ui.button(ur, `MK II ${cost}`, { font: "mini", color: why ? C.faint : ENERGY })) this.act(() => upgradeModule(c, m.uid));
+        const upKey = `up${m.uid}`;
+        if (this.ui.button(ur, this.asked(upKey) ? "SURE?" : `MK II ${cost}`, { font: "mini", color: why ? C.faint : ENERGY, selected: this.asked(upKey) }) && (why || this.sure(upKey))) this.act(() => upgradeModule(c, m.uid));
         this.hint(ur, () => upgradeTip(m.id, cost, why));
       }
     });
@@ -2301,7 +2377,7 @@ export class CareerUI {
     }
     if (A.y + A.h - y > 20) {
       let yy = y + 4;
-      for (const l of wrap("EARN REPUTATION: +20 PER PART BOUGHT, +30 PER UPGRADE, +5 PER FITTED PART EACH FIGHT (+10 ON A WIN), AND CONTRACTS ON THE FIGHT BOARD. HOVER A MAKER FOR WHAT EACH STANDING UNLOCKS.", A.w - 8, "mini"))
+      for (const l of wrap("EARN REPUTATION: +20 PER PART BOUGHT, +30 PER UPGRADE, +5 PER FITTED PART EACH FIGHT (+10 ON A WIN), AND CONTRACTS ON THE FIGHT BOARD. POINT AT A MAKER FOR WHAT EACH STANDING UNLOCKS.", A.w - 8, "mini"))
         (drawText(ctx, l, A.x + 4, yy, C.dim, { font: "mini" }), (yy += 7));
     }
   }
@@ -2315,12 +2391,13 @@ export class CareerUI {
       if (f) return this.drawScout(A, f);
       this.scout = null;
     }
-    const mine = myThreat(c);
     const L = LEAGUES[c.league];
-    drawText(ctx, c.champion ? `ENDLESS: ENTRY ${L.entry} CR. WIN ABOUT ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE.` : `${L.name}: ENTRY ${L.entry} CR. WIN ABOUT ${L.pay[0]} CR AND ${fameText(L.fame)} FAME, MORE FOR STYLE. ${L.champion} AT ${fameText(L.mark)} FAME.`, A.x, A.y, C.dim, { font: "mini" });
-    let y = A.y + 10;
     const portrait = this.h.view.layout.portrait;
-    const rh = portrait ? 36 : 30;
+    let y = A.y;
+    const about = `TOUGHER RIVALS PAY MORE, AND SO DO BRAWLS. THE CROWD ADDS TO BOTH FOR STYLE.${c.champion ? "" : ` ${L.champion} NOTICES YOU AT ${fameText(L.mark)} FAME.`}`;
+    for (const l of wrap(about, A.w, "mini")) (drawText(ctx, l, A.x, y, C.dim, { font: "mini" }), (y += 7));
+    y += 3;
+    const rh = portrait ? 40 : 30;
     for (const f of c.board) {
       const r = { x: A.x, y, w: A.w, h: rh - 3 };
       if (!this.marks.has("row")) this.mark("row", r);
@@ -2335,17 +2412,20 @@ export class CareerUI {
         drawLogo(ctx, f.watcher, wx, r.y + 13);
         drawText(ctx, `${MAKERS[f.watcher].short} WATCHING`, wx + 9, r.y + 14, C.dim, { font: "mini" });
       }
-      const names = f.rivals.map((x) => x.name).join(", ");
-      drawText(ctx, `VS ${names}`, portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 5, "#ffffff", { font: "mini" });
-      if (f.contract) drawText(ctx, `${MAKERS[f.contract.maker].short}: ${contractText(f.contract)} (+${f.contract.rep} REP)`, portrait ? r.x + 100 : r.x + 130, portrait ? r.y + 14 : r.y + 14, "#5bff8a", { font: "mini" });
-      // threat: theirs against yours
-      const th = fightThreat(f) / Math.max(1, f.rivals.length);
-      const tx = r.x + r.w - 76;
-      drawText(ctx, `${f.entry ? `ENTRY ${f.entry} CR  ` : f.scrap ? "HALF PAY  " : ""}WIN ${fightPay(f)} CR`, r.x + r.w - 6, r.y + 4, C.gold, { font: "mini", align: "right" });
-      const k = th / Math.max(1, mine);
-      const tcol = k > 1.2 ? C.hazard : k > 0.9 ? C.gold : "#5bff8a";
-      drawText(ctx, k > 1.2 ? "TOUGH" : k > 0.9 ? "EVEN" : "SOFT", tx, r.y + 14, tcol, { font: "mini" });
-      this.bar(tx + 28, r.y + 15, 42, k / 2, tcol);
+      // the stakes on the right: what a win pays, what a loss costs, and how they compare with you
+      const right = r.x + r.w - 6;
+      const pay = `${f.entry ? `ENTRY ${f.entry} CR  ` : f.scrap ? "HALF PAY  " : ""}WIN ${fightPay(f)} CR`;
+      drawText(ctx, pay, right, r.y + 4, C.gold, { font: "mini", align: "right" });
+      const stake = fameStakes(c, f);
+      const lose = stake.lose ? `-${fameText(stake.lose)}` : "NO FAME LOST";
+      const fw = drawText(ctx, `${lose}${stake.lose ? " IF YOU LOSE" : ""}`, right, r.y + 13, C.dim, { font: "mini", align: "right" });
+      drawText(ctx, `+${fameText(stake.win)} FAME`, right - fw - 6, r.y + 13, "#e8b8ff", { font: "mini", align: "right" });
+      const k = threatRatio(c, f), g = gradeOf(k);
+      const gy = r.y + (portrait ? 30 : 21), gx = right - 42;
+      this.bar(gx, gy + 1, 42, k / 2, GRADE_COLOR[g]);
+      drawText(ctx, g, gx - 5, gy, GRADE_COLOR[g], { font: "mini", align: "right" });
+      drawText(ctx, clip(`VS ${versus(f)}`, portrait ? r.w - 90 : gx - 30 - r.x - 130), portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 30 : r.y + 5, "#ffffff", { font: "mini" });
+      if (f.contract) drawText(ctx, clip(`${MAKERS[f.contract.maker].short}: ${contractText(f.contract)} (+${f.contract.rep} REP)`, portrait ? r.w - 12 : gx - 30 - r.x - 130), portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 21, "#5bff8a", { font: "mini" });
       y += rh;
     }
   }
@@ -2367,7 +2447,7 @@ export class CareerUI {
       y += 2;
     };
     // the purse: every place that pays, and how this fight's compares with the league's usual
-    const places = f.kind === "title" || pilots === 2 ? [`WIN ${fightPay(f, 1)} CR`, `LOSE ${fightPay(f, 2)} CR`] : [`1ST ${fightPay(f, 1)} CR`, `2ND ${fightPay(f, 2)} CR`, `${pilots > 3 ? "3RD+" : "3RD"} ${fightPay(f, 3)} CR`];
+    const places = f.kind === "title" || pilots === 2 ? [`WIN +${fightPay(f, 1)} CR`, `LOSE +${fightPay(f, 2)} CR`] : [`1ST +${fightPay(f, 1)} CR`, `2ND +${fightPay(f, 2)} CR`, `${pilots > 3 ? "3RD+" : "3RD"} +${fightPay(f, 3)} CR`];
     const pct = f.pay ?? 100;
     drawText(ctx, "PAY", A.x, y, C.gold, { font: "mini" });
     let px = A.x + LX;
@@ -2375,13 +2455,14 @@ export class CareerUI {
       drawText(ctx, t, px, y, i === 0 ? C.gold : C.dim, { font: "mini" });
       px += measure(t, "mini") + 10;
     }
-    const scale = f.scrap ? "HALF PAY: A SCRAP BOUT" : pct > 100 ? `+${pct - 100}% ON THE USUAL PURSE` : pct < 100 ? `${pct - 100}% ON THE USUAL PURSE` : "THE USUAL PURSE";
+    const brawl = f.rivals.length > 1 ? `, ${Math.round(BRAWL_PAY * 100 * (f.rivals.length - 1))}% EXTRA FOR A BRAWL` : "";
+    const scale = f.scrap ? "HALF PAY: A SCRAP BOUT" : `${pct > 100 ? `${pct - 100}% OVER THE USUAL PURSE` : pct < 100 ? `${100 - pct}% UNDER THE USUAL PURSE` : "THE USUAL PURSE"}${brawl}`;
     const scaleColor = f.scrap || pct < 100 ? C.hazard : pct > 100 ? "#5bff8a" : C.dim;
-    if (px + measure(scale, "mini") <= A.x + infoW) drawText(ctx, scale, px, y, scaleColor, { font: "mini" });
-    else drawText(ctx, scale, A.x + LX, (y += 8), scaleColor, { font: "mini" });
     y += 8;
-    drawText(ctx, "PLUS THE CROWD'S BONUS FOR STYLE.", A.x + LX, y, C.faint, { font: "mini" });
-    y += 10;
+    for (const l of wrap(scale, infoW - LX, "mini")) (drawText(ctx, l, A.x + LX, y, scaleColor, { font: "mini" }), (y += 8));
+    y += 2;
+    const stake = fameStakes(c, f);
+    fact("FAME", "#e8b8ff", [`WIN +${fameText(stake.win)}, ${stake.lose ? `${pilots > 2 ? "LAST PLACE" : "LOSE"} -${fameText(stake.lose)}` : "NONE TO LOSE YET"}. HYPE ADDS MORE CR AND FAME.`], "#e8b8ff");
     // the arena, in words (the picture is in the map panel)
     if (venue) {
       const R = radiusFor(pilots);
@@ -2409,7 +2490,7 @@ export class CareerUI {
     if (f.contract) fact("CONTRACT", "#5bff8a", [`FOR ${MAKERS[f.contract.maker].short}: ${contractText(f.contract)}. PAYS ${f.contract.rep} REP AND ${f.contract.credits} CR.`], "#5bff8a");
     const lg = f.kind === "legend" ? LEGENDS.find((l) => l.id === f.rivals[0]?.legend) : undefined;
     if (lg) fact("LEGEND", KIND_COLOR.legend, [`${lg.era}. BEAT THEM FOR DOUBLE FAME AND A PLACE IN THE HALL (${c.hall.length}/${LEGENDS.length} BEATEN).`], KIND_COLOR.legend);
-    const mapH = portrait ? 74 : Math.max(84, y - A.y - 12);
+    const mapH = portrait ? Math.min(130, Math.max(84, Math.floor((A.y + A.h - y) * 0.36))) : Math.max(84, y - A.y - 12);
     if (venue) {
       const M = portrait ? { x: A.x, y, w: mapW, h: mapH } : { x: A.x + A.w - mapW, y: A.y, w: mapW, h: mapH };
       this.arenaMap(M, f.venue, pilots);
@@ -2430,6 +2511,8 @@ export class CareerUI {
       ctx.drawImage(spr.n, P.x + 4, P.y + 2);
       const tx = P.x + spr.buf.w + 6;
       drawText(ctx, rv.name, tx, P.y + 5, PILOT_COLORS[rv.color]);
+      const old = rv.rival ? c.rivals.find((x) => x.id === rv.rival) : undefined;
+      if (old) drawText(ctx, `RIVAL: YOU ${old.losses}, THEM ${old.wins}`, P.x + P.w - 5, P.y + 6, KIND_COLOR.grudge, { font: "mini", align: "right" });
       drawText(ctx, rv.mechName ?? "", tx, P.y + 15, C.dim, { font: "mini" });
       drawText(ctx, `${frameTitle(rv.loadout)}  ${DIFF_LABEL[rv.difficulty]}`, tx, P.y + 23, "#ffffff", { font: "mini" });
       this.hint({ x: tx, y: P.y + 21, w: P.w - (tx - P.x) - 4, h: 9 }, () => frameTip(fr.id));
@@ -2440,7 +2523,7 @@ export class CareerUI {
       const bottom = P.y + P.h - 20;
       const tw = P.w - 22;
       // the frame's passives first: its maker's built-in module and its own
-      const passives = frameLines(fr);
+      const passives = frameLines(fr, true);
       if (passives.length && yy < bottom) {
         drawText(ctx, "PASSIVES", P.x + 5, yy, C.gold, { font: "mini" });
         yy += 9;
@@ -2644,7 +2727,7 @@ export class CareerUI {
       return y + 9;
     }
     for (const l of wrap(parts.join(",  "), w, "mini")) (drawText(ctx, l, x, y, C.text, { font: "mini" }), (y += 8));
-    drawText(ctx, `CROWD BONUS +${Math.round(h.bonus * 100)}%`, x, y, C.dim, { font: "mini" });
+    drawText(ctx, `CROWD BONUS: ${HYPE_PER_PERCENT} HYPE = +1% CR. +${Math.round(h.bonus * 100)}%`, x, y, C.dim, { font: "mini" });
     drawText(ctx, `+${h.credits} CR, ${h.fame >= 0 ? "+" : ""}${fameText(h.fame)} FAME`, x + w, y, C.gold, { font: "mini", align: "right" });
     return y + 9;
   }
@@ -2656,7 +2739,7 @@ export class CareerUI {
     const w = Math.min(300, W - 16), h = Math.min(H - 30, 250);
     const P = { x: Math.round(W / 2 - w / 2), y: Math.max(22, Math.round(H / 2 - h / 2)), w, h };
     this.ui.panel(P, r.won ? C.gold : C.hazard, "#100e1e");
-    const title = r.champion ? "WORLD CHAMPION" : r.won ? (r.fight.kind === "title" ? "CHAMPION BEATEN" : "VICTORY") : r.lost ? "DEFEAT" : `PLACED ${ordinal(r.place)}`;
+    const title = r.champion ? "WORLD CHAMPION" : r.won ? (r.fight.kind === "title" ? "CHAMPION BEATEN" : "VICTORY") : r.lost ? "DEFEAT" : r.drawn ? "DRAW" : `PLACED ${ordinal(r.place)}`;
     drawText(ctx, title, P.x + w / 2, P.y + 8, r.won ? C.gold : r.lost ? C.hazard : "#ffffff", { align: "center", scale: 2 });
     let y = P.y + 30;
     const line = (k: string, v: string, col = "#ffffff") => {
@@ -2665,17 +2748,18 @@ export class CareerUI {
       y += 9;
     };
     line("PURSE", `+${r.credits} CR`, C.gold);
-    // the crowd's share is added below, so these are the fight's own
+    // before and after, then what moved it (the crowd's share is itemised below too)
     const fame = r.fame - r.hype.fame;
-    line("FAME", `${fame >= 0 ? "+" : ""}${fameText(fame)}  (${fameText(c.fame)})`, fame >= 0 ? "#e8b8ff" : C.hazard);
+    const signed = (n: number) => `${n >= 0 ? "+" : "-"}${fameText(Math.abs(n))}`;
+    line("FAME", `${fameText(r.fameWas)} > ${fameText(r.fameNow)}   ${signed(fame)}${r.hype.fame ? `, CROWD ${signed(r.hype.fame)}` : ""}`, r.fame >= 0 ? "#e8b8ff" : C.hazard);
     y = this.drawHype(r, P.x + 12, y + 2, w - 24) + 3;
     for (const [m, n] of Object.entries(r.rep)) if (n) line(`${MAKERS[m as Exclude<MakerId, "basic">]?.short ?? m} REP`, `+${n}`);
     if (r.stipend) line("SPONSOR STIPEND", `+${r.stipend} CR`, C.gold);
     if (r.contract) line("CONTRACT", r.contract.done ? `DONE: +${r.contract.credits} CR` : "MISSED", r.contract.done ? "#5bff8a" : C.hazard);
     if (r.bill) line("REPAIR BILL", `${r.bill} CR (FRAME DAMAGED)`, C.hazard);
     for (const l of r.lines) {
-      drawText(ctx, l, P.x + w / 2, y + 2, r.promoted || r.champion ? C.gold : "#ffffff", { font: "mini", align: "center" });
-      y += 9;
+      for (const part of wrap(l, w - 20, "mini")) (drawText(ctx, part, P.x + w / 2, y + 2, r.promoted || r.champion ? C.gold : "#ffffff", { font: "mini", align: "center" }), (y += 7));
+      y += 2;
     }
     if (r.bill) {
       for (const l of wrap("A DAMAGED FRAME FIGHTS WITH LESS STRUCTURE, AND ITS PARTS CAN MALFUNCTION. REPAIR IT NOW OR IN THE WORKSHOP.", w - 24, "mini")) (drawText(ctx, l, P.x + 12, y, C.faint, { font: "mini" }), (y += 7));
@@ -2695,6 +2779,8 @@ export class CareerUI {
       }
     }
     y += 4;
+    const only = r.salvage.length === 1 && r.salvage[0].kind === "credits" ? r.salvage[0].credits : undefined;
+    if (only) line("SCRAP FROM THE WRECK", `+${only} CR`, C.gold);
     if (!this.salvaged) {
       drawText(ctx, "SALVAGE: TAKE ONE", P.x + w / 2, y, C.gold, { font: "mini", align: "center" });
       y += 9;
@@ -2712,7 +2798,7 @@ export class CareerUI {
       }
     }
     const crowned = r.champion;
-    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, crowned ? "CLAIM THE CROWN >" : "BACK TO THE HUB", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
+    if (this.ui.button({ x: P.x + 12, y: P.y + h - 24, w: w - 24, h: 18 }, !this.salvaged ? "PICK YOUR SALVAGE FIRST" : crowned ? "CLAIM THE CROWN >" : "BACK TO THE HUB", { color: C.gold, selected: this.salvaged, disabled: !this.salvaged })) {
       this.page = crowned ? "finale" : "hub";
       this.tab = "home";
       this.rewards = null;

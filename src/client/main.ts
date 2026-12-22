@@ -40,6 +40,11 @@ import {
   extraAllows,
   cardLevel,
   aimOf,
+  pushPaths,
+  dropsNow,
+  dropCountdown,
+  plannedEnd,
+  MAX_ROUNDS,
   type PlanningMove,
   type Resolution,
   PREBUILTS,
@@ -69,7 +74,7 @@ import { Juice } from "./juice";
 import { UI, C, drawIcon, shade } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
-import { markPlan, drawPlan, badge, ghostPlate, type PlanView } from "./telegraph";
+import { markPlan, drawPlan, drawPushes, pushWord, badge, ghostPlate, type PlanView } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume, setHushed } from "./audio";
 import { setMusic, unlockMusic, type Track } from "./music";
@@ -89,7 +94,9 @@ import { Stage } from "./stage/stage";
 import { type Cam3, regularCam, lerpCam3, pickGround, projectTo, toWorld } from "./stage/camera";
 import { ViewCam } from "./viewcam";
 import { type Clip, knockouts, highlights } from "./replays";
+import { roundLog, hurtsOf, howOut, type LogLine } from "./combatlog";
 import { load, save } from "./store";
+import { prefs, setSpeed, setReplays, SPEEDS, REPLAY_MODES } from "./prefs";
 import { HandUI, SD_W } from "./hand";
 import { Cutscene, drawCoach, drawPointer } from "./cutscene";
 import { ArtLayer, preloadPortraits } from "./portraits";
@@ -252,6 +259,13 @@ class App {
   discord = inDiscord();
   roomCode = "";
   showHelp = false;
+  /** The combat log is open, on this round of the match (an index into the history), scrolled this far. */
+  logAt: number | null = null;
+  private logScroll = 0;
+  /** How you went out in the match whose history this is, for the results. */
+  private outNote: { of: unknown; text: string | null } | null = null;
+  /** The last round's log, worked out once, and when planning after it began. */
+  private lastLog: { seq: number; lines: LogLine[]; at: number } | null = null;
   /** The lobby's EXPERIMENTAL SETTINGS panel is open. */
   expOpen = false;
   /** Where the lobby's EXPERIMENTAL button and the panel's toggles were last drawn (for the browser test). */
@@ -259,7 +273,7 @@ class App {
   /** The lobby's venue picker is open, on this league's page (or the random venues'). */
   venueOpen = false;
   venueTab: League | "random" = "pit";
-  /** The audio settings panel (music and effects volume) is open over the screen. */
+  /** The settings panel (sound, round speed, action replays) is open over the screen. */
   audioPanel = false;
   copied = 0;
   /** The AI match playing behind the menus. */
@@ -319,6 +333,8 @@ class App {
   /** Otherwise a right-button hold skips the replay: how far the hold has got (0-1), and held on since one skipped. */
   skipHold = 0;
   private skipLatch = false;
+  /** SKIP TO THE RESULT: you're out and only AIs are left, so every round of theirs goes by unseen. */
+  rushing = false;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -660,6 +676,9 @@ class App {
       this.history = [];
       this.stopClips();
       this.replayKind = "live";
+      this.rushing = false;
+      this.logAt = null;
+      this.lastLog = null;
       this.uiHidden = false;
       this.hype = this.hypeBase = 0;
       this.vcam.reset();
@@ -687,6 +706,7 @@ class App {
       // whatever was playing (a rewatch, action replays) gives way to the new round
       this.stopClips();
       this.replayKind = "live";
+      this.logAt = null;
       this.player?.skip();
       this.scene.sync(r.resolution.before, (id) => this.colorOf(id));
       this.player = new ResolutionPlayer(r.resolution, this.scene, this.juice, r.seats);
@@ -744,7 +764,21 @@ class App {
     if (this.clips) return this.endClips();
     if (!this.player || this.player.done) return;
     this.player.skip();
+    // the title cards belong to what was skipped
+    this.juice.slams = [];
     this.onReplayDone();
+  }
+
+  /** You're out and the AIs are settling it: their rounds can be skipped all the way to the result. */
+  canRush(): boolean {
+    const r = this.room;
+    return this.screen === "room" && !!r?.match && (r.phase === "planning" || r.phase === "resolving") && !this.rushing && this.aiOnly();
+  }
+
+  rush(): void {
+    this.rushing = true;
+    sfx.click();
+    if (this.replaying()) this.skipReplay();
   }
 
   // ------------------------------------------------------------------------------------------ loop
@@ -770,6 +804,8 @@ class App {
     // a story scene owns them too (the audio panel, opened over it, comes first)
     const vn = !held && this.story.active ? this.holdInput() : null;
     setMusic(this.musicTrack());
+    // the public room list only matters on the menus that show it, and to a room hosted here
+    lobby.quiet = this.screen === "career" || (this.screen === "room" && !!this.conn?.local);
     // left the room mid-replay (out of a career fight, back to the title): the cameras come home
     if (this.clips && (this.screen !== "room" || !this.room)) {
       this.stopClips();
@@ -799,10 +835,18 @@ class App {
         this.skipReplay();
       }
       setHushed(this.ff5);
+      // Esc skips too, unless something it would close first is up
+      if (playing && !this.input && !this.inspect && !this.showHelp && !this.sdAsk && this.view.keys.includes("Escape")) {
+        this.view.keys.length = 0;
+        sfx.click();
+        this.skipReplay();
+      }
+      if (this.rushing && this.replaying()) this.skipReplay();
     }
-    const fdt = dt * (this.ff5 ? 5 : this.ff ? 2 : 1);
+    const fdt = dt * (this.ff5 ? 5 : this.ff ? 2 : 1) * (this.replaying() ? prefs.speed : 1);
     this.ui.begin();
     const gdt = this.juice.step(fdt);
+    this.juice.speak(dt);
     this.updateCinematic(fdt);
     const cine = this.cine.blend > 0;
     // no interface: the player hid it, or an action replay is on
@@ -828,18 +872,28 @@ class App {
 
     if (this.handActive()) {
       this.autoCommit();
-      this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk);
+      this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk && this.logAt === null);
     }
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
+    this.scene.inTheWay.clear();
+    this.boardWords = [];
+    this.scene.you = null;
     const ov: Overlays = { flat: [], ground: [], air: [] };
+    this.fitFlat(dt);
     if (!bare) this.boardMarks(ov);
     if (!hub && glA < 1) {
       this.scene.drawBackground(this.sctx, L.W, L.H);
+      const { cx, cy } = this.scene, z = this.flatZoom;
+      this.sctx.save();
+      this.sctx.imageSmoothingEnabled = false;
+      this.sctx.setTransform(z, 0, 0, z, cx * (1 - z), cy * (1 - z));
       this.scene.draw(this.sctx, (c) => {
         for (const o of ov.flat) o(c);
-        if (!bare) this.scene.drawHud(c);
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        if (!bare) this.scene.drawHud(c, glA > 0 ? undefined : (m) => this.hudAt(m));
       });
+      this.sctx.restore();
     }
     if (hub) {
       // the hangar canvas lies under the game canvas: clear this one through to it
@@ -898,7 +952,7 @@ class App {
     this.juice.drawSlams(ctx, L.W, L.H);
     // (under the audio panel a scene just waits: its art would cover the panel)
     if (vn) this.story.draw(vn, dt);
-    if (this.story.active) this.juice.call = null;
+    if (this.story.active) this.juice.hush();
     else this.drawCall();
     if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
@@ -964,7 +1018,8 @@ class App {
   /** The camera the player sees when nothing cinematic is happening: the flat view, or the 3D play camera. */
   baseCam(): Cam3 {
     const W = this.view.W, H = this.view.H;
-    const flat = regularCam(W, H);
+    const { cx, cy } = this.scene;
+    const flat = { ...regularCam(W, H), ...(this.flatZoom > 1 ? { tx: cx, ty: cy, sx: cx, sy: cy, zoom: this.flatZoom } : {}) };
     if (this.m3 <= 0) return flat;
     const k = this.m3 * this.m3 * (3 - 2 * this.m3);
     return lerpCam3(flat, this.vcam.cam(this.scene.cx, this.scene.cy, this.fitZoom), k);
@@ -982,6 +1037,19 @@ class App {
     return radius;
   }
 
+  /** The flat view is drawn this many times life size about the arena's centre: a whole number (its pixels stay
+   *  square), as big as the deck fits. It grows as the rings fall, easing over a moment. */
+  flatZoom = 1;
+
+  private fitFlat(dt: number): void {
+    const r = this.room, A = this.view.layout.arena, R = this.deckRadius();
+    const inMatch = this.screen === "room" && !!r?.match && r.phase !== "lobby";
+    // (tall enough for a mech standing on the back row, and clear of the hint line under the deck)
+    const want = inMatch ? Math.max(1, Math.min(3, Math.floor(Math.min(A.w / (2 * R - 14), (A.h - 24) / (2 * R * 0.62 + 26))))) : 1;
+    const step = dt * 4;
+    this.flatZoom = Math.abs(want - this.flatZoom) <= step || !inMatch ? want : this.flatZoom + Math.sign(want - this.flatZoom) * step;
+  }
+
   /** Is the 3D view on screen (for picking and the camera)? */
   get in3d(): boolean {
     return this.m3 >= 0.5 && !!this.stage?.lastCam;
@@ -994,7 +1062,7 @@ class App {
     const R = this.deckRadius(), A = L.arena;
     const fit = Math.max(1, Math.min(2.2, (A.w * 0.9) / (2 * R), (A.h * 0.9) / (2 * R * 0.62 + 56)));
     this.fitZoom += (fit - this.fitZoom) * (1 - Math.exp(-dt * 1.5));
-    const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && !this.input && !this.cine.directing && !(this.cine.blend > 0);
+    const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && this.logAt === null && !this.input && !this.cine.directing && !(this.cine.blend > 0);
     // V switches the view any time the board is up; H hides the interface in a match
     if (!this.input && (this.screen === "room" || this.screen === "title") && this.view.keys.some((k) => k === "v" || k === "V")) this.toggle3d();
     if (!this.input && this.screen === "room" && r?.match && this.view.keys.some((k) => k === "h" || k === "H")) this.toggleUi();
@@ -1091,12 +1159,19 @@ class App {
 
   /** The deck point under a screen point (scene pixels): through the 3D camera when it's up. */
   boardXY(x: number, y: number): { x: number; y: number } | null {
-    if (!this.in3d) return { x, y };
+    if (!this.in3d) {
+      const { cx, cy } = this.scene, z = this.flatZoom;
+      return { x: cx + (x - cx) / z, y: cy + (y - cy) / z };
+    }
     return pickGround(this.stage!.lastCam!, x, y, this.view.W, this.view.H, this.scene.cx, this.scene.cy);
   }
 
-  /** Where a mech's health bar and status line go on screen in the 3D view. */
+  /** Where a mech's health bar and status line go on screen. */
   hudAt(m: { x: number; y: number; z: number }): { x: number; y: number; head: number } | null {
+    if (!this.in3d) {
+      const { cx, cy } = this.scene, z = this.flatZoom, y = cy + (m.y - m.z - cy) * z;
+      return { x: cx + (m.x - cx) * z, y, head: y - 40 * z };
+    }
     const rc = this.stage?.lastCam;
     if (!rc) return null;
     const { W, H } = this.view, ox = this.scene.cx, oy = this.scene.cy;
@@ -1113,7 +1188,6 @@ class App {
     const o = this.frames()[s].origin;
     const there = !eq(o, me.pos) || !v;
     const at = there ? { ...this.scene.feet(o), z: 0 } : { x: v.x, y: v.y, z: v.z };
-    if (!this.in3d) return { x: at.x, y: at.y - at.z - (there ? 4 : 12) };
     const p = this.hudAt(at);
     return p ? { x: p.x, y: Math.round(p.y + (p.head - p.y) * (there ? 0.1 : 0.45)) } : null;
   }
@@ -1135,7 +1209,8 @@ class App {
     this.elims.push(...pl.eliminated);
     // knockouts get an action replay before the next round; the round that ends the match plays the highlights
     const over = pl.res.after.over;
-    const clips = over ? highlights(this.history) : knockouts(pl.res);
+    const wanted = !this.rushing && (over ? prefs.replays !== "off" : prefs.replays === "all");
+    const clips = !wanted ? [] : over ? highlights(this.history) : knockouts(pl.res);
     if (clips.length) {
       this.startClips(clips, over, pl.res.seq);
       return;
@@ -1147,6 +1222,8 @@ class App {
    *  it stands now. */
   finishRound(seq: number): void {
     this.conn?.send({ type: "animDone", seq });
+    // the result has the stage now: "X WINS" doesn't hang over it
+    if (this.room?.match?.over) this.juice.slams = [];
     if (this.room?.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
   }
 
@@ -1198,9 +1275,10 @@ class App {
       };
     };
     const name = (id: string) => this.seat(id)?.name ?? "PILOT";
-    const what = clip.kind === "hit" ? "BIG HIT" : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
-    const by = clip.attacker ? ` BY ${name(clip.attacker)}` : "";
-    const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${name(clip.victim)}${by}`;
+    const both = clip.victims.length > 1;
+    const what = clip.kind === "hit" ? "BIG HIT" : both ? (clip.victims.length > 2 ? "MULTI KO" : "DOUBLE KO") : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
+    const by = clip.attacker && !both ? ` BY ${name(clip.attacker)}` : "";
+    const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${clip.victims.map(name).join(" + ")}${by}`;
     // the announcer calls the first one; the rest just cut in
     c.lineT = 0;
     if (c.at === 0) {
@@ -1208,7 +1286,7 @@ class App {
       c.line = c.reel ? "THE HIGHLIGHTS" : what;
       c.sub = "";
       c.intro = 1.5;
-      this.juice.call = null;
+      this.juice.hush();
       this.juice.say(c.reel ? "highlights" : clip.cause === "ringout" ? "ringoutReplay" : "replay");
       sfx.announce();
       sfx.crowd(1);
@@ -1232,20 +1310,25 @@ class App {
     const { W, H, portrait } = this.view.layout;
     const ease = (k: number) => 1 - Math.pow(1 - k, 3);
     const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > c.dur - 0.3 ? ease(Math.min(1, (c.t - (c.dur - 0.3)) / 0.3)) : 0;
-    const k = Math.min(H / 1500, W / 2100);
+    const L = this.view.layout, A = L.arena;
+    const film = !!this.clips, results = this.room?.phase === "over" && !this.replaying();
+    const k = Math.min(H / 1500, W / 2100) * (film ? 0.85 : portrait ? 0.8 : 0.62);
     const slide = (1 - inK + out) * 360 * k;
-    // in from the right, eyes high enough that his chest runs off the bottom of the screen
-    const ex = W - 360 * k + slide;
-    this.art.stand(p, { x: ex, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
+    // he stands on the edge of the hand, clear of the orders and LOCK IN (over a replay's letterbox, on the bottom of
+    // the screen; beside the results, not over them)
+    const foot = film ? H : results ? (portrait ? L.panel.y : H) : A.y + A.h + (portrait || !this.view.cardMode ? 0 : 14);
+    const edge = results && !portrait ? L.panel.x : W;
+    const ex = edge - 330 * k + slide;
+    this.art.stand(p, { x: ex, y: foot - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) }, { x: 0, y: 0, w: edge, h: foot });
     // his speech box, to his left, low on the screen: it slides in with him and fades with him
     const px = this.art.pixels();
     const right = Math.round(ex - 110 * k + slide * 0.2);
-    const bw = Math.min(portrait ? W - 16 : 300, right - 8);
+    const bw = Math.min(portrait ? W - 16 : 300, right - 8, Math.max(measure(CHARACTERS.announcer.name) + 30, measure(c.text) + 18));
     const rows = wrap(c.text, bw - 16, "big");
     const bh = rows.length * 10 + 10;
-    // just above the hand, clear of the cards
-    const A = this.view.layout.arena;
-    const box: Rect = { x: right - bw, y: Math.round(Math.min(A.y + A.h, H - 40) - bh - 8), w: bw, h: bh };
+    // just above the hand, clear of the cards and of the line that says what's resolving
+    const low = film ? H - 40 : results && !portrait ? H - 24 : this.view.cardMode && !portrait ? this.handUI.hintTop() : foot;
+    const box: Rect = { x: right - bw, y: Math.round(low - bh - 6), w: bw, h: bh };
     px.globalAlpha = Math.min(1, inK * 2) * (1 - out);
     const ctx = this.view.ctx;
     this.view.ctx = px;
@@ -1350,7 +1433,7 @@ class App {
   lastTurnRect(): Rect | null {
     const r = this.room, A = this.view.layout.arena;
     if (!r || r.phase !== "planning" || !this.history.length || this.bare || this.replaying()) return null;
-    return { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
+    return { x: A.x + 6, y: A.y + 6, w: 70, h: this.view.touch ? 18 : 13 };
   }
 
   /**
@@ -1363,34 +1446,131 @@ class App {
     const playing = this.replaying();
     if (!playing) {
       const rr = this.lastTurnRect();
+      if (this.canRush() && !this.bare) this.drawRush(A.y + 6 + (rr ? rr.h + 5 : 0));
+      else if (this.rushing && (r.phase === "planning" || r.phase === "resolving")) drawText(ctx, "SKIPPING TO THE RESULT...", A.x + 6, A.y + 26, C.gold, { font: "mini", outline: C.ink });
       if (!rr) return;
-      if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
+      if (this.logAt !== null) return;
+      if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) return this.startRewatch();
+      const lr = { x: rr.x + rr.w + 4, y: rr.y, w: this.view.touch ? 40 : 30, h: rr.h };
+      if (this.ui.button(lr, "LOG", { font: "mini", quiet: true }) || (!this.input && this.view.keys.some((k) => k === "l" || k === "L"))) this.openLog();
       if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
+      else if (this.ui.hover(lr)) drawText(ctx, "WHO DID WHAT TO WHOM (L)", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
+      else if (!this.canRush()) this.drawHurts(rr.x, rr.y + rr.h + 4);
       return;
     }
-    let rr: Rect;
+    // SKIP, and beside it the hold that plays it faster (anywhere on screen). A right-button hold still skips too.
+    const ai = this.aiOnly(), fast = this.ff5 || this.ff, touch = this.view.touch;
+    const h = touch ? 18 : 13;
+    const word = this.clips ? (this.clips.reel ? "SKIP HIGHLIGHTS" : "SKIP REPLAY") : "SKIP";
+    const label = touch ? word : `${word} (ESC)`;
+    const sw = measure(label, "mini") + (touch ? 28 : 14);
+    const hint = this.ff5 ? "5X (MUTED)" : this.skipHold > 0 ? "SKIPPING..." : this.ff ? "2X" : ai && !touch ? "HOLD: 2X. RIGHT-HOLD: 5X" : "HOLD: 2X";
+    const hw = measure(hint, "mini");
+    let sr: Rect;
     if (this.clips) {
       // in the letterbox, under the replay
       const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
-      rr = { x: Math.round(L.W / 2 - 62), y: Math.round(L.H - bar / 2 - 7), w: 124, h: 13 };
-    } else rr = { x: A.x + 6, y: A.y + 6, w: 96, h: 13 };
-    // a label, not a button: the holds work anywhere. The right-button hold fills it on its way to a skip.
-    const ai = this.aiOnly(), fast = this.ff5 || this.ff;
-    const idle = ai ? "HOLD: 2X / RIGHT-HOLD: 5X" : "HOLD: 2X / RIGHT-HOLD: SKIP";
-    rr.w = Math.max(rr.w, measure(idle, "mini") + 12);
-    if (this.clips) rr.x = Math.round(L.W / 2 - rr.w / 2);
-    ctx.globalAlpha = fast || this.skipHold > 0 ? 0.95 : 0.7;
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(rr.x - 1, rr.y - 1, rr.w + 2, rr.h + 2);
-    ctx.fillStyle = fast ? C.gold : C.panel;
-    ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
+      sr = { x: Math.round(L.W / 2 - (sw + 6 + hw) / 2), y: Math.round(L.H - bar / 2 - h / 2), w: sw, h };
+    } else sr = { x: A.x + 6 + (L.portrait ? 0 : this.ordersWidth()), y: A.y + 6, w: sw, h };
+    if (this.ui.button(sr, label, { font: "mini", color: C.gold })) return this.skipReplay();
     if (this.skipHold > 0) {
       ctx.fillStyle = C.gold;
-      ctx.fillRect(rr.x, rr.y, Math.round(rr.w * this.skipHold), rr.h);
+      ctx.fillRect(sr.x, sr.y + sr.h - 2, Math.round(sr.w * this.skipHold), 2);
     }
+    drawText(ctx, hint, sr.x + sr.w + 6, sr.y + Math.round((h - 5) / 2), fast ? C.gold : "#ffffff", { font: "mini", outline: C.ink });
+    if (this.canRush() && !this.clips) this.drawRush(sr.y + sr.h + 5, sr.x);
+  }
+
+  /** SKIP TO THE RESULT: out of the match, with only AIs left in it. */
+  drawRush(y: number, x = this.view.layout.arena.x + 6): void {
+    if (this.ui.button({ x, y, w: 92, h: this.view.touch ? 18 : 13 }, "SKIP TO THE RESULT", { font: "mini", color: C.gold })) this.rush();
+  }
+
+  /** A pilot's name in the combat log: you're "YOU". */
+  logName = (id: string): string => (id === this.you ? "YOU" : this.seat(id)?.name ?? "PILOT");
+
+  openLog(): void {
+    this.logAt = this.history.length - 1;
+    this.logScroll = 0;
+    this.plan.move = null;
+    this.plan.partial = null;
+    this.handUI.cancel();
+    sfx.click();
+  }
+
+  /** The last round's log (worked out once a round). */
+  latestLog(): { lines: LogLine[]; at: number } | null {
+    const res = this.history[this.history.length - 1];
+    if (!res) return null;
+    if (this.lastLog?.seq !== res.seq) this.lastLog = { seq: res.seq, lines: roundLog(res, this.logName), at: this.scene.time };
+    return this.lastLog;
+  }
+
+  /** As a new round opens: what cost you Structure in the last one, for a few seconds. */
+  drawHurts(x: number, y: number): void {
+    const log = this.latestLog();
+    if (!log || !this.myMech()?.alive) return;
+    const age = this.scene.time - log.at;
+    if (age > 9) return;
+    const ctx = this.view.ctx;
+    ctx.globalAlpha = Math.min(1, 9 - age);
+    hurtsOf(log.lines, this.you).slice(0, 4).forEach((l, i) => drawText(ctx, l.text, x, y + i * 8, "#ff9a8a", { font: "mini", outline: C.ink }));
     ctx.globalAlpha = 1;
-    const label = this.ff5 ? "FAST-FORWARD 5X (MUTED)" : this.skipHold > 0 ? "SKIPPING..." : this.ff ? "FAST-FORWARD 2X" : idle;
-    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, fast || this.skipHold > 0.5 ? C.ink : "#ffffff", { font: "mini", align: "center" });
+  }
+
+  /** The combat log: a round of the match in words, with the rounds before it a click away. */
+  drawLog(): void {
+    const at = this.logAt;
+    const res = at === null ? null : this.history[at];
+    if (at === null || !res) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx, ui = this.ui, touch = this.view.touch;
+    const w = Math.min(280, W - 12), h = Math.min(230, H - 60), bh = touch ? 18 : 13;
+    const r: Rect = { x: Math.round(W / 2 - w / 2), y: Math.round((H - h) / 2), w, h };
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    ui.panel(r, C.gold, "#100e1e");
+    drawText(ctx, `ROUND ${res.before.round}`, r.x + 8, r.y + 7, C.gold);
+    const bw = touch ? 26 : 18;
+    const go = (d: number) => {
+      this.logAt = Math.max(0, Math.min(this.history.length - 1, at + d));
+      this.logScroll = 0;
+    };
+    if (ui.button({ x: r.x + r.w - 2 * bw - 60, y: r.y + 4, w: bw, h: bh }, "<", { font: "mini", disabled: at <= 0 })) go(-1);
+    if (ui.button({ x: r.x + r.w - bw - 56, y: r.y + 4, w: bw, h: bh }, ">", { font: "mini", disabled: at >= this.history.length - 1 })) go(1);
+    const shut = ui.button({ x: r.x + r.w - 50, y: r.y + 4, w: 44, h: bh }, "CLOSE", { font: "mini", color: C.gold });
+    // the lines, in the order things happened, under a heading for each action
+    const lines = roundLog(res, this.logName);
+    const color = (l: LogLine) => (l.kind === "ko" ? C.gold : l.kind === "hurt" ? (l.who[0] === this.you ? "#ff9a8a" : "#ffffff") : l.kind === "order" ? "#9fd8ff" : C.dim);
+    const rows: { text: string; color: string; head?: boolean }[] = [];
+    let slot: number | null = null;
+    for (const l of lines) {
+      if (l.slot !== slot) {
+        slot = l.slot;
+        rows.push({ text: slot < 0 ? "END OF ROUND" : slot === 2 ? "EXTRA ACTION" : `ACTION ${slot + 1}`, color: C.gold, head: true });
+      }
+      wrap(l.text, w - 26, "mini").forEach((t, i) => rows.push({ text: i ? `  ${t}` : t, color: color(l) }));
+    }
+    const top = r.y + bh + 12, room = Math.floor((r.y + r.h - 6 - top) / 8);
+    const most = Math.max(0, rows.length - room);
+    const p = this.view.pointer;
+    this.logScroll = Math.max(0, Math.min(most, this.logScroll + Math.sign(p.wheel) * 2));
+    rows.slice(this.logScroll, this.logScroll + room).forEach((row, i) => drawText(ctx, row.text, r.x + (row.head ? 8 : 14), top + i * 8, row.color, { font: "mini" }));
+    if (most > 0) {
+      if (ui.button({ x: r.x + r.w - bw - 4, y: r.y + r.h - 2 * bh - 8, w: bw, h: bh }, "^", { font: "mini", disabled: this.logScroll <= 0 })) this.logScroll -= Math.min(room - 2, this.logScroll);
+      if (ui.button({ x: r.x + r.w - bw - 4, y: r.y + r.h - bh - 5, w: bw, h: bh }, "V", { font: "mini", disabled: this.logScroll >= most })) this.logScroll = Math.min(most, this.logScroll + room - 2);
+    }
+    for (const k of this.view.keys) {
+      if (k === "ArrowLeft") go(-1);
+      if (k === "ArrowRight") go(1);
+    }
+    const away = p.pressed && !inRect(r, p.x, p.y);
+    if (shut || away || this.view.keys.some((k) => k === "Escape" || k === "l" || k === "L")) {
+      this.logAt = null;
+      this.swallowPointer = away;
+      this.view.keys.length = 0;
+    }
   }
 
   idleAnim(): void {
@@ -1446,6 +1626,29 @@ class App {
     const pv = { state: m, mech: me, plan: this.draft(), color, colorIndex: ci, flip: vis?.flip ?? false };
     markPlan(this.scene, pv);
     show(pv);
+    // where the planned attacks would push whoever stands there now
+    const pushes = (a: Action, from: Hex, aim: SlotFrame["aim"]) => {
+      const paths = pushPaths(m, me, a, from, aim);
+      if (!paths.length) return;
+      ov.flat.push((c) => drawPushes(c, this.scene, paths));
+      ov.ground.push((c) => drawPushes(c, this.scene, paths, "ground"));
+      ov.air.push((c) => drawPushes(c, this.scene, paths, "air"));
+      for (const p of paths) {
+        const w = pushWord(p, m);
+        if (w && !this.boardWords.some((o) => o.text === w.text && eq(o.at, w.at))) this.boardWords.push(w);
+      }
+    };
+    const planned = this.draft(), fr = this.frames();
+    let end = me.pos;
+    for (const k of extraKind(m, me) === "pre" ? [2, 0, 1] : [0, 1, 2]) {
+      const a = planned[k];
+      if (!a || !fr[k]?.open || a.kind === "idle" || a.kind === "wind") continue;
+      pushes(a, fr[k].origin, fr[k].aim);
+      if (movesYou(me, a)) end = plannedEnd(boardOf(m), me, a, fr[k].origin);
+    }
+    // the plan is set and you'd still be standing on a plate that drops
+    if (this.targetSlot() < 0 || this.locked()) this.dropWarning(end);
+    this.scene.you = me.id;
     if (this.locked()) return;
 
     // plates to pick for the card being aimed
@@ -1453,11 +1656,18 @@ class App {
     if (slot < 0 || !this.plan.move) return;
     const f = this.frames()[slot];
     const opts = this.choices(this.plan.move, slot);
-    const hoverHex = this.view.pointer.inside && !this.vcam.dragging ? this.hexAt(this.view.pointer.x, this.view.pointer.y) : null;
+    const ptr = this.view.pointer;
+    const hov = ptr.inside && !this.vcam.dragging ? this.pickChoice(opts, ptr.x, ptr.y) : null;
     const b = boardOf(m);
+    // a mech standing in front of a plate you could pick turns see-through
+    for (const ch of opts)
+      for (const mech of m.mechs) {
+        const n = mech.pos.r - ch.at.r;
+        if (mech.alive && mech.pos.q === ch.at.q && (n === 1 || (n === 2 && this.in3d))) this.scene.inTheWay.add(mech.id);
+      }
     for (const ch of opts) {
       const k = key(ch.at);
-      const hot = !!hoverHex && eq(hoverHex, ch.at);
+      const hot = !!hov && eq(hov.at, ch.at);
       if (ch.ghost) {
         const g = (c: CanvasRenderingContext2D) => ghostPlate(c, this.scene, ch.at, hot ? "#ffffff" : color, hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6), hot);
         ov.flat.push(g);
@@ -1468,9 +1678,11 @@ class App {
       this.scene.marks.set(k, { ...this.scene.marks.get(k), fill: color, fillAlpha: hot ? 0.5 : 0.16, ring: hot ? "#ffffff" : color, ringAlpha: hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6) });
     }
     // what the hovered choice would cover
-    const hov = hoverHex ? opts.find((c) => eq(c.at, hoverHex)) : undefined;
-    if (hov?.done)
+    if (hov?.done) {
       for (const ar of footprint(b, me, hov.action, f.origin, f.aim)) this.scene.marks.set(key(ar.at), { fill: "#ffffff", fillAlpha: ar.dmg > 0 ? 0.35 : 0.2, ring: "#ffffff", ringAlpha: 1 });
+      pushes(hov.action, f.origin, f.aim);
+      if (movesYou(me, hov.action)) this.dropWarning(plannedEnd(b, me, hov.action, f.origin));
+    }
     // what's been picked so far
     const part = this.plan.partial;
     if (part) {
@@ -1488,6 +1700,29 @@ class App {
     const p = this.view.pointer;
     if (!this.view.cardMode && !this.inspect && !this.sdAsk && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
       if (this.aimAt(this.plan.move, p.x, p.y)) this.tapUsed = true;
+    }
+  }
+
+  /** Standing here when the round ends means going down with the plate: say so over it. */
+  dropWarning(at: Hex): void {
+    if (dropsNow(this.room!.match!, at)) this.boardWords.push({ at, text: "DROPS THIS ROUND", color: Math.floor(this.scene.time * 4) % 2 ? "#ffffff" : C.hazard });
+  }
+
+  /** Short warnings floating over plates this frame (a ring-out, a crash, a plate about to drop). */
+  private boardWords: { at: Hex; text: string; color: string }[] = [];
+
+  /** Drawn on the interface rather than the board, so they stay crisp and clear of the hint line under the board. */
+  drawBoardWords(): void {
+    const A = this.view.layout.arena, floor = Math.min(A.y + A.h, this.view.cardMode ? this.handUI.hintTop() : Infinity) - 8;
+    const done: Rect[] = [];
+    for (const o of this.boardWords) {
+      const p = this.plateRect(o.at);
+      if (!p) continue;
+      const w = measure(o.text, "mini");
+      const r = { x: Math.max(A.x + 3, Math.min(A.x + A.w - w - 3, Math.round(p.x + p.w / 2 - w / 2))), y: Math.max(A.y + 12, Math.min(floor, Math.round(p.y + p.h / 2) - 2)), w, h: 7 };
+      for (let n = 0; n < 6 && done.some((d) => d.x < r.x + r.w && r.x < d.x + d.w && d.y < r.y + r.h && r.y < d.y + d.h); n++) r.y -= 8;
+      done.push(r);
+      drawText(this.view.ctx, o.text, r.x, r.y, o.color, { font: "mini", outline: C.ink });
     }
   }
 
@@ -1709,9 +1944,17 @@ class App {
 
   choiceAt(card: CardId, x: number, y: number): Choice | null {
     if (!inRect(this.view.layout.arena, x, y) || (this.view.cardMode && inRect(this.view.layout.hand, x, y))) return null;
+    return this.pickChoice(this.choices(card, this.targetSlotFor(card)), x, y);
+  }
+
+  /** The choice under a screen point. A mech's body counts as the plate it stands on; past that, the plate itself. */
+  pickChoice(opts: Choice[], x: number, y: number): Choice | null {
+    const id = this.mechAt(x, y);
+    const on = id ? this.room?.match?.mechs.find((m) => m.id === id)?.pos : null;
+    const mech = on ? opts.find((c) => eq(c.at, on)) : undefined;
+    if (mech) return mech;
     const h = this.hexAt(x, y);
-    if (!h) return null;
-    return this.choices(card, this.targetSlotFor(card)).find((c) => eq(c.at, h)) ?? null;
+    return (h && opts.find((c) => eq(c.at, h))) || null;
   }
 
   /** Pick the plate under the pointer for the card being aimed. */
@@ -1828,6 +2071,7 @@ class App {
   mechAt(x: number, y: number): string | null {
     let best: string | null = null, by = -Infinity;
     const rc = this.in3d ? this.stage!.lastCam! : null;
+    if (!rc) ({ x, y } = this.boardXY(x, y)!);
     for (const v of this.scene.mechs.values()) {
       if (!v.alive || !v.visible) continue;
       if (rc) {
@@ -2040,7 +2284,6 @@ class App {
   plateOutline(h: Hex): { x: number; y: number }[] | null {
     const c = this.scene.hexToScreen(h);
     const corners = [[-HEX_W / 2, 0], [-HEX_W / 4, -HEX_H / 2], [HEX_W / 4, -HEX_H / 2], [HEX_W / 2, 0], [HEX_W / 4, HEX_H / 2], [-HEX_W / 4, HEX_H / 2]];
-    if (!this.in3d) return corners.map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy + 2 }));
     const pts = corners.map(([dx, dy]) => this.hudAt({ x: c.x + dx, y: c.y + dy - 2, z: 0 }));
     return pts.every((p) => !!p) ? pts.map((p) => ({ x: p!.x, y: p!.y + 2 })) : null;
   }
@@ -2125,7 +2368,8 @@ class App {
     }
     // the Self Destruct warning owns the pointer while it's up
     if (this.sdAsk && !this.canSelfDestruct()) this.sdAsk = false;
-    this.ui.muted = this.sdAsk;
+    this.ui.muted = this.sdAsk || this.logAt !== null;
+    this.drawBoardWords();
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
     else if (this.view.cardMode) this.handUI.draw();
@@ -2136,13 +2380,14 @@ class App {
     if (this.sdAsk) this.drawSelfDestructAsk();
     this.storyBeats();
     if (this.tutorOn && !this.story.active && !this.showHelp && !this.inspect) this.drawTutor();
-    this.inspectClicks();
+    if (this.logAt === null) this.inspectClicks();
     if (this.inspect) {
       const opened = this.inspect !== this.inspectWas;
       this.inspect = drawInspect({ view: this.view, ui: this.ui, room: this.room, you: this.you, time: this.scene.time }, this.inspect, opened);
     }
     this.inspectWas = this.inspect;
     if (this.showHelp) this.drawHelp();
+    else if (this.logAt !== null) this.drawLog();
     this.drawNotice();
     this.tapUsed = false;
   }
@@ -2594,7 +2839,10 @@ class App {
     const { W } = this.view.layout;
     const r = { x: W - 14, y: 3, w: 11, h: 11 };
     drawIcon(this.view.ctx, isMuted() ? "mute" : "sound", r.x + 1, r.y + 1, this.ui.hover(r) || this.audioPanel ? "#ffffff" : C.dim);
-    if (this.ui.hover(r)) this.ui.hot = true;
+    if (this.ui.hover(r)) {
+      this.ui.hot = true;
+      drawText(this.view.ctx, "SETTINGS: SOUND, SPEED, REPLAYS", W - 4, 20, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+    }
     if (this.ui.clicked(r)) {
       this.audioPanel = true;
       this.ui.consume();
@@ -2622,21 +2870,21 @@ class App {
     return held;
   }
 
-  /** The audio settings: music and effects volume, and mute. Drawn last, over everything. */
+  /** The settings: music and effects volume, mute, and how replays play. Drawn last, over everything. */
   drawAudioPanel(held: { pointer: View["pointer"]; keys: string[] }): void {
     Object.assign(this.view.pointer, held.pointer);
     this.view.keys.push(...held.keys);
     this.ui.begin();
     this.ui.muted = false;
     const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
-    const pw = Math.min(220, W - 12), ph = 92;
+    const pw = Math.min(230, W - 12), ph = 136;
     const r = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = C.ink;
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     this.ui.panel(r, C.gold, "#100e1e");
-    drawText(ctx, "AUDIO", r.x + 8, r.y + 7, C.gold);
+    drawText(ctx, "SETTINGS", r.x + 8, r.y + 7, C.gold);
     const row = (label: string, y: number, value: number, set: (v: number) => void) => {
       drawText(ctx, label, r.x + 8, y + 4, C.text, { font: "mini" });
       const bx = r.x + 56, bw = r.w - 56 - 34;
@@ -2664,6 +2912,17 @@ class App {
       setSfxVolume(v);
       sfx.click();
     });
+    // how rounds play out, and which action replays run
+    const pick = <T extends string | number>(label: string, y: number, opts: readonly { v: T; label: string }[], now: T, set: (v: T) => void) => {
+      drawText(ctx, label, r.x + 8, y + 4, C.text, { font: "mini" });
+      const x0 = r.x + 74, w = Math.floor((r.x + r.w - 8 - x0 - 2 * (opts.length - 1)) / opts.length);
+      opts.forEach((o, i) => {
+        if (this.ui.button({ x: x0 + i * (w + 2), y, w, h: 12 }, o.label, { font: "mini", color: C.gold, selected: o.v === now })) set(o.v);
+      });
+    };
+    pick("ROUND SPEED", r.y + 64, SPEEDS.map((v) => ({ v, label: `${v}X` })), prefs.speed, setSpeed);
+    const MODE = { all: "ALL", end: "END ONLY", off: "OFF" };
+    pick("ACTION REPLAYS", r.y + 82, REPLAY_MODES.map((v) => ({ v, label: MODE[v] })), prefs.replays, setReplays);
     const bw = Math.round((r.w - 24) / 2), by = r.y + r.h - 28;
     const m = isMuted();
     if (this.ui.button({ x: r.x + 8, y: by, w: bw, h: 18 }, m ? "SOUND ON" : "MUTE ALL", { font: "mini", icon: m ? "sound" : "mute" })) setMuted(!m);
@@ -2704,8 +2963,10 @@ class App {
     }
     let center = "";
     if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : r.roomId === "career" ? "CAREER FIGHT" : "PRE-SHOW LOBBY";
-    else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
+    // (once it's over the match has already counted on to a round nobody plays)
+    else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.over ? r.match.round - 1 : r.match.round}`;
     if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
+    if (r.match && (r.phase === "planning" || this.replaying()) && !this.player?.banner) this.drawCountdown(center);
     // a rewatch doesn't stop the clock: keep it in view
     if (r.phase === "planning" && r.settings.planSeconds > 0 && (!this.replaying() || this.replayKind !== "live")) {
       const left = Math.max(0, this.planDeadline - performance.now());
@@ -2740,6 +3001,18 @@ class App {
       drawText(ctx, b.text, W / 2, y + 3, b.color, { align: "center" });
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** Under the top bar: which plates drop next, and when. (On a narrow screen, with the round in front.) */
+  drawCountdown(round: string): void {
+    const m = this.replaying() ? this.player!.res.before : this.room!.match!;
+    const L = this.view.layout, ctx = this.view.ctx;
+    const drop = dropCountdown(m);
+    const text = drop ? drop.text : `DECISION AFTER ROUND ${MAX_ROUNDS}`;
+    if (!drop && m.round < MAX_ROUNDS - 4 && !L.portrait) return;
+    const line = L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
+    const hot = !!drop?.now;
+    drawText(ctx, line, L.portrait ? L.W / 2 : L.W / 2, L.portrait ? L.arena.y + 2 : 20, hot ? (Math.floor(this.scene.time * 2) % 2 ? "#ffffff" : C.hazard) : C.dim, { font: "mini", align: "center", outline: C.ink });
   }
 
   /** A pilot's hype points: what the replay has counted so far, or the match's total. */
@@ -2797,6 +3070,8 @@ class App {
       if (me && !tag && portrait) tag = "YOU";
       if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
       if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
+      // during a replay: what they ordered, the action playing now lit
+      if (this.replaying()) this.drawOrders(s.id, { x, y, w: cw, h: ch });
       const pts = mech ? this.hypeOf(s.id) : 0;
       if (pts > 0 && !portrait) drawText(ctx, `${pts}`, tx + (me ? 16 : 0), y + 21, C.gold, { font: "mini" });
       else if (pts > 0 && measure(s.name, "mini") + measure(`${pts}`, "mini") + 12 < cw) drawText(ctx, `${pts}`, x + cw - 3, y + 3, C.gold, { font: "mini", align: "right" });
@@ -2818,6 +3093,45 @@ class App {
       const y = L.pilots.y + seats.length * 33 + 4;
       drawText(ctx, `WATCHING: ${r.spectators.length}`, L.pilots.x + 2, y, C.faint, { font: "mini" });
     }
+  }
+
+  /** What a pilot ordered in the round being replayed, action by action. */
+  ordersOf(id: string): { k: number; text: string }[] {
+    const { plans, before } = this.player!.res;
+    const plan = plans[id], mech = before.mechs.find((m) => m.id === id);
+    if (!plan || !mech?.alive) return [];
+    const word = (a: Action | undefined) => (!a || (a.kind === "idle" && !a.recal) ? "HOLD" : a.recal ? "RECAL" : a.kind === "wind" ? "..." : a.kind === LURCH ? "LURCH" : (CARDS[a.kind]?.name ?? a.kind.toUpperCase()));
+    // a frame's extra action goes where it falls: before the two, or after them
+    const order = plan[2] && plan[2].kind !== "idle" ? (extraKind(before, mech) === "pre" ? [2, 0, 1] : [0, 1, 2]) : [0, 1];
+    return order.map((k) => ({ k, text: word(plan[k]) }));
+  }
+
+  /** The room the lists beside the pilots' cards take: the same all through a replay, so nothing beside them jumps. */
+  ordersWidth(): number {
+    const all = Object.keys(this.player?.res.plans ?? {}).flatMap((id) => this.ordersOf(id));
+    return all.length ? Math.max(...all.map((o) => measure(o.text, "mini"))) + 10 : 0;
+  }
+
+  /** A pilot's orders for the round being replayed: beside their card, or on its last line on a narrow screen. */
+  drawOrders(id: string, r: Rect): void {
+    const pl = this.player!, ctx = this.view.ctx;
+    const list = this.ordersOf(id);
+    if (!list.length) return;
+    const ink = (k: number) => (pl.reveal ? "#ffffff" : pl.slot === k ? C.gold : C.faint);
+    if (this.view.layout.portrait) {
+      const t = list.map((o) => o.text).join(">");
+      drawText(ctx, clip(t, r.w - 8, "mini"), r.x + 5, r.y + r.h - 6, "#ffffff", { font: "mini", outline: C.ink });
+      return;
+    }
+    const w = Math.max(...list.map((o) => measure(o.text, "mini"))) + 8, h = list.length * 8 + 4;
+    const x = r.x + r.w + 3, y = r.y + Math.round((r.h - h) / 2);
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = PILOT_COLORS[this.colorOf(id)];
+    ctx.fillRect(x, y, 1, h);
+    list.forEach((o, i) => drawText(ctx, o.text, x + 4, y + 3 + i * 8, ink(o.k), { font: "mini" }));
   }
 
   drawPanel(): void {
@@ -3381,9 +3695,7 @@ class App {
       if (!L.portrait) y += spr.buf.h * s + 2;
       else left += spr.buf.w + 8;
       drawText(ctx, winner.name, P.x + P.w / 2, y, PILOT_COLORS[winner.color], { align: "center" });
-      y += 10;
-      if (!this.careerFight) drawText(ctx, `+${100 + this.hypeOf(winner.id)} RENOWN`, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
-      y += 12;
+      y += L.portrait ? 11 : 16;
     }
     // standings: winner, then the last to fall first
     const order = [...(m.winner ? [m.winner] : []), ...[...this.elims].reverse().filter((id) => id !== m.winner)];
@@ -3405,6 +3717,9 @@ class App {
     const stars = best > 0 ? order.filter((id) => this.hypeOf(id) === best).flatMap((id) => this.seat(id)?.name ?? []) : [];
     const mine = m.mechs.find((x) => x.id === this.you)?.hype;
     const notes: [string, string][] = [];
+    // how you went out: the blow, and who gets the credit
+    if (this.outNote?.of !== this.history) this.outNote = { of: this.history, text: m.winner !== this.you ? howOut(this.history, this.you, this.logName) : null };
+    if (this.outNote.text) notes.push([this.outNote.text, "#ff9a8a"]);
     if (stars.length) notes.push([`CROWD FAVOURITE: ${stars.join(", ")}`, C.gold]);
     if (mine) notes.push([mine.points ? `YOUR HYPE ${mine.points}: ${hypeLines(mine).map((l) => `${l.n} ${l.label} +${l.points}`).join(", ")}` : "YOUR HYPE 0: LAND A CARD TO SCORE", C.text]);
     y += L.portrait ? 0 : 4;
@@ -3415,6 +3730,7 @@ class App {
         drawText(ctx, l, left, y, col, { font: "mini" });
         y += 8;
       }
+    if (this.history.length && this.logAt === null && this.ui.button({ x: P.x + P.w - 33, y: P.y + 4, w: 28, h: this.view.touch ? 16 : 11 }, "LOG", { font: "mini", quiet: true })) this.openLog();
     const by = P.y + P.h - 24;
     if (this.careerFight) {
       if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REWARDS", { color: C.gold, selected: true })) this.leaveCareerFight();
