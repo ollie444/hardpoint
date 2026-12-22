@@ -4,6 +4,8 @@ const INK: Record<string, string> = {
   g: "#6aac3b", d: "#8a5636", k: "#5a3626", s: "#b3b0b9", w: "#f6ecd2", m: "#6b4630", l: "#a97b52", c: "#e2c08d",
   r: "#d23a24", o: "#ff8a1f", y: "#ffd84a", a: "#8fe3f5", b: "#2f86d9", n: "#5b86c9", v: "#8a6cff", p: "#cfe6ff", e: "#8fa3c4", x: "#9a5cd6", z: "#4a2a70", t: "#c9d0dc", u: "#7b879c", q: "#ff7ad0",
 };
+/** The colour of a letter, if it has one. */
+export const inkFor = (c: string): string | undefined => INK[c];
 export const icon = (rows: string[]) => `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">${rows.flatMap((r, y) => [...r].map((c, x) => (INK[c] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${INK[c]}"/>` : ""))).join("")}</svg>`;
 
 export const STOMP_ART = ["............", "...w....w...", "..w..ww..w..", ".....ww.....", "...gggggg...", "...dddddd...", "...dkddkd...", "...ddkddd...", "gg.dddkdd.gg", "dd.dkdddd.dd", "dk.ddddkd.kd", "dddddddddddd"];

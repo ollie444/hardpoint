@@ -248,6 +248,7 @@ export class Game {
     this.lead_ = b;
     b.reset();
     b.rise(x, z, yaw, health);
+    b.par = health / Math.max(1, this.fighters.filter(Boolean).length) / 75;
     this.show.shot(b.name);
     if (told && this.host) this.tell(["b", id, Math.round(x * 10) / 10, Math.round(z * 10) / 10, Math.round(yaw * 100) / 100, health]);
   }
@@ -267,8 +268,14 @@ export class Game {
   /** Everyone gets paid for everything. */
   private purse(f: Foe): void {
     if (f.type === "keg") return;
-    const base = f.type === "gilded" ? 45 : f.type === "wagon" ? 40 : f.affix ? 22 : f.kind.worth * COIN, big = base > 15;
-    for (const w of this.fighters) if (w?.hero.mine) { const n = base * (1 + w.hero.build.stat.gold) * w.fury.gold * (this.battle.plan?.twist === "swarm" ? 1.25 : 1); w.gold += n; if (big) this.show.gold(w.hero.slot, Math.round(n)); }
+    const base = f.type === "gilded" ? 40 : f.type === "wagon" ? 24 : f.affix ? 14 : f.kind.worth * COIN, big = base > 13 && !!(f.affix || f.kind.thing);
+    // The first few hundred carry most of it, so that waiting about for more of them to come does not pay.
+    for (const w of this.fighters) if (w?.hero.mine) {
+      const n = big ? base : base / (1 + w.paid / 80) ** 2, got = n * (1 + w.hero.build.stat.gold) * w.fury.gold * (this.battle.plan?.twist === "swarm" ? 1.25 : 1);
+      if (!big) w.paid += n;
+      w.gold += got;
+      if (big) this.show.gold(w.hero.slot, Math.round(got));
+    }
     if (big) this.world.debris.burst(f.p.x, 1.4, f.p.z, 40, 13, "coin", 0.8, 1.2), this.world.sound("coin", f.p.x, f.p.z, 1.2);
     else if (Math.random() < 0.16) this.world.debris.burst(f.p.x, 1, f.p.z, 1, 7, "coin", 0.3);
   }

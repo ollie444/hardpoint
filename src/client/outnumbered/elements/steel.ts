@@ -7,9 +7,9 @@ import { SPARK, VAPOUR, WIND } from "../gl";
 import { still, type Foe } from "../horde";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
-const AXE = { far: 5.4, half: 1.15, harm: 52, boss: 250 };
-const LEAP = { r: 5.4, harm: 80, boss: 420 };
-const RUSH = { wide: 2.7, harm: 44, far: 15, boss: 300 };
+const AXE = { far: 5.4, half: 1.15, harm: 52, boss: 360 };
+const LEAP = { r: 5.4, harm: 80, boss: 950 };
+const RUSH = { wide: 2.7, harm: 44, far: 15, boss: 850 };
 const GIANT = { lasts: 11, step: 5 };
 const SHINE: RGB = hex("#f1f6ff"), RED: RGB = hex("#ff9a78"), DUST: RGB = hex("#cdb48c");
 interface Arc { t: number; x: number; z: number; from: number; to: number; r: number; y: number; wide: number; of: boolean }

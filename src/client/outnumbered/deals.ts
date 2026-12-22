@@ -73,9 +73,9 @@ export const SHRINES: Shrine[] = [
 
 /** Prices rise along the road, as purses do. */
 export function market(f: Fighter, rand: () => number, depth: number, lives: { can: boolean; buy: () => void }): Choice[] {
-  const { build, attuned } = f.hero, dear = 1 + depth * 0.07, out: Choice[] = [], price = (n: number) => Math.round((n * dear * (0.9 + rand() * 0.2)) / 5) * 5;
+  const { build, attuned } = f.hero, dear = 1 + depth * 0.085, out: Choice[] = [], price = (n: number) => Math.round((n * dear * (0.9 + rand() * 0.2)) / 5) * 5;
   const goods = (id: string, name: string, say: string, gold: number, take: () => string): void => { const c: Choice = { id, name, say, gold, can: true, take: () => { if (f.gold < gold) return null; pay(f, gold); c.sold = true; return { text: take() }; } }; out.push(c); };
-  for (const b of [...Build.offer(rand, build, attuned, 3), ...Build.offer(rand, build, attuned, 1, "rare")].filter((b, i, all) => all.indexOf(b) === i)) goods(b.id, b.name, b.say, price({ common: 70, rare: 135, epic: 230, bargain: 0 }[b.rarity]), () => (build.add(b.id), b.name));
+  for (const b of [...Build.offer(rand, build, attuned, 3), ...Build.offer(rand, build, attuned, 1, "rare")].filter((b, i, all) => all.indexOf(b) === i)) goods(b.id, b.name, b.say, price({ common: 80, rare: 155, epic: 260, bargain: 0 }[b.rarity]), () => (build.add(b.id), b.name));
   for (const r of Build.offerRelics(rand, build, 2)) goods(r.id, r.name, r.say, price(r.price), () => (build.add(r.id), relicOf(r.id)!.name));
   goods("stew", "Hot stew", "Heals you fully", price(35), () => (f.hero.heal(9999), "Better"));
   if (lives.can) goods("chance", "A second chance", "Once, when all of you are down, get up again", price(170), () => (lives.buy(), "For later"));

@@ -79,8 +79,13 @@ export interface Target {
   p: THREE.Vector3; alive: boolean;
   /** Whether this page decides what happens to it. */
   mine: boolean;
+  /** Which way they run, and how fast. */
+  going?: THREE.Vector2;
   hurt(n: number, big?: boolean): void;
 }
+/** Common soldiers land few blows, so each is worth more. */
+const COMMON = 1.6;
+
 interface Shot { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; kind: "arrow" | "bolt" | "fire"; harm: number; /** The hero who sent it back. */ by?: number }
 /** What the rest of the game wants to hear of. */
 export interface Told {
@@ -610,7 +615,7 @@ export class Horde {
   }
 
   private power(f: Foe): number {
-    return f.kind.hurt * this.harm * (f.affix === "raging" && f.hp < f.most / 2 ? 2 : 1) * (f.affix ? 1.25 : 1);
+    return f.kind.hurt * this.harm * (f.kind.poise || f.kind.hurt > 12 ? 1 : COMMON) * (f.affix === "raging" && f.hp < f.most / 2 ? 2 : 1) * (f.affix ? 1.25 : 1);
   }
 
   /** The start of a blow: whatever is marked is marked now. */
@@ -634,10 +639,10 @@ export class Horde {
     f.zone = null;
     if (kind.strike === "blade") { if (d < near + 0.8 && to.mine) to.hurt(harm); }
     else if (kind.strike === "arrow" || kind.strike === "bolt" || kind.strike === "fire") {
-      const arrow = kind.strike === "arrow", fire = kind.strike === "fire", miss = arrow ? 2.4 : fire ? 1.6 : 0.5, time = kind.strike === "bolt" ? d / 13 : fire ? 0.8 + d / 30 : 0.55 + d / 34;
+      const arrow = kind.strike === "arrow", fire = kind.strike === "fire", miss = arrow ? 2.4 : fire ? 1.6 : 0.5, time = kind.strike === "bolt" ? d / 13 : fire ? 0.8 + d / 30 : 0.55 + d / 34, lead = this.rand() < 0.45 ? time * (0.4 + this.rand() * 0.6) : 0; // some aim where they are going
       const shot: Shot = {
         from: new THREE.Vector3(f.p.x + dx * (arrow ? 0.7 : 1.2), (arrow ? 1.75 : 2) * f.size, f.p.z + dz * (arrow ? 0.7 : 1.2)),
-        to: new THREE.Vector3(to.p.x + (this.rand() - 0.5) * miss * 2, 1, to.p.z + (this.rand() - 0.5) * miss * 2), t: 0, time, kind: kind.strike, harm,
+        to: new THREE.Vector3(to.p.x + lead * (to.going?.x ?? 0) + (this.rand() - 0.5) * miss * 2, 1, to.p.z + lead * (to.going?.y ?? 0) + (this.rand() - 0.5) * miss * 2), t: 0, time, kind: kind.strike, harm,
       };
       this.shots.push(shot);
       if (fire) this.danger.add({ shape: "disc", x: shot.to.x, z: shot.to.z, r: 1.9, time, harm });

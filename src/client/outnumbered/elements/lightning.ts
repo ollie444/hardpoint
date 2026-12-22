@@ -9,8 +9,8 @@ import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from
 
 const ZAP = { every: 0.085, far: 18, half: 0.4, leap: 4.8, links: 9, harm: 10.5, boss: 44 };
 const THUNDER = { r: 4.6, delay: 0.16, harm: 75, arcs: 10, boss: 460 };
-const GLOBE = { speed: 7, lasts: 4.6, r: 7, every: 0.1, links: 7, harm: 15, end: 45, boss: 34 };
-const TEMPEST = { lasts: 6, every: 0.075, far: 25, r: 2.5, harm: 62, boss: 130 };
+const GLOBE = { speed: 7, lasts: 4.6, r: 7, every: 0.1, links: 7, harm: 15, end: 45, boss: 28 };
+const TEMPEST = { lasts: 6, every: 0.075, far: 25, r: 2.5, harm: 62, boss: 85 };
 const GOLD: RGB = hex("#ffd83a");
 interface Strike { x: number; z: number; r: number; damage: number; t: number; hit: boolean }
 interface Globe { x: number; z: number; dx: number; dz: number; t: number; tick: number; r: number; area: number; damage: number; seed: number }

@@ -33,6 +33,8 @@ interface Live {
   T: number;
   /** In the lobby: name, hero, ready. */
   L?: [string, HeroId, number][];
+  /** Between fights: what each of this page's heroes has done so far, by slot. */
+  S?: number[][];
   h?: number[][];
   /** From the host: the lowest and highest number spoken for, then number, x and z of everyone alive between. */
   f?: number[];
@@ -524,7 +526,7 @@ export class Session {
   private told(): Live {
     const { party, g } = this, l: Live = { T: party.turn };
     if (party.phase !== "fight" || !this.mine.size) l.L = this.locals.map((p) => [p.name, p.hero, p.ready ? 1 : 0]);
-    if (party.phase !== "fight") return l;
+    if (party.phase !== "fight") { l.S = g.fighters.filter((f): f is Fighter => !!f?.hero.mine).map((f) => [f.hero.slot, f.kills, f.combos, f.links, f.best]); return l; }
     l.h = g.fighters.filter((f): f is Fighter => !!f?.hero.mine).map(({ hero: h, aim }) => {
       const p = this.last.get(h.slot) ?? { x: h.p.x, z: h.p.z }, vx = (h.p.x - p.x) / SEND, vz = (h.p.z - p.z) / SEND;
       this.last.set(h.slot, { x: h.p.x, z: h.p.z });
@@ -547,7 +549,12 @@ export class Session {
 
   /** Another page's part of it. */
   private live(from: string, l: Live): void {
-    if (!l || typeof l !== "object" || l.T !== this.party.turn || this.party.phase !== "fight") return;
+    if (!l || typeof l !== "object" || l.T !== this.party.turn) return;
+    for (const n of Array.isArray(l.S) ? l.S.slice(0, 4) : []) {
+      const f = Array.isArray(n) && n.length === 5 && n.every(num) ? this.g.fighters[n[0]] : null;
+      if (f && !f.hero.mine && f.hero.page === from) [, f.kills, f.combos, f.links, f.best] = n;
+    }
+    if (this.party.phase !== "fight") return;
     const { g } = this, { horde, battle } = g;
     for (const n of Array.isArray(l.h) ? l.h.slice(0, 4) : []) {
       if (!Array.isArray(n) || n.length < 15 || !n.every(num)) continue;

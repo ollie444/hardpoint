@@ -10,7 +10,7 @@ import { crowd, fromBoss, onBoss, type Cast, type Element, type Held, type World
 const JET = { far: 13.5, half: 0.3, harm: 44, boss: 480 };
 const PILLAR = { r: 4.4, first: 40, harm: 60, lasts: 2.6, tall: 15, boss: 330 };
 const BALL = { r: 5, harm: 58, speed: 30, far: 32, boss: 480 };
-const STARS = { n: 30, over: 4.4, r: 4.4, harm: 80, boss: 300 };
+const STARS = { n: 30, over: 4.4, r: 4.4, harm: 80, boss: 170 };
 const EMBERS = { r: 1.9, lasts: 3.2, harm: 34 };
 const SMOKE: RGB = hex("#4a3b45"), EMBER: RGB = hex("#ffb52e");
 interface Pillar { col: Column; x: number; z: number; r: number; t: number; damage: number; on: boolean }

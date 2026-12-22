@@ -23,7 +23,7 @@ const NAMES = [
   ["Korghath", "Ember-Eye", "Vhul", "Mother Scourge", "Ashmaw", "Xirrel", "The Bellows", "Szarn"],
 ];
 export const PACE = 2.5;
-const BEACON = 8.5, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<BossId, number> = { warchief: 46000, lich: 105000, titan: 115000, prince: 230000 };
+const BEACON = 8.5, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<BossId, number> = { warchief: 104000, lich: 240000, titan: 255000, prince: 560000 };
 
 export class Battle {
   plan: Plan | null = null;
@@ -67,15 +67,15 @@ export class Battle {
     this.rand = rng(plan.seed * 31 + act * 97 + plan.stop * 7 + 5);
     Object.assign(this, { phase: "on", t: 0, after: 0, fill: 0, marks: [], got: 0, lull: 0, calls: 5, gilded: -1, bolts: 6, wards: 0, started: false, nextId: 1 });
     this.ranks = ranks(plan.host, row, act);
-    this.tough = (1.9 + 0.15 * depth) * [1, 1.12, 1.3][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
-    const swarm = plan.twist === "swarm" ? 1.5 : 1, size = (820 + depth * 62) * (0.6 + 0.4 * n) * (1 + 0.05 * threat) * swarm * (depth ? 1 : 0.7);
-    this.crowd = Math.round(Math.min(560, (290 + depth * 13) * (0.75 + 0.25 * n) * swarm));
+    this.tough = (2.1 + 0.18 * depth) * [1, 1.22, 1.5][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
+    const swarm = plan.twist === "swarm" ? 1.5 : 1, size = (1050 + depth * 85) * (0.6 + 0.4 * n) * (1 + 0.05 * threat) * swarm * (depth ? 1 : 0.6);
+    this.crowd = Math.round(Math.min(560, (310 + depth * 13) * (0.75 + 0.25 * n) * swarm));
     this.all = this.pool = goal === "rout" ? Math.round(size) : goal === "elite" ? Math.round(size * 0.5) : Infinity;
     if (goal !== "rout") this.crowd = Math.round(this.crowd * (goal === "boss" ? 0.55 : goal === "elite" ? 0.6 : 0.8));
     this.some = [];
-    for (const [type, count] of this.ranks.some) for (let i = 0; i < Math.round(count * 1.6 * (0.75 + 0.25 * n)); i++) this.some.push(type);
+    for (const [type, count] of this.ranks.some) for (let i = 0; i < Math.round(count * (1.7 + 0.03 * depth) * (0.75 + 0.25 * n)); i++) this.some.push(type);
     const { horde } = g;
-    horde.harm = (2.5 + 0.12 * depth) * (1 + 0.14 * threat) * [1, 1.05, 1.15][act];
+    horde.harm = (2.5 + 0.12 * depth) * (1 + 0.13 * threat) * [1, 1.08, 1.18][act];
     horde.pull = plan.twist === "thin" ? 0.6 : 1;
     if (goal === "caravan") { const a = this.rand() * 6.283, side = (this.rand() - 0.5) * 22, r = FIELD + 2; this.path = { x: -Math.sin(a) * r + Math.cos(a) * side, z: -Math.cos(a) * r - Math.sin(a) * side, dx: Math.sin(a), dz: Math.cos(a) }; }
     horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead]);
@@ -127,7 +127,7 @@ export class Battle {
       if (KINDS[t].poise && this.pool === Infinity && this.g.horde.foes.filter((f) => f.type === t && f.hp > 0).length > 2) continue;
       const late = this.plan!.act * 7 + this.plan!.row;
       if (KINDS[t].poise > 60 && rand() < (late - 4) * 0.022) this.champion(t, KINDS[t].hp * 1.8 * this.tough, e.x * 0.96, e.z * 0.96, e.yaw);
-      else this.bring(t, 1, e.x * 0.96 + (rand() - 0.5) * 9, e.z * 0.96 + (rand() - 0.5) * 9, e.yaw);
+      else this.bring(t, 1, e.x * 0.96 + (rand() - 0.5) * 9, e.z * 0.96 + (rand() - 0.5) * 9, e.yaw, { h: this.tough * (1 + 0.05 * late) });
     }
   }
   /** One with a name. */
@@ -159,8 +159,8 @@ export class Battle {
     if (big >= 0 && plan!.row > 1) { const t = this.pool === Infinity ? this.some[big] : this.some.splice(big, 1)[0], at = ahead(0, 24); this.bring(t, 1, at.x, at.z, start + Math.PI); }
     const each = 0.55 + 0.45 * this.players;
     if (goal === "totems") for (let i = 0; i < 3; i++) { const a = start + i * 2.094 + 0.5, r = 31; this.marks.push(this.bring(this.ranks.caller, 1, Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, { h: this.tough * each * 1.3 })); }
-    if (goal === "warlord") { const at = ahead(0, 27); this.marks.push(this.champion(this.ranks.lead, 1500 * this.tough * each, at.x, at.z, start + Math.PI)); }
-    if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.marks.push(this.champion(t, (KINDS[t].poise > 60 ? 1150 : 800) * this.tough * each, at.x, at.z, start + Math.PI)); });
+    if (goal === "warlord") { const at = ahead(0, 27); this.marks.push(this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI)); }
+    if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.marks.push(this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI)); });
     if (goal === "caravan") for (let i = 0; i < 4; i++) this.marks.push(this.bring("wagon", 1, this.path.x - this.path.dx * i * 9, this.path.z - this.path.dz * i * 9, Math.atan2(this.path.dx, this.path.dz), { h: this.tough * each * 0.85 }));
     if (goal === "boss") { const at = ahead(0, 27); g.lead(boss, at.x, at.z, start + Math.PI, Math.round(HEALTH[boss] * (0.4 + 0.6 * this.players) * (1 + 0.22 * plan!.threat) * [1, 1, 1.05][plan!.act])); }
     if (twist === "powder") for (let i = 0; i < 16; i++) { const a = rand() * 6.283, r = 9 + Math.sqrt(rand()) * 36; this.bring("keg", 1, Math.sin(a) * r, Math.cos(a) * r, rand() * 6.283, { h: 1 }); }
@@ -230,9 +230,9 @@ export class Battle {
     if ((this.lull -= dt) > 0 || this.pool <= 0) return;
     const want = this.crowd * (goal === "stand" ? 0.7 + this.fill * 0.6 : 1);
     if (standing > want * (this.pool === Infinity ? 0.7 : 0.66)) return;
-    this.lull = this.pool === Infinity ? 4.5 : 1.6;
+    this.lull = this.pool === Infinity ? 4.5 : 1.3;
     // When only a few are left to come they all come.
-    this.send(this.pool - (want - standing) < 40 ? this.pool : Math.min(want - standing, 150));
+    this.send(this.pool - (want - standing) < 40 ? this.pool : Math.min(want - standing, 170));
   }
 
   /** Wagons keep to the road. */

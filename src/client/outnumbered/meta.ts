@@ -9,7 +9,9 @@ export interface Saved {
   name: string; hero: HeroId; keep: string; threat: number; most: number;
   runs: number; wins: number; kills: number; record: number;
   seen: string[]; feats: string[]; beaten: HeroId[];
-  volume: number; music: number; shake: number; pixels: number; tips: boolean;
+  volume: number; music: number; shake: number; pixels: number;
+  /** Which first hints have been learned, a bit for each. */
+  tips: number;
 }
 export interface Keepsake { id: string; name: string; say: string; feat: string; done: (t: Tally, s: Saved) => boolean }
 const keep = (id: string, name: string, say: string, feat: string, done: Keepsake["done"]): Keepsake => ({ id, name, say, feat, done });
@@ -27,7 +29,7 @@ export const KEEPSAKES: Keepsake[] = [
 export const THREATS = ["The usual", "Tougher", "Angrier", "More of them", "No mercy", "Outnumbered"];
 
 const KEY = "outnumbered.1";
-const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: true });
+const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: 0 });
 
 export class Meta {
   s: Saved = fresh();

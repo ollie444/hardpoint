@@ -8,9 +8,9 @@ import { FLAME, ORB, SPARK, WIND } from "../gl";
 import { still, type Foe } from "../horde";
 import { crowd, fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
-const SIPHON = { far: 15, half: 0.75, threads: 6, harm: 40, heal: 1.1, boss: 380 };
-const HANDS = { r: 5.6, lasts: 2.6, harm: 24, first: 30, boss: 260 };
-const HEXED = { leaps: 9, harm: 62, r: 2.7, speed: 27, leap: 13, boss: 300 };
+const SIPHON = { far: 15, half: 0.75, threads: 6, harm: 40, heal: 1.1, boss: 640 };
+const HANDS = { r: 5.6, lasts: 2.6, harm: 24, first: 30, boss: 560 };
+const HEXED = { leaps: 9, harm: 62, r: 2.7, speed: 27, leap: 13, boss: 470 };
 const DEAD = { n: 34, lasts: 16, r: 16 };
 const PINK: RGB = hex("#ff7ad0"), BONE: RGB = hex("#efe6cf"), DEEP: RGB = hex("#2a1540");
 interface Skull { x: number; y: number; z: number; to: Foe | null; left: number; damage: number; area: number; hit: Set<Foe>; press: number; dx: number; dz: number; t: number }

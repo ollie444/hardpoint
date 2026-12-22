@@ -40,6 +40,8 @@ export class Fighter {
   /** The ultimate, from 0 to 1. */
   charge = 0;
   gold = 0;
+  /** What common soldiers have paid in this fight. */
+  paid = 0;
   /** Counted for the relics and boons that go by numbers. */
   kills = 0;
   combos = 0;
@@ -87,7 +89,7 @@ export class Fighter {
     for (const w of this.wait.values()) w.first = w.second = 0;
     this.asked = this.casting = null;
     this.dodging = 0;
-    this.rage = 0;
+    this.rage = this.paid = 0;
     Object.assign(this.pad, still());
     this.fury.floor = this.hero.build.relic("drum") ? 2 : 0;
     this.fury.rate = 1 + this.hero.build.stat.fury;

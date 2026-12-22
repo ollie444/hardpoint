@@ -204,9 +204,9 @@ export class Screens {
     const names = s.awaited;
     return this.wrap("page mid", `<h1 class="sh" style="text-align:center">Waiting</h1><p style="text-align:center">${names.length ? `${esc(names.join(" and "))} still choosing` : "One moment"}</p>${s.host && names.length ? `<div class="row" style="justify-content:center">${btn("force", "Go on without them", "quiet")}</div>` : ""}`);
   }
-  private head(t: Task, title: string, say: string): string {
+  private head(t: Task, title: string, say: string, pic = ""): string {
     const f = this.s.g.fighters[t.slot]!, many = this.s.locals.length > 1;
-    return `<div class="head" style="--c:${inkOf(f.hero.who.element)}"><img src="${this.face(f.hero.id)}" alt=""><div><h1 class="sh">${title}</h1><p>${many ? `${esc(f.hero.label)}: ` : ""}${say}</p></div></div>`;
+    return `<div class="head" style="--c:${inkOf(f.hero.who.element)}">${pic ? `<img class="pic" src="${pic}" alt="">` : `<img src="${this.face(f.hero.id)}" alt="">`}<div><h1 class="sh">${title}</h1><p>${many ? `${esc(f.hero.label)}: ` : ""}${say}</p></div></div>`;
   }
   private prizes(t: Task): string {
     const { s } = this, f = s.g.fighters[t.slot]!, titles = { attune: ["A second element", "Attune yourself to one more. Its skills are yours for the rest of the run"], relic: ["A relic", "Relics change the rules. Take one"], rare: ["Something rare", "Take one"], boon: ["Take a boon", "One of these goes with you"] } as Record<string, [string, string]>;
@@ -226,9 +226,10 @@ export class Screens {
   private deals(t: Task): string {
     const f = this.s.g.fighters[t.slot]!, shop = t.kind === "market";
     const title = t.shrine?.name ?? (shop ? "Market" : "Camp"), say = t.shrine?.say ?? (shop ? `${Math.round(f.gold)} gold to spend` : `${Math.round(f.hero.hp)} of ${f.hero.most} health. There is time for one thing`);
-    if (t.said) return this.wrap("page mid", `${this.head(t, title, esc(t.said))}<div class="row" style="justify-content:center">${btn("next", "Go on", "go", "data-first")}</div><div class="kit">${kit(f)}</div>`);
+    const pic = t.shrine ? icon(t.shrine.art, "#8fc0ee") : icon(shop ? "market" : "camp", shop ? "#ffc54d" : "#58c98a");
+    if (t.said) return this.wrap("page mid", `${this.head(t, title, esc(t.said), pic)}<div class="row" style="justify-content:center">${btn("next", "Go on", "go", "data-first")}</div><div class="kit">${kit(f)}</div>`);
     const list = t.choices!.map((c, i) => { const poor = c.gold !== undefined && f.gold < c.gold, pic = c.id === "chance" ? icon("chance", "#ff7a9c") : c.id === "stew" ? icon("stew", "#ff9a5c") : c.id ? iconOf(c.id) : ""; return `<button type="button" class="deal" data-act="deal" data-v="${i}" ${c.can && !c.sold && !poor ? "" : "disabled"}>${pic ? `<img src="${pic}" alt="">` : ""}<span><b>${esc(c.name)}</b><small>${esc(c.say)}</small></span><span class="gold">${c.sold ? "Sold" : c.gold !== undefined ? c.gold : ""}</span></button>`; }).join("");
-    return this.wrap("page mid", `${this.head(t, title, say)}<div class="deals ${shop ? "two" : ""}">${list}</div><div class="row" style="justify-content:center"><span class="dim">${Math.round(f.hero.hp)} of ${f.hero.most} health. ${Math.round(f.gold)} gold</span>${btn("next", shop ? "Move on" : "Leave", shop ? "go" : "quiet", shop ? "data-first" : "")}</div><div class="kit">${kit(f)}</div>`);
+    return this.wrap("page mid", `${this.head(t, title, say, pic)}<div class="deals ${shop ? "two" : ""}">${list}</div><div class="row" style="justify-content:center"><span class="dim">${Math.round(f.hero.hp)} of ${f.hero.most} health. ${Math.round(f.gold)} gold</span>${btn("next", shop ? "Move on" : "Leave", shop ? "go" : "quiet", shop ? "data-first" : "")}</div><div class="kit">${kit(f)}</div>`);
   }
 
   private spot(p: Stop): { x: number; y: number } {
@@ -260,7 +261,7 @@ export class Screens {
 
   private end(): string {
     const { s, meta } = this, { count, party } = s, mins = Math.floor(count.seconds / 60), secs = Math.round(count.seconds % 60);
-    const rows = s.g.fighters.filter(Boolean).map((f) => `<div class="stat"><img src="${this.face(f!.hero.id)}" alt=""><span>${esc(f!.hero.label)}<small>${f!.hero.bot ? "Computer" : HEROES[f!.hero.id].title}</small></span><span><b>${f!.kills.toLocaleString("en")}</b><small>defeated</small></span><span><b>${f!.combos.toLocaleString("en")}</b><small>combos</small></span><span><b>${f!.links.toLocaleString("en")}</b><small>links</small></span><span><b>${f!.hero.mine && f!.best ? f!.best : "-"}</b><small>most at once</small></span></div>`).join("");
+    const rows = s.g.fighters.filter(Boolean).map((f) => `<div class="stat"><img src="${this.face(f!.hero.id)}" alt=""><span>${esc(f!.hero.label)}<small>${f!.hero.bot ? "Computer" : HEROES[f!.hero.id].title}</small></span><span><b>${f!.kills.toLocaleString("en")}</b><small>defeated</small></span><span><b>${f!.combos.toLocaleString("en")}</b><small>combos</small></span><span><b>${f!.links.toLocaleString("en")}</b><small>links</small></span><span><b>${f!.best || "-"}</b><small>most at once</small></span></div>`).join("");
     const got = s.won.map((k) => `<div class="keepsake on cut"><small>Keepsake earned: ${k.feat}</small><b>${k.name}</b><span>${k.say}</span></div>`).join("");
     return this.wrap("page mid", `<div class="top"><div><h1 class="sh">${party.won ? "The gate is shut" : "Overrun"}</h1><span class="dim">${party.won ? `Threat ${party.threat + 1} beaten` : `${s.run.land.name}, battle ${s.run.depth + 1} of 21`} in ${mins}:${String(secs).padStart(2, "0")}. Highest Fury: ${RANKS[count.rank].name || "none"}</span></div></div>
       <div class="stats">${rows}</div>${got ? `<div class="keeps">${got}</div>` : ""}${meta.s.most > s.before && party.won ? `<p class="gold">Threat ${meta.s.most + 1} unlocked: ${THREATS[meta.s.most]}</p>` : ""}

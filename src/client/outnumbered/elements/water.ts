@@ -12,7 +12,7 @@ import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from
 
 const SWORD: RGB = hex("#e6eef8");
 const GUN = { far: 25, speed: 42, half: 1.05, harm: 68, push: 11, boss: 400 };
-const RAIN = { r: 8, harm: 25, blow: 28, lasts: 6, high: 15, boss: 190 };
+const RAIN = { r: 8, harm: 25, blow: 28, lasts: 6, high: 15, boss: 120 };
 const TIDE = { half: 9, far: 33, harm: 44, crash: 42, boss: 480 };
 const MAEL = { r: 15, lasts: 3.6, harm: 34, burst: 120, boss: 900 };
 const three = (a: string, b: string, c: string): RGB[] => [hex(a), hex(b), hex(c)];
@@ -227,7 +227,7 @@ export class Water implements Element {
       if (mix !== "fire" && mix !== "air" && mix !== "light") this.w.shade(s.x, s.z, s.r * 1.05, on);
       if (follows && hero.alive) { const dx = aim.x - s.x, dz = aim.z - s.z, l = Math.hypot(dx, dz) || 1, go = Math.min(l, 5 * dt); s.x += (dx / l) * go; s.z += (dz / l) * go; }
       if (mends) for (const h of heroes) if (h.mine && Math.hypot(h.p.x - s.x, h.p.z - s.z) < s.r) h.heal(9 * dt);
-      for (const [x, y, z, size, seed] of s.puffs) cards.show(VAPOUR, s.x + (x * c + z * n) * spread + Math.sin(s.t * 0.9 + seed * 9) * 0.5, RAIN.high + y, s.z + (z * c - x * n) * spread, size * on * (mix === "water" ? 1.25 : 1), 0.1, seed, clouds[Math.floor(seed * 3)], seed > 0.5 ? 1 : 0);
+      for (const [x, y, z, size, seed] of s.puffs) cards.show(VAPOUR, s.x + (x * c + z * n) * spread + Math.sin(s.t * 0.9 + seed * 9) * 0.5, RAIN.high + y, s.z + (z * c - x * n) * spread, size * on * (mix === "water" ? 1.25 : 1), 0.1, seed, clouds[Math.floor(seed * 3)], seed > 0.5 || s.r > 9.5 ? 1 : 0);
       const heavy = mix === "water" ? 1.7 : mix === "fire" ? 0.35 : 1;
       for (let k = Math.min(24, s.r * s.r * 0.16) * heavy * dt * 30 * on; k > rand(); k--) {
         const a = rand() * 6.283, r = Math.sqrt(rand()) * s.r, x = s.x + Math.sin(a) * r, z = s.z + Math.cos(a) * r, pick = Math.floor(rand() * 3);
@@ -283,7 +283,7 @@ export class Water implements Element {
       const x = spot?.x ?? f?.p.x ?? s.x + Math.sin(a) * r, z = spot?.z ?? f?.p.z ?? s.z + Math.cos(a) * r, y = spot?.y ?? 0.1;
       arcs.add({ x: x + (rand() - 0.5) * 3, y: RAIN.high, z: z + (rand() - 0.5) * 3 }, { x, y, z }, 0.62, 0.8, 0.12);
       cards.burst(SPARK, x, y + 0.6, z, 8, 14, 0.18, 0.4, { tint: rand() < 0.5 ? VIOLET : [1, 0.9, 0.4], fall: 14 });
-      if (big) boss.hurt(110 * s.damage);
+      if (big) boss.hurt(45 * s.damage);
       for (const g of horde.within(x, z, 1.7, 3)) {
         horde.hurt(g, 40 * s.damage * combos.detonate(g, "lightning", "thunder"), 0.14);
         if (!still(g)) horde.toss(g, (g.p.x - x) * 4, 6 + rand() * 4, (g.p.z - z) * 4);

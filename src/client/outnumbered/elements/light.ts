@@ -10,7 +10,7 @@ import { crowd, fromBoss, onBoss, type Cast, type Element, type Held, type World
 const BEAM = { far: 24, wide: 0.95, harm: 39, every: 0.09, boss: 420 };
 const JUDGE = { r: 4.4, harm: 95, delay: 0.3, boss: 450 };
 const HAVEN = { r: 6.8, lasts: 6.5, heal: 13, burn: 34 };
-const DAWN = { r: 30, lasts: 5, harm: 70, pulse: 0.75, boss: 520 };
+const DAWN = { r: 30, lasts: 5, harm: 70, pulse: 0.75, boss: 390 };
 const SUN: RGB = hex("#ffd34a"), GOLD: RGB = hex("#ffe98a"), WHITE: RGB = [1, 1, 1], PALE: RGB = hex("#fff6d0");
 interface Verdict { x: number; z: number; r: number; damage: number; t: number; hit: boolean; col: Column }
 interface Haven { x: number; z: number; r: number; t: number; damage: number; tick: number }

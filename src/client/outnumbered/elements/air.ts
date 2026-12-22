@@ -13,7 +13,7 @@ import { still, type Foe } from "../horde";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
 const BLOW = { far: 16, half: 0.42, harm: 64, boss: 450 };
-const WHIRL = { r: 6.5, lasts: 6, speed: 9.5, tall: 15, harm: 27, fling: 22, boss: 190 };
+const WHIRL = { r: 6.5, lasts: 6, speed: 9.5, tall: 15, harm: 27, fling: 22, boss: 85 };
 const LIFT = { r: 6, rise: 0.55, hang: 2.2, harm: 22, crash: 66, boss: 480 };
 const EYE = { r: 15, lasts: 3.4, harm: 26, crash: 95, boss: 300 };
 const WHITE: RGB = hex("#ffffff"), PALE: RGB = hex("#d6ebff"), DUST: RGB = hex("#cdb48c"), GOLD: RGB = hex("#ffe45c"), STONE: RGB = hex("#8f8078"), STEEL: RGB = hex("#e6eef8");

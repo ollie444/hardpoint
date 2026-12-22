@@ -1,5 +1,6 @@
 // Small pictures for the menus, drawn as text: # the colour itself, o lighter, x darker, w white, k dark.
 
+import * as A from "./art";
 import { boonOf } from "./build";
 import type { ElementId } from "./heroes";
 
@@ -72,10 +73,30 @@ const ART: Record<string, string> = {
   stand: ".....o...../..o..o..o../...o.w.o.../.....w...../.oo.www.oo./....www..../...o.w.o.../..o..#..o../.....#...../....###..../...#####...",
   warlord: "o....o....o/oo..o#o..oo/o#o.o#o.o#o/o##o###o##o/o####w####o/o###www###o/o####w####o/oxxxxxxxxxo/o#########o/ooooooooooo/...........",
   caravan: "..ooooooo../.owwwwwwwo./owwwwwwwwwo/owwwwwwwwwo/o#########o/ooooooooooo/.kk.....kk./k##k...k##k/k##k...k##k/.kk.....kk./...........",
+  // Shrines
+  stone: "...ooooo.../..o#####o../.o##www##o./.o#wwwww#o./.o##www##x./.o#######x./.##k###k#x./.####k###x./.#######xx./#########xx/kkkkkkkkkkk",
+  well: "..ooooooo../.ooooooooo./.k.......k./.k...w...k./.k...w...k./.k..kkk..k./ooooooooooo/#ww#www#ww#/x#########x/x#k##k##k#x/.xxxxxxxxx.",
+  smith: "....w....../.w....w..../...w....www/........w#w/.oooooooo.../o########o./..#######../....###..../....###..../...#####.../..xxxxxxx..",
+  post: "....kk...../.oooooooo../.o#######o./.oooooooo../....kk...../..oooooooo./.o#######o./..oooooooo./....kk...../....kk...../..k.kk.k...",
+  cards: ".....ooooo./.....o###o./.oooo#r##o./.owwwo##o./.owrwwo#o../.orrrwo#o../.owrwwoo.../.owwwwwo.../.oooooooo../.........../...........",
+  giant: "......w.w../.....w.w.../...oooo..../..o####o.../.o######o../.o#kk##kk./.o######o../oo######ooo/o#########o/###########/xxxxxxxxxxx",
+  idol: "...ooooo.../..o#####o../..#wk#kw#../..#######../..#kwwwk#../...#####.../.o##www##o./o#.#####.#o/..#######../.ooooooooo./xxxxxxxxxxx",
   chance: ".oo.....oo./oo##...##oo/ow##o.o###o/ow###w###xo/o###www##xo/.o##www#xo./..o##w#xo../...o##xo.../....oxo..../.....o...../...........",
   stew: "..w...w..../...w...w.../..w...w..../.........../ooooooooooo/.o#o##o##o./.o#######o./.o######xo./..o####xo../...ooooo.../...........",
 };
+/** Boons that change a skill wear its picture. */
+const SKILL: Record<string, string[]> = {
+  aftershock: A.STOMP_ART, boulders: A.SPRAY_ART, twinwave: A.MUD_ART, quicksand: A.CLAY_ART, faultline: A.STOMP_ART,
+  dragon: A.FLAMES_ART, trident: A.BALL_ART, walker: A.PILLAR_ART, seed: A.FIRE_ART,
+  trijet: A.GUN_ART, undertow: A.TIDE_ART, coldsnap: A.ICE_ART, monsoon: A.RAIN_ART,
+  forked: A.ZAP_ART, triple: A.THUNDER_ART, binary: A.ORB_ART,
+  turnback: A.BLOW_ART, vacuum: A.WHIRL_ART, downburst: A.LIFT_ART, twins: A.EYE_ART,
+  reaper: A.CLEAVE_ART, quake: A.LEAP_ART, bull: A.RUSH_ART, bounding: A.LEAP_ART,
+  prism: A.BEAM_ART, verdict: A.JUDGE_ART, procession: A.HAVEN_ART, pyre: A.SUN_ART,
+  hungry: A.SIPHON_ART, mass: A.HANDS_ART, plague: A.CURSE_ART, restless: A.DEAD_ART,
+};
 const OF: Record<string, string> = {
+  cinders: "boot", oasis: "heart", static: "roll", conduit: "chain", sharp: "scythe", parting: "bomb",
   might: "fist", reach: "wide", haste: "clock", chain: "chain", hide: "heart", feet: "boot", inner: "flame", stream: "stream", opener: "one", closer: "two", slayer: "horns", leech: "blood",
   keen: "eye", rage: "mask", greed: "coin", plate: "shield", second: "roll", mind: "mind", outnumbered: "crowd", last: "skull", mercy: "scythe", bowling: "bowl", volatile: "bomb", ward: "shield", aftermath: "star", echo: "echo", stubborn: "blood", undying: "skull", tempo: "clock", encore: "star",
   scar: "scythe", oath: "fist", hurry: "clock", sprawl: "wide", heartrelic: "gem", heart: "gem", bracelet: "ring", tailwind: "wing", martyr: "heart",
@@ -103,9 +124,23 @@ export function icon(name: string, ink = "#e8e4d4"): string {
   drawn.set(key, url);
   return url;
 }
+/** A skill's picture, outlined like the rest. */
+function outlined(id: string): string {
+  const key = `skill.${id}`, had = drawn.get(key);
+  if (had) return had;
+  const c = document.createElement("canvas"), g = c.getContext("2d")!, each = (fn: (x: number, y: number, ink: string) => void) => SKILL[id].forEach((r, y) => [...r].forEach((ch, x) => { const ink = A.inkFor(ch); if (ink) fn(x + 1, y + 1, ink); }));
+  c.width = c.height = 14;
+  g.fillStyle = "#14101f";
+  each((x, y) => g.fillRect(x - 1, y - 1, 3, 3));
+  each((x, y, ink) => { g.fillStyle = ink; g.fillRect(x, y, 1, 1); });
+  const url = c.toDataURL();
+  drawn.set(key, url);
+  return url;
+}
 /** The picture of a boon, a relic or an element. */
 export function iconOf(id: string): string {
   const b = boonOf(id);
+  if (b && SKILL[id]) return outlined(id);
   if (b) return icon(b.of && !OF[id] ? b.of : OF[id] ?? id, b.of ? INK[b.of] : RARE[b.rarity]);
   if (id in INK) return icon(id, INK[id as ElementId]);
   return icon(id === "heart" ? "gem" : id === "glass" ? "glass" : OF[id] && !ART[id] ? OF[id] : id, RARE.relic);

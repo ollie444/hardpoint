@@ -31,7 +31,7 @@
       #party { position: absolute; top: 14px; left: 14px; display: grid; gap: 8px; width: 210px; }
       .ally { display: grid; grid-template-columns: 40px 1fr; gap: 0 8px; align-items: center; font-size: 19px; line-height: 1; }
       .ally img { width: 40px; height: 40px; object-fit: cover; object-position: 50% 12%; outline: 2px solid var(--c); } .ally .bar { height: 10px; } .ally.down img { filter: grayscale(1) brightness(0.6); } .ally .bar i { background: var(--c); }
-      .ally span { display: flex; gap: 6px; align-items: center; } .ally u { width: 8px; height: 8px; background: #0d0a15; text-decoration: none; } .ally u.on { background: var(--gold); }
+      .ally span { display: flex; gap: 6px; align-items: center; } .ally u, .ally s { width: 8px; height: 8px; background: #0d0a15; text-decoration: none; } .ally u.on { background: var(--gold); } .ally s.on { background: var(--jade); }
       #purse { display: flex; align-items: center; gap: 6px; font-size: 26px; color: var(--gold); } #purse img { width: 26px; } #purse i { font-style: normal; margin-left: 10px; display: flex; gap: 2px; }
       #news { display: grid; gap: 6px; }
       .new { padding: 7px 14px 9px; background: #221b33ee; border-left: 4px solid var(--c); font-size: 18px; line-height: 1.1; } .new b { display: block; font-size: 25px; color: var(--c); } .new small { font-size: 17px; color: var(--dim); }
@@ -45,10 +45,12 @@
       .skill.ready { outline-color: var(--mine); } .skill.ult i { background: #0d0a15c8; } .skill.ult.ready { outline: 3px solid #fff; animation: beat 0.8s infinite steps(4); } @keyframes beat { 50% { outline-color: var(--mine); } }
       #tabs { position: absolute; left: 86px; bottom: 100%; margin-bottom: 8px; display: flex; gap: 6px; } .tab { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; background: #221b33d0; font-size: 19px; color: var(--dim); } .tab img { width: 24px; } .tab.on { background: var(--c); color: var(--ink); } .tab u { width: 8px; height: 8px; background: #0d0a15; } .tab u.on { background: var(--jade); }
       #kit { position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap-reverse; gap: 3px; width: min(330px, calc(50vw - 290px)); } #kit span { position: relative; } #kit img { width: 28px; } #kit b { position: absolute; right: 0; bottom: -4px; font-size: 17px; }
-      #pops div, #words div { position: fixed; left: 0; top: 0; pointer-events: none; font-size: 30px; line-height: 1; white-space: nowrap; } #words div { font-size: 34px; }
+      #pops div, #words div { contain: layout style; position: fixed; left: 0; top: 0; pointer-events: none; font-size: 30px; line-height: 1; white-space: nowrap; } #words div { font-size: 34px; }
       .bad { color: #b3a6ba !important; } #pops .bad { font-size: 23px; }
       #call { position: fixed; top: 19%; left: 0; right: 0; text-align: center; pointer-events: none; opacity: 0; transition: opacity 0.35s; } #call.on { opacity: 1; } #call b { display: block; font: 400 clamp(44px, 7vw, 92px)/0.95 "Jersey 10", "Jersey 20", sans-serif; } #call span { font-size: 27px; }
       #count { position: fixed; top: 34%; left: 0; right: 0; text-align: center; pointer-events: none; font: 400 58px/1 "Jersey 10", "Jersey 20", sans-serif; color: var(--gold); opacity: 0; }
+      #tags div { position: fixed; left: 0; top: 0; contain: layout style; font-size: 18px; line-height: 1; color: var(--c); text-align: center; opacity: 0.9; } #tags .own { opacity: 1; } #tags .own::after { content: ""; display: block; width: 0; margin: 3px auto 0; border: 6px solid transparent; border-top: 8px solid #fff; border-bottom: 0; filter: drop-shadow(0 2px 0 var(--ink)); }
+      #hint { position: absolute; left: 50%; bottom: 152px; transform: translateX(-50%); width: max-content; max-width: min(560px, 90vw); padding: 8px 20px 10px; background: #0d0a15e6; font-size: 23px; line-height: 1.12; text-align: center; opacity: 0; transition: opacity 0.3s; }
       #down { position: fixed; top: 58%; left: 50%; width: 300px; transform: translateX(-50%); text-align: center; font-size: 26px; } #down .bar i { background: #7dffa0; }
       #pins img { position: fixed; left: 0; top: 0; width: 34px; } #pins u { position: fixed; left: 0; top: 0; width: 0; height: 0; border: 9px solid transparent; border-left-color: var(--c); }
       #flash, #harm { position: fixed; inset: 0; pointer-events: none; opacity: 0; } #flash { background: #f4f0ff; } #harm { box-shadow: inset 0 0 130px 34px #c3281e; }
@@ -84,7 +86,7 @@
       .foot { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; justify-content: space-between; } .pickers { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; } .step { display: flex; align-items: center; gap: 6px; } .step button { min-width: 44px; padding: 4px 8px; } .step span { min-width: 150px; text-align: center; line-height: 1; } .step small { display: block; font-size: 18px; color: var(--dim); }
       .cards { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 16px; width: min(980px, 100%) !important; }
       .card { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 22px 18px 20px; background: var(--panel); border-top: 8px solid var(--c); clip-path: var(--cut); text-align: center; line-height: 1.12; font-size: 21px; min-height: 250px; } .card img { width: 78px; } .card svg { width: 40px; height: 40px; } .card b { font-size: 32px; line-height: 0.95; } .card small { font-size: 19px; color: var(--c); } .card:hover:not(:disabled) { background: var(--lift); translate: 0 -4px; } .card kbd { font: inherit; font-size: 19px; color: var(--dim); }
-      .head { display: flex; gap: 18px; align-items: center; justify-content: center; text-align: left; } .head img { width: 76px; height: 86px; object-fit: cover; object-position: 50% 20%; outline: 3px solid var(--c); } .head p { margin: 6px 0 0; font-size: 24px; color: var(--dim); }
+      .head { display: flex; gap: 18px; align-items: center; justify-content: center; text-align: left; } .head img { width: 76px; height: 86px; object-fit: cover; object-position: 50% 20%; outline: 3px solid var(--c); } .head img.pic { width: 104px; height: 104px; outline: 0; object-fit: contain; } .head p { margin: 6px 0 0; font-size: 24px; color: var(--dim); }
       .deals { display: grid; gap: 10px; width: min(760px, 100%) !important; } .deal { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0 16px; align-items: center; text-align: left; min-height: 78px; padding: 10px 20px; line-height: 1.08; } .deal img { width: 52px; } .deal b { display: block; font-size: 27px; } .deal small { font-size: 20px; color: var(--dim); } .deal:not(:has(img)) { grid-template-columns: minmax(0, 1fr) auto; }
       .deals.two { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(1080px, 100%) !important; }
       .kit { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } .kit span { position: relative; display: block; } .kit img { width: 38px; } .kit b { position: absolute; right: 0; bottom: -5px; font-size: 20px; }
@@ -113,7 +115,8 @@
       <div id="party" class="sh"><div id="allies"></div><div id="purse"></div><div id="news"></div></div>
       <div id="fury" class="sh"><b></b><small></small><div class="bar"><i></i></div></div>
       <div id="kit" class="sh"></div>
-      <div id="pins"></div><div id="pops" class="sh" aria-hidden="true"></div><div id="words" class="sh" aria-hidden="true"></div>
+      <div id="tags" class="sh"></div><div id="pins"></div><div id="pops" class="sh" aria-hidden="true"></div><div id="words" class="sh" aria-hidden="true"></div>
+      <div id="hint" class="cut"></div>
       <div id="down" class="sh" hidden><span></span><div class="bar"><i></i></div></div>
       <div id="me"><div id="tabs"></div><img id="face" alt="" /><div><div id="life" class="bar" role="img" aria-label="Health"><i></i><i></i><span class="sh"></span></div><div id="skills"></div></div></div>
     </div>

@@ -37,10 +37,14 @@ const grow = (el: HTMLElement, k: number, axis = "X") => put(el, "transform", `s
 
 export class Hud implements Show {
   faces = {} as Record<HeroId, string>;
+  /** Whether the first player has a gamepad in hand, so that hints name its buttons. */
+  pad = false;
   private pops: Pop[] = [];
   private words: Pop[] = [];
   private news: { el: HTMLElement; left: number }[] = [];
   private callLeft = 0;
+  private callWide = 0;
+  private packed = "";
   private countLeft = 0;
   private toastLeft = 0;
   private harm = 0;
@@ -81,7 +85,7 @@ export class Hud implements Show {
     }
     const same = this.pops.find((p) => p.key === key);
     if (same) return (same.n++, (same.left = 0.95), (same.text = same.text.startsWith("Link") ? same.text : text), undefined);
-    if (this.pops.length > 5) this.pops.shift()!.el.remove();
+    if (this.pops.length > 4) this.pops.shift()!.el.remove();
     this.pops.push(this.pop($("pops"), key, text, at, cell.bad ? "" : inkOf(by), cell.bad ? "bad" : "", 1));
     this.sound("combo", at?.x, at?.z, link ? 1.4 : 1);
   }
@@ -99,6 +103,8 @@ export class Hud implements Show {
     this.countLeft = 1.2;
   }
   word(text: string, at: At | null, ink: string): void {
+    const same = this.words.find((w) => w.text === text);
+    if (same) return void Object.assign(same, { n: same.n + 1, at, left: 1.1 });
     if (this.words.length > 3) this.words.shift()!.el.remove();
     this.words.push(this.pop($("words"), text, text, at, ink, "", 1.1));
   }
@@ -115,6 +121,7 @@ export class Hud implements Show {
     c.querySelector("span")!.textContent = say;
     c.classList.add("on");
     this.callLeft = seconds;
+    this.callWide = title.length * Math.min(92, Math.max(44, innerWidth * 0.07)) * 0.46;
   }
   toast(text: string): void { $("toast").textContent = text; $("toast").classList.add("on"); this.toastLeft = 3.4; }
 
@@ -122,13 +129,13 @@ export class Hud implements Show {
 
   /** The skills and picture of whoever the player has in hand. */
   private dress(f: Fighter): void {
-    const { hero } = f, key = `${hero.id}.${hero.element}.${hero.attuned}`;
+    const { hero } = f, key = `${hero.id}.${hero.element}.${hero.attuned}.${this.pad}`, on = this.pad ? ["RT", "X", "Y", "LT", "A"] : ["Mouse", "Q", "E", "R", "Space"];
     if (key === this.dressed) return;
     this.dressed = key;
     document.documentElement.style.setProperty("--mine", inkOf(hero.element));
     $<HTMLImageElement>("face").src = this.faces[hero.id] ?? "";
     const e = f.now, tile = (id: string, pic: string, k: string, cls = "") => `<div class="skill ${cls}" id="s-${id}">${pic}<i></i><span class="sh"></span><small class="sh">${k}</small></div>`;
-    $("skills").innerHTML = tile("held", art(e.held.art), "Mouse") + tile("first", art(e.first.art), "Q") + tile("second", art(e.second.art), "E") + tile("ult", art(f.ult.art ?? THUNDER_ART), "R", "ult") + tile("roll", `<img src="${icon("roll", "#c9cde0")}" alt="">`, "Space");
+    $("skills").innerHTML = tile("held", art(e.held.art), on[0]) + tile("first", art(e.first.art), on[1]) + tile("second", art(e.second.art), on[2]) + tile("ult", art(f.ult.art ?? THUNDER_ART), on[3], "ult") + tile("roll", `<img src="${icon("roll", "#c9cde0")}" alt="">`, on[4]);
     $("tabs").innerHTML = hero.attuned.length < 2 ? "" : hero.attuned.map((a, i) => `<div class="tab" data-e="${a}" style="--c:${inkOf(a)}"><img src="${iconOf(a)}" alt="">${i + 1}<u></u><u></u></div>`).join("");
   }
 
@@ -152,8 +159,8 @@ export class Hud implements Show {
     grow($("goal-bar"), onBoss ? boss.hp / boss.most : battle.phase === "won" ? 1 : told.k);
 
     const others = g.fighters.filter((o): o is Fighter => !!o && o !== f), allies = $("allies"), key = others.map((o) => o.hero.id + o.hero.label).join();
-    if (allies.dataset.key !== key) { allies.dataset.key = key; allies.innerHTML = others.map((o) => `<div class="ally" style="--c:${inkOf(o.hero.who.element)}"><img src="${this.faces[o.hero.id] ?? ""}" alt=""><div><span>${esc(o.hero.label)}<u></u></span><div class="bar"><i></i></div></div></div>`).join(""); allies.style.cssText = "display:grid;gap:8px"; }
-    others.forEach((o, i) => { const el = allies.children[i] as HTMLElement; put(el, "class", o.hero.alive ? "ally" : "ally down"); grow(el.querySelector(".bar i")!, o.hero.alive ? o.hero.hp / o.hero.most : o.hero.help); put(el.querySelector("u")!, "class", o.charge >= 1 ? "on" : ""); });
+    if (allies.dataset.key !== key) { allies.dataset.key = key; allies.innerHTML = others.map((o) => `<div class="ally" style="--c:${inkOf(o.hero.who.element)}"><img src="${this.faces[o.hero.id] ?? ""}" alt=""><div><span>${esc(o.hero.label)}${session.mine.has(o.hero.slot) ? "<s></s><s></s>" : ""}<u></u></span><div class="bar"><i></i></div></div></div>`).join(""); allies.style.cssText = "display:grid;gap:8px"; }
+    others.forEach((o, i) => { const el = allies.children[i] as HTMLElement; put(el, "class", o.hero.alive ? "ally" : "ally down"); grow(el.querySelector(".bar i")!, o.hero.alive ? o.hero.hp / o.hero.most : o.hero.help); put(el.querySelector("u")!, "class", o.charge >= 1 ? "on" : ""); const own = el.querySelectorAll("s"), k = o.waits(o.hero.element); own.forEach((d, j) => put(d as HTMLElement, "class", (j ? k.second : k.first) <= 0 ? "on" : "")); });
     this.news = this.news.filter((n) => (n.left -= dt) > 0 || (n.el.remove(), false));
     if (!f) return;
 
@@ -174,7 +181,7 @@ export class Hud implements Show {
       put(el.querySelector("span")!, "text", w[s] > 0.95 ? String(Math.ceil(w[s])) : "");
     }
     const ult = $("s-ult"), full = f.charge >= 1;
-    if (ult.classList.contains("ready") !== full) { ult.classList.toggle("ready", full); if (full) this.word("Ultimate ready: R", { x: hero.p.x, y: 4, z: hero.p.z }, "#fff"), sound("fury"); }
+    if (ult.classList.contains("ready") !== full) { ult.classList.toggle("ready", full); if (full) this.word(`Ultimate ready: ${this.pad ? "LT" : "R"}`, { x: hero.p.x, y: 4, z: hero.p.z }, "#fff"), sound("fury"); }
     grow(ult.querySelector("i")!, 1 - f.charge, "Y");
     put(ult.querySelector("span")!, "text", full ? "" : `${Math.floor(f.charge * 100)}`);
     $("s-roll").classList.toggle("ready", hero.breath > 0);
@@ -191,25 +198,32 @@ export class Hud implements Show {
     if (fury.rank > this.rank) { (el.children[0] as HTMLElement).animate([{ transform: "scale(1.7)" }, { transform: "scale(1)" }], { duration: 260, easing: "steps(5)" }); sound("fury", undefined, undefined, 0.6 + fury.rank * 0.15); }
     this.rank = fury.rank;
     session.climbed(f);
-    put($("kit"), "html", kit(f, 26));
+    const pack = `${hero.id}.${hero.build.held.length}.${hero.build.relics.length}`;
+    if (pack !== this.packed) (this.packed = pack), ($("kit").innerHTML = kit(f, 26));
 
     const down = $("down"), fallen = !hero.alive && battle.phase === "on";
     down.hidden = !fallen;
     if (fallen) { put(down.children[0] as HTMLElement, "text", others.some((o) => o.hero.alive) ? "Down. A friend can stand by you to help you up" : ""); (down.children[1] as HTMLElement).hidden = !others.some((o) => o.hero.alive); grow(down.querySelector("i")!, hero.help); }
 
     this.float(dt, place);
+    this.name(place);
+    this.teach(dt, f);
     this.point(battle.phase === "on" ? battle.pins : [], place);
   }
 
   /** Names over the places where things happen, kept on the screen and off each other. */
   private float(dt: number, place: Place): void {
+    // Room for the large lines across the middle.
+    const w = innerWidth, h = innerHeight, high = h * 0.19, mid = h * 0.34, call = this.callLeft > 0 ? this.callWide : 0;
     const taken: { x: number; y: number }[] = [], keep = (p: Pop) => {
       p.age += dt;
       if ((p.left -= dt) <= 0) return p.el.remove(), false;
       put(p.el, "text", p.text + (p.n > 1 ? ` x${p.n}` : ""));
-      p.wide ||= p.el.offsetWidth;
+      p.wide = (p.text.length + (p.n > 1 ? 4 : 0)) * 13; // measuring it would lay the whole page out
       const at = p.at ? place(p.at.x, p.at.y, p.at.z) : { x: innerWidth / 2, y: innerHeight * 0.42 }, x = Math.max(p.wide / 2 + 8, Math.min(innerWidth - p.wide / 2 - 8, at.x));
       let y = Math.max(96, Math.min(innerHeight - 190, at.y - 30 - 18 * Math.min(1, p.age * 4)));
+      if (call && y > high - 34 && y < high + 112 && Math.abs(x - w / 2) < call / 2 + 100) y = high + 112;
+      if (this.countLeft > 0 && y > mid - 34 && y < mid + 74 && Math.abs(x - w / 2) < 260) y = mid + 74;
       for (const o of taken) if (Math.abs(o.y - y) < 30 && Math.abs(o.x - x) < 190) y = o.y + 32;
       taken.push({ x, y });
       put(p.el, "transform", `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,0)`);
@@ -218,6 +232,42 @@ export class Hud implements Show {
     };
     this.words = this.words.filter(keep);
     this.pops = this.pops.filter(keep);
+  }
+  /** Something over each hero, so that nobody loses themselves in all this. */
+  private tags: HTMLElement[] = [];
+  private name(place: Place): void {
+    const { session } = this, all = session.g.fighters.filter((f): f is Fighter => !!f);
+    while (this.tags.length < all.length) { const el = document.createElement("div"); $("tags").append(el); this.tags.push(el); }
+    this.tags.forEach((el, i) => {
+      const f = all[i];
+      el.hidden = !f;
+      if (!f) return;
+      const { hero } = f, own = session.mine.has(hero.slot), at = place(hero.p.x, 2.75 * hero.big + hero.high, hero.p.z), lone = own && session.locals.length < 2;
+      put(el, "text", !hero.alive ? "Down" : lone ? "" : hero.label);
+      put(el, "class", own ? "own" : "");
+      put(el, "--c", inkOf(hero.who.element));
+      put(el, "transform", `translate(${Math.round(at.x)}px,${Math.round(at.y)}px) translate(-50%,-100%)`);
+    });
+  }
+
+  /** A line or two for whoever is new, each until they have done it. */
+  private hint = -1;
+  private hinted = 0;
+  private teach(dt: number, f: Fighter): void {
+    const { meta: { s }, session, pad } = this, el = $("hint"), { hero } = f, w = f.waits(hero.element), { battle } = session.g;
+    const LINES: { say: string; when: () => boolean; done: () => boolean }[] = [
+      { say: pad ? "Hold RT to attack. The right stick aims" : "Hold the left mouse button to attack", when: () => battle.t > 2, done: () => hero.spraying },
+      { say: `${pad ? "X and Y" : "Q and E"} are your big ones. Put them where the crowd is thickest`, when: () => battle.t > 5, done: () => w.first > 0 && w.second > 0 },
+      { say: `Red on the ground is about to land. ${pad ? "A" : "Space"} rolls you out of it`, when: () => battle.t > 13, done: () => hero.rolled > 0 },
+      { say: `${pad ? "LT" : "R"} is ready. Use it on as many as you can`, when: () => f.charge >= 1, done: () => f.charge < 0.5 },
+      { say: `You have two elements now: ${pad ? "left and right on the cross" : "1 and 2"} change between them. Prime with one, detonate with the other`, when: () => hero.attuned.length > 1 && battle.t > 3, done: () => hero.element !== hero.attuned[0] },
+      { say: "C opens the book of combos", when: () => !pad && hero.attuned.length > 1 && battle.t > 25 && s.seen.length > 6, done: () => this.hinted > 6 },
+    ];
+    if (this.hint < 0 && battle.phase === "on") { this.hint = LINES.findIndex((l, i) => !(s.tips & (1 << i)) && l.when()); this.hinted = 0; }
+    const line = LINES[this.hint];
+    if (line && ((this.hinted += dt) > 14 || battle.phase !== "on" || (this.hinted > 1.6 && line.done()))) { if (battle.phase === "on") (s.tips |= 1 << this.hint), this.meta.save(); this.hint = -1; }
+    put(el, "text", line?.say ?? el.textContent ?? "");
+    put(el, "opacity", this.hint >= 0 && session.locals[0].by < 0 ? "1" : "0");
   }
   /** Arrows at the edge of the screen to what is out of sight. */
   private point(pins: Pin[], place: Place): void {

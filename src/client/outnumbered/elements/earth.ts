@@ -86,11 +86,11 @@ export class Lifts {
 
 // ---- the skills ----
 
-const STOMP = { r: 5.5, harm: 46, boss: 300 };
+const STOMP = { r: 5.5, harm: 46, boss: 430 };
 const SPRAY = { rate: 38, harm: 13, speed: 46, far: 28, splash: 0.95, spread: 0.11 };
 const MUD = { half: 6.5, harm: 18, far: 27, boss: 220 };
 const STONES = [hex("#b5b1ba"), hex("#908c97"), hex("#a08a72")], STILL = new THREE.Quaternion();
-const COLOSSUS = { lasts: 15, r: 6.4, harm: 130, boss: 420 };
+const COLOSSUS = { lasts: 15, r: 6.4, harm: 130, boss: 620 };
 interface Stone { p: THREE.Vector3; v: THREE.Vector3; life: number; size: number; big: boolean; up: boolean; turn: THREE.Quaternion; splash: number; harm: number; boulder: boolean }
 
 export class Earth implements Element {

@@ -96,13 +96,14 @@ session.moved = (phase: Phase) => {
   screens.over = "";
   hud.show(phase === "fight");
   const land = session.run.land;
-  if (phase === "lobby") { muster(true); screens.view = screens.view === "title" ? "title" : "party"; sound.score("title", "title"); }
+  if (phase === "lobby") { muster(true); if (screens.view !== "title" && screens.view !== "friends") screens.view = "party"; sound.score("title", "title"); }
   else if (phase === "fight") {
     const stop = session.run.stop, start = stop.row === 0;
     bots = [];
     shot = start ? 2.4 : 1.5;
     Object.assign(look, { x: g.start.x, z: g.start.z - (start ? 26 : 8), angle: 0.42 });
     hud.call(start ? land.name : stop.kind === "boss" ? "" : GOALS[stop.goal!].name, start ? `Act ${session.run.act + 1}. ${land.say}` : `${GOALS[stop.goal!].say}${stop.twist ? `. ${TWISTS[stop.twist].name}: ${TWISTS[stop.twist].say.toLowerCase()}` : ""}`, start ? 3.4 : 3);
+    if (!session.mine.size) hud.call("Nearly there", "You join them at the next battle", 9);
     sound.score(stop.kind === "boss" ? "boss" : "fight", land.land, session.party.seed);
   } else sound.score("rest", land.land, session.party.seed);
   if (phase === "end") sound.play(session.party.won ? "victory" : "defeat");
@@ -157,6 +158,8 @@ canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.min(3.
 
 const held = new Map<number, Set<number>>();
 let navAt = 0;
+/** The gamepad that has been finding its way about the menus: it belongs to whoever has the keyboard. */
+let lead = -1;
 /** Read the gamepads: in menus they move about and press, in a fight they play whoever sat down with them. */
 function pads(real: number): void {
   let all: (Gamepad | null)[] = [];
@@ -167,7 +170,7 @@ function pads(real: number): void {
     const was = held.get(p.index) ?? new Set<number>(), now = new Set(p.buttons.flatMap((b, i) => (b.pressed || b.value > 0.4 ? [i] : []))), hit = (i: number) => now.has(i) && !was.has(i), [lx = 0, ly = 0, rx = 0, ry = 0] = p.axes;
     held.set(p.index, now);
     const local = session.locals.find((l) => l.by === p.index), f = session.here.find((h) => session.mine.get(h.hero.slot)?.by === p.index);
-    if (session.party.phase === "lobby" && screens.view === "party" && !screens.over && hit(0) && !local && session.locals.length < 4) {
+    if (session.party.phase === "lobby" && screens.view === "party" && !screens.over && hit(0) && !local && p.index !== lead && session.locals.length < 4) {
       const free = HERO_IDS.find((h) => !session.roster().some((r) => r.id === h))!;
       session.locals.push({ name: `Player ${session.locals.length + 1}`, hero: free, by: p.index, ready: false });
       sound.play("choose");
@@ -187,18 +190,18 @@ function pads(real: number): void {
       const dx = now.has(15) || lx > 0.6 ? 1 : now.has(14) || lx < -0.6 ? -1 : 0, dy = now.has(13) || ly > 0.6 ? 1 : now.has(12) || ly < -0.6 ? -1 : 0;
       if ((dx || dy) && navAt <= 0) screens.nudge(dx, dx ? 0 : dy), (navAt = 0.2);
       if (!dx && !dy) navAt = Math.min(navAt, 0);
-      if (hit(0)) (document.activeElement as HTMLElement | null)?.click();
+      if (hit(0)) (lead = lead < 0 && !local ? p.index : lead), (document.activeElement as HTMLElement | null)?.click();
       if (hit(1) || hit(9)) { if (screens.over) screens.back(); }
       continue;
     }
-    const mine = f ?? (session.here.length === 1 ? session.here[0] : undefined);
+    const mine = f ?? (session.here.length === 1 || p.index === lead ? typist() : undefined);
     if (hit(9)) pause();
     if (!mine) continue;
     const s = Math.sin(look.angle), c = Math.cos(look.angle), l = Math.hypot(lx, ly), r = Math.hypot(rx, ry), { pad, aim, hero } = mine, moving = l > 0.22;
     if (f || moving || r > 0.3 || now.size) {
       pad.mx = moving ? (lx * c + ly * s) / Math.max(1, l) : 0;
       pad.mz = moving ? (-lx * s + ly * c) / Math.max(1, l) : 0;
-      stick = f ? stick : 0.4;
+      if (!f) (stick = 0.4), (hud.pad = true);
       if (r > 0.3) { const far = 6 + r * 12; aim.set(hero.p.x + ((rx * c + ry * s) / r) * far, 0, hero.p.z + ((-rx * s + ry * c) / r) * far); }
       else if (moving) aim.set(hero.p.x + pad.mx * 13, 0, hero.p.z + pad.mz * 13);
       pad.hold = now.has(7) || now.has(5) || r > 0.5;
@@ -226,6 +229,7 @@ function onScreen(x: number, y: number, z: number): { x: number; y: number } {
 function type(dt: number): void {
   const f = typist();
   if (!f || stick > 0) return;
+  if (keys.size || mouse.left) hud.pad = false;
   const on = (...k: string[]) => (k.some((x) => keys.has(x)) ? 1 : 0), { pad } = f;
   look.angle += (on("x") - on("z")) * dt * 1.8;
   const s = Math.sin(look.angle), c = Math.cos(look.angle), rx = on("d", "arrowright") - on("a", "arrowleft"), ry = on("w", "arrowup") - on("s", "arrowdown"), l = Math.hypot(rx, ry) || 1;
@@ -281,6 +285,9 @@ function aimRing(): void {
 
 // ---- run ----
 
+/** For trying runs out: the computer plays for whoever is here. */
+let auto: Map<Fighter, Bot> | null = null, wits = 0.75;
+
 function step(dt: number): void {
   const { phase } = session.party, held = paused && session.solo;
   stick = Math.max(0, stick - dt);
@@ -290,7 +297,8 @@ function step(dt: number): void {
     // It never ends: the beacon is never lit, and nobody falls.
     g.battle.fill = Math.min(g.battle.fill, 0.5);
     for (const b of bots) b.step(dt), (b.f.charge = Math.min(1, b.f.charge + dt * 0.03));
-  } else if (playing()) type(dt);
+  } else if (auto && phase === "fight") { for (const f of session.here) (auto.get(f) ?? auto.set(f, new Bot(g, f, wits)).get(f)!).step(dt); }
+  else if (playing()) type(dt);
   else for (const f of session.here) Object.assign(f.pad, { mx: 0, mz: 0, hold: false });
   session.think(dt);
   const shook = motion.shake, live = phase === "lobby" || phase === "fight";
@@ -353,7 +361,17 @@ function loop(now: number): void {
 (window as unknown as Record<string, unknown>).__game = {
   g, session, screens, hud, meta, sound, look, keys, mouse, muster,
   zoom: (z: number) => { zoom = z; },
+  auto: (w: number | null) => { auto = w === null ? null : new Map(); wits = w ?? wits; },
   step(seconds: number, each?: () => void, draw = true) { for (let t = 0; t < seconds - 1e-6; t += 1 / 30) { each?.(); step(1 / 30); } if (draw) frame(1 / 30); },
 };
-if (!manual) requestAnimationFrame(loop);
+if (!manual) {
+  requestAnimationFrame(loop);
+  // A page that is out of sight is not drawn, but friends still count on it.
+  setInterval(() => {
+    const now = performance.now();
+    if (session.solo || now - last < 300) return;
+    for (let left = Math.min(2, (now - last) / 1000); left > 0; left -= 1 / 30) step(1 / 30);
+    last = now;
+  }, 200);
+}
 else { g.step(0.03, true); frame(0.03); }

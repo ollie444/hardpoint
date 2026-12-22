@@ -367,6 +367,8 @@ export class Hero implements Target, Prey {
   attuned: ElementId[];
   readonly build = new Build();
   readonly p = new THREE.Vector3();
+  readonly going = new THREE.Vector2();
+  private was = new THREE.Vector2();
   yaw = Math.PI;
   hp: number;
   shield = 0;
@@ -520,6 +522,8 @@ export class Hero implements Target, Prey {
 
   /** Walk by (mx, mz), no longer than 1, looking towards `face`. */
   step(dt: number, mx: number, mz: number, face: number): void {
+    this.going.set((this.p.x - this.was.x) / dt, (this.p.z - this.was.y) / dt).clampLength(0, 11);
+    this.was.set(this.p.x, this.p.z);
     this.clock += dt;
     this.calm += dt;
     this.flash = Math.max(0, this.flash - dt);

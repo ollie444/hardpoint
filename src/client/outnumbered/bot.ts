@@ -27,7 +27,7 @@ export class Bot {
     if (!hero.alive) return void Object.assign(pad, { mx: 0, mz: 0, hold: false });
     this.flee -= dt;
     if ((this.think -= dt) <= 0) {
-      this.think = 0.16 + Math.random() * 0.14;
+      this.think = 0.16 + Math.random() * 0.14 + (1 - this.wits) * 0.3;
       const { boss } = world, near = horde.foes.filter((o) => o.hp > 0 && o.rise <= 0 && Math.hypot(o.p.x - p.x, o.p.z - p.z) < 34);
       // Whom to go for: the thickest crowd not too far away, or what the fight turns on.
       let best: { x: number; z: number; w: number } | null = null;
@@ -41,9 +41,9 @@ export class Bot {
       const wanted = battle.targets.filter((o) => battle.goal !== "caravan" || Math.hypot(o.p.x, o.p.z) < FIELD + 1).sort((a, b) => Math.hypot(a.p.x - p.x, a.p.z - p.z) - Math.hypot(b.p.x - p.x, b.p.z - p.z))[0], close = near.filter((o) => Math.hypot(o.p.x - p.x, o.p.z - p.z) < 5).length;
       let at: { x: number; z: number } | null = best, reach = style.stand;
       if (boss.open && (!best || Math.random() < 0.6)) (at = { x: boss.at.x, z: boss.at.y }), (reach = boss.girth + style.stand);
-      else if (wanted && (close < 12 || Math.random() < 0.6)) (at = wanted.p), (reach = Math.max(2.4, style.stand * 0.8));
+      else if (wanted && (close < 14 || Math.random() < 0.75)) (at = wanted.p), (reach = Math.max(2.4, style.stand * 0.8));
       this.fight = !!at;
-      if (at) aim.set(at.x, 0, at.z);
+      if (at) { const off = (1 - this.wits) * 3.4; aim.set(at.x + (Math.random() - 0.5) * off, 0, at.z + (Math.random() - 0.5) * off); }
       // Stay near friends, and by the beacon.
       const down = world.heroes.find((h) => !h.alive && Math.hypot(h.p.x - p.x, h.p.z - p.z) < 40);
       const a = at ? Math.atan2(p.x - at.x, p.z - at.z) + Math.sin(g.stage.motion.clock * 0.5 + this.seed) * 0.8 : this.seed;
@@ -61,6 +61,7 @@ export class Bot {
     for (const z of danger.list) {
       if (!z.harm || !Danger.inside(z, p.x, p.z, 0.8)) continue;
       const left = z.time - z.t;
+      if (z.t < (1 - this.wits) * 0.75) continue; // not seen yet
       let ox = p.x - z.x, oz = p.z - z.z;
       if (z.shape === "lane") { const s = Math.sin(z.yaw), c = Math.cos(z.yaw), side = ox * c - oz * s >= 0 ? 1 : -1; ox = c * side; oz = -s * side; }
       const d = Math.hypot(ox, oz) || 1;

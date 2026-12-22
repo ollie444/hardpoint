@@ -3,10 +3,10 @@
 
 export const RANKS = [
   { name: "", from: 0, power: 0, gold: 1 },
-  { name: "Kindled", from: 18, power: 0.1, gold: 1.15 },
-  { name: "Blazing", from: 42, power: 0.2, gold: 1.35 },
-  { name: "Savage", from: 68, power: 0.35, gold: 1.65 },
-  { name: "Unstoppable", from: 92, power: 0.5, gold: 2 },
+  { name: "Kindled", from: 18, power: 0.1, gold: 1.1 },
+  { name: "Blazing", from: 42, power: 0.2, gold: 1.2 },
+  { name: "Savage", from: 68, power: 0.35, gold: 1.35 },
+  { name: "Unstoppable", from: 92, power: 0.5, gold: 1.5 },
 ] as const;
 const MEMORY = 9;
 

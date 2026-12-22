@@ -29,6 +29,8 @@ export interface Lair {
 /** A move, with all that anyone needs to play it the same way. */
 export interface Moved { move: string; x: number; z: number; tx: number; tz: number; yaw: number; seed: number }
 
+const LATELY = 6;
+
 export abstract class Boss {
   abstract readonly id: BossId | "nobody";
   abstract readonly name: string;
@@ -57,6 +59,9 @@ export abstract class Boss {
   /** How much of a blow gets through, by whoever deals it. */
   weigh: (n: number, by: number) => number = (n) => n;
   flash = 0;
+  /** The harm a second each hero is expected to do, and what each has done of late. Far above it, blows tell less: a fight is meant to last. */
+  par = 1;
+  private lately = new Map<number, number>();
 
   constructor(readonly lair: Lair) {}
 
@@ -81,12 +86,16 @@ export abstract class Boss {
 
   protected fresh(health: number): void {
     Object.assign(this, { most: health, hp: health, dealt: 0, others: new Map(), slow: 0, prime: null, primed: 0, primer: "", primedBy: -1, set: 0, shut: false, reeling: false, flash: 0 });
+    this.lately.clear();
   }
 
   hurt(n: number): void {
     const { horde } = this.lair;
     if (!this.open || !horde.mine(horde.by)) return;
     if (this.shut) n *= 0.04;
+    const of = this.lately.get(horde.by) ?? this.par * LATELY;
+    this.lately.set(horde.by, of + n);
+    n *= Math.min(1.4, Math.max(0.3, Math.pow((this.par * LATELY) / Math.max(1, of), 0.5)));
     n = this.weigh(n, horde.by) * (this.prime === "judged" ? 1.3 : 1) * (this.reeling ? 1.4 : 1);
     this.dealt += n;
     this.flash = 0.05;
@@ -111,6 +120,7 @@ export abstract class Boss {
     this.slow = Math.max(0, this.slow - dt);
     this.set = Math.max(0, this.set - dt);
     this.flash = Math.max(0, this.flash - dt);
+    for (const [by, of] of this.lately) this.lately.set(by, of * Math.exp(-dt / LATELY));
     if (this.prime && (this.primed -= dt) <= 0) this.prime = null;
   }
 
