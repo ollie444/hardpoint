@@ -50,8 +50,8 @@ it over WebRTC. PeerJS's free public service introduces the browsers to each oth
 networks can't connect directly), and the public room list is kept by one of the open copies of the game, handing
 over to another if that one closes. So the host should keep their tab open: when the host leaves, the room closes.
 
-- **Cards** (default): every pilot brings a mech and a **deck** of 20 cards at most, and at least 4 + 2 per energy
-  of its frame (8 to 14). A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
+- **Cards** (default): every pilot brings a mech and a **deck** of 20 cards at most and 8 at least. In a career the
+  minimum rises with each league: 8 in the Pit, then 10, 12 and 14. A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
   You start with a hand of 4 and have **2 actions** a round. Most cards take 1; a 2-action card takes both actions of
   one round. Some frames get a third action (Peregrine, Shogun, and Kiln at half Structure). Cards you don't play
   **stay in your hand**. At the end of each round you draw 1 card; a hand played out stays empty until then.

@@ -13,6 +13,8 @@ import {
   sellModule,
   statUpgradeCost,
   upgradeStat,
+  minDeckIn,
+  topUpDecks,
   slotCost,
   slotsLeft,
   addSlot,
@@ -186,6 +188,7 @@ describe("the shop and the hangar", () => {
     c.rep.calder = 700;
     expect(sponsorOffers(c)).toEqual([]);
     c.league = "regional";
+    topUpDecks(c);
     expect(buyModule(c, "bulldozer")).toBeNull();
     expect(c.rep.redledger).toBe(REP_GAIN.buy);
     expect(sponsorOffers(c)).toContain("calder");
@@ -216,6 +219,7 @@ describe("the shop and the hangar", () => {
   it("standing opens partner parts and discounts them", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     c.league = "regional";
+    topUpDecks(c);
     addRep(c, "brannock", 300);
     expect(standing(c, "brannock")).toBe("partner");
     expect(buyModule(c, "stomp")).toBeNull();
@@ -225,6 +229,7 @@ describe("the shop and the hangar", () => {
   it("sponsors halve their rival's reputation", () => {
     const c = newCareer(1, "T", 0, 3);
     c.league = "regional";
+    topUpDecks(c);
     c.rep.calder = 700;
     expect(sponsorOffers(c)).toContain("calder");
     expect(acceptSponsor(c, "calder")).toBeNull();
@@ -283,6 +288,23 @@ describe("the shop and the hangar", () => {
     expect(loadoutProblems(loadoutOf(c))).toEqual([]);
     c.credits = 0;
     expect(upgradeStat(c, f.uid, "hp")).toMatch(/credits/);
+  });
+  it("asks for a bigger deck in each league, whatever the mech's energy", () => {
+    expect(LEAGUE_ORDER.map(minDeckIn)).toEqual([8, 10, 12, 14]);
+    const c = rich(newCareer(1, "T", 0, 3));
+    for (let k = 0; k < 6; k++) upgradeStat(c, frameOf(c)!.uid, "energy");
+    expect(deckIssue(c)).toBeNull();
+    // moving up tops the deck up with stock cards and says so
+    c.fame = LEAGUES.pit.mark;
+    refreshBoard(c);
+    const title = c.board.find((f) => f.kind === "title")!;
+    expect(startFight(c, title.id, 1)).not.toBeTypeOf("string");
+    const r = finishFight(c, 1, tally({ ringouts: 1 }))!;
+    expect(r.promoted).toBe("regional");
+    expect(frameOf(c)!.deck.length).toBe(10);
+    expect(r.lines.join()).toMatch(/DECKS NEED 10 CARDS HERE. 2 STOCK CARDS ADDED/);
+    expect(setCopies(c, frameOf(c)!.uid, "step", 0)).toBeNull();
+    expect(deckIssue(c)).toMatch(/at least 10/);
   });
   it("adds hardpoints to the Revenant, once each, and parts fit them", () => {
     const c = rich(newCareer(1, "T", 0, 3));
@@ -409,6 +431,7 @@ describe("fights and rewards", () => {
   it("a loss past the Pit costs fame, never below the floor, and leaves a repair bill", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
+    topUpDecks(c);
     c.fame = LEAGUES.regional.floor + 50;
     c.credits = 500;
     refreshBoard(c);
@@ -449,6 +472,7 @@ describe("fights and rewards", () => {
     // an older save's fight has no scale: the usual purse
     expect(fightPay({ ...c.board[0], pay: undefined })).toBe(LEAGUES.pit.pay[0]);
     c.league = "regional";
+    topUpDecks(c);
     c.fame = 500;
     c.board = [];
     refreshBoard(c);
@@ -458,6 +482,7 @@ describe("fights and rewards", () => {
   it("winning on the watching maker's parts earns bonus reputation with them", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
+    topUpDecks(c);
     c.fame = 500;
     c.credits = 1000;
     c.board = [];
@@ -485,6 +510,7 @@ describe("fights and rewards", () => {
   it("a broke pilot always has a free scrap bout, for half pay", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "national";
+    topUpDecks(c);
     c.fame = 500;
     c.credits = 1000;
     refreshBoard(c);
@@ -513,6 +539,7 @@ describe("fights and rewards", () => {
     const c = newCareer(1, "T", 0, 5);
     for (const [league, skill] of [["pit", "veteran"], ["regional", "veteran"], ["national", "ace"], ["crucible", "ace"]] as const) {
       c.league = league;
+      topUpDecks(c);
       c.fame = LEAGUES[league].mark;
       c.board = [];
       refreshBoard(c);
@@ -547,6 +574,7 @@ describe("fights and rewards", () => {
     expect(bossesBeaten(c).map((b) => b.id)).toEqual(["boss:gravelking"]);
     expect(c.bosses.pit).toEqual({ tries: 1, beatenAt: 1 });
     c.league = "crucible";
+    topUpDecks(c);
     c.fame = LEAGUES.crucible.mark;
     c.credits = 1000;
     refreshBoard(c);
@@ -591,6 +619,7 @@ describe("fights and rewards", () => {
   it("losing the title bout costs a win, and the champion waits until you earn the shot again", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "regional";
+    topUpDecks(c);
     c.fame = LEAGUES.regional.mark + 200;
     c.credits = 1000;
     refreshBoard(c);
@@ -618,6 +647,7 @@ describe("fights and rewards", () => {
   it("contracts pay out when their goal is met", () => {
     const c = newCareer(1, "T", 0, 11);
     c.league = "regional";
+    topUpDecks(c);
     c.rep.lumen = 100;
     for (let k = 0; k < 20 && !c.board.some((f) => f.contract); k++) {
       c.board = [];
@@ -634,6 +664,7 @@ describe("fights and rewards", () => {
   it("beaten named rivals come back built to counter you", () => {
     const c = rich(newCareer(1, "T", 0, 5));
     c.league = "national";
+    topUpDecks(c);
     c.fame = LEAGUES.national.floor;
     c.stats.makerUse.calder = 5;
     c.stats.fights = 3;
@@ -666,7 +697,7 @@ describe("rival builds", () => {
         for (let k = 0; k < 5; k++) {
           const l = makeBuild(rand, league, maker);
           expect(loadoutProblems(l)).toEqual([]);
-          expect(l.deck.length).toBeGreaterThanOrEqual(8);
+          expect(l.deck.length).toBeGreaterThanOrEqual(minDeckIn(league));
         }
       }
   });
@@ -755,12 +786,13 @@ describe("saves", () => {
     expect(energyUsed(back, frameOf(back)!)).toBeLessThanOrEqual(2);
     expect(loadoutProblems(loadoutOf(back))).toEqual([]);
   });
-  it("moves parts to a hardpoint that fits when a frame's hardpoints change, and tops the deck up to the frame's minimum", () => {
+  it("moves parts to a hardpoint that fits when a frame's hardpoints change, and tops the deck up to the league's minimum", () => {
     const c = rich(newCareer(1, "T", 0, 5));
     const raw = JSON.parse(serialize(c));
     raw.modules = [{ uid: 50, id: "blinkdrive", mk: 1 }];
     raw.frames[0].frame = "swiftlet";
     raw.frames[0].slots = [null, null, null, 50];
+    raw.league = "national";
     const back = migrate(raw);
     expect(frameOf(back)!.slots).toEqual([null, 50, null, null]);
     expect(frameOf(back)!.deck.length).toBeGreaterThanOrEqual(12);
@@ -797,6 +829,7 @@ describe("league mechanics", () => {
     for (const league of ["pit", "regional", "national"] as const) {
       const c = newCareer(1, "T", 0, 5);
       c.league = league;
+      topUpDecks(c);
       c.fame = LEAGUES[league].floor;
       c.stats.fights = 7;
       c.board = [];
@@ -808,6 +841,7 @@ describe("league mechanics", () => {
   it("the Crucible's Hall of Champions offers one legend at a time; beating one pays double fame", () => {
     const c = rich(newCareer(1, "T", 0, 5));
     c.league = "crucible";
+    topUpDecks(c);
     c.fame = LEAGUES.crucible.floor;
     refreshBoard(c);
     const hall = c.board.filter((f) => f.kind === "legend");
@@ -830,6 +864,7 @@ describe("league mechanics", () => {
   it("there's no Hall below the Crucible", () => {
     const c = newCareer(1, "T", 0, 5);
     c.league = "national";
+    topUpDecks(c);
     refreshBoard(c);
     expect(c.board.some((f) => f.kind === "legend")).toBe(false);
   });

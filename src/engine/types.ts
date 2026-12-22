@@ -90,8 +90,6 @@ export interface Kit {
   trait: string | null;
   /** Hand limit: the opening hand, and what RECALIBRATE draws back up to. */
   hand: number;
-  /** The fewest cards its deck may hold. */
-  minDeck?: number;
   modules: { id: string; mk: number }[];
   energy: number;
   energyUsed: number;

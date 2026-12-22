@@ -8,6 +8,7 @@ import {
   frameOf,
   refreshBoard,
   startFight,
+  topUpDecks,
   finishFight,
   loadoutOf,
   addRep,
@@ -85,6 +86,7 @@ export function runDev(host: DevHost, line: string): string[] {
         const want = args[0] === "next" ? LEAGUE_ORDER[Math.min(LEAGUE_ORDER.length - 1, LEAGUE_ORDER.indexOf(k.league) + 1)] : (LEAGUE_ORDER.find((l) => l.startsWith(args[0] ?? "")) as League | undefined);
         if (!want) return [`LEAGUES: ${LEAGUE_ORDER.join(" ").toUpperCase()}`];
         k.league = want;
+        topUpDecks(k);
         k.fame = Math.max(k.fame, LEAGUES[want].floor);
         refreshBoard(k);
         return done(`league: ${LEAGUES[want].name}`);

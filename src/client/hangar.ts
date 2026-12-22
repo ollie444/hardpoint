@@ -23,7 +23,6 @@ import {
   fits,
   fixDeck,
   frameLines,
-  minDeckOf,
   frameEnergy,
   energyCapOf,
   hardpointsOf,
@@ -520,7 +519,7 @@ export class Hangar {
   private refitDeck(before: Set<CardId>): void {
     const l = this.draft!.loadout;
     const allowed = allowedCards(kitOf(l));
-    let deck = fixDeck(l.deck, allowed, minDeckOf(l));
+    let deck = fixDeck(l.deck, allowed);
     const added: string[] = [];
     for (const id of deckOrder(allowed)) {
       if (before.has(id) || CARDS[id].maker === "basic" || deck.includes(id)) continue;
@@ -668,7 +667,6 @@ export class Hangar {
           allowed: allowedCards(k),
           level: (id) => cardLevel(k, id),
           fresh: this.fresh,
-          min: minDeckOf(l),
           set: (id, n) => {
             const rest = l.deck.filter((c) => c !== id);
             l.deck = [...rest, ...Array<CardId>(Math.max(0, n)).fill(id)];

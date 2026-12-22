@@ -203,9 +203,6 @@ export function frameTitle(l: FrameFit): string {
   return [f.name.toUpperCase(), ...more].filter(Boolean).join(" ");
 }
 
-/** The fewest cards a deck on this frame may hold: 4 + 2 for each point of the frame's Mk I energy. */
-export const frameMinDeck = (f: Frame): number => 4 + 2 * f.energy;
-
 /** A frame's passives, as "NAME: TEXT" lines: its maker's built-in module, then its own passive, if it has one. */
 export function frameLines(f: Frame): string[] {
   const mm = MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES];
@@ -376,7 +373,7 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
     if (!def) continue;
     for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(def.tier >= 3 ? 1 : 2).fill(c));
   }
-  // top up to the frame's minimum: stock cards with the fewest copies first, then more copies of the parts' cards
+  // top up to the minimum: stock cards with the fewest copies first, then more copies of the parts' cards
   const count = (c: CardId) => out.filter((x) => x === c).length;
   const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : BASIC_DECK.includes(c) ? 4 : 3);
   const pool: CardId[] = ["step", "guard", "jab", "potshot", ...new Set(out.filter((c) => !BASIC_DECK.includes(c)))];
@@ -389,7 +386,7 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
 }
 
 /** Builds a loadout from module ids, putting each in the first free hardpoint that fits (its own slot before a
- *  GENERIC one). No deck: stock + parts, at least the frame's minimum. */
+ *  GENERIC one). No deck: stock + parts. */
 export function buildLoadout(frame: string, mk: number, modules: (string | [string, number])[], deck?: CardId[]): Loadout {
   const f = FRAMES[frame];
   const slots: (Equip | null)[] = f.hardpoints.map(() => null);
@@ -402,14 +399,14 @@ export function buildLoadout(frame: string, mk: number, modules: (string | [stri
     if (i < 0) throw new Error(`${id} doesn't fit ${frame}`);
     slots[i] = { module: id, mk: mmk };
   }
-  return { frame, mk, slots, deck: deck ?? partsDeck(modules, frameMinDeck(f)) };
+  return { frame, mk, slots, deck: deck ?? partsDeck(modules) };
 }
 
 /** A deck from how many copies it holds of each card. */
 const deckOf = (counts: Record<CardId, number>): CardId[] => Object.entries(counts).flatMap(([card, n]) => Array<CardId>(n).fill(card));
 
 /**
- * The multiplayer prebuilts. Their decks are tuned by hand and sized to the frame's minimum (4 + 2 x its Mk I energy).
+ * The multiplayer prebuilts. Their decks are tuned by hand.
  * Meridian's builds need UTILITY cards, which are on hold: CLOCKWORK flies a placeholder deck of Circuit parts.
  */
 /** The Standard lobby's STOCK pick, and what a low cost cap leaves you with: a Journeyman with two cheap Circuit parts. */

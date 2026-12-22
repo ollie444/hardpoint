@@ -17,7 +17,6 @@ import {
   frameStructure,
   modulePrice,
   upgradePrice,
-  frameMinDeck,
   MAKER_MODULES,
   moduleCards,
   moduleEnergy,
@@ -34,7 +33,7 @@ import {
 import { BOSS_PREBUILTS, bossById } from "./bosses";
 
 export const HAND_SIZE = 4;
-/** The smallest deck any frame allows (the stock Journeyman's). Each frame's own minimum: frameMinDeck. */
+/** The smallest legal deck, on any frame. Career leagues past the Pit ask for more: minDeckIn (career.ts). */
 export const MIN_DECK = 8;
 export const MAX_DECK = 20;
 export const MAX_COPIES = 3;
@@ -80,7 +79,6 @@ export function kitOf(l: Loadout): Kit {
     passives,
     trait: f.trait,
     hand: HAND_SIZE,
-    minDeck: frameMinDeck(f),
     modules,
     energy,
     energyUsed: used,
@@ -134,19 +132,16 @@ export function loadoutProblems(l: Loadout): string[] {
   if (new Set(ids).size !== ids.length) out.push("each module can be fitted once");
   const energy = energyCapOf(l);
   if (used > energy) out.push(`modules need ${used} energy; the frame has ${energy}`);
-  const deck = deckProblem(l.deck, allowedCards(kitOf(l)), frameMinDeck(f));
+  const deck = deckProblem(l.deck, allowedCards(kitOf(l)));
   if (deck) out.push(deck);
   return out;
 }
 
-/** Copies of a stock card a deck may hold: 4, so a bare frame always has a legal deck (a 5-energy frame needs 14). */
+/** Copies of a stock card a deck may hold: 4, so a bare frame can still make a legal deck in every league (the Crucible asks for 14). */
 export const STOCK_COPIES = 4;
 
 /** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, 4 of a stock card, else 3. */
 export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : BASIC_CARDS.includes(card) ? STOCK_COPIES : MAX_COPIES);
-
-/** The fewest cards a deck on this loadout's frame may hold (4 + 2 x the frame's Mk I energy). */
-export const minDeckOf = (l: { frame: string }): number => frameMinDeck(FRAMES[l.frame] ?? FRAMES.journeyman);
 
 /** Checks a deck list against the deck-building rules. Returns a reason, or null if it is legal. */
 export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>, min = MIN_DECK): string | null {
@@ -185,10 +180,10 @@ export function fixDeck(deck: readonly CardId[], allowed: ReadonlySet<CardId>, m
   return out;
 }
 
-/** A frame at a Mk with nothing fitted and the basic deck, topped up to the frame's minimum: the Standard lobby's frame pick. */
+/** A frame at a Mk with nothing fitted and the basic deck: the Standard lobby's frame pick. */
 export function bareLoadout(frame: string, mk = 1): Loadout {
   const f = FRAMES[frame] ?? FRAMES.journeyman;
-  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), frameMinDeck(f)) };
+  return { frame: f.id, mk, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK] };
 }
 
 /**

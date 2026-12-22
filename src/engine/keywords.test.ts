@@ -35,8 +35,7 @@ import {
   BASIC_CARDS,
   BASIC_DECK,
   frameEnergy,
-  frameMinDeck,
-  minDeckOf,
+  MIN_DECK,
   moduleEnergy,
   modulePrice,
   fits,
@@ -162,10 +161,9 @@ describe("frames, modules and kits", () => {
     for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
   });
 
-  it("prebuilt decks meet their frame's minimum, can move, and keep their price", () => {
+  it("prebuilt decks can move, and keep their price", () => {
     const price: Record<string, number> = { standard: 1700, skylark: 2400, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3200, duelist: 3000, clockwork: 2200 };
     for (const { id, loadout } of PREBUILTS) {
-      expect([id, loadout.deck.length >= frameMinDeck(FRAMES[loadout.frame])]).toEqual([id, true]);
       expect([id, loadout.deck.filter((c) => movesYou(mech(arena({ a: { at: H(0, 0) } }), "a"), A(c))).length >= 2]).toEqual([id, true]);
       expect([id, buildCost(loadout)]).toEqual([id, price[id]]);
     }
@@ -203,14 +201,15 @@ describe("frames, modules and kits", () => {
     }
   });
 
-  it("a deck needs 4 + 2 cards per energy of the frame at Mk I", () => {
-    expect(["journeyman", "rampart", "swiftlet", "pyre"].map((f) => frameMinDeck(FRAMES[f]))).toEqual([8, 10, 12, 14]);
-    // Mk II adds energy, not deck size
-    expect(minDeckOf({ frame: "swiftlet" })).toBe(12);
-    for (const f of Object.values(FRAMES)) expect([f.id, bareLoadout(f.id).deck.length]).toEqual([f.id, frameMinDeck(f)]);
+  it("a deck needs 8 cards, whatever the frame's energy", () => {
+    expect(MIN_DECK).toBe(8);
+    for (const f of Object.values(FRAMES)) {
+      const l = bareLoadout(f.id);
+      expect([f.id, l.deck.length, loadoutProblems(l)]).toEqual([f.id, 8, []]);
+    }
     const short = bareLoadout("swiftlet");
-    short.deck = short.deck.slice(0, 11);
-    expect(loadoutProblems(short).join()).toMatch(/at least 12/);
+    short.deck = short.deck.slice(0, 7);
+    expect(loadoutProblems(short).join()).toMatch(/at least 8/);
   });
 
   it("frame Mk II adds 1 energy and no Structure; a module's Mk II costs 1 more energy", () => {

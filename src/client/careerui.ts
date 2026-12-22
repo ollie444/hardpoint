@@ -1891,7 +1891,7 @@ export class CareerUI {
     const bottom = drawDeckGrid(
       { ctx, ui: this.ui, pointer: this.h.view.pointer, time: () => this.h.time(), hint: (r, t) => this.hint(r, t) },
       { x: P.x + 4, y: P.y + 5, w: W, h: P.h - 9 - foot },
-      { deck: f.deck, allowed: allowedFor(c, f.uid), level: (id) => cardLevel(kit, id), fresh: new Set(fresh), note, min: minDeckFor(f), set: (id, n) => void this.act(() => setCopies(c, f.uid, id, n)) },
+      { deck: f.deck, allowed: allowedFor(c, f.uid), level: (id) => cardLevel(kit, id), fresh: new Set(fresh), note, min: minDeckFor(c), set: (id, n) => void this.act(() => setCopies(c, f.uid, id, n)) },
       this.deckScroll,
     );
     // where more cards come from

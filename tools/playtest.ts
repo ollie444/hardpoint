@@ -27,6 +27,7 @@ import {
   buyModule,
   equip,
   statUpgradeCost,
+  minDeckFor,
   upgradeStat,
   slotsLeft,
   slotCost,
@@ -374,7 +375,7 @@ function rebuildDeck(c: Career, maker: Maker, example: CardId[] | null): void {
   const f = frameOf(c)!;
   const allowed = allowedFor(c);
   if (example && example.every((card) => allowed.has(card))) {
-    f.deck = [...example];
+    f.deck = fixDeck(example, allowed, minDeckFor(c));
     return;
   }
   const deck: CardId[] = [];
@@ -386,7 +387,7 @@ function rebuildDeck(c: Career, maker: Maker, example: CardId[] | null): void {
   const hasMove = deck.some((card) => CARDS[card].phase === "move");
   const basics: [CardId, number][] = [["step", hasMove ? 2 : 3], ["jab", 2], ["potshot", 2], ["guard", 1]];
   for (const [card, n] of basics) for (let k = 0; k < n && deck.length < 14; k++) deck.push(card);
-  f.deck = fixDeck(deck, allowed);
+  f.deck = fixDeck(deck, allowed, minDeckFor(c));
   void maker;
 }
 

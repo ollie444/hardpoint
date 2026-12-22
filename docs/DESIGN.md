@@ -95,10 +95,11 @@ sections below this one describe earlier versions where they differ.
   whichever you raise) and `extra` (hardpoints added, one of each in `EXTRA_SLOTS`; `slotPrice`). `hardpointsOf` and
   `energyCapOf` read both, so ask them, not `FRAMES[id]`. It has no maker module: its GENERIC hardpoint is its own. Old
   saves' Journeyman becomes it on load (a Mk II counts as one energy upgrade); frames bought before stay in the hangar.
-- **Decks.** At least 4 + 2 per energy of the frame at Mk I (`frameMinDeck`: 8 to 14), at most 20. Up to 3 copies
-  of a card, 4 of a stock card (so a bare 5-energy frame can still make 14), 1 of a Tier 3 card. Hand 4 for all.
+- **Decks.** At least 8 (`MIN_DECK`), at most 20, on any frame. In a career the minimum rises by 2 a league (`minDeckIn`:
+  8, 10, 12, 14), for rivals too; moving up tops a short deck up with stock cards and the results screen says so. Up to 3
+  copies of a card, 4 of a stock card (so stock cards alone can still make 14), 1 of a Tier 3 card. Hand 4 for all.
 - **Saves.** On load, parts go back into a hardpoint that fits them (their own slot first), a frame sheds parts it no
-  longer has the energy for, and decks are topped up to the frame's minimum. Mags Vey's gift is now her All-In
+  longer has the energy for, and decks are topped up to the league's minimum. Mags Vey's gift is now her All-In
   Pistons (`MAGS_GIFT`); the script's line says so.
 - **Tests:** `src/engine/rebalance.test.ts` (each keyword, card, maker module and frame passive), the catalogue
   checks in `keywords.test.ts`, and `tools/rebalance.mjs` (a Peregrine in a real browser: the third slot, Strafe's

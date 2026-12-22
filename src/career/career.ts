@@ -31,13 +31,13 @@ import {
   STANDING_REP,
   LEAGUE_ORDER,
   BASIC_CARDS,
+  MIN_DECK,
   BASIC_DECK,
   MAX_COPIES,
   copiesAllowed,
   MAX_DECK,
   frameEnergy,
   frameStructure,
-  frameMinDeck,
   fits,
   moduleEnergy,
   modulePrice,
@@ -546,8 +546,21 @@ export const energyOf = (f: OwnedFrame): number => energyCapOf(f);
 /** Cards a frame's modules allow. */
 export const allowedFor = (c: Career, uid = c.active): Set<CardId> => allowedCards(kitOf(loadoutOf(c, uid)));
 
-/** The fewest cards a frame's deck may hold: 4 + 2 per energy at Mk I. */
-export const minDeckFor = (f: OwnedFrame): number => frameMinDeck(FRAMES[f.frame] ?? FRAMES.journeyman);
+/** The fewest cards a deck may hold in a league: 8 in the Pit, then 2 more in each league after it. */
+export const minDeckIn = (l: League): number => MIN_DECK + 2 * Math.max(0, LEAGUE_ORDER.indexOf(l));
+/** The fewest cards the career's decks may hold now. */
+export const minDeckFor = (c: Career): number => minDeckIn(c.league);
+
+/** Tops up any deck under the league's minimum with stock cards. Returns how many the active mech's deck gained. */
+export function topUpDecks(c: Career): number {
+  let added = 0;
+  for (const f of c.frames) {
+    const before = f.deck.length;
+    if (before < minDeckFor(c)) f.deck = fixDeck(f.deck, allowedFor(c, f.uid), minDeckFor(c));
+    if (f.uid === c.active) added = f.deck.length - before;
+  }
+  return added;
+}
 
 /**
  * Fit a module (or take one out, with null). A module fitted to another frame moves here. The deck loses cards the
@@ -567,7 +580,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
     if (used > energyOf(f)) return `not enough energy: ${used}/${energyOf(f)}`;
     const other = fittedIn(c, moduleUid);
     if (other) other.slots[other.slots.indexOf(moduleUid)] = null;
-    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid), minDeckFor(other));
+    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid), minDeckFor(c));
   }
   const fresh = moduleUid !== null && !f.slots.includes(moduleUid);
   f.slots[slot] = moduleUid;
@@ -581,7 +594,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
       while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
     }
   }
-  if (f.deck.length < minDeckFor(f)) f.deck = fixDeck(f.deck, allowed, minDeckFor(f));
+  if (f.deck.length < minDeckFor(c)) f.deck = fixDeck(f.deck, allowed, minDeckFor(c));
   return null;
 }
 
@@ -597,7 +610,7 @@ export function setCopies(c: Career, frameUid: number, card: CardId, n: number):
   return null;
 }
 
-export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid), minDeckFor(frameOf(c, uid)!));
+export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid), minDeckFor(c));
 
 export function setActive(c: Career, uid: number): void {
   if (frameOf(c, uid)) c.active = uid;
@@ -728,7 +741,7 @@ export function cancelCart(c: Career): void {
     f.slots = ok ? [...was.slots] : now;
     for (const u of f.slots) if (u !== null) used.add(u);
     const allowed = allowedFor(c, f.uid);
-    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed, minDeckFor(f));
+    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed, minDeckFor(c));
   }
   // a part the old fit put back can't also stay fitted to a frame we kept as it is
   for (const f of c.frames) {
@@ -930,8 +943,8 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     deck.push(card);
     if (card === "step") steps++;
   }
-  const l: Loadout = { ...base, deck: fixDeck(deck, allowed, frameMinDeck(f)) };
-  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
+  const l: Loadout = { ...base, deck: fixDeck(deck, allowed, minDeckIn(league)) };
+  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), minDeckIn(league)) } : l;
 }
 
 function difficultyFor(league: League, rand: () => number): Difficulty {
@@ -1379,6 +1392,8 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       c.league = next;
       r.promoted = next;
       r.lines.push(`${L.champion} IS BEATEN. ON TO ${LEAGUES[next].name}.`);
+      const added = topUpDecks(c);
+      r.lines.push(`DECKS NEED ${minDeckFor(c)} CARDS HERE.${added ? ` ${added} STOCK CARD${added > 1 ? "S" : ""} ADDED TO YOURS.` : ""}`);
     } else if (!c.champion) {
       c.champion = true;
       c.champAt = c.stats.fights;
@@ -1570,7 +1585,7 @@ export function migrate(raw: unknown): Career {
     c.credits += refund;
     note(c, `FRAMES NOW STOP AT MK II. REFUNDED ${refund} CR FOR THE MKS ABOVE.`);
   }
-  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid), minDeckFor(f));
+  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid), minDeckFor(c));
   // a cart left open when the game closed: hand the parts back
   if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);
   if (!frameOf(c)) c.active = c.frames[0].uid;
@@ -1625,6 +1640,7 @@ function migrateLeagues(c: Career): void {
   // a fresh board: the old one had fights from the league below, and title bouts against the old champions
   c.board = [];
   refreshBoard(c);
+  topUpDecks(c);
   note(c, `THE LEAGUES HAVE BEEN REORGANISED. YOU FIGHT IN ${L.name} WITH ${fameText(c.fame)} FAME.`);
 }
 
