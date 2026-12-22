@@ -312,6 +312,14 @@ void main(){
 }`;
 
 /** Whole-number enlargement. uShift slides the picture by the part of a pixel the camera snap took away. */
+// Enlarge from the middle of the screen (uMiddle.xy) and of the picture (uMiddle.zw). Each screen pixel takes the art
+// pixels it covers by area: at whole multiples that is one, so edges are hard, and in between no pixel comes out wider
+// than its neighbours.
 export const blitFrag = HEAD + /* glsl */ `
-uniform sampler2D uTex; uniform float uScale; uniform vec2 uShift; out vec4 o;
-void main(){ o = vec4(texelFetch(uTex, ivec2(floor((gl_FragCoord.xy + uShift) / uScale)) + 1, 0).rgb, 1.0); }`;
+uniform sampler2D uTex; uniform float uScale; uniform vec2 uShift; uniform vec4 uMiddle; out vec4 o;
+vec3 art(ivec2 at){ return texelFetch(uTex, at, 0).rgb; }
+void main(){
+  vec2 end = (gl_FragCoord.xy + 0.5 - uMiddle.xy + uShift) / uScale + uMiddle.zw, w = min(fract(end) * uScale, 1.0);
+  ivec2 b = ivec2(floor(end)), a = b - 1;
+  o = vec4(mix(mix(art(a), art(ivec2(b.x, a.y)), w.x), mix(art(ivec2(a.x, b.y)), art(b), w.x), w.y), 1.0);
+}`;

@@ -1,5 +1,5 @@
 // The 3D pixel art test scene: open /pixel3d.html on the dev server. A real 3D world drawn at a low resolution,
-// outlined, and enlarged by a whole number with no smoothing. `?manual` stops the clock for tools that step it
+// outlined, and enlarged with hard edges. Its detail is fixed past the middle zoom (`lock`). `?manual` stops the clock for tools that step it
 // themselves: window.__px3d.set({ fight: true }), .step(seconds), .stats().
 
 import * as THREE from "three";
@@ -47,7 +47,7 @@ const BIOMES: Record<string, Biome> = {
 };
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const settings = { rotate: !manual && !calm, fight: params.has("fight"), biome: params.get("biome") ?? "Grass", pixels: 0, outlines: true, soldiers: 300 };
+const settings = { rotate: !manual && !calm, fight: params.has("fight"), biome: params.get("biome") ?? "Grass", pixels: 0, lock: 2, outlines: true, soldiers: 300 };
 
 // ---- renderer, targets, materials ----
 
@@ -349,12 +349,18 @@ function giantStep(dt: number): void {
 // ---- camera ----
 
 const look = { x: 0, z: -2, angle: 0.42, zoom: 0.88 };
-const eye = { px: 0.1, w: 0, h: 0, scale: 2 };
+/**
+ * The art's own pixels: how much of the world each covers, how many are drawn, how many screen pixels one takes at the
+ * usual zooms (`scale`) and right now (`shown`). Zooming in past `settings.lock` only grows `shown`: the picture is drawn
+ * exactly as it is at the lock and enlarged, so coming closer never brings out more detail.
+ */
+const eye = { px: 0.1, w: 0, h: 0, scale: 2, shown: 2 };
 
 function resize(): void {
   const dpr = window.devicePixelRatio || 1, w = Math.max(2, Math.round(canvas.clientWidth * dpr)), h = Math.max(2, Math.round(canvas.clientHeight * dpr));
   const normal = Math.max(2, Math.round(h / 540)), scale = settings.pixels < 0 ? normal - 1 : normal + settings.pixels * Math.max(1, Math.round(normal / 2)), W = Math.ceil(w / scale) + 3, H = Math.ceil(h / scale) + 3;
   if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
+  eye.shown = scale * Math.max(1, look.zoom / settings.lock);
   if (eye.w === W && eye.h === H && eye.scale === scale) return;
   Object.assign(eye, { w: W, h: H, scale });
   sceneRT.setSize(W, H);
@@ -368,7 +374,7 @@ const span = () => Math.max(60, (52 * canvas.height) / canvas.width) / look.zoom
 
 const shift = new THREE.Vector2(), onScreen = new THREE.Vector3();
 function aimCamera(): void {
-  eye.px = span() / (canvas.height / eye.scale);
+  eye.px = span() / (canvas.height / eye.shown);
   const px = eye.px, dir = new THREE.Vector3(Math.sin(look.angle) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(look.angle) * Math.cos(PITCH));
   camera.position.copy(dir).multiplyScalar(REACH);
   camera.up.set(0, 1, 0);
@@ -379,7 +385,7 @@ function aimCamera(): void {
   // Snap to whole art pixels on the screen's own axes; the blit slides by what was rounded off.
   const jolt = calm ? 0 : shake * shake * 5, sx = at.dot(right) / px + Math.sin(clock * 71) * jolt, sy = at.dot(up) / px + Math.sin(clock * 83) * jolt;
   const gx = Math.floor(sx), gy = Math.floor(sy);
-  shift.set(Math.floor((sx - gx) * eye.scale), Math.floor((sy - gy) * eye.scale));
+  shift.set(Math.floor((sx - gx) * eye.shown), Math.floor((sy - gy) * eye.shown));
   camera.position.addScaledVector(right, (gx + 0.5 * (eye.w % 2)) * px).addScaledVector(up, (gy + 0.5 * (eye.h % 2)) * px);
   camera.position.addScaledVector(dir, at.dot(dir));
   camera.left = (-eye.w / 2) * px;
@@ -412,7 +418,7 @@ const post = {
   uPx: u(0.1), uRange: u(RANGE), uOutlines: u(1), uSize: u(new THREE.Vector2()), uSunView: u(new THREE.Vector3()),
 };
 const blur = { uTex: u<THREE.Texture>(sceneRT.textures[0]), uDir: u(new THREE.Vector2()), uSize: u(new THREE.Vector2()), uFirst: u(1) };
-const blit = { uTex: u(composedRT.texture), uScale: u(2), uShift: u(shift) };
+const blit = { uTex: u(composedRT.texture), uScale: u(2), uShift: u(shift), uMiddle: u(new THREE.Vector4()) };
 const flat = { depthTest: false, depthWrite: false };
 const composeMat = raw(GL.quadVert, GL.composeFrag, post, flat), blurMat = raw(GL.quadVert, GL.glowFrag, blur, flat), blitMat = raw(GL.quadVert, GL.blitFrag, blit, flat);
 const quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), composeMat);
@@ -460,7 +466,8 @@ function render(): void {
   post.uSize.value.set(eye.w, eye.h);
   post.uOutlines.value = settings.outlines ? 1 : 0;
   pass(composeMat, composedRT);
-  blit.uScale.value = eye.scale;
+  blit.uScale.value = eye.shown;
+  blit.uMiddle.value.set(canvas.width >> 1, canvas.height >> 1, eye.w >> 1, eye.h >> 1);
   pass(blitMat, null);
 }
 
@@ -565,7 +572,7 @@ function frame(now: number): void {
   render();
   frames++;
   if (now - since > 500) {
-    fps.textContent = `${Math.round((frames * 1000) / (now - since))} fps, ${eye.w - 3} x ${eye.h - 3} enlarged ${eye.scale}x`;
+    fps.textContent = `${Math.round((frames * 1000) / (now - since))} fps, ${Math.ceil(canvas.width / eye.shown)} x ${Math.ceil(canvas.height / eye.shown)} enlarged ${+eye.shown.toFixed(1)}x`;
     frames = 0;
     since = now;
   }
