@@ -61,23 +61,30 @@ export class ModelBuilder {
   }
 }
 
-/** One model drawn many times. Set `count` to 0, `put` each one, then `flush`. A second, simpler cut of it is optional. */
+/** One model drawn many times. Set `count` to 0, `put` each one, then `flush`. It can come in several cuts, finest first. */
 export class Instances {
-  readonly geometry = new THREE.InstancedBufferGeometry();
-  readonly far = new THREE.InstancedBufferGeometry();
+  readonly cuts: THREE.InstancedBufferGeometry[];
+  readonly geometry: THREE.InstancedBufferGeometry;
   readonly pos: Float32Array;
   readonly rot: Float32Array;
   readonly tint: Float32Array;
   readonly anim: Float32Array;
   count = 0;
+  /** How many of them, put first, are in view; the rest only cast shadows into it. */
+  seen = 0;
+  private shared: THREE.InstancedBufferAttribute[] = [];
 
-  constructor(model: THREE.BufferGeometry, readonly capacity: number, far = model) {
-    for (const [name, a] of Object.entries(model.attributes)) this.geometry.setAttribute(name, a);
-    for (const [name, a] of Object.entries(far.attributes)) this.far.setAttribute(name, a);
+  constructor(model: THREE.BufferGeometry | THREE.BufferGeometry[], readonly capacity: number) {
+    this.cuts = (Array.isArray(model) ? model : [model]).map((m) => {
+      const g = new THREE.InstancedBufferGeometry().setIndex(m.index);
+      for (const [name, a] of Object.entries(m.attributes)) g.setAttribute(name, a);
+      return g;
+    });
+    this.geometry = this.cuts[0];
     const add = (name: string) => {
       const array = new Float32Array(capacity * 4), shared = new THREE.InstancedBufferAttribute(array, 4).setUsage(THREE.DynamicDrawUsage);
-      this.geometry.setAttribute(name, shared);
-      this.far.setAttribute(name, shared);
+      for (const g of this.cuts) g.setAttribute(name, shared);
+      this.shared.push(shared);
       return array;
     };
     this.pos = add("iPos");
@@ -88,18 +95,22 @@ export class Instances {
 
   put(p: { x: number; y: number; z: number }, scale: number, q: { x: number; y: number; z: number; w: number }, tint: RGB, glow = 0, seed = 0, frame = 0, charge = 0): void {
     if (this.count >= this.capacity) return;
-    const i = this.count++ * 4;
-    this.pos.set([p.x, p.y, p.z, scale], i);
-    this.rot.set([q.x, q.y, q.z, q.w], i);
-    this.tint.set([tint[0], tint[1], tint[2], glow], i);
-    this.anim.set([frame, charge, 0, seed], i);
+    const i = this.count++ * 4, { pos, rot, tint: t, anim } = this;
+    pos[i] = p.x; pos[i + 1] = p.y; pos[i + 2] = p.z; pos[i + 3] = scale;
+    rot[i] = q.x; rot[i + 1] = q.y; rot[i + 2] = q.z; rot[i + 3] = q.w;
+    t[i] = tint[0]; t[i + 1] = tint[1]; t[i + 2] = tint[2]; t[i + 3] = glow;
+    anim[i] = frame; anim[i + 1] = charge; anim[i + 2] = 0; anim[i + 3] = seed;
   }
 
-  /** Send this frame's instances. If those in view were put first, `seen` of them, the full model is drawn only for these. */
+  /** Send this frame's instances, and no more of the buffers than they fill. */
   flush(seen = this.count): void {
-    this.geometry.instanceCount = seen;
-    this.far.instanceCount = this.count;
-    for (const n of ["iPos", "iRot", "iTint", "iAnim"]) this.geometry.attributes[n].needsUpdate = true;
+    this.seen = seen;
+    for (const g of this.cuts) g.instanceCount = this.count;
+    if (this.count) for (const a of this.shared) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.count * 4);
+      a.needsUpdate = true;
+    }
   }
 }
 

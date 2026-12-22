@@ -1,6 +1,6 @@
-// The four soldiers: their bodies, armour and weapons, and how each one stands, runs and fights. Every model comes in
-// two cuts. `near` is the full figure. `far` is what the usual view shows, where a soldier is only about 14 pixels
-// tall: the same shapes with the trim left off, the head and hands a little larger, and nothing too small to be drawn.
+// The four soldiers: their bodies, armour and weapons, and how each one stands, runs and fights. A model is written once
+// and built in several cuts (see CUTS), each with its curves only as smooth as its pixels can show. The one for the
+// usual view, where a soldier is only about 14 pixels tall, also leaves the trim off and has larger heads and hands.
 
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -32,6 +32,14 @@ const VIOLET = cloth("#9047d3"), VIOLET_DEEP = cloth("#5a2a94");
 const Y = new THREE.Vector3(0, 1, 0);
 const v3 = (p: V3) => new THREE.Vector3(...p);
 
+/**
+ * The three cuts of a soldier, by the smallest a pixel gets while each is shown, in world units: the full one, only for
+ * Fine pixels; one for Medium pixels at and near the lock; and one for the usual view. After these comes one for shadows.
+ */
+export const CUTS = [0.02, 0.044, 0.085] as const;
+/** How far, in pixels, a rounded edge may stray from true. */
+const SMOOTH = 0.3;
+
 class Figure {
   private pos: number[] = [];
   private nrm: number[] = [];
@@ -39,8 +47,36 @@ class Figure {
   private thin: number[] = [];
 
   private need = 0;
+  /** Full shapes, or the simpler ones for the usual view. */
+  readonly near: boolean;
 
-  constructor(readonly near: boolean) {}
+  /**
+   * `finest` is the smallest a pixel will be, in world units, wherever this cut is shown. One only for casting shadows
+   * is never seen itself, so just its outline has to hold up.
+   */
+  constructor(readonly finest: number, readonly shadow = false) {
+    this.near = finest < CUTS[2];
+  }
+
+  /**
+   * Sides for something round of radius `r`: enough that no edge strays a noticeable part of a pixel, up to `most`. Also
+   * how much to swell it, since fewer sides cut its corners and would make it look thinner.
+   */
+  private round(r: number, most: number, least: number): [sides: number, swell: number] {
+    if (this.finest === CUTS[0]) return [most, 1];
+    const stray = Math.min(1, (SMOOTH * this.finest) / r), n = Math.min(most, Math.max(this.shadow ? 4 : least, Math.ceil(Math.PI / Math.acos(1 - stray))));
+    const width = (k: number) => k * Math.sin(Math.PI / k);
+    return [n, width(most) / width(n)];
+  }
+
+  /** Leave out the points of an outline that the line between their neighbours passes near enough to. */
+  private trace(p: [number, number][]): [number, number][] {
+    if (!this.shadow || p.length < 3) return p;
+    const [a, b] = [p[0], p[p.length - 1]], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    let worst = 0, at = 0;
+    p.forEach(([x, y], i) => { const off = Math.abs((x - a[0]) * dy - (y - a[1]) * dx) / len; if (off > worst) [worst, at] = [off, i]; });
+    return worst < SMOOTH * this.finest ? [a, b] : [...this.trace(p.slice(0, at + 1)).slice(0, -1), ...this.trace(p.slice(at))];
+  }
 
   /** Parts added from here on appear only while a pixel covers less than `size`, so trim never breaks into specks. */
   fine(size = 0): this {
@@ -49,6 +85,7 @@ class Figure {
   }
 
   private push(p: THREE.Vector3, n: THREE.Vector3, paint: Paint, bone: number, off?: THREE.Vector3): void {
+    if (this.need && this.need < this.finest * 1000) return; // trim this cut would never show
     this.pos.push(p.x, p.y, p.z);
     this.nrm.push(n.x, n.y, n.z);
     this.col.push(...paint.col, paint.mat);
@@ -65,30 +102,43 @@ class Figure {
 
   /** A round part from a profile of [radius, height] pairs, top to bottom or bottom to top. */
   turned(profile: [number, number][], bone: number, paint: Paint, o: { at?: V3; turn?: V3; flat?: number; sides?: number; from?: number; arc?: number } = {}): this {
-    const pts = (profile[0][1] > profile[profile.length - 1][1] ? [...profile].reverse() : profile).map(([r, y]) => new THREE.Vector2(r, y));
-    return this.add(new THREE.LatheGeometry(pts, o.sides ?? (this.near ? 14 : 9), o.from ?? 0, o.arc ?? Math.PI * 2), bone, paint, o.at, o.turn, [1, 1, o.flat ?? 1]);
+    const arc = o.arc ?? Math.PI * 2, whole = Math.PI * 2 / arc, most = o.sides ?? (this.near ? 14 : 9);
+    const [n, swell] = this.round(Math.max(...profile.map(([r]) => r)), Math.round(most * whole), 5);
+    profile = this.trace(profile);
+    const pts = (profile[0][1] > profile[profile.length - 1][1] ? [...profile].reverse() : profile).map(([r, y]) => new THREE.Vector2(r * swell, y));
+    return this.add(new THREE.LatheGeometry(pts, Math.min(most, Math.ceil(n / whole)), o.from ?? 0, arc), bone, paint, o.at, o.turn, [1, 1, o.flat ?? 1]);
   }
 
   ball(at: V3, r: number | V3, bone: number, paint: Paint, turn?: V3): this {
-    return this.add(new THREE.SphereGeometry(1, this.near ? 12 : 8, this.near ? 8 : 6), bone, paint, at, turn, typeof r === "number" ? [r, r, r] : r);
+    const [x, y, z] = typeof r === "number" ? [r, r, r] : r, [n, k] = this.round(Math.max(x, z), this.near ? 12 : 8, 5), rows = Math.min(this.near ? 8 : 6, Math.max(3, Math.ceil(n * 0.67)));
+    return this.add(new THREE.SphereGeometry(1, n, rows), bone, paint, at, turn, [x * k, y, z * k]);
   }
 
   /** A tapering limb with rounded ends. */
   limb(a: V3, b: V3, r1: number, r2: number, bone: number, paint: Paint): this {
-    const A = v3(a), d = v3(b).sub(A), len = d.length(), profile: THREE.Vector2[] = [], n = this.near ? 3 : 2;
+    const A = v3(a), d = v3(b).sub(A), len = d.length(), profile: THREE.Vector2[] = [], [sides, k] = this.round(Math.max(r1, r2), this.near ? 9 : 6, 5);
+    const n = this.finest === CUTS[0] ? 3 : Math.max(r1, r2) > this.finest * 1.2 ? 2 : 1;
+    r1 *= k;
+    r2 *= k;
     for (let i = 0; i <= n; i++) { const t = -Math.PI / 2 + (i / n) * (Math.PI / 2); profile.push(new THREE.Vector2(Math.cos(t) * r1, Math.sin(t) * r1)); }
     for (let i = 0; i <= n; i++) { const t = (i / n) * (Math.PI / 2); profile.push(new THREE.Vector2(Math.cos(t) * r2, len + Math.sin(t) * r2)); }
-    return this.add(new THREE.LatheGeometry(profile, this.near ? 9 : 6), bone, paint, a, new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()));
+    return this.add(new THREE.LatheGeometry(profile, sides), bone, paint, a, new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()));
   }
 
   block(at: V3, size: V3, bone: number, paint: Paint, turn?: V3, round = 0.3): this {
-    return this.add(new RoundedBoxGeometry(...size, this.near && Math.min(...size) > 0.03 ? 2 : 1, Math.min(...size) * round), bone, paint, at, turn);
+    if (this.finest > CUTS[0] && Math.min(...size) * round < this.finest * 0.35) return this.add(new THREE.BoxGeometry(...size), bone, paint, at, turn);
+    return this.add(new RoundedBoxGeometry(...size, this.finest === CUTS[0] && Math.min(...size) > 0.03 ? 2 : 1, Math.min(...size) * round), bone, paint, at, turn);
+  }
+
+  /** Pieces to draw a drawn curve in. */
+  get curve(): number {
+    return this.finest === CUTS[0] ? 8 : this.near ? 4 : 3;
   }
 
   /** A flat shape with a bevelled edge, lying in x and y. */
   plate(shape: THREE.Shape, depth: number, bone: number, paint: Paint, at: V3 = [0, 0, 0], turn?: V3): this {
-    const bevel = depth * 0.3;
-    const g = new THREE.ExtrudeGeometry(shape, { depth: depth - bevel * 2, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: this.near ? 8 : 4 });
+    const bevel = depth * 0.3 < this.finest * 0.35 ? 0 : depth * 0.3;
+    const g = new THREE.ExtrudeGeometry(shape, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: this.curve });
     return this.add(g.translate(0, 0, bevel - depth / 2), bone, paint, at, turn);
   }
 
@@ -129,17 +179,35 @@ class Figure {
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
       const c: [number, number][] = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
       for (const [a, b] of c) this.push(grid(a, b), normal(a, b), outer, hung(b));
-      for (const [a, b] of [...c].reverse()) this.push(grid(a, b).addScaledVector(normal(a, b), -0.012), normal(a, b).negate(), inner, hung(b));
+      if (!this.shadow) for (const [a, b] of [...c].reverse()) this.push(grid(a, b).addScaledVector(normal(a, b), -0.012), normal(a, b).negate(), inner, hung(b));
     }
     return this;
   }
 
+  /** Triangles share their corners, so that each is worked out once, and those of no size are left out. */
   build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
-    g.setAttribute("aCol", new THREE.Float32BufferAttribute(this.col, 4));
-    g.setAttribute("aThin", new THREE.Float32BufferAttribute(this.thin, 4));
+    const { pos, nrm, col, thin } = this, places = new Map<string, number>(), corners = new Map<string, number>(), kept: number[] = [], index: number[] = [];
+    const id = (map: Map<string, number>, key: string) => { let i = map.get(key); if (i === undefined) map.set(key, (i = map.size)); return i; };
+    const at5 = (from: number[], i: number) => `${Math.round(from[i] * 1e5)},${Math.round(from[i + 1] * 1e5)},${Math.round(from[i + 2] * 1e5)}`;
+    const place = (i: number) => id(places, `${at5(pos, i * 3)},${at5(thin, i * 4)},${thin[i * 4 + 3]}`);
+    for (let i = 0; i < pos.length / 3; i += 3) {
+      const at = [place(i), place(i + 1), place(i + 2)];
+      if (at[0] === at[1] || at[1] === at[2] || at[0] === at[2]) continue;
+      at.forEach((p, k) => {
+        const v = i + k, c = v * 4, n = id(corners, this.shadow ? `${p}` : `${p},${at5(nrm, v * 3)},${col[c]},${col[c + 1]},${col[c + 2]},${col[c + 3]}`);
+        if (n === kept.length) kept.push(v);
+        index.push(n);
+      });
+    }
+    const g = new THREE.BufferGeometry().setIndex(index), pick = (from: number[], size: number) => {
+      const out = new Float32Array(kept.length * size);
+      kept.forEach((v, i) => { for (let k = 0; k < size; k++) out[i * size + k] = from[v * size + k]; });
+      return new THREE.BufferAttribute(out, size);
+    };
+    g.setAttribute("position", pick(pos, 3));
+    g.setAttribute("normal", pick(nrm, 3));
+    g.setAttribute("aCol", pick(col, 4));
+    g.setAttribute("aThin", pick(thin, 4));
     return g;
   }
 }
@@ -197,8 +265,8 @@ function shape(points: [number, number][], curve?: (s: THREE.Shape) => void): TH
 }
 
 /** Man-at-arms: steel, an amber surcoat and cape, a crested helm, a heater shield. */
-function swordsman(near: boolean): THREE.BufferGeometry {
-  const f = new Figure(near), k = headScale(f), S = SHOULDER[0];
+function swordsman(f: Figure): THREE.BufferGeometry {
+  const { near } = f, k = headScale(f), S = SHOULDER[0];
   legs(f, IRON, near ? STEEL : IRON, IRON);
   if (near) for (const [s, , , , n] of SIDES) f.ball(side(KNEE, s, 0, 0, 0.025), [0.062, 0.062, 0.055], n, STEEL);
   torso(f, AMBER, 1.06);
@@ -230,7 +298,7 @@ function swordsman(near: boolean): THREE.BufferGeometry {
     s.quadraticCurveTo(-0.15, 0.06, -0.1, 0.12);
     s.quadraticCurveTo(0.02, 0.2, 0.13, 0.1);
   });
-  f.add(new THREE.ExtrudeGeometry(crest, { depth: 0.03, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 1, curveSegments: near ? 8 : 4 }).translate(0, 0, -0.015), B.head, AMBER, onHead(f, 0, 0, 0), [0, -Math.PI / 2, 0], [k, k, near ? k : k * 1.7]);
+  f.add(new THREE.ExtrudeGeometry(crest, { depth: 0.03, bevelThickness: 0.012, bevelSize: 0.01, bevelSegments: 1, curveSegments: f.curve }).translate(0, 0, -0.015), B.head, AMBER, onHead(f, 0, 0, 0), [0, -Math.PI / 2, 0], [k, k, near ? k : k * 1.7]);
   // Cape: gathered at the collar, over the shoulders, then falling in folds to a fuller hem.
   const fall = (u: number, v: number): V3 => {
     const out = Math.min(1, v * 5), fold = Math.cos(u * 9.4);
@@ -240,7 +308,7 @@ function swordsman(near: boolean): THREE.BufferGeometry {
       -0.075 - 0.062 * out - 0.06 * v - 0.04 * (1 - u * u) * (0.4 + 0.6 * v) + 0.024 * v * fold,
     ];
   };
-  f.sheet(fall, (v) => (v < 0.5 ? B.cape : B.capeLow), AMBER, AMBER_DEEP, near ? 16 : 4, near ? 8 : 4);
+  f.sheet(fall, (v) => (v < 0.5 ? B.cape : B.capeLow), AMBER, AMBER_DEEP, f.finest === CUTS[0] ? 16 : near ? 12 : 4, f.finest === CUTS[0] ? 8 : 4);
   if (near) f.fine(0.042).sheet((u, v) => { const p = fall(u, 0.945 + v * 0.055); return [p[0], p[1], p[2] - 0.008]; }, B.capeLow, CREAM, AMBER_DEEP, 16, 1).fine();
   // Shield, held at the left hand and facing +z.
   const heater = (w: number, h: number) => shape([], (s) => {
@@ -266,8 +334,8 @@ function swordsman(near: boolean): THREE.BufferGeometry {
 }
 
 /** Pikeman: slashed crimson sleeves and breeches, a steel breastplate, a brimmed helmet with a feather. */
-function pikeman(near: boolean): THREE.BufferGeometry {
-  const f = new Figure(near), k = headScale(f);
+function pikeman(f: Figure): THREE.BufferGeometry {
+  const { near } = f, k = headScale(f);
   legs(f, near ? CRIMSON : CRIMSON_DEEP, HOSE, HIDE, 0.094);
   if (near) for (const [s, , , , n] of SIDES) f.fine(0.03).turned([[0.056, 0.49], [0.07, 0.495], [0.07, 0.525], [0.056, 0.53]], n, CREAM, { at: [s * KNEE[0], 0, 0] }).fine();
   torso(f, STEEL, 1.08);
@@ -313,8 +381,8 @@ function pikeman(near: boolean): THREE.BufferGeometry {
 }
 
 /** Archer: a hooded azure mantle over a leather jerkin, a full quiver, a recurved bow. */
-function archer(near: boolean): THREE.BufferGeometry {
-  const f = new Figure(near), k = headScale(f);
+function archer(f: Figure): THREE.BufferGeometry {
+  const { near } = f, k = headScale(f);
   legs(f, cloth("#3d3650"), near ? LEATHER : HIDE, HIDE, 0.074);
   if (near) for (const [s, , , , n] of SIDES) f.turned([[0.058, 0.4], [0.074, 0.41], [0.072, 0.455], [0.058, 0.46]], n, HIDE, { at: [s * KNEE[0], 0, 0] });
   torso(f, LEATHER);
@@ -356,8 +424,8 @@ function archer(near: boolean): THREE.BufferGeometry {
 }
 
 /** Mage: a long violet robe with bell sleeves, gold at the hems, a wide pointed hat, a crystal staff. */
-function mage(near: boolean): THREE.BufferGeometry {
-  const f = new Figure(near), k = headScale(f);
+function mage(f: Figure): THREE.BufferGeometry {
+  const { near } = f, k = headScale(f);
   for (const [s, , , , n, foot] of SIDES) {
     // Only what shows below the robe: a knee drawn inside it would poke through the cloth in a stride.
     f.limb([s * ANKLE[0], 0.24, 0], side(ANKLE, s), 0.05, 0.045, n, INK);
@@ -492,9 +560,9 @@ const FALLEN: Pose[] = [
 ];
 
 export type Move = "parade" | "guard" | "run" | "attack" | "flail" | "fallen";
-export interface SoldierKit { near: THREE.BufferGeometry; far: THREE.BufferGeometry; bones: THREE.DataTexture; clips: Record<Move, Clip> }
+export interface SoldierKit { cuts: THREE.BufferGeometry[]; bones: THREE.DataTexture; clips: Record<Move, Clip> }
 
-const BODY: Record<UnitType, (near: boolean) => THREE.BufferGeometry> = { sword: swordsman, pike: pikeman, archer, mage };
+const BODY: Record<UnitType, (f: Figure) => THREE.BufferGeometry> = { sword: swordsman, pike: pikeman, archer, mage };
 
 export function soldierKit(type: UnitType): SoldierKit {
   const d = DRILL[type];
@@ -506,16 +574,16 @@ export function soldierKit(type: UnitType): SoldierKit {
     flail: [8, true, flailing],
     fallen: [2, false, (t) => FALLEN[Math.round(t)]],
   });
-  return { near: BODY[type](true), far: BODY[type](false), bones: texture, clips };
+  return { cuts: [...CUTS.map((finest) => new Figure(finest)), new Figure(CUTS[2], true)].map(BODY[type]), bones: texture, clips };
 }
 
 /** An arrow in flight, along +z: drawn like a soldier's gear, so it too stays a pixel wide from far off. */
 export function arrowKit(): SoldierKit {
-  const f = new Figure(true);
+  const f = new Figure(CUTS[0]);
   f.rod([[0, 0, -0.45], [0, 0, 0.4]], 0.012, 0, WOOD).rod([[0, 0, 0.4], [0, 0, 0.58]], 0.03, 0, STEEL, true);
   f.block([0, 0, -0.4], [0.08, 0.02, 0.18], 0, CREAM).block([0, 0, -0.4], [0.02, 0.08, 0.18], 0, CREAM);
-  const near = f.build(), bones = new THREE.DataTexture(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), 3, 1, THREE.RGBAFormat, THREE.FloatType);
+  const bones = new THREE.DataTexture(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), 3, 1, THREE.RGBAFormat, THREE.FloatType);
   bones.needsUpdate = true;
   const still = { row: 0, frames: 1 };
-  return { near, far: near, bones, clips: { parade: still, guard: still, run: still, attack: still, flail: still, fallen: still } };
+  return { cuts: [f.build()], bones, clips: { parade: still, guard: still, run: still, attack: still, flail: still, fallen: still } };
 }

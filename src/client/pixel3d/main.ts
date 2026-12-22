@@ -3,11 +3,11 @@
 // themselves: window.__px3d.set({ fight: true }), .step(seconds), .stats().
 
 import * as THREE from "three";
-import { Army } from "./army";
+import { Army, Sight } from "./army";
 import { ENERGY, Giant } from "./giant";
 import { Instances, broadleafModel, chunkModel, coniferModel, hex, rng, rockModel, tuftModel, type RGB } from "./models";
 import * as GL from "./shaders";
-import { UNIT_TYPES, arrowKit, type SoldierKit } from "./soldiers";
+import { CUTS, UNIT_TYPES, arrowKit, type SoldierKit } from "./soldiers";
 
 const params = new URLSearchParams(location.search);
 const manual = params.has("manual");
@@ -123,7 +123,7 @@ const army = new Army(BOSS, 1200);
 const troops: { mesh: THREE.Mesh; inst: Instances }[] = [];
 function addSoldiers(inst: Instances, kit: SoldierKit, shadow = true): Instances {
   const bones = { uBones: u(kit.bones), uPx: ground.uPx };
-  const lit = raw(GL.soldierVert, GL.soldierFrag, { ...light, ...bones }), mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(inst.far, lit);
+  const lit = raw(GL.soldierVert, GL.soldierFrag, { ...light, ...bones }), mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(inst.geometry, lit);
   mesh.frustumCulled = false;
   scene.add(mesh);
   troops.push({ mesh, inst });
@@ -133,7 +133,7 @@ function addSoldiers(inst: Instances, kit: SoldierKit, shadow = true): Instances
 }
 for (const t of UNIT_TYPES) addSoldiers(army.draws[t], army.kits[t]);
 const arrowParts = arrowKit();
-const arrows = addSoldiers(new Instances(arrowParts.near, 400), arrowParts, false);
+const arrows = addSoldiers(new Instances(arrowParts.cuts, 400), arrowParts, false);
 const chunks = addModel(new Instances(chunkModel(), 900));
 
 // ---- scenery ----
@@ -372,7 +372,7 @@ function resize(): void {
 /** World units from top to bottom of the screen: 60, or more on a tall one so that the giant still fits across. */
 const span = () => Math.max(60, (52 * canvas.height) / canvas.width) / look.zoom;
 
-const shift = new THREE.Vector2(), onScreen = new THREE.Vector3();
+const shift = new THREE.Vector2();
 function aimCamera(): void {
   eye.px = span() / (canvas.height / eye.shown);
   const px = eye.px, dir = new THREE.Vector3(Math.sin(look.angle) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(look.angle) * Math.cos(PITCH));
@@ -411,6 +411,22 @@ function aimCamera(): void {
   post.uSunView.value.copy(SUN).transformDirection(camera.matrixWorldInverse);
 }
 
+/** Tells which soldiers matter to what is on the screen now, which past the lock is less than what is drawn. */
+function sight(): (p: THREE.Vector3) => Sight {
+  const e = camera.matrixWorld.elements, x = ((canvas.width / eye.shown) * eye.px) / 2, y = ((canvas.height / eye.shown) * eye.px) / 2;
+  const across = (px: number, py: number, pz: number) => (px - e[12]) * e[0] + (py - e[13]) * e[1] + (pz - e[14]) * e[2];
+  const up = (px: number, py: number, pz: number) => (px - e[12]) * e[4] + (py - e[13]) * e[5] + (pz - e[14]) * e[6];
+  // A pike reaches this far from its owner, and its shadow nearly as far again.
+  const REACH = 4.5, CAST = 8.5;
+  return (p) => {
+    const ax = across(p.x, p.y, p.z), ay = up(p.x, p.y, p.z);
+    if (Math.abs(ax) < x + REACH && Math.abs(ay) < y + REACH) return Sight.Seen;
+    // The shadow lies somewhere between the soldier and the ground, away from the sun.
+    const k = Math.max(0, p.y) / SUN.y, gx = p.x - SUN.x * k, gz = p.z - SUN.z * k, bx = across(gx, 0, gz), by = up(gx, 0, gz);
+    return Math.min(ax, bx) < x + CAST && Math.max(ax, bx) > -x - CAST && Math.min(ay, by) < y + CAST && Math.max(ay, by) > -y - CAST ? Sight.Shadow : Sight.None;
+  };
+}
+
 // ---- passes ----
 
 const post = {
@@ -434,9 +450,13 @@ function pass(material: THREE.Material, to: THREE.WebGLRenderTarget | null): voi
 function render(): void {
   resize();
   aimCamera();
-  // A soldier in view is within a pike's length of the screen.
-  army.draw((p) => { onScreen.copy(p).project(camera); return Math.abs(onScreen.x) < 1 + 8 / camera.right && Math.abs(onScreen.y) < 1 + 8 / camera.top; });
-  for (const t of troops) t.mesh.geometry = t.inst.far;
+  army.draw(sight());
+  for (const { mesh, inst } of troops) {
+    // Shadows have a cut of their own, the last.
+    const cut = inst.cuts[inst.cuts.length - 1];
+    cut.instanceCount = inst.count;
+    mesh.geometry = cut;
+  }
   const seen = uncast.map((o) => o.visible);
   uncast.forEach((o) => (o.visible = false));
   for (const c of casters) c.mesh.material = c.depth;
@@ -444,8 +464,11 @@ function render(): void {
   renderer.clear();
   renderer.render(scene, sunCamera);
   for (const c of casters) c.mesh.material = c.lit;
-  // The full models once a soldier is about 20 pixels tall; the simpler cut below that, and for every shadow.
-  if (eye.px < 0.085) for (const t of troops) t.mesh.geometry = t.inst.geometry;
+  for (const { mesh, inst } of troops) {
+    const cut = inst.cuts[Math.min(inst.cuts.length, CUTS.filter((finest) => finest <= eye.px).length) - 1];
+    cut.instanceCount = inst.seen;
+    mesh.geometry = cut;
+  }
   uncast.forEach((o, i) => (o.visible = seen[i]));
 
   renderer.setRenderTarget(sceneRT);
@@ -595,5 +618,5 @@ else requestAnimationFrame(frame);
     for (let t = 0; t < seconds - 1e-6; t += 1 / 30) step(1 / 30);
     render();
   },
-  stats: () => ({ ...eye, calls: renderer.info.render.calls, triangles: troops.map((t) => [t.inst.geometry, t.inst.far].map((g) => g.attributes.position.count / 3)), down: army.soldiers.filter((s) => s.state !== "up").length, act: act.kind, actTime: act.t }),
+  stats: () => ({ ...eye, calls: renderer.info.render.calls, triangles: troops.map((t) => t.inst.cuts.map((g) => g.index!.count / 3)), down: army.soldiers.filter((s) => s.state !== "up").length, act: act.kind, actTime: act.t }),
 };

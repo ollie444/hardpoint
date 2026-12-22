@@ -39,6 +39,8 @@ export interface Shot {
 const ATTACK_TIME: Record<UnitType, number> = { sword: 0.8, pike: 0.85, archer: 1.5, mage: 1.4 };
 /** When in its attack an archer looses, or a mage casts. */
 const RELEASE = 0.72, CAST = 0.62;
+/** Whether a soldier is in view, casts a shadow into it, or neither. */
+export enum Sight { None, Shadow, Seen }
 /** Runners closer than this shoulder each other apart. */
 const ELBOW_ROOM = 0.85;
 
@@ -54,7 +56,7 @@ export class Army {
 
   constructor(private boss: THREE.Vector2, capacity: number) {
     this.kits = Object.fromEntries(UNIT_TYPES.map((t) => [t, soldierKit(t)])) as Record<UnitType, SoldierKit>;
-    this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, new Instances(this.kits[t].near, capacity, this.kits[t].far)])) as Record<UnitType, Instances>;
+    this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, new Instances(this.kits[t].cuts, capacity)])) as Record<UnitType, Instances>;
   }
 
   muster(n: number): void {
@@ -227,10 +229,10 @@ export class Army {
     }
   }
 
-  /** Write every soldier's place and pose, those `inView` first. */
-  draw(inView: (p: THREE.Vector3) => boolean = () => true): void {
+  /** Write the place and pose of every soldier in view, then of those who only cast a shadow into it. */
+  draw(sight: (p: THREE.Vector3) => Sight = () => Sight.Seen): void {
     for (const t of UNIT_TYPES) this.draws[t].count = 0;
-    const at = new THREE.Vector3(), unseen: Soldier[] = [];
+    const at = new THREE.Vector3(), middle = new THREE.Vector3(), shadows: Soldier[] = [];
     const put = (s: Soldier) => {
       const kit = this.kits[s.type], hit = Math.max(0, s.attack) / ATTACK_TIME[s.type];
       const [move, part]: [Move, number] =
@@ -241,13 +243,17 @@ export class Army {
         : [this.fighting ? "guard" : "parade", this.clock * 0.38 + s.seed];
       const clip = kit.clips[move], frame = clip.row + Math.floor((part % 1) * clip.frames);
       at.copy(s.p);
-      if (s.state !== "up") at.sub(new THREE.Vector3(0, MIDDLE, 0).applyQuaternion(s.q));
+      if (s.state !== "up") at.sub(middle.set(0, MIDDLE, 0).applyQuaternion(s.q));
       const charge = move === "attack" && s.type === "mage" && hit < CAST + 0.06 ? hit / CAST : 0;
       this.draws[s.type].put(at, 0.97 + 0.06 * s.seed, s.q, PLAIN, 0, s.seed, frame, charge);
     };
-    for (const s of this.soldiers) inView(s.p) ? put(s) : unseen.push(s);
+    for (const s of this.soldiers) {
+      const how = sight(s.p);
+      if (how === Sight.Seen) put(s);
+      else if (how === Sight.Shadow) shadows.push(s);
+    }
     const seen = UNIT_TYPES.map((t) => this.draws[t].count);
-    unseen.forEach(put);
+    shadows.forEach(put);
     UNIT_TYPES.forEach((t, i) => this.draws[t].flush(seen[i]));
   }
 }
