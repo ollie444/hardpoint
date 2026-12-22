@@ -6,9 +6,14 @@ import { Giant } from "../giant";
 import * as GL from "../shaders";
 import { calm, raw, u, type Stage } from "../stage";
 import type { Debris } from "./effects";
+import type { Prime } from "./book";
 import type { Horde, Target } from "./horde";
 
-const HEALTH = 15000;
+const HEALTH = 20000;
+/** The colour of each condition on the stone, and how much of it that covers. */
+const STAINS: Record<Prime, [number, number, number, number]> = {
+  wet: [0.30, 0.50, 0.88, 0.55], aflame: [1.0, 0.46, 0.14, 0.44], airborne: [1, 1, 1, 0], grounded: [0.40, 0.25, 0.16, 0.62], charged: [0.52, 0.38, 1.0, 0.48], frozen: [0.80, 0.94, 1.0, 0.70], baked: [0.80, 0.42, 0.26, 0.70],
+};
 /** Where it can't be walked through, and how far off a slam can land. */
 export const GIRTH = 8;
 const NEAR = 11, FAR = 18.5, SLAM = 6.4;
@@ -29,6 +34,12 @@ export class Titan {
   yaw = 0;
   /** Slowed for this long, by mud, water or a shock. */
   slow = 0;
+  /** What is on it, for how much longer, and the skill that left it. */
+  prime: Prime | null = null;
+  primed = 0;
+  primer = "";
+  /** Seconds before that can change. */
+  set = 0;
   private t = 0;
   private time = 0;
   private stride = 0;
@@ -37,6 +48,7 @@ export class Titan {
   private aim = { x: 0, z: 0, right: true, far: 15, mid: 0, way: 1, done: false, burnt: false };
   private giant: Giant;
   private charge = u(0);
+  private stain = u(new THREE.Vector4());
   private pieces: Piece[] = [];
   private stones = 7;
   private flinch = 0;
@@ -47,7 +59,7 @@ export class Titan {
 
   /** A whole one: it comes apart when it dies, so each game needs its own. */
   private build(): Giant {
-    const { stage } = this, stone = raw(GL.meshVert, GL.meshFrag, { ...stage.light, uCharge: this.charge }), depth = raw(GL.meshDepthVert, GL.depthFrag, {}), giant = new Giant(stone);
+    const { stage } = this, stone = raw(GL.meshVert, GL.meshFrag, { ...stage.light, uCharge: this.charge, uStain: this.stain }), depth = raw(GL.meshDepthVert, GL.depthFrag, {}), giant = new Giant(stone);
     giant.root.visible = false;
     stage.scene.add(giant.root, giant.beam);
     for (const m of giant.meshes) if (m !== giant.beam) stage.casters.push({ mesh: m, lit: stone, depth });
@@ -64,7 +76,7 @@ export class Titan {
     scene.remove(this.giant.root);
     this.giant = this.build();
     this.pieces = [];
-    Object.assign(this, { hp: HEALTH, doing: "gone", slow: 0, stones: 7, flinch: 0, rest: 2, slamNext: true });
+    Object.assign(this, { hp: HEALTH, doing: "gone", slow: 0, prime: null, primed: 0, primer: "", set: 0, stones: 7, flinch: 0, rest: 2, slamNext: true });
     this.stage.ground.uTele.value.w = 0;
     this.sweep(0);
   }
@@ -140,6 +152,11 @@ export class Titan {
     this.t += dt;
     if (this.doing === "dead") return this.crumble(dt);
     this.slow = Math.max(0, this.slow - dt);
+    this.set = Math.max(0, this.set - dt);
+    if (this.prime && (this.primed -= dt) <= 0) this.prime = null;
+    // Patches of it spread over the stone, and shrink away when it is gone.
+    const s = this.stain.value, [r, g, b, much] = this.prime && this.there ? STAINS[this.prime] : [s.x, s.y, s.z, 0];
+    s.set(r, g, b, much ? s.w + (much - s.w) * Math.min(1, dt * 9) : Math.max(0, s.w - dt * 2.4));
     this.flinch = Math.max(0, this.flinch - dt * 1.6);
     const { t } = this, sway = Math.sin(this.time * 0.9), shake = (n: number) => (stage.motion.shake = Math.max(stage.motion.shake, n));
     const dx = hero.p.x - this.at.x, dz = hero.p.z - this.at.y, d = Math.hypot(dx, dz) || 1, bearing = Math.atan2(dx, dz);

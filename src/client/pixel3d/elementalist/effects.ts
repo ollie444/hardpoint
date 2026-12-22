@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { ENERGY } from "../giant";
-import { Instances, chunkModel, hex, rng, type RGB } from "../models";
+import { Instances, ModelBuilder, chunkModel, hex, rng, type RGB } from "../models";
 import * as GL from "../shaders";
 import { PITCH, raw, u, type Stage } from "../stage";
 import * as FX from "./gl";
@@ -12,7 +12,7 @@ const rand = rng(77);
 
 // ---- solid bits ----
 
-type Kind = "dust" | "rubble" | "spark" | "mud" | "leaf";
+type Kind = "dust" | "rubble" | "spark" | "mud" | "leaf" | "ice" | "clay" | "lava";
 interface Bit { p: THREE.Vector3; v: THREE.Vector3; size: number; life: number; full: number; tint: RGB; kind: Kind; q: THREE.Quaternion }
 const TINT: Record<Kind, RGB[]> = {
   dust: [hex("#c7a67c"), hex("#a5825c"), hex("#8d6a4a")],
@@ -20,15 +20,21 @@ const TINT: Record<Kind, RGB[]> = {
   spark: [ENERGY],
   mud: [hex("#6b4630"), hex("#4c3022"), hex("#8f6844")],
   leaf: [hex("#7fb53a"), hex("#4d8f35"), hex("#b9cf57")],
+  ice: [hex("#e6f9ff"), hex("#a9def5"), hex("#74b9e6")],
+  clay: [hex("#c9744c"), hex("#a65430"), hex("#e3a274")],
+  lava: [hex("#ff8a1f"), hex("#ffd23c"), hex("#e2401c")],
 };
 const MOST = 1400;
 
 export class Debris {
   readonly chunks: Instances;
+  /** Splinters of ice. */
+  private shards: Instances;
   private bits: Bit[] = [];
 
   constructor(stage: Stage) {
     this.chunks = stage.addModel(new Instances(chunkModel(), 2400));
+    this.shards = stage.addModel(new Instances(new ModelBuilder().add(new THREE.OctahedronGeometry(0.5).scale(0.42, 1.5, 0.42), [0, 0, 0], { col: PLAIN, tint: 1 }).build(), 1200));
   }
 
   fling(x: number, y: number, z: number, kind: Kind, vx: number, vy: number, vz: number, size = 1): void {
@@ -51,6 +57,7 @@ export class Debris {
 
   /** Move everything, and draw it after whatever else was put among the chunks this frame. */
   step(dt: number): void {
+    this.shards.count = 0;
     this.bits = this.bits.filter((b) => {
       b.life -= dt;
       if (b.life <= 0) return false;
@@ -61,9 +68,10 @@ export class Debris {
       }
       b.p.addScaledVector(b.v, dt);
       const k = b.life / b.full;
-      this.chunks.put(b.p, b.size * (b.kind === "dust" ? Math.min(1, k * 2.2) : Math.min(1, k * 4)), b.q, b.tint, b.kind === "spark" ? 1 : 0);
+      (b.kind === "ice" ? this.shards : this.chunks).put(b.p, b.size * (b.kind === "dust" ? Math.min(1, k * 2.2) : Math.min(1, k * 4)), b.q, b.tint, b.kind === "spark" || b.kind === "lava" ? 1 : 0);
       return true;
     });
+    this.shards.flush();
   }
 }
 
@@ -138,7 +146,7 @@ function addLoose(stage: Stage, geometry: THREE.BufferGeometry, material: THREE.
 // ---- ribbons ----
 
 export interface Point { x: number; y: number; z: number }
-const MOST_POINTS = 9000;
+const MOST_POINTS = 18000;
 
 /** Lines with a width, turned to the camera, all drawn afresh every frame. */
 export class Ribbons {
@@ -201,9 +209,12 @@ export class Column {
   private mesh: THREE.Mesh;
   private static shape: THREE.BufferGeometry | null = null;
 
+  /** What a funnel of wind has picked up: 0 nothing, 1 rock, 2 fire, 3 water, 4 lightning, 5 more wind. */
+  readonly mix = u(0);
+
   constructor(stage: Stage, kind: "fire" | "wind") {
     this.form = new THREE.Vector3(1, 0, kind === "fire" ? 0 : 1);
-    this.mesh = addLoose(stage, Column.shape ??= Column.build(), raw(FX.columnVert, FX.columnFrag, { uAt: u(this.at), uForm: u(this.form) }, { side: THREE.DoubleSide }));
+    this.mesh = addLoose(stage, Column.shape ??= Column.build(), raw(FX.columnVert, FX.columnFrag, { uAt: u(this.at), uForm: u(this.form), uMix: this.mix }, { side: THREE.DoubleSide }));
     this.mesh.visible = false;
   }
 
@@ -221,12 +232,69 @@ export class Column {
   }
 }
 
+// ---- bolts ----
+
+/** Jagged lines between two points that last a few frames. */
+export class Arcs {
+  private list: { points: Point[]; wide: number; left: number; tint: RGB }[] = [];
+
+  /** `rough` is how far it strays, 0 for a straight beam. */
+  add(a: Point, b: Point, wide: number, rough: number, left: number, tint: RGB = VIOLET): void {
+    if (this.list.length > 260) return;
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz), n = rough ? Math.min(26, Math.max(3, Math.round(d / 0.95))) : 1, points: Point[] = [];
+    for (let i = 0; i <= n; i++) {
+      const k = i / n, off = i && i < n ? rough : 0;
+      points.push({ x: a.x + dx * k + (rand() - 0.5) * 2 * off, y: Math.max(0.1, a.y + dy * k + (rand() - 0.5) * 1.6 * off), z: a.z + dz * k + (rand() - 0.5) * 2 * off });
+    }
+    this.list.push({ points, wide, left, tint });
+  }
+
+  step(dt: number, ribbons: Ribbons): void {
+    this.list = this.list.filter((a) => {
+      ribbons.add(FX.BOLT, a.points, (k) => a.wide * (k < 0.9 ? 1 : 0.7), a.tint, 1);
+      if (rand() < 0.35) for (let i = 1; i < a.points.length - 1; i++) a.points[i].x += (rand() - 0.5) * 0.4, a.points[i].z += (rand() - 0.5) * 0.4;
+      return (a.left -= dt) > 0;
+    });
+  }
+}
+export const VIOLET: RGB = hex("#7a5cff");
+
+// ---- spikes ----
+
+const spikeModel = () => new ModelBuilder().add(new THREE.ConeGeometry(0.36, 2.5, 5), [0, 1.15, 0], { col: PLAIN, tint: 1 })
+  .add(new THREE.ConeGeometry(0.26, 1.6, 5), [0.34, 0.65, 0.1], { col: [0.86, 0.86, 0.9], tint: 1, rot: [0.1, 0, -0.42] }).add(new THREE.ConeGeometry(0.24, 1.4, 5), [-0.3, 0.55, 0.14], { col: [0.93, 0.93, 0.95], tint: 1, rot: [0.2, 0, 0.46] }).build();
+
+/** Rock or ice that stabs out of the ground and sinks back into it. */
+export class Spikes {
+  private inst: Instances;
+  private list: { x: number; z: number; size: number; tint: RGB; q: THREE.Quaternion; t: number; life: number }[] = [];
+  constructor(stage: Stage) {
+    this.inst = stage.addModel(new Instances(spikeModel(), 420), { outline: 1 });
+  }
+
+  add(x: number, z: number, size: number, tint: RGB, life: number, wait = 0): void {
+    if (this.list.length >= 420) return;
+    const lean = new THREE.Euler((rand() - 0.5) * 0.5, rand() * 6.283, (rand() - 0.5) * 0.5, "YXZ");
+    this.list.push({ x, z, size, tint, q: new THREE.Quaternion().setFromEuler(lean), t: -wait, life });
+  }
+
+  step(dt: number): void {
+    this.inst.count = 0;
+    this.list = this.list.filter((s) => {
+      s.t += dt;
+      if (s.t > 0) this.inst.put({ x: s.x, y: -2.4 * s.size * (1 - Math.min(1, s.t / 0.08) * Math.min(1, Math.max(0, (s.life - s.t) / 0.25))), z: s.z }, s.size, s.q, s.tint);
+      return s.t < s.life;
+    });
+    this.inst.flush();
+  }
+}
+
 // ---- marks on the ground ----
 
-export type Stain = "mud" | "water" | "burnt";
+export type Stain = "mud" | "water" | "burnt" | "ice";
 export interface Pool { x: number; z: number; x2: number; z2: number; half: number; stain: Stain; round: boolean; left: number; fade: number }
 
-/** Mud, puddles and burnt patches. Mud and water slow whoever walks in them. */
+/** Mud, puddles, ice and burnt patches. Whoever walks in mud or water is covered in it. */
 export class Pools {
   private list: Pool[] = [];
   constructor(private stage: Stage) {}
@@ -239,12 +307,21 @@ export class Pools {
     return pool;
   }
 
-  slows(x: number, z: number): boolean {
-    return this.list.some((p) => {
-      if (p.stain === "burnt" || p.left < p.fade * 0.5) return false;
+  /** A small one left by a reaction, unless there is one there already or the ground is full. */
+  splash(stain: Stain, x: number, z: number, half: number, left: number): void {
+    const near = this.list.find((p) => p.stain === stain && p.round && Math.hypot(p.x - x, p.z - z) < p.half + half * 0.4);
+    if (near) near.left = Math.max(near.left, Math.min(left, 4));
+    else if (this.list.length < GL.MAX_POOLS - 3) this.add(stain, x, z, half, left);
+  }
+
+  /** What someone walking here is walking in. */
+  under(x: number, z: number): "mud" | "water" | null {
+    const pool = this.list.find((p) => {
+      if (p.stain === "burnt" || p.stain === "ice" || p.left < p.fade * 0.5) return false;
       const dx = p.x2 - p.x, dz = p.z2 - p.z, l = Math.hypot(dx, dz), f = l > 0.01 ? ((x - p.x) * dx + (z - p.z) * dz) / l : 0, k = Math.max(0, Math.min(l, f));
       return (p.round || (f > 0 && f < l)) && Math.hypot(x - p.x - (l && (dx / l) * k), z - p.z - (l && (dz / l) * k)) < p.half;
     });
+    return pool ? (pool.stain as "mud" | "water") : null;
   }
 
   clear(): void {
@@ -258,7 +335,7 @@ export class Pools {
       const p = this.list[i];
       if (!p) { uPoolLook.value[i].y = 0; continue; }
       uPoolLine.value[i].set(p.x, p.z, p.x2, p.z2);
-      uPoolLook.value[i].set(p.half, Math.min(1, p.left / p.fade), p.stain === "mud" ? 0 : p.stain === "water" ? 1 : 2, p.round ? 1 : 0);
+      uPoolLook.value[i].set(p.half, Math.min(1, p.left / p.fade), p.stain === "mud" ? 0 : p.stain === "water" ? 1 : p.stain === "burnt" ? 2 : 3, p.round ? 1 : 0);
     }
   }
 }

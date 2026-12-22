@@ -89,7 +89,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 export const columnFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
-in vec3 vL; in float vShell; uniform vec4 uAt; uniform vec3 uForm;
+in vec3 vL; in float vShell; uniform vec4 uAt; uniform vec3 uForm; uniform float uMix; // what a funnel has picked up: 1 rock, 2 fire, 3 water, 4 lightning
 void main(){
   float v = vL.y, t = uAt.w, a = atan(vL.x, vL.z), k = max(uAt.z * vShell, 0.5);
   if (uForm.z < 0.5) {
@@ -104,6 +104,11 @@ void main(){
   float n = noise3(q) * 0.7 + noise3(q * vec3(1.6, 1.6, 2.6)) * 0.3;
   if (n < 0.46 + (1.0 - uForm.y) * 0.5 + (v > 0.94 ? 0.12 : 0.0)) discard;
   vec3 c = n > 0.68 ? vec3(1.0) : n > 0.58 ? vec3(0.86, 0.94, 1.0) : v < 0.22 ? vec3(0.74, 0.62, 0.48) : vec3(0.66, 0.78, 0.92);
-  if (vL.x < -0.3) c *= vec3(0.86, 0.88, 0.94);
-  put(c, 0.0, vec3(0, 1, 0), 1.0, 0.0);
+  float glow = 0.0;
+  if (uMix > 3.5 && uMix < 4.5) { c = n > 0.66 ? vec3(1.0, 1.0, 0.93) : n > 0.58 ? vec3(0.74, 0.66, 1.0) : vec3(0.36, 0.30, 0.72); glow = n > 0.58 ? 1.0 : 0.0; }
+  else if (uMix > 2.5 && uMix < 3.5) c = water(n > 0.68 ? 0.9 : n > 0.60 ? 0.6 : n > 0.53 ? 0.4 : 0.1);
+  else if (uMix > 1.5 && uMix < 2.5) { vec4 f = fire((n - 0.40) * 2.5 + (1.0 - v) * 0.12); c = f.rgb; glow = f.a; }
+  else if (uMix > 0.5 && uMix < 1.5) c = n > 0.68 ? vec3(0.86, 0.72, 0.54) : n > 0.58 ? vec3(0.66, 0.50, 0.36) : vec3(0.45, 0.32, 0.24);
+  if (vL.x < -0.3 && glow < 0.5) c *= vec3(0.86, 0.88, 0.94);
+  put(c, glow, vec3(0, 1, 0), 1.0, 0.0);
 }`;

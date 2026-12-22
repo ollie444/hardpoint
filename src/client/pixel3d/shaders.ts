@@ -120,8 +120,8 @@ void rig(out vec3 p, out vec3 n){
 export const soldierVert = HEAD + BONES + /* glsl */ `
 out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; flat out float vFlash; // vKind: material, slim, charge, seed
 void main(){
-  vec3 p, n; rig(p, n); vN = n; vW = p; vC = aCol.rgb * iTint.rgb; vFlash = iTint.a;
-  vKind = vec4(aCol.a, dot(aThin.xyz, aThin.xyz) > 0.0 ? 1.0 : 0.0, iAnim.y, iAnim.w);
+  vec3 p, n; rig(p, n); vN = n; vW = p; vC = iTint.a < 0.0 ? iTint.rgb * (0.72 + 0.5 * dot(aCol.rgb, vec3(0.3, 0.5, 0.2))) : aCol.rgb * iTint.rgb; vFlash = max(iTint.a, 0.0); // a glow below 0 turns the whole figure to one stuff
+  vKind = vec4(iTint.a < 0.0 && aCol.a < 1.5 ? 0.0 : aCol.a, dot(aThin.xyz, aThin.xyz) > 0.0 ? 1.0 : 0.0, iAnim.y, iAnim.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 export const soldierDepthVert = HEAD + BONES + /* glsl */ `
@@ -174,6 +174,7 @@ void main(){ gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(po
 export const meshFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
 in vec3 vN, vW, vL; in vec4 vC; in float vSeed;
 uniform float uCharge;
+uniform vec4 uStain; // what covers it, and how much of it
 void main(){
   vec3 n = normalize(vN);
   if (vC.a > 0.5) {
@@ -188,6 +189,7 @@ void main(){
   if (noise3(q * 1.5 + 9.0) > 0.77) c *= 0.88;
   float crack = abs(noise3(q * 0.42 + 40.0) - 0.5);
   if (crack < 0.012 && noise3(q * 0.2 + 5.0) > 0.42) c *= vec3(0.62, 0.60, 0.70);
+  if (uStain.a > 0.0 && noise3(q * 0.34 + 70.0) < uStain.a) c = mix(c, uStain.rgb, 0.74);
   float level; c = stepped(c, n, sunlit(vW, n), level);
   put(c, 0.0, n, level, 1.0);
 }`;
@@ -265,7 +267,7 @@ export const MAX_POOLS = 10;
 export const earthFrag = groundWith("vG", /* glsl */ `
 in vec3 vN; in vec2 vG; in float vDeep; // how far under the turf
 uniform vec4 uPoolLine[${MAX_POOLS}];   // from x, z, to x, z
-uniform vec4 uPoolLook[${MAX_POOLS}];   // half width; how fresh; 0 mud, 1 water, 2 burnt; 1 if its ends are round
+uniform vec4 uPoolLook[${MAX_POOLS}];   // half width; how fresh; 0 mud, 1 water, 2 burnt, 3 ice; 1 if its ends are round
 uniform vec4 uStorm;  // rain cloud: x, z, radius, how dark
 uniform vec4 uAim;    // x, z, radius, how clear
 uniform vec3 uInk;    // colour of the hero's own marks
@@ -289,7 +291,10 @@ uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius,
   pool += wob * 1.9 + fine * 0.9;
   if (pool < 0.0) {
     float run = noise2(p * 0.9 + 60.0), fleck = noise2(p * 1.9 + 11.0);
-    if (kind > 1.5) {
+    if (kind > 2.5) {
+      c = pool > -0.22 ? vec3(0.95, 1.0, 1.0) : run > 0.60 ? vec3(0.86, 0.96, 1.0) : run > 0.36 ? vec3(0.72, 0.88, 0.97) : vec3(0.60, 0.79, 0.93);
+      if (abs(fleck - 0.5) < 0.03) c = vec3(0.98, 1.0, 1.0); // cracks
+    } else if (kind > 1.5) {
       c = pool > -0.3 ? vec3(0.34, 0.25, 0.18) : run > 0.55 ? vec3(0.21, 0.17, 0.18) : vec3(0.14, 0.12, 0.14);
       if (fleck > 0.84 && pool < -0.5) c = vec3(0.93, 0.36, 0.12); // embers
     } else if (kind > 0.5) {

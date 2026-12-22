@@ -161,7 +161,7 @@ function shapeOf(points: [number, number][]): THREE.Shape {
 
 // ---- how they move ----
 
-export type Move = "stand" | "run" | "spray" | "runspray" | "pour" | "runpour" | "stomp" | "push" | "call" | "fallen";
+export type Move = "stand" | "run" | "spray" | "runspray" | "pour" | "runpour" | "stomp" | "push" | "call" | "roll" | "fallen";
 export type Act = "stomp" | "push" | "call";
 
 const HORSE: Pose = {
@@ -207,10 +207,18 @@ const CALL = keyed(HORSE, [
   [1, HORSE],
 ]);
 
+/** Curled up small, for rolling. */
+const CURL: Pose = {
+  ...STAND, hip: [0, 0.46, -0.02], hipRot: [34, 0, 0], chest: [58, 0, 0], head: [44, 0, 0], footR: [-0.1, 0.2, 0.2], footL: [0.1, 0.24, 0.26], toes: [30, 30, 0],
+  handR: [-0.2, 0.42, 0.36], handL: [0.2, 0.42, 0.36], cape: [46, 30, 0], skirt: [30, 0, 0],
+};
+
 export const TALL = 1.5;
 /** Seconds each way of casting takes, and when in it the element answers. */
 export const ACTS: Record<Act, { time: number; at: number }> = { stomp: { time: 0.62, at: 0.35 }, push: { time: 0.62, at: 0.48 }, call: { time: 0.56, at: 0.42 } };
 const PACE = 9.4;
+/** A dodge: how long it takes, how far it goes, and how soon another can follow. Nothing hurts the hero during it. */
+const ROLL = { time: 0.44, far: 7.6, again: 0.72 };
 const FLASH: RGB = hex("#ffffff");
 
 export class Hero {
@@ -226,6 +234,8 @@ export class Hero {
   spraying = false;
   steady = false;
   act: { move: Act; t: number; done: boolean } | null = null;
+  roll: { t: number; dx: number; dz: number } | null = null;
+  private tired = 0;
   /** Seconds since last hurt. */
   calm = 9;
   private walk = 0;
@@ -247,6 +257,7 @@ export class Hero {
       stomp: [28, false, STOMP],
       push: [28, false, PUSH],
       call: [26, false, CALL],
+      roll: [1, false, () => blend(CURL, CURL, 0)],
       fallen: [1, false, () => blend(FALLEN[0], FALLEN[0], 0)],
     });
     this.kit = { bones: texture, clips };
@@ -255,15 +266,26 @@ export class Hero {
 
   reset(x: number, z: number): void {
     this.p.set(x, 0, z);
-    Object.assign(this, { yaw: Math.PI, hp: this.most, alive: true, safe: false, spraying: false, act: null, calm: 9, walk: 0, flash: 0 });
+    Object.assign(this, { yaw: Math.PI, hp: this.most, alive: true, safe: false, spraying: false, act: null, roll: null, tired: 0, calm: 9, walk: 0, flash: 0 });
   }
 
   hurt(n: number): void {
-    if (!this.alive || this.safe) return;
+    if (!this.alive || this.safe || this.roll) return;
     this.hp = Math.max(0, this.hp - n);
     this.calm = 0;
     this.flash = Math.max(this.flash, Math.min(0.14, n * 0.015));
     if (this.hp <= 0) this.alive = this.spraying = false, this.act = null;
+  }
+
+  /** Dive the way of (dx, dz), or straight ahead. Returns whether there was the breath for it. */
+  dodge(dx: number, dz: number): boolean {
+    if (!this.alive || this.roll || this.tired > 0) return false;
+    const l = Math.hypot(dx, dz);
+    this.roll = l > 0.05 ? { t: 0, dx: dx / l, dz: dz / l } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw) };
+    this.tired = ROLL.again;
+    this.act = null;
+    this.spraying = false;
+    return true;
   }
 
   /** Walk by (mx, mz), no longer than 1, looking towards `face`. */
@@ -273,6 +295,16 @@ export class Hero {
     this.flash = Math.max(0, this.flash - dt);
     if (!this.alive) return;
     if (this.calm > 2.5) this.hp = Math.min(this.most, this.hp + dt * 22);
+    this.tired = Math.max(0, this.tired - dt);
+    if (this.roll) {
+      const r = this.roll, was = Math.min(1, r.t / ROLL.time), now = Math.min(1, (r.t += dt) / ROLL.time), out = (k: number) => 1 - (1 - k) ** 1.7, go = (out(now) - out(was)) * ROLL.far;
+      this.p.x += r.dx * go;
+      this.p.z += r.dz * go;
+      this.yaw = Math.atan2(r.dx, r.dz);
+      this.walk = 1;
+      if (now >= 1) this.roll = null;
+      return;
+    }
     if (this.act && (this.act.t += dt) >= ACTS[this.act.move].time) this.act = null;
     const pace = PACE * (this.act ? 0.3 : this.spraying ? 0.78 : 1), going = Math.hypot(mx, mz) > 0.05;
     this.p.x += mx * pace * dt;
@@ -292,6 +324,7 @@ export class Hero {
   draw(): void {
     const { act } = this, inst = this.figures[this.element], running = this.walk > 0.5;
     const [move, part]: [Move, number] = !this.alive ? ["fallen", 0]
+      : this.roll && this.roll.t > 0.03 ? ["roll", 0]
       : act ? [act.move, Math.min(0.999, act.t / ACTS[act.move].time)]
       : this.spraying ? (this.steady ? (running ? ["runpour", this.phase] : ["pour", this.punches]) : running ? ["runspray", this.phase] : ["spray", this.punches])
       : running ? ["run", this.phase] : ["stand", this.clock * 0.5];
@@ -301,6 +334,13 @@ export class Hero {
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
       at.y = 0.2;
       at.sub(new THREE.Vector3(0, 0.95 * TALL, 0).applyQuaternion(q));
+    }
+    if (move === "roll") {
+      // Head over heels about the middle of the ball.
+      const k = this.roll!.t / ROLL.time, middle = new THREE.Vector3(0, 0.48 * TALL, 0);
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), k * Math.PI * 2));
+      at.y = 0.44 * TALL + Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.55;
+      at.sub(middle.applyQuaternion(q));
     }
     for (const e of ELEMENTS) this.figures[e].count = 0;
     inst.put(at, TALL, q, FLASH, this.flash > 0 ? 0.6 : 0, 0.02, frame, act || this.spraying ? 0.7 : 0.08);

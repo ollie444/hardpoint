@@ -1,5 +1,5 @@
-// The elementalist demo: open /elementalist.html on the dev server. One of five elementalists with three skills each,
-// five waves of soldiers and a titan, drawn on the same stage as the test scene. `?manual` stops the clock for tools that
+// The elementalist demo: open /elementalist.html on the dev server. Five elements with three skills each, switched at any
+// time so that one can prime what another sets off, against five waves of soldiers and a titan, drawn on the same stage as the test scene. `?manual` stops the clock for tools that
 // step it themselves, through window.__game.
 
 import * as THREE from "three";
@@ -10,10 +10,12 @@ import type { UnitType } from "../soldiers";
 import { PITCH, calm, createStage, u } from "../stage";
 import { Air } from "./air";
 import { Earth } from "./earth";
-import { Cards, Debris, Pools, Ribbons } from "./effects";
+import { Combos } from "./combos";
+import { Arcs, Cards, Debris, Pools, Ribbons, Spikes } from "./effects";
 import { Fire } from "./fire";
+import { FLAME, SPARK, SPLASH, VAPOUR } from "./gl";
 import { ACTS, ELEMENTS, Hero, TALL, type ElementId } from "./hero";
-import { Horde } from "./horde";
+import { Horde, still } from "./horde";
 import { Hud } from "./hud";
 import { Lightning } from "./lightning";
 import { GIRTH, Titan } from "./titan";
@@ -72,13 +74,14 @@ const horde = new Horde(stage, debris, 700), hero = new Hero(stage), titan = new
 const aim = new THREE.Vector3();
 let ring = 9, scar = 0;
 const world: World = {
-  stage, horde, titan, hero, debris, cards, ribbons, pools, rand, aim,
+  stage, horde, titan, hero, debris, cards, ribbons, pools, arcs: new Arcs(), spikes: new Spikes(stage), combos: null!, rand, aim,
   shake: (n) => { motion.shake = Math.max(motion.shake, n); },
   ring: (x, z, r) => { stage.ground.uRing.value.set(x, z, r, 1); ring = 0; },
   crater: (x, z, r) => { stage.ground.uDecal.value[scar++ % GL.MAX_DECALS].set(x, z, r, 1); },
   caught: (n, how) => { if (n > 4) hud.caught(`${n} ${how}`); },
   flash: () => { if (!calm) hud.flash(); },
 };
+const combos = (world.combos = new Combos(world));
 const elements: Record<ElementId, Element> = { earth: new Earth(world), fire: new Fire(world), water: new Water(world), lightning: new Lightning(world), air: new Air(world) };
 let mine: Element = elements.earth;
 
@@ -111,11 +114,12 @@ function begin(): void {
   horde.clear();
   titan.reset();
   pools.clear();
-  for (const e of ELEMENTS) elements[e].reset();
+  for (const e of ELEMENTS) elements[e].reset(), (wait[e].first = wait[e].second = 0);
+  combos.reset();
   hero.reset(START.x, START.z);
   Object.assign(look, { x: START.x, z: START.z });
   for (const d of stage.ground.uDecal.value) d.set(0, 0, 0, 0);
-  wait.first = wait.second = 0;
+  casting = null;
   wave = 0;
   breather = ending = 0;
   horde.block = null;
@@ -136,23 +140,49 @@ function next(): void {
 
 // ---- skills ----
 
-/** Seconds until each can be used again. */
-const wait = { first: 0, second: 0 };
+type Big = "first" | "second";
+/** Seconds until each can be used again. Every element keeps its own. */
+const wait = Object.fromEntries(ELEMENTS.map((e) => [e, { first: 0, second: 0 }])) as Record<ElementId, Record<Big, number>>;
 /** Where the skill being cast will land. */
 const mark = { x: 0, z: 0 };
 
 /** The last skill asked for, kept a moment so that a press during another skill still counts. */
-let asked: { slot: "first" | "second"; left: number } | null = null;
-const ask = (slot: "first" | "second") => { if (state === "play") asked = { slot, left: 0.65 }; };
-function use(slot: "first" | "second"): void {
-  if (state !== "play" || !hero.alive || hero.act || wait[slot] > 0) return;
+let asked: { slot: Big; of: ElementId; left: number } | null = null;
+const ask = (slot: Big) => { if (state === "play") asked = { slot, of: mine.id, left: 0.65 }; };
+function use(slot: Big, of = mine.id): void {
+  if (state !== "play" || !hero.alive || hero.act || hero.roll || wait[of][slot] > 0) return;
+  const skill = elements[of][slot];
   asked = null;
-  hero.act = { move: mine[slot].act, t: 0, done: false };
-  casting = slot;
-  wait[slot] = mine[slot].wait;
-  Object.assign(mark, reach(mine[slot].spot?.far ?? 20));
+  hero.act = { move: skill.act, t: 0, done: false };
+  casting = { slot, of };
+  wait[of][slot] = skill.wait;
+  Object.assign(mark, reach(skill.spot?.far ?? 20));
 }
-let casting: "first" | "second" = "first";
+/** The skill under way. It stays with its own element, whatever is chosen meanwhile. */
+let casting: { slot: Big; of: ElementId } | null = null;
+
+/** A dodge asked for, kept a moment like a skill. */
+let dodging = 0;
+function dodge(mx: number, mz: number): void {
+  const cut = hero.act && !hero.act.done ? casting : null;
+  if (!hero.dodge(mx, mz)) return;
+  dodging = 0;
+  if (cut) wait[cut.of][cut.slot] = 0; // it never went off, so it is not spent
+  asked = null;
+  burst(7, 4);
+}
+/** A puff of the hero's own element about the feet. */
+function burst(n: number, speed: number): void {
+  const { x, z } = hero.p, y = 0.5;
+  if (mine.id === "earth") debris.burst(x, y, z, n, speed, "rubble", 0.4, 0.8), debris.burst(x, 0.2, z, n / 2, speed, "dust", 0.5);
+  else if (mine.id === "fire") cards.burst(FLAME, x, y, z, n, speed, 0.34, 0.28, { grow: 0.4, drag: 3, fall: -5 }, 0.5);
+  else if (mine.id === "water") cards.burst(SPLASH, x, y, z, n, speed * 1.4, 0.4, 0.4, { fall: 18 }, 0.4);
+  else if (mine.id === "lightning") {
+    cards.burst(SPARK, x, y + 0.5, z, n, speed * 2, 0.16, 0.35, { tint: [1, 0.86, 0.3], fall: 10 });
+    for (let i = 0; i < n / 4; i++) { const a = rand() * 6.283; world.arcs.add({ x, y: 1, z }, { x: x + Math.sin(a) * 2.2, y: 0.1, z: z + Math.cos(a) * 2.2 }, 0.3, 0.3, 0.1); }
+  } else cards.burst(VAPOUR, x, y, z, n, speed * 1.6, 0.45, 0.4, { grow: 1, drag: 3, see: 1 }, 0.4);
+}
+
 /** The pointer's spot, or as near to it as a skill can reach. */
 function reach(far: number): { x: number; z: number } {
   const x = aim.x - hero.p.x, z = aim.z - hero.p.z, k = Math.min(1, far / (Math.hypot(x, z) || 1));
@@ -165,16 +195,18 @@ function reach(far: number): { x: number; z: number } {
 }
 
 function choose(id: ElementId): void {
-  if (mine.id !== id) wait.first = wait.second = 0;
+  if (mine.id === id && dressed) return;
   mine = elements[id];
   hero.element = id;
-  hero.act = null;
+  if (state === "play") burst(14, 6);
+  dressed = true;
   hero.steady = mine.held.steady;
   marks.uInk.value.set(...hex(mine.ink));
   hud.dress(id);
   try { localStorage.setItem(CHOSEN, id); } catch { /* not kept */ }
 }
 const CHOSEN = "elementalist";
+let dressed = false;
 
 // ---- controls ----
 
@@ -187,23 +219,38 @@ const hud = new Hud(elements, () => {
   horde.charging = true;
   hud.shut();
   hud.playing(true);
-}, choose);
+}, choose, () => book());
+combos.tune = () => hud.tuning.combo;
+combos.told = (row, by, f) => hud.combo(row, by, f ? { x: f.p.x, y: f.p.y + 2.6, z: f.p.z } : null);
 function pause(): void {
   if (state !== "play") return;
   state = "paused";
   letGo();
-  hud.menu("Paused", "The army will wait. You can change element here.", "Carry on");
+  hud.menu("Paused", "The army will wait.", "Carry on");
 }
+/** The table of combos, over whatever is going on. The fight waits meanwhile. */
+function book(): void {
+  if (!hud.reading && state === "play") (state = "paused"), (fromPlay = true), letGo();
+  else if (hud.reading && fromPlay) (state = "play"), (fromPlay = false);
+  hud.book(!hud.reading);
+}
+let fromPlay = false;
 const letGo = () => { keys.clear(); mouse.left = false; };
 addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (state === "play" && [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+  if ((state === "play" || hud.reading) && [" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
+  if (e.repeat && k === "c") return;
+  if (k === "c" || (k === "escape" && hud.reading)) return book();
+  if (hud.reading) return;
   if (k === "escape") return state === "paused" ? document.getElementById("go")!.click() : pause();
   if (e.repeat) return;
   if (k === "t") hud.fold();
-  if (k === " " || k === "1") ask("first");
-  if (k === "f" || k === "3") ask("second");
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+  if (digit && state !== "over") choose(ELEMENTS[Number(digit[1]) - 1]);
+  if (k === " " && state === "play") dodging = 0.3;
+  if (k === "q") ask("first");
+  if (k === "e" || k === "f") ask("second");
   keys.add(k);
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -251,26 +298,26 @@ function step(dt: number): void {
   const on = (...k: string[]) => (k.some((x) => keys.has(x)) ? 1 : 0);
   let mx = 0, mz = 0;
   if (state === "play") {
-    look.angle += (on("e") - on("q")) * dt * 1.8;
+    look.angle += (on("x") - on("z")) * dt * 1.8;
     const s = Math.sin(look.angle), c = Math.cos(look.angle), rx = on("d", "arrowright") - on("a", "arrowleft"), ry = on("w", "arrowup") - on("s", "arrowdown"), l = Math.hypot(rx, ry) || 1;
     mx = (rx * c - ry * s) / l;
     mz = (-rx * s - ry * c) / l;
     point();
-    hero.spraying = hero.alive && !hero.act && (mouse.left || !!on("2"));
-    if (on(" ", "1")) ask("first");
-    if (on("f", "3")) ask("second");
-    if (asked) use(asked.slot);
+    if (dodging > 0) dodge(mx, mz), (dodging -= dt);
+    hero.spraying = hero.alive && !hero.act && !hero.roll && mouse.left;
+    if (on("q")) ask("first");
+    if (on("e", "f")) ask("second");
+    if (asked) use(asked.slot, asked.of);
     if (asked && (asked.left -= dt) <= 0) asked = null;
   } else hero.spraying = false;
-  wait.first = Math.max(0, wait.first - dt);
-  wait.second = Math.max(0, wait.second - dt);
+  for (const e of ELEMENTS) (wait[e].first = Math.max(0, wait[e].first - dt)), (wait[e].second = Math.max(0, wait[e].second - dt));
 
   hero.step(dt, mx, mz, state === "ready" ? look.angle - 0.75 : Math.atan2(aim.x - hero.p.x, aim.z - hero.p.z));
   if (state === "ready") hero.yaw = look.angle - 0.75;
   keepIn();
   // A circle where the pointer is shows what a skill cast there would catch.
   const ax = aim.x - hero.p.x, az = aim.z - hero.p.z, slot = mine.first.spot ? "first" : "second", { spot, id } = mine[slot], land = reach(spot!.far);
-  marks.uAim.value.set(land.x, land.z, spot!.r(hud.tuning[id].area), state === "play" && hero.alive ? (wait[slot] > 0 ? 0.22 : 0.8) : 0);
+  marks.uAim.value.set(land.x, land.z, spot!.r(hud.tuning[id].area), state === "play" && hero.alive ? (wait[mine.id][slot] > 0 ? 0.22 : 0.8) : 0);
   marks.uHero.value.set(hero.p.x, hero.p.z, hero.alive ? 0.95 : -9);
 
   debris.chunks.count = 0;
@@ -278,16 +325,20 @@ function step(dt: number): void {
   ribbons.begin(look.angle);
   if (hero.act && !hero.act.done && hero.act.t >= ACTS[hero.act.move].at) {
     hero.act.done = true;
-    const skill = mine[casting], { area, damage } = hud.tuning[skill.id];
+    const skill = elements[casting!.of][casting!.slot], { area, damage } = hud.tuning[skill.id];
     skill.cast(mark, hero.yaw, area, damage);
   }
   const { area, damage } = hud.tuning[mine.held.id];
   mine.held.hold(dt, hero.spraying, area, damage);
   for (const e of ELEMENTS) elements[e].step(dt);
+  combos.step(dt);
+  if (hero.roll) tumble(dt);
   pools.step(dt);
-  if (state !== "ready" || !horde.charging) horde.step(dt, hero, (x, z) => pools.slows(x, z));
+  if (state !== "ready" || !horde.charging) horde.step(dt, hero);
   titan.step(dt, hero, horde);
   horde.block = titan.there && titan.doing !== "rising" ? { x: titan.at.x, z: titan.at.y, r: GIRTH + 0.5 } : null;
+  world.arcs.step(dt, ribbons);
+  world.spikes.step(dt);
   debris.step(dt);
   cards.end(dt);
   ribbons.end();
@@ -315,9 +366,22 @@ function step(dt: number): void {
   const crowded = state === "play" && hero.alive && horde.within(hero.p.x, hero.p.z, 4).length > 5;
   hud.update(dt, {
     here: crowded ? onScreen(hero.p.x, 2.05 * TALL, hero.p.z) : null,
-    health: hero.hp / hero.most, hurt: 0.75 - hero.calm * 2, wait: { first: wait.first / mine.first.wait, second: wait.second / mine.second.wait }, holding: hero.spraying,
-    wave: `Wave ${wave + 1} of ${WAVES.length}`, left: horde.standing / size, kills: horde.kills, titan: titan.there ? titan.hp / titan.most : null,
+    health: hero.hp / hero.most, hurt: 0.75 - hero.calm * 2, wait, place: onScreen, holding: hero.spraying,
+    wave: `Wave ${wave + 1} of ${WAVES.length}`, left: horde.standing / size, kills: horde.kills, titan: titan.there ? titan.hp / titan.most : null, prime: titan.prime,
   });
+}
+
+/** The hero, rolling, leaves a trail and shoulders soldiers aside. */
+function tumble(dt: number): void {
+  const { dx, dz } = hero.roll!;
+  if (rand() < dt * 16) burst(2, 2);
+  for (const f of horde.within(hero.p.x, hero.p.z, 1.5, 1.2)) {
+    if (still(f)) continue;
+    const side = (f.p.x - hero.p.x) * dz - (f.p.z - hero.p.z) * dx > 0 ? 1 : -1;
+    f.p.x += (dz * side * 9 + dx * 5) * dt;
+    f.p.z += (-dx * side * 9 + dz * 5) * dt;
+    f.stun = Math.max(f.stun, 0.55);
+  }
 }
 
 function keepIn(): void {
@@ -389,8 +453,8 @@ if (manual) render();
 else requestAnimationFrame(frame);
 
 (window as unknown as Record<string, unknown>).__game = {
-  look, hero, horde, titan, keys, mouse, tuning: hud.tuning, use, next, choose, Sight,
-  state: () => ({ state, wave: wave + 1, standing: horde.standing, foes: horde.foes.length, kills: horde.kills, hp: Math.round(hero.hp), titan: [titan.doing, Math.round(titan.hp)], element: mine.id, wait: { ...wait } }),
+  look, hero, horde, titan, combos, elements, world, keys, mouse, tuning: hud.tuning, use, dodge, hud, next, choose, Sight,
+  state: () => ({ state, wave: wave + 1, standing: horde.standing, foes: horde.foes.length, kills: horde.kills, hp: Math.round(hero.hp), titan: [titan.doing, Math.round(titan.hp)], element: mine.id, wait: { ...wait[mine.id] }, found: hud.found.size }),
   zoom: (z: number) => (zoom = z),
   /** Put the pointer over a spot on the ground. */
   aimAt: (x: number, z: number) => Object.assign(mouse, onScreen(x, 0, z)),

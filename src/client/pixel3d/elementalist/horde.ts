@@ -1,6 +1,6 @@
 // The horde: hundreds of soldiers who come at the hero from every side. Each heads straight for its target, queues
-// behind whoever is in front, and fights when in reach. They can be thrown, knocked flat, set
-// alight, soaked, held in the air and killed.
+// behind whoever is in front, and fights when in reach. They can be thrown, knocked flat, set alight, soaked, frozen,
+// baked, held in the air, brought over to the other side and killed.
 
 import * as THREE from "three";
 import { ATTACK_TIME, CAST, GRAVITY, MIDDLE, RELEASE, Sight } from "../army";
@@ -19,9 +19,11 @@ const HURT: Record<UnitType, number> = { sword: 3, pike: 3, archer: 3, mage: 7 }
 const BLOW: Record<"sword" | "pike", number> = { sword: 0.44, pike: 0.46 };
 /** How much slower a soldier in mud or drenched is. */
 const SLOW = 0.36;
-const CLEAN: RGB = [1, 1, 1];
-export type Coat = "mud" | "wet" | "burnt";
-const COATS: Record<Coat, RGB> = { mud: [0.60, 0.46, 0.36], wet: [0.62, 0.80, 1.12], burnt: [0.34, 0.27, 0.29] };
+const CLEAN: RGB = [1, 1, 1], AFLAME: RGB = [1.3, 0.72, 0.5];
+export type Coat = "mud" | "wet" | "burnt" | "volt" | "ice" | "clay";
+const COATS: Record<Coat, RGB> = { mud: [0.60, 0.46, 0.36], wet: [0.50, 0.74, 1.22], burnt: [0.34, 0.27, 0.29], volt: [0.98, 0.84, 1.42], ice: [0.72, 0.92, 1.06], clay: [0.86, 0.47, 0.30] };
+/** Whether it is a statue, of ice or of baked clay. */
+export const still = (f: Foe) => f.coat === "ice" || f.coat === "clay";
 /** What a hard landing takes, unless something says otherwise. */
 const CRASH = 10;
 const BOLT = hex("#ff7ae0");
@@ -45,6 +47,16 @@ export interface Foe {
   crash: number;
   /** How long wind or water has been pushing it. */
   pushed: number;
+  /** The skills that last left something on it and last threw it up. */
+  primer: string; lifter: string;
+  /** Seconds before what is on it can be replaced. */
+  set: number;
+  /** Something is about to go off on it, or has gone off on this flight. */
+  due: boolean; struck: boolean;
+  /** What happens where it next comes down. */
+  fate: ((f: Foe) => void) | null;
+  /** Seconds left fighting for the hero, as clay brought to life. */
+  golem: number; foe: Foe | null;
   /** Moving this step, or stopped behind someone. */
   going: boolean;
   gone: boolean;
@@ -61,6 +73,9 @@ export class Horde {
   kills = 0;
   /** Something they can't walk through. */
   block: { x: number; z: number; r: number } | null = null;
+  /** Called for each soldier in mud or water, and for each statue that lands hard. */
+  under: (f: Foe) => void = () => {};
+  broke: (f: Foe) => void = () => {};
   private shots: Shot[] = [];
   private rand = rng(11);
   private clock = 0;
@@ -92,7 +107,7 @@ export class Horde {
       const a = ((i % files) - (files - 1) / 2) * 1.45, b = -(Math.floor(i / files) - (Math.ceil(n / files) - 1) / 2) * 1.45;
       this.foes.push({
         type, p: new THREE.Vector3(x + a * c + b * s, 0, z - a * s + b * c), v: new THREE.Vector3(), q: new THREE.Quaternion(), spin: new THREE.Vector3(),
-        hp: HEALTH[type], yaw, phase: this.rand(), walk: 0, attack: -this.rand() * 0.8, seed: this.rand(), state: "up", timer: 0, slow: 0, stun: 0, flash: 0, coat: null, coated: 0, burn: 0, heat: 0, float: 0, crash: CRASH, pushed: 0, going: false, gone: false,
+        hp: HEALTH[type], yaw, phase: this.rand(), walk: 0, attack: -this.rand() * 0.8, seed: this.rand(), state: "up", timer: 0, slow: 0, stun: 0, flash: 0, coat: null, coated: 0, burn: 0, heat: 0, float: 0, crash: CRASH, pushed: 0, primer: "", lifter: "", set: 0, due: false, struck: false, fate: null, golem: 0, foe: null, going: false, gone: false,
       });
     }
   }
@@ -105,7 +120,7 @@ export class Horde {
 
   /** Everyone on their feet, or in the air no higher than `high`, within r of a point. */
   within(x: number, z: number, r: number, high = 0.5): Foe[] {
-    return this.foes.filter((f) => f.p.y <= high && f.state !== "down" && (f.p.x - x) ** 2 + (f.p.z - z) ** 2 < r * r);
+    return this.foes.filter((f) => f.p.y <= high && f.state !== "down" && !f.gone && f.golem <= 0 && (f.p.x - x) ** 2 + (f.p.z - z) ** 2 < r * r);
   }
 
   /** Everyone within `far` of a point and `half` an angle either side of `angle`. */
@@ -113,7 +128,7 @@ export class Horde {
     const s = Math.sin(angle), c = Math.cos(angle), t = Math.tan(Math.min(1.4, half));
     return this.foes.filter((f) => {
       const dx = f.p.x - x, dz = f.p.z - z, ahead = dx * s + dz * c;
-      return ahead > -0.5 && ahead < far && f.p.y < high && f.state !== "down" && Math.abs(dx * c - dz * s) < 0.9 + Math.max(0, ahead) * t;
+      return ahead > -0.5 && ahead < far && f.p.y < high && f.state !== "down" && !f.gone && f.golem <= 0 && Math.abs(dx * c - dz * s) < 0.9 + Math.max(0, ahead) * t;
     });
   }
 
@@ -134,9 +149,11 @@ export class Horde {
     f.slow = Math.max(f.slow, slow);
     if (coat === "wet") f.burn = 0;
   }
-  ignite(f: Foe, seconds: number, heat: number): void {
-    f.burn = Math.max(f.burn, seconds);
-    f.heat = Math.max(f.heat, heat);
+  /** Make one of ours of it. It counts as beaten. */
+  enlist(f: Foe, seconds: number): void {
+    if (f.hp > 0) this.hurt(f, 9999);
+    Object.assign(f, { golem: seconds, state: "up", hp: 0, coat: "clay", coated: 99, burn: 0, attack: -0.2, stun: 0.35, float: 0, fate: null });
+    f.p.y = 0;
   }
 
   /** Send a soldier flying. */
@@ -164,7 +181,7 @@ export class Horde {
     return i * SIDE + j;
   }
 
-  step(dt: number, hero: Target, wet: (x: number, z: number) => boolean): void {
+  step(dt: number, hero: Target): void {
     this.clock += dt;
     const { foes, first } = this;
     if (this.after.length < foes.length) this.after = new Int32Array(foes.length + 256);
@@ -180,6 +197,7 @@ export class Horde {
       f.flash = Math.max(0, f.flash - dt);
       f.slow = Math.max(0, f.slow - dt);
       f.pushed = Math.max(0, f.pushed - dt * 0.5);
+      f.set = Math.max(0, f.set - dt);
       if ((f.coated -= dt) <= 0) f.coat = null;
       if (f.burn > 0) {
         f.burn -= dt;
@@ -188,7 +206,8 @@ export class Horde {
       }
       if (f.state === "thrown") this.fall(f, dt);
       else if (f.state === "down") this.lie(f, dt);
-      else this.advance(f, dt, hero, wet);
+      else if (f.golem > 0) this.march(f, dt);
+      else this.advance(f, dt, hero);
     }
     if (foes.some((f) => f.gone)) this.foes = foes.filter((f) => !f.gone);
     this.fly(dt, hero);
@@ -205,6 +224,16 @@ export class Horde {
     if (f.p.y >= 0.3 || f.v.y >= 0) return;
     f.p.y = 0.3;
     if (f.v.y < -11) this.hurt(f, f.crash), (f.crash = CRASH); // a hard landing
+    if (f.fate) {
+      const { fate } = f;
+      f.fate = null;
+      fate(f);
+      if (f.gone || f.v.y > 0) return;
+    }
+    if (still(f) && f.v.y < -9) {
+      this.broke(f);
+      if (f.gone) return;
+    }
     if (f.v.y < -6) {
       if (this.rand() < 0.3) this.debris.burst(f.p.x, 0.2, f.p.z, 1, 3, "dust", 0.3, 0.7);
       f.v.set(f.v.x * 0.5, -f.v.y * 0.28, f.v.z * 0.5);
@@ -212,12 +241,15 @@ export class Horde {
       return;
     }
     f.state = "down";
+    f.struck = false;
+    f.lifter = "";
     f.p.y = 0.17;
     f.timer = f.hp > 0 ? 0.9 + this.rand() * 0.9 : 1.6 + this.rand() * 1.6;
     f.q.setFromEuler(new THREE.Euler(this.rand() < 0.5 ? Math.PI / 2 : -Math.PI / 2, this.rand() * 6.28, 0, "YXZ"));
   }
 
   private lie(f: Foe, dt: number): void {
+    if (still(f) && f.hp > 0) return;
     f.timer -= dt;
     if (f.hp <= 0) {
       if (f.timer < 0.6) f.p.y -= dt * 1.2;
@@ -230,9 +262,49 @@ export class Horde {
     }
   }
 
-  private advance(f: Foe, dt: number, hero: Target, wet: (x: number, z: number) => boolean): void {
+  /** A clay soldier on our side runs at the nearest of the others and knocks it flying. */
+  private march(f: Foe, dt: number): void {
+    f.golem -= dt;
+    if (f.golem <= 0) {
+      this.debris.burst(f.p.x, 0.8, f.p.z, 14, 7, "clay", 0.4, 1.1);
+      f.gone = true;
+      return;
+    }
+    if ((f.stun -= dt) > 0) return;
+    if (!f.foe || f.foe.hp <= 0 || f.foe.state !== "up" || this.rand() < dt * 2) {
+      let least = 900;
+      f.foe = null;
+      for (const o of this.foes) {
+        if (o.hp <= 0 || o.state !== "up") continue;
+        const s = (o.p.x - f.p.x) ** 2 + (o.p.z - f.p.z) ** 2 + this.rand() * 8;
+        if (s < least) (least = s), (f.foe = o);
+      }
+    }
+    const o = f.foe, dx = o ? o.p.x - f.p.x : 0, dz = o ? o.p.z - f.p.z : 0, d = Math.hypot(dx, dz) || 1, near = d < 2;
+    f.walk += ((o && !near && f.attack <= 0 ? 1 : 0) - f.walk) * Math.min(1, dt * 12);
+    if (!o) return;
+    f.yaw = Math.atan2(dx, dz);
+    f.q.set(0, Math.sin(f.yaw / 2), 0, Math.cos(f.yaw / 2));
+    if (!near && f.attack <= 0) {
+      f.p.x += (dx / d) * 10.5 * dt;
+      f.p.z += (dz / d) * 10.5 * dt;
+      f.phase += (10.5 * dt) / strideOf(f.type);
+      return;
+    }
+    const was = f.attack, at = ATTACK_TIME[f.type] * 0.45;
+    f.attack = Math.max(0, f.attack) + dt * 1.8;
+    if (was < at && f.attack >= at) for (const g of this.within(f.p.x + (dx / d) * 1.4, f.p.z + (dz / d) * 1.4, 1.9)) {
+      this.hurt(g, 34);
+      this.toss(g, (dx / d) * (9 + this.rand() * 6), 6 + this.rand() * 5, (dz / d) * (9 + this.rand() * 6));
+    }
+    if (f.attack > ATTACK_TIME[f.type]) f.attack = -0.05;
+  }
+
+  private advance(f: Foe, dt: number, hero: Target): void {
     if (f.hp <= 0) return this.toss(f, 0, 4, 0, 0.5);
     f.stun = Math.max(0, f.stun - dt);
+    this.under(f);
+    if (still(f)) return;
     let dx = hero.p.x - f.p.x, dz = hero.p.z - f.p.z;
     const d = Math.hypot(dx, dz) || 1, near = (REACH[f.type][0] + REACH[f.type][1] * f.seed) * (this.alone ? 0.5 : 1), busy = f.attack > 0;
     dx /= d;
@@ -253,11 +325,10 @@ export class Horde {
         px += x * push + (s > 0.01 ? 0 : f.seed - 0.5);
         pz += z * push + (s > 0.01 ? 0 : 0.5 - f.seed);
       }
-      if (!o.going && (blade(o) || !blade(f)) && -(x * dx + z * dz) > 0.6 * s) held = true;
+      if (!o.going && !still(o) && (blade(o) || !blade(f)) && -(x * dx + z * dz) > 0.6 * s) held = true;
     }
     const go = this.charging && f.stun <= 0 && (f.burn > 0 || (hero.alive && !busy && d > near + (f.going ? 0 : 0.35) && !(held && d < 40)));
     f.going = go;
-    if (wet(f.p.x, f.p.z)) f.slow = Math.max(f.slow, 1.2);
     const speed = SPEED[f.type] * (0.88 + 0.24 * f.seed) * (f.slow > 0 ? SLOW : f.burn > 0 ? 1.3 : 1), ease = Math.min(1, dt * 9);
     if (go) {
       f.p.x += dx * speed * dt;
@@ -337,16 +408,16 @@ export class Horde {
     const put = (f: Foe) => {
       const kit = this.kits[f.type], hit = Math.max(0, f.attack) / ATTACK_TIME[f.type];
       const [move, part]: [Move, number] =
-        f.state === "thrown" ? ["flail", this.clock * 1.8 + f.seed]
+        f.state === "thrown" ? ["flail", still(f) ? f.seed : this.clock * 1.8 + f.seed]
         : f.state === "down" ? ["fallen", f.seed * 0.999]
         : f.walk > 0.5 ? ["run", f.phase]
         : hit > 0 ? ["attack", Math.min(hit, 0.999)]
-        : [this.charging ? "guard" : "parade", this.clock * 0.38 + f.seed];
+        : [this.charging ? "guard" : "parade", still(f) ? f.seed : this.clock * 0.38 + f.seed];
       const clip = kit.clips[move], frame = clip.row + Math.floor((part % 1) * clip.frames);
       at.copy(f.p);
       if (f.state !== "up") at.sub(middle.set(0, MIDDLE, 0).applyQuaternion(f.q));
       const charge = move === "attack" && f.type === "mage" && hit < CAST + 0.06 ? hit / CAST : 0;
-      this.draws[f.type].put(at, 0.97 + 0.06 * f.seed, f.q, f.coat ? COATS[f.coat] : CLEAN, f.flash > 0 ? 0.75 : 0, f.seed, frame, charge);
+      this.draws[f.type].put(at, 0.97 + 0.06 * f.seed, f.q, f.coat ? COATS[f.coat] : f.burn > 0 ? AFLAME : CLEAN, f.flash > 0 ? 0.75 : still(f) ? -1 : 0, f.seed, frame, f.golem > 0 ? 1 : charge);
     };
     for (const f of this.foes) {
       const how = sight(f.p);

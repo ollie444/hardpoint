@@ -27,3 +27,7 @@ export const ORB_ART = ["...v....v...", "v...yyyy...v", ".v.yywwyy.v.", "..yywww
 export const BLOW_ART = ["............", "......ppp...", ".....p...p..", ".........p..", "wwwwwwwww...", "............", "pppppppppppp", "............", "wwwwwwww....", "........w...", ".....w..w...", "......ww...."];
 export const WHIRL_ART = [".pppppppppp.", "p..........p", ".wwwwwwwwww.", "..p......p..", "..wwwwwwww..", "...p....p...", "...wwwwww...", ".....p..p...", ".....www....", "....p..p....", ".....ww.....", "..ccccccc..."];
 export const LIFT_ART = [".....ww.....", "....wwww....", "...ww..ww...", "..w..oo..w..", ".....oo.....", "....oooo....", "..p..oo..p..", ".pp.o..o.pp.", "..p......p..", "..p..pp..p..", ".....pp.....", ".pppppppppp."];
+
+// Conditions that only a mix of two elements leaves.
+export const ICE_ART = [".....pp.....", "..p..pp..p..", "...p.pp.p...", "....pwwp....", ".p..pwwp..p.", "ppppwaawpppp", "ppppwaawpppp", ".p..pwwp..p.", "....pwwp....", "...p.pp.p...", "..p..pp..p..", ".....pp....."];
+export const CLAY_ART = ["....llll....", "...lccccl...", "....llll....", "...lcclll...", "..lccllllm..", ".lccllllllm.", ".lcllllkllm.", ".lclllkkllm.", ".llllkllllm.", "..lllklllm..", "...llllmm...", "....mmmm...."];

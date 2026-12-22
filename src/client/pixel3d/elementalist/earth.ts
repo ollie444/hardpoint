@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { Instances, chunkModel, hex, rng } from "../models";
 import * as GL from "../shaders";
 import { raw, u, type Stage } from "../stage";
-import type { Foe } from "./horde";
+import { still, type Foe } from "./horde";
 import { STOMP_ART, SPRAY_ART, MUD_ART } from "./art";
 import { Roller } from "./wave";
 import { fromTitan, type Cast, type Element, type Held, type World } from "./world";
@@ -86,9 +86,9 @@ export class Lifts {
 
 const STOMP = { r: 5.5, harm: 46, titan: 300 };
 const SPRAY = { rate: 38, harm: 13, speed: 46, far: 28, splash: 0.95, spread: 0.11 };
-const MUD = { half: 6.5, harm: 18, far: 27, titan: 220, slow: 5 };
+const MUD = { half: 6.5, harm: 18, far: 27, titan: 220 };
 const STONES = [hex("#b5b1ba"), hex("#908c97"), hex("#a08a72")], STILL = new THREE.Quaternion();
-interface Stone { p: THREE.Vector3; v: THREE.Vector3; life: number; size: number; big: boolean; turn: THREE.Quaternion; splash: number; harm: number }
+interface Stone { p: THREE.Vector3; v: THREE.Vector3; life: number; size: number; big: boolean; up: boolean; turn: THREE.Quaternion; splash: number; harm: number }
 
 export class Earth implements Element {
   readonly id = "earth";
@@ -109,35 +109,39 @@ export class Earth implements Element {
   }
 
   held: Held = {
-    id: "spray", name: "Pellet Spray", art: SPRAY_ART, steady: false,
+    id: "spray", name: "Pellet Spray", art: SPRAY_ART, part: "detonate", steady: false,
     hold: (dt, on, area, damage) => {
       if (on) for (this.loading += dt * SPRAY.rate; this.loading >= 1; this.loading--) this.shoot(area, damage);
     },
   };
 
   first: Cast = {
-    id: "stomp", name: "Stomp", art: STOMP_ART, wait: 2.2, act: "stomp", spot: { r: (area) => Math.min(WIDEST, STOMP.r * area), far: 18 },
+    id: "stomp", name: "Stomp", art: STOMP_ART, part: "both", leaves: "airborne", wait: 2.2, act: "stomp", spot: { r: (area) => Math.min(WIDEST, STOMP.r * area), far: 18 },
     // Lift the ground, and everyone on it.
     cast: (at, _angle, area, damage) => {
-      const { horde, debris, hero, titan } = this.w, r = this.first.spot!.r(area), caught = horde.within(at.x, at.z, r, 2);
+      const { horde, debris, hero, titan, combos } = this.w, r = this.first.spot!.r(area), caught = horde.within(at.x, at.z, r, 16);
+      combos.touch(at.x, at.z, r, "earth");
       this.lifts.raise(at.x, at.z, r);
       for (const f of caught) {
         const dx = f.p.x - at.x, dz = f.p.z - at.z, out = 1 + rand() * 2.4, d = Math.hypot(dx, dz) || 1;
-        horde.hurt(f, STOMP.harm * damage);
+        const through = combos.detonate(f, "earth", "stomp", dx, dz);
+        if (f.p.y > 4) continue;
+        horde.hurt(f, STOMP.harm * damage * through);
         horde.toss(f, (dx / d) * out, 15 + rand() * 6.5 - (d / r) * 3, (dz / d) * out);
+        f.lifter = "stomp";
       }
       debris.burst(hero.p.x, 0.3, hero.p.z, 8, 7, "dust", 0.8);
       debris.burst(at.x, 0.5, at.z, Math.min(60, 16 + r * 3), 7, "rubble", r * 0.9, 1.2);
       for (let i = 0; i < Math.min(40, r * 4); i++) { const a = rand() * 6.283; debris.burst(at.x + Math.sin(a) * r, 0.3, at.z + Math.cos(a) * r, 1, 6, "dust", 0.4); }
       this.w.ring(at.x, at.z, r * 0.6);
       this.w.shake(0.6);
-      if (fromTitan(this.w, at.x, at.z) < r) titan.hurt(STOMP.titan * damage), titan.rock();
+      if (fromTitan(this.w, at.x, at.z) < r) titan.hurt(STOMP.titan * damage * combos.strikeTitan("earth", "stomp")), titan.rock();
       this.w.caught(caught.length, "launched");
     },
   };
 
   second: Cast = {
-    id: "wave", name: "Mud Wave", art: MUD_ART, wait: 4.5, act: "push",
+    id: "wave", name: "Mud Wave", art: MUD_ART, part: "prime", leaves: "grounded", wait: 4.5, act: "push",
     cast: (_at, angle, area, damage) => {
       const { p } = this.w.hero;
       this.mudHarm = damage;
@@ -160,19 +164,21 @@ export class Earth implements Element {
     const { hero, aim, titan, debris } = this.w, s = ++this.thrown % 2 ? 1 : -1, c = Math.cos(hero.yaw), n = Math.sin(hero.yaw);
     const from = new THREE.Vector3(hero.p.x + n * 1.1 + c * 0.25 * s, 1.95, hero.p.z + c * 1.1 - n * 0.25 * s);
     const base = Math.atan2(aim.x - hero.p.x, aim.z - hero.p.z), a = base + (rand() + rand() - 1) * SPRAY.spread * (0.4 + 0.6 * area), v = new THREE.Vector3(Math.sin(a), -0.012, Math.cos(a));
-    // Stones aimed the titan's way climb to meet its body.
-    let big = false;
-    if (titan.there) {
+    // Stones aimed the titan's way climb to meet its body, and every other one goes for somebody in the air.
+    let big = false, up = false;
+    const flying = this.thrown % 2 ? this.w.horde.cone(hero.p.x, hero.p.z, base, 0.2, SPRAY.far, 18).filter((f) => f.p.y > 2.6 && !f.struck) : [];
+    if (flying.length) (up = true), v.copy(flying[Math.floor(rand() * flying.length)].p).sub(from).normalize();
+    if (titan.there && !up) {
       const tx = titan.at.x - hero.p.x, tz = titan.at.y - hero.p.z, d = Math.hypot(tx, tz), ahead = Math.sin(base) * tx + Math.cos(base) * tz;
       if (ahead > 0 && Math.abs(Math.cos(base) * tx - Math.sin(base) * tz) < 7.5 && d < SPRAY.far + 9) (big = true), v.copy(titan.body(rand)).sub(from).normalize();
     }
     const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
-    this.stones.push({ p: from, v: v.multiplyScalar(SPRAY.speed), life: (big ? SPRAY.far + 12 : SPRAY.far) / SPRAY.speed, size: (0.42 + rand() * 0.34) * Math.sqrt(area), big, turn, splash: SPRAY.splash * area, harm: SPRAY.harm * damage });
+    this.stones.push({ p: from, v: v.multiplyScalar(SPRAY.speed), life: (big ? SPRAY.far + 12 : SPRAY.far) / SPRAY.speed, size: (0.42 + rand() * 0.34) * Math.sqrt(area), big, up, turn, splash: SPRAY.splash * area, harm: SPRAY.harm * damage });
     if (this.thrown % 3 === 0) debris.burst(hero.p.x, 0.2, hero.p.z, 1, 3, "dust", 1);
   }
 
   private fly(dt: number): void {
-    const { horde, titan, debris, hero, stage } = this.w, { stones, pebbles } = this;
+    const { horde, titan, debris, hero, stage, combos } = this.w, { stones, pebbles } = this;
     pebbles.count = 0;
     for (let i = stones.length - 1; i >= 0; i--) {
       const s = stones[i];
@@ -181,17 +187,18 @@ export class Earth implements Element {
         s.p.addScaledVector(s.v, dt / 2);
         const { x, z } = s.p, flat = Math.hypot(s.v.x, s.v.z);
         if (s.big && titan.there && Math.hypot(x - titan.at.x, z - titan.at.y) < 5.2) {
-          titan.hurt(s.harm);
+          titan.hurt(s.harm * combos.strikeTitan("earth", "spray"));
           debris.burst(x, s.p.y, z, 2, 6, "rubble", 0.3, 0.8);
           spent = true;
-        } else if (s.p.y < 3.4) {
-          const hit = horde.within(x, z, 0.62 + s.size * 0.5, 3.4)[0];
+        } else if (s.up || s.p.y < 3.4) {
+          const hit = s.up ? horde.within(x, z, 1.1, s.p.y + 1.5).find((f) => f.p.y > s.p.y - 2.2) : horde.within(x, z, 0.62 + s.size * 0.5, 3.4)[0];
           if (!hit) continue;
-          for (const f of s.splash > 0.7 ? horde.within(hit.p.x, hit.p.z, s.splash, 3.6) : [hit]) this.strike(f, s.harm, s.v.x / flat, s.v.z / flat);
-          debris.burst(x, 1.2, z, 2, 5, "rubble", 0.2, 0.7);
+          for (const f of s.splash > 0.7 && !s.up ? horde.within(hit.p.x, hit.p.z, s.splash, 3.6) : [hit]) this.strike(f, s.harm, s.v.x / flat, s.v.z / flat);
+          debris.burst(x, s.p.y, z, 2, 5, "rubble", 0.2, 0.7);
           spent = true;
         }
       }
+      combos.touch(s.p.x, s.p.z, 0.4, "earth");
       if (spent) { stones.splice(i, 1); continue; }
       pebbles.put(s.p, s.size, s.turn, STONES[i % 3]);
     }
@@ -204,7 +211,8 @@ export class Earth implements Element {
   }
 
   private strike(f: Foe, harm: number, vx: number, vz: number): void {
-    const { horde } = this.w, dead = horde.hurt(f, harm);
+    const { horde, combos } = this.w, dead = horde.hurt(f, harm * combos.detonate(f, "earth", "spray", vx, vz));
+    if (still(f)) return;
     if (f.state === "thrown") f.v.set(f.v.x + vx * 3, Math.max(f.v.y, 2.5), f.v.z + vz * 3);
     else if (dead) horde.toss(f, vx * (9 + rand() * 7), 5 + rand() * 6, vz * (9 + rand() * 7));
     else {
@@ -216,17 +224,18 @@ export class Earth implements Element {
 
   /** The mud knocks down whoever it reaches, once each. */
   private sweep(): void {
-    const { horde, titan } = this.w;
+    const { horde, titan, combos } = this.w;
     for (const w of this.mud.waves) {
       if (!w.mesh.visible) continue;
+      combos.touch(w.x + w.dx * w.dist, w.z + w.dz * w.dist, w.half * 0.7, "earth");
       for (const f of horde.foes) {
         if (f.state === "down" || f.p.y > 2.4 || w.hit.has(f) || !this.mud.on(w, f.p.x, f.p.z)) continue;
         w.hit.add(f);
         horde.hurt(f, MUD.harm * this.mudHarm);
         horde.toss(f, w.dx * (8 + rand() * 6) + (rand() - 0.5) * 3, 4 + rand() * 4.5, w.dz * (8 + rand() * 6) + (rand() - 0.5) * 3, 0.7);
-        horde.cover(f, "mud", MUD.slow);
+        combos.prime(f, "grounded", 9, "wave");
       }
-      if (titan.there && !w.hit.has(titan) && this.mud.on(w, titan.at.x, titan.at.y, 5)) w.hit.add(titan), titan.hurt(MUD.titan * this.mudHarm), (titan.slow = 4);
+      if (titan.there && !w.hit.has(titan) && this.mud.on(w, titan.at.x, titan.at.y, 5)) w.hit.add(titan), titan.hurt(MUD.titan * this.mudHarm), combos.primeTitan("grounded", 9, "wave"), (titan.slow = 4);
     }
   }
 }

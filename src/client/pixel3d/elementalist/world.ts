@@ -2,7 +2,9 @@
 
 import type * as THREE from "three";
 import type { Stage } from "../stage";
-import type { Cards, Debris, Pools, Ribbons } from "./effects";
+import type { Part, Prime } from "./book";
+import type { Combos } from "./combos";
+import type { Arcs, Cards, Debris, Pools, Ribbons, Spikes } from "./effects";
 import type { ElementId, Act, Hero } from "./hero";
 import type { Horde } from "./horde";
 import type { Titan } from "./titan";
@@ -16,6 +18,9 @@ export interface World {
   cards: Cards;
   ribbons: Ribbons;
   pools: Pools;
+  arcs: Arcs;
+  spikes: Spikes;
+  combos: Combos;
   rand(): number;
   /** The spot on the ground under the pointer. */
   aim: THREE.Vector3;
@@ -29,7 +34,11 @@ export interface World {
   flash(): void;
 }
 
-interface Named { id: string; name: string; art: string[] }
+interface Named {
+  id: string; name: string; art: string[];
+  /** Whether it leaves a condition, sets one off, or both, and the condition. */
+  part: Part; leaves?: Prime;
+}
 /** The one with no wait, for as long as the button is held. */
 export interface Held extends Named {
   /** A steady stream rather than punches. */

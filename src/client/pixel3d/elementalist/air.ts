@@ -1,19 +1,24 @@
 // Air: a gale that bowls soldiers over, a whirlwind that chases the pointer and swallows them, and a lift that hangs
 // them in the sky and lets go.
 
+import * as THREE from "three";
 import { hex, type RGB } from "../models";
 import { BLOW_ART, LIFT_ART, WHIRL_ART } from "./art";
 import { Column, type Point } from "./effects";
-import { VAPOUR, WIND } from "./gl";
-import type { Foe } from "./horde";
+import { FLAME, SPARK, SPLASH, VAPOUR, WIND } from "./gl";
+import type { Zone } from "./combos";
+import { still, type Foe } from "./horde";
 import { fromTitan, onTitan, type Cast, type Element, type Held, type World } from "./world";
 
 const BLOW = { far: 16, half: 0.42, harm: 48, titan: 450 };
 const WHIRL = { r: 6.5, lasts: 6, speed: 9.5, tall: 15, harm: 16, fling: 22, titan: 190 };
-const LIFT = { r: 6, rise: 0.55, hang: 1.65, harm: 14, crash: 52, titan: 480 };
-const WHITE: RGB = hex("#ffffff"), PALE: RGB = hex("#d6ebff"), DUST: RGB = hex("#cdb48c");
+const LIFT = { r: 6, rise: 0.55, hang: 2.2, harm: 14, crash: 52, titan: 480 };
+const WHITE: RGB = hex("#ffffff"), PALE: RGB = hex("#d6ebff"), DUST: RGB = hex("#cdb48c"), GOLD: RGB = hex("#ffe45c"), STONE: RGB = hex("#8f8078");
+/** The order the funnel's shader knows the others by. */
+const MIXES = [null, "earth", "fire", "water", "lightning", "air"] as const;
+const TURN = new THREE.Quaternion(), AXIS = new THREE.Vector3(0.6, 0.7, 0.39).normalize();
 interface Gust { points: Point[]; vx: number; vz: number; curl: number; left: number; full: number; wide: number; lift: number }
-interface Whirl { col: Column; x: number; z: number; t: number; area: number; damage: number; on: boolean; eaten: number }
+interface Whirl extends Zone { was: Zone["mix"]; col: Column; lasts: number; grown: number; bolt: number; t: number; area: number; damage: number; on: boolean; eaten: number }
 interface Hoist { x: number; z: number; r: number; t: number; damage: number; foes: { f: Foe; high: number }[]; dropped: boolean }
 
 export class Air implements Element {
@@ -25,25 +30,31 @@ export class Air implements Element {
   private hoists: Hoist[] = [];
   private loading = 0;
   private next = 0;
+  /** Each press is a blow of its own, which can set off what the last one left. */
+  private press = 0;
+  private blowing = false;
 
   constructor(private w: World) {
-    this.whirls = [0, 1].map(() => ({ col: new Column(w.stage, "wind"), x: 0, z: 0, t: 0, area: 1, damage: 1, on: false, eaten: 0 }));
+    this.whirls = [0, 1].map(() => ({ row: "whirl" as const, r: WHIRL.r, mix: null, was: null, age: 0, lasts: WHIRL.lasts, grown: 1, bolt: 0, col: new Column(w.stage, "wind"), x: 0, z: 0, t: 0, area: 1, damage: 1, on: false, eaten: 0 }));
   }
 
   held: Held = {
-    id: "blow", name: "Blow", art: BLOW_ART, steady: true,
+    id: "blow", name: "Blow", art: BLOW_ART, part: "both", leaves: "airborne", steady: true,
     hold: (dt, on, area, damage) => {
+      if (on && !this.blowing) this.press++;
+      this.blowing = on;
       if (!on) return;
-      const { hero, horde, titan, debris, cards, rand } = this.w, a = hero.yaw, far = BLOW.far * Math.pow(area, 0.45), half = Math.min(1.2, BLOW.half * Math.pow(area, 0.75));
-      for (const f of horde.cone(hero.p.x, hero.p.z, a, half, far, 8)) {
+      const { hero, horde, titan, debris, cards, rand, combos } = this.w, id = `blow${this.press}`, a = hero.yaw, far = BLOW.far * Math.pow(area, 0.45), half = Math.min(1.2, BLOW.half * Math.pow(area, 0.75));
+      for (const f of horde.cone(hero.p.x, hero.p.z, a, half, far, 14)) {
         const dx = f.p.x - hero.p.x, dz = f.p.z - hero.p.z, d = Math.hypot(dx, dz) || 1, near = 1.15 - 0.75 * Math.min(1, d / far), x = Math.sin(a) * 0.6 + (dx / d) * 0.4, z = Math.cos(a) * 0.6 + (dz / d) * 0.4;
-        const dead = horde.hurt(f, BLOW.harm * damage * dt * (0.6 + near), 0);
+        const dead = horde.hurt(f, BLOW.harm * damage * dt * (0.6 + near) * combos.detonate(f, "air", id, x, z), 0);
+        if (f.due || still(f) || f.fate) continue;
         f.stun = Math.max(f.stun, 0.12);
         if (f.state === "up") {
           f.p.x += x * 15 * near * dt;
           f.p.z += z * 15 * near * dt;
           f.pushed += dt * (0.5 + 1.4 * near);
-          if (dead || f.pushed > 0.34 + 0.3 * f.seed) (f.pushed = 0), horde.toss(f, x * (15 + rand() * 10) * near, 7 + rand() * 7 * near, z * (15 + rand() * 10) * near), (f.crash = 24 * damage);
+          if (dead || f.pushed > 0.34 + 0.3 * f.seed) (f.pushed = 0), horde.toss(f, x * (15 + rand() * 10) * near, 7 + rand() * 7 * near, z * (15 + rand() * 10) * near), (f.crash = 24 * damage), (f.lifter = id);
         } else {
           // Those already in the air are kept there and carried on.
           f.v.x += x * 46 * near * dt;
@@ -51,7 +62,8 @@ export class Air implements Element {
           f.v.y += 17 * near * dt;
         }
       }
-      if (onTitan(this.w, a, half * 0.4, far)) titan.hurt(BLOW.titan * damage * dt), (titan.slow = 0.3);
+      if (onTitan(this.w, a, half * 0.4, far)) titan.hurt(BLOW.titan * damage * dt * combos.strikeTitan("air", id)), (titan.slow = 0.3);
+      combos.sweep(hero.p.x, hero.p.z, a, half * 0.7, far, "air");
       const hx = hero.p.x + Math.sin(a) * 1.3, hz = hero.p.z + Math.cos(a) * 1.3;
       for (this.loading += dt * (34 + 14 * Math.min(3, area)); this.loading >= 1; this.loading--) {
         const b = a + (rand() + rand() - 1) * half, v = far * (2.3 + rand() * 0.9), y = 0.7 + rand() * 2.2, side = (rand() - 0.5) * 0.9;
@@ -63,22 +75,26 @@ export class Air implements Element {
   };
 
   first: Cast = {
-    id: "whirlwind", name: "Whirlwind", art: WHIRL_ART, wait: 6.5, act: "call",
+    id: "whirlwind", name: "Whirlwind", art: WHIRL_ART, part: "prime", leaves: "airborne", wait: 6.5, act: "call",
     cast: (_at, angle, area, damage) => {
       const { p } = this.w.hero, w = this.whirls[this.next++ % this.whirls.length];
-      Object.assign(w, { x: p.x + Math.sin(angle) * 4, z: p.z + Math.cos(angle) * 4, t: 0, area, damage, on: true, eaten: 0 });
+      Object.assign(w, { x: p.x + Math.sin(angle) * 4, z: p.z + Math.cos(angle) * 4, t: 0, area, damage, on: true, eaten: 0, mix: null, was: null, age: 0, lasts: WHIRL.lasts, grown: 1, bolt: 0 });
+      if (!this.w.combos.zones.includes(w)) this.w.combos.zones.push(w);
       this.w.shake(0.3);
     },
   };
 
   second: Cast = {
-    id: "lift", name: "Lift", art: LIFT_ART, wait: 4.4, act: "call", spot: { r: (area) => LIFT.r * area, far: 20 },
+    id: "lift", name: "Lift", art: LIFT_ART, part: "prime", leaves: "airborne", wait: 4.4, act: "call", spot: { r: (area) => LIFT.r * area, far: 20 },
     cast: (at, _angle, area, damage) => {
       const { horde, titan, rand } = this.w, r = LIFT.r * area, caught = horde.within(at.x, at.z, r, 3);
       for (const f of caught) {
         horde.hurt(f, LIFT.harm * damage);
         horde.toss(f, 0, 0, 0, 0.22);
+        f.lifter = "lift";
+        f.struck = false;
       }
+      this.w.combos.touch(at.x, at.z, r, "air");
       this.hoists.push({ x: at.x, z: at.z, r, t: 0, damage, dropped: false, foes: caught.map((f) => ({ f, high: 8 + rand() * 5 })) });
       if (fromTitan(this.w, at.x, at.z) < r) titan.hurt(LIFT.titan * damage), titan.rock(), (titan.slow = 2);
       this.w.ring(at.x, at.z, r * 0.7);
@@ -90,7 +106,7 @@ export class Air implements Element {
   reset(): void {
     this.gusts = [];
     this.hoists = [];
-    for (const w of this.whirls) w.on = false;
+    for (const w of this.whirls) (w.on = false), w.col.set(0, 0, 1, 1, 0, 0);
   }
 
   /** A streak of moving air. */
@@ -115,17 +131,24 @@ export class Air implements Element {
   }
 
   private spin(w: Whirl, dt: number): void {
-    const { horde, titan, aim, cards, debris, rand } = this.w, wide = Math.pow(w.area, 0.75), reach = WHIRL.r * wide, tall = WHIRL.tall * Math.min(1.5, Math.sqrt(Math.max(1, w.area)));
+    const { horde, titan, aim, cards, debris, rand, combos } = this.w, { mix } = w;
+    w.grown += ((mix === "air" ? 1.55 : 1) - w.grown) * Math.min(1, dt * 4);
+    if (mix !== w.was) (w.was = mix), (w.lasts = Math.max(w.lasts, w.t + (mix === "air" ? 7 : 4.5)));
+    const wide = Math.pow(w.area, 0.75) * w.grown, reach = WHIRL.r * wide, tall = WHIRL.tall * Math.min(1.5, Math.sqrt(Math.max(1, w.area)));
     w.t += dt;
-    const strength = Math.min(1, w.t / 0.5) * Math.min(1, Math.max(0, (WHIRL.lasts - w.t) / 0.6)), dx = aim.x - w.x, dz = aim.z - w.z, d = Math.hypot(dx, dz), go = Math.min(WHIRL.speed * dt, d);
-    w.on = w.t < WHIRL.lasts;
+    const strength = Math.min(1, w.t / 0.5) * Math.min(1, Math.max(0, (w.lasts - w.t) / 0.6)), dx = aim.x - w.x, dz = aim.z - w.z, d = Math.hypot(dx, dz), go = Math.min(WHIRL.speed * dt, d);
+    w.on = w.t < w.lasts;
+    w.r = reach;
+    w.col.mix.value = MIXES.indexOf(mix);
     const nx = w.x + (dx / (d || 1)) * go, nz = w.z + (dz / (d || 1)) * go;
     if (fromTitan(this.w, nx, nz) > Math.min(1, fromTitan(this.w, w.x, w.z))) (w.x = nx), (w.z = nz); // it stays against the titan, not under it
     w.col.set(w.x, w.z, 4.6 * wide * (0.4 + 0.6 * strength), tall, w.on ? strength : 0, dt);
-    if (!w.on) return this.w.caught(w.eaten, "swallowed");
+    if (!w.on) return combos.zones.splice(combos.zones.indexOf(w), 1), this.w.caught(w.eaten, "swallowed");
+    combos.touch(w.x, w.z, reach * 0.4, "air", w);
+    this.stir(w, reach, tall, dt);
     for (const f of horde.foes) {
       const x = f.p.x - w.x, z = f.p.z - w.z, l = Math.hypot(x, z) || 1;
-      if (l > reach || f.p.y > tall + 2 || f.state === "down") continue;
+      if (l > reach || f.p.y > tall + 2 || f.state === "down" || f.golem > 0 || (f.state === "thrown" && (f.struck || f.fate))) continue;
       if (f.state === "up") {
         // Dragged in along the ground, then snatched up.
         const pull = 13 * (1 - l / reach) + 4;
@@ -135,6 +158,7 @@ export class Air implements Element {
         if (l > reach * 0.62) continue;
         w.eaten++;
         horde.toss(f, 0, 6, 0);
+        f.lifter = "whirlwind";
       }
       if (f.p.y > tall * (0.62 + 0.3 * f.seed)) { // out of the top
         const k = 15 + rand() * 9;
@@ -147,10 +171,11 @@ export class Air implements Element {
       const orbit = (1.1 + (f.p.y / tall) * 3.4) * wide * (0.8 + 0.4 * f.seed), round = 15 + 5 * f.seed, inward = Math.max(-14, Math.min(14, (orbit - l) * 6));
       f.float = 0.08;
       f.v.set((z / l) * round + (x / l) * inward, 5.5 + 4 * f.seed, -(x / l) * round + (z / l) * inward);
-      horde.hurt(f, WHIRL.harm * w.damage * dt, 0);
+      horde.hurt(f, WHIRL.harm * w.damage * dt * (mix === "earth" ? 3 : mix ? 1.7 : 1), 0);
+      if (mix === "fire" || mix === "water" || mix === "lightning") combos.prime(f, mix === "fire" ? "aflame" : mix === "water" ? "wet" : "charged", 6, "whirlwind");
       f.crash = WHIRL.fling * w.damage;
     }
-    if (fromTitan(this.w, w.x, w.z) < reach) titan.hurt(WHIRL.titan * w.damage * dt), (titan.slow = 0.5);
+    if (fromTitan(this.w, w.x, w.z) < reach) titan.hurt(WHIRL.titan * w.damage * dt * (mix ? 1.5 : 1)), (titan.slow = 0.5), mix && mix !== "air" && combos.primeTitan(mix === "earth" ? "grounded" : mix === "fire" ? "aflame" : mix === "water" ? "wet" : "charged", 5, "whirlwind");
     for (let k = 0; k < 2; k++) {
       const a = rand() * 6.283, r = reach * (0.35 + rand() * 0.5), v = 17, y = 0.3 + rand() * 1.4;
       this.gust(w.x + Math.sin(a) * r, y + (k ? rand() * tall * 0.7 : 0), w.z + Math.cos(a) * r, Math.cos(a) * v, -Math.sin(a) * v, -v / r, 0.42, 0.24, k ? 5 : 1.5);
@@ -160,13 +185,46 @@ export class Air implements Element {
     this.w.shake(0.16);
   }
 
+  /** What another element adds to it. */
+  private stir(w: Whirl, reach: number, tall: number, dt: number): void {
+    const { horde, cards, debris, arcs, rand, combos, stage } = this.w, { mix } = w, { clock } = stage.motion;
+    if (mix === "earth") for (let i = 0; i < 16; i++) {
+      // Boulders going round, higher the further out.
+      const k = (i * 0.618) % 1, up = 0.6 + k * tall * 0.8, r = (2.2 + k * 3.8) * Math.min(2, reach / WHIRL.r), a = clock * (6.5 - k * 2.4) + i * 2.4;
+      TURN.setFromAxisAngle(AXIS, clock * 5 + i);
+      debris.chunks.put({ x: w.x + Math.sin(a) * r, y: up, z: w.z + Math.cos(a) * r }, 0.8 + ((i * 0.37) % 1) * 1.2, TURN, STONE, 0);
+    }
+    if (mix === "fire") for (let i = 0; i < 3; i++) {
+      const a = rand() * 6.283, k = rand(), r = reach * (0.25 + 0.4 * k), v = 15;
+      cards.add(FLAME, w.x + Math.sin(a) * r, 0.5 + k * tall * 0.8, w.z + Math.cos(a) * r, Math.cos(a) * v, 5, -Math.sin(a) * v, 0.6 + rand() * 0.6, 0.35, { grow: 0.4 });
+    }
+    if (mix === "water") for (let i = 0; i < 4; i++) {
+      const a = rand() * 6.283, k = rand(), r = reach * (0.25 + 0.45 * k), v = 15;
+      cards.add(SPLASH, w.x + Math.sin(a) * r, 0.3 + k * tall * 0.8, w.z + Math.cos(a) * r, Math.cos(a) * v + Math.sin(a) * 5, 3 + rand() * 5, -Math.sin(a) * v + Math.cos(a) * 5, 0.35 + rand() * 0.45, 0.45, { fall: 16 });
+    }
+    if ((w.bolt -= dt) > 0) return;
+    w.bolt = 0.12;
+    if (mix === "water") for (const f of horde.within(w.x, w.z, reach * 1.35, 3)) combos.prime(f, "wet", 6, "whirlwind");
+    if (mix !== "lightning") return;
+    const near = horde.within(w.x, w.z, reach * 1.5, 4), y = 1.5 + rand() * tall * 0.5, a = rand() * 6.283, from = { x: w.x + Math.sin(a) * 1.4, y, z: w.z + Math.cos(a) * 1.4 };
+    for (let i = 0; i < 2; i++) {
+      const f = near[Math.floor(rand() * near.length)], b = rand() * 6.283;
+      arcs.add(from, f ? { x: f.p.x, y: f.p.y + 1, z: f.p.z } : { x: w.x + Math.sin(b) * reach, y: 0.2, z: w.z + Math.cos(b) * reach }, 0.42, 0.7, 0.12);
+      if (!f) continue;
+      horde.hurt(f, 26 * w.damage, 0.1);
+      combos.prime(f, "charged", 6, "whirlwind");
+      f.stun = Math.max(f.stun, 0.5);
+      cards.burst(SPARK, f.p.x, f.p.y + 1, f.p.z, 3, 9, 0.15, 0.35, { tint: GOLD, fall: 12 });
+    }
+  }
+
   /** Up they go, there they hang, and down they come. */
   private hold(h: Hoist, dt: number): boolean {
     const { horde, cards, debris, rand } = this.w;
     h.t += dt;
     if (h.t < LIFT.hang) {
       for (const { f, high } of h.foes) {
-        if (f.state !== "thrown") continue;
+        if (f.state !== "thrown" || f.struck || f.fate) continue;
         f.float = 0.08;
         const want = high * Math.min(1, h.t / LIFT.rise) + Math.sin(h.t * 5 + f.seed * 20) * 0.4;
         f.v.set(f.v.x * 0.9, Math.max(-6, Math.min(22, (want - f.p.y) * 9)), f.v.z * 0.9);
@@ -179,11 +237,11 @@ export class Air implements Element {
     }
     if (!h.dropped) {
       h.dropped = true;
-      for (const { f } of h.foes) if (f.state === "thrown") (f.float = 0), (f.crash = LIFT.crash * h.damage), f.v.set((rand() - 0.5) * 3, -40, (rand() - 0.5) * 3);
+      for (const { f } of h.foes) if (f.state === "thrown" && !f.struck && !f.fate) (f.float = 0), (f.crash = LIFT.crash * h.damage), f.v.set((rand() - 0.5) * 3, -40, (rand() - 0.5) * 3);
     }
     if (h.t < LIFT.hang + 0.2) return true;
     // The gust that slams them down spreads over the ground.
-    for (const f of horde.within(h.x, h.z, h.r * 1.4, 1)) if (f.state === "up") horde.toss(f, (f.p.x - h.x) * 1.4, 5 + rand() * 3, (f.p.z - h.z) * 1.4);
+    for (const f of horde.within(h.x, h.z, h.r * 1.4, 1)) if (f.state === "up" && !still(f)) horde.toss(f, (f.p.x - h.x) * 1.4, 5 + rand() * 3, (f.p.z - h.z) * 1.4);
     for (let i = 0; i < Math.min(60, h.r * 5); i++) {
       const a = rand() * 6.283, r = h.r * (0.5 + rand() * 0.5), k = 9 + rand() * 8;
       cards.add(VAPOUR, h.x + Math.sin(a) * r, 0.4, h.z + Math.cos(a) * r, Math.sin(a) * k, 1 + rand() * 2, Math.cos(a) * k, 0.4 + rand() * 0.45, 0.7, { grow: 1.5, drag: 3, tint: DUST, see: rand() < 0.5 ? 1 : 0 });
