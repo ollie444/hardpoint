@@ -2,10 +2,14 @@
 // No pathfinding: each walks straight to its slot, fights there, is thrown when something hits it, and comes back.
 
 import * as THREE from "three";
-import { Instances, UNIT_TINT, UNIT_TYPES, rng, soldierModel, type RGB, type UnitType } from "./models";
+import { Instances, rng, type RGB } from "./models";
+import { UNIT_TYPES, soldierKit, strideOf, type Move, type SoldierKit, type UnitType } from "./soldiers";
 
 const GRAVITY = 26;
 const UP = new THREE.Vector3(0, 1, 0);
+const PLAIN: RGB = [1, 1, 1];
+/** Thrown and fallen soldiers turn about their middle, this far above their feet. */
+const MIDDLE = 0.95;
 
 interface Soldier {
   type: UnitType;
@@ -16,6 +20,7 @@ interface Soldier {
   slotX: number;
   slotZ: number;
   yaw: number;
+  /** Strides run, in whole turns. */
   phase: number;
   walk: number;
   /** Seconds into the current attack, or below 0 while waiting for the next. */
@@ -31,18 +36,25 @@ export interface Shot {
   type: UnitType;
 }
 
-const ATTACK_TIME: Record<UnitType, number> = { sword: 0.55, pike: 0.65, archer: 0.8, mage: 1.1 };
+const ATTACK_TIME: Record<UnitType, number> = { sword: 0.8, pike: 0.85, archer: 1.5, mage: 1.4 };
+/** When in its attack an archer looses, or a mage casts. */
+const RELEASE = 0.72, CAST = 0.62;
+/** Runners closer than this shoulder each other apart. */
+const ELBOW_ROOM = 0.85;
 
 export class Army {
   readonly draws: Record<UnitType, Instances>;
+  readonly kits: Record<UnitType, SoldierKit>;
   soldiers: Soldier[] = [];
   /** Arrows and bolts loosed this step, for the scene to fly. */
   shots: Shot[] = [];
   private fighting = false;
   private rand = rng(7);
+  private clock = 0;
 
   constructor(private boss: THREE.Vector2, capacity: number) {
-    this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, new Instances(soldierModel(t), capacity)])) as Record<UnitType, Instances>;
+    this.kits = Object.fromEntries(UNIT_TYPES.map((t) => [t, soldierKit(t)])) as Record<UnitType, SoldierKit>;
+    this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, new Instances(this.kits[t].near, capacity, this.kits[t].far)])) as Record<UnitType, Instances>;
   }
 
   muster(n: number): void {
@@ -55,10 +67,10 @@ export class Army {
       slotX: 0,
       slotZ: 0,
       yaw: Math.PI,
-      phase: this.rand() * 6.28,
+      phase: this.rand(),
       walk: 0,
       attack: -this.rand() * 2,
-      speed: 6 + this.rand() * 2.2,
+      speed: (6 + this.rand() * 2.2) * (UNIT_TYPES[Math.floor((i * 4) / n)] === "mage" ? 0.8 : 1),
       seed: this.rand(),
       state: "up",
       timer: 0,
@@ -109,6 +121,7 @@ export class Army {
       hit++;
       const k = power * (1.15 - (0.6 * d) / r), n = Math.max(d, 0.3);
       s.state = "thrown";
+      s.p.y += MIDDLE;
       s.v.set((dx / n) * k * (0.5 + this.rand() * 0.5), k * (0.7 + this.rand() * 0.6), (dz / n) * k * (0.5 + this.rand() * 0.5));
       s.spin.set((this.rand() - 0.5) * 16, (this.rand() - 0.5) * 8, (this.rand() - 0.5) * 16);
       s.attack = -1;
@@ -128,6 +141,7 @@ export class Army {
   }
 
   step(dt: number): void {
+    this.clock += dt;
     this.shots.length = 0;
     const turn = new THREE.Quaternion(), e = new THREE.Vector3();
     for (const s of this.soldiers) {
@@ -136,14 +150,15 @@ export class Army {
         s.p.addScaledVector(s.v, dt);
         const w = s.spin.length();
         if (w > 0.01) s.q.premultiply(turn.setFromAxisAngle(e.copy(s.spin).divideScalar(w), w * dt)).normalize();
-        if (s.p.y < 0.25 && s.v.y < 0) {
-          s.p.y = 0.25;
+        if (s.p.y < 0.3 && s.v.y < 0) {
+          s.p.y = 0.3;
           if (s.v.y < -5) {
             s.v.set(s.v.x * 0.5, -s.v.y * 0.32, s.v.z * 0.5);
             s.spin.multiplyScalar(0.5);
           } else {
             // Come to rest flat on the ground, whichever way it was facing.
             s.state = "down";
+            s.p.y = 0.17;
             s.timer = 2.5 + this.rand() * 3;
             s.q.setFromEuler(new THREE.Euler(this.rand() < 0.5 ? Math.PI / 2 : -Math.PI / 2, this.rand() * 6.28, 0, "YXZ"));
           }
@@ -167,9 +182,9 @@ export class Army {
         const go = Math.min(d, s.speed * dt * Math.min(1, 0.35 + d * 0.5));
         s.p.x += (dx / d) * go;
         s.p.z += (dz / d) * go;
-        s.phase += go * 2.3;
+        s.phase += go / strideOf(s.type);
       }
-      s.walk += ((d > 0.4 ? 1 : 0) - s.walk) * Math.min(1, dt * 12);
+      s.walk += ((d > 0.15 ? 1 : 0) - s.walk) * Math.min(1, dt * 12);
       let dy = (face - s.yaw) % (Math.PI * 2);
       if (dy > Math.PI) dy -= Math.PI * 2;
       if (dy < -Math.PI) dy += Math.PI * 2;
@@ -178,18 +193,61 @@ export class Army {
       if (this.fighting && d < 1) {
         const was = s.attack, len = ATTACK_TIME[s.type];
         s.attack += dt;
-        if (was < len * 0.45 && s.attack >= len * 0.45 && (s.type === "archer" || s.type === "mage")) this.shots.push({ from: s.p.clone().setY(s.type === "mage" ? 2.3 : 1.35), type: s.type });
+        const at = len * (s.type === "archer" ? RELEASE : CAST);
+        if (was < at && s.attack >= at && (s.type === "archer" || s.type === "mage")) {
+          const mage = s.type === "mage", out = mage ? 1.2 : 0.7;
+          this.shots.push({ from: new THREE.Vector3(s.p.x + Math.sin(s.yaw) * out, mage ? 2 : 1.75, s.p.z + Math.cos(s.yaw) * out), type: s.type });
+        }
         if (s.attack > len) s.attack = -(0.3 + this.rand() * (s.type === "archer" ? 2 : s.type === "mage" ? 7 : 0.8));
       } else s.attack = Math.min(s.attack, 0);
     }
+    this.jostle();
   }
 
-  draw(): void {
-    for (const t of UNIT_TYPES) this.draws[t].count = 0;
-    for (const s of this.soldiers) {
-      const t: RGB = UNIT_TINT[s.type];
-      this.draws[s.type].put(s.p, 1, s.q, t, 0, s.phase, s.state === "up" ? s.walk : 0.8, s.state === "up" ? Math.max(0, s.attack / ATTACK_TIME[s.type]) : 0, s.seed);
+  /** Keep runners from passing through each other, or through anyone standing in their way. */
+  private jostle(): void {
+    const cells = new Map<number, Soldier[]>(), key = (x: number, z: number) => Math.floor(x) * 4096 + Math.floor(z);
+    const up = this.soldiers.filter((s) => s.state === "up");
+    for (const s of up) {
+      const k = key(s.p.x, s.p.z), cell = cells.get(k);
+      if (cell) cell.push(s);
+      else cells.set(k, [s]);
     }
-    for (const t of UNIT_TYPES) this.draws[t].flush();
+    for (const s of up) {
+      // Close to its own place a soldier just steps in, or two with neighbouring places would shuffle for ever.
+      if (Math.hypot(s.slotX - s.p.x, s.slotZ - s.p.z) < 1.2) continue;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of cells.get(key(s.p.x + i, s.p.z + j)) ?? []) {
+        const x = s.p.x - o.p.x, z = s.p.z - o.p.z, d = Math.hypot(x, z);
+        if (o === s || d > ELBOW_ROOM || d < 1e-4) continue;
+        const push = ((ELBOW_ROOM - d) * 0.12) / d;
+        // A little to one side as well, so that two who meet head on slip past.
+        s.p.x += (x + z * 0.4) * push;
+        s.p.z += (z - x * 0.4) * push;
+      }
+    }
+  }
+
+  /** Write every soldier's place and pose, those `inView` first. */
+  draw(inView: (p: THREE.Vector3) => boolean = () => true): void {
+    for (const t of UNIT_TYPES) this.draws[t].count = 0;
+    const at = new THREE.Vector3(), unseen: Soldier[] = [];
+    const put = (s: Soldier) => {
+      const kit = this.kits[s.type], hit = Math.max(0, s.attack) / ATTACK_TIME[s.type];
+      const [move, part]: [Move, number] =
+        s.state === "thrown" ? ["flail", this.clock * 1.8 + s.seed]
+        : s.state === "down" ? ["fallen", s.seed * 0.999]
+        : s.walk > 0.5 ? ["run", s.phase]
+        : hit > 0 ? ["attack", Math.min(hit, 0.999)]
+        : [this.fighting ? "guard" : "parade", this.clock * 0.38 + s.seed];
+      const clip = kit.clips[move], frame = clip.row + Math.floor((part % 1) * clip.frames);
+      at.copy(s.p);
+      if (s.state !== "up") at.sub(new THREE.Vector3(0, MIDDLE, 0).applyQuaternion(s.q));
+      const charge = move === "attack" && s.type === "mage" && hit < CAST + 0.06 ? hit / CAST : 0;
+      this.draws[s.type].put(at, 0.97 + 0.06 * s.seed, s.q, PLAIN, 0, s.seed, frame, charge);
+    };
+    for (const s of this.soldiers) inView(s.p) ? put(s) : unseen.push(s);
+    const seen = UNIT_TYPES.map((t) => this.draws[t].count);
+    unseen.forEach(put);
+    UNIT_TYPES.forEach((t, i) => this.draws[t].flush(seen[i]));
   }
 }

@@ -5,8 +5,9 @@
 import * as THREE from "three";
 import { Army } from "./army";
 import { ENERGY, Giant } from "./giant";
-import { Instances, arrowModel, broadleafModel, chunkModel, coniferModel, hex, rng, rockModel, tuftModel, type RGB } from "./models";
+import { Instances, broadleafModel, chunkModel, coniferModel, hex, rng, rockModel, tuftModel, type RGB } from "./models";
 import * as GL from "./shaders";
+import { UNIT_TYPES, arrowKit, type SoldierKit } from "./soldiers";
 
 const params = new URLSearchParams(location.search);
 const manual = params.has("manual");
@@ -96,14 +97,13 @@ const scene = new THREE.Scene();
 const casters: { mesh: THREE.Mesh; lit: THREE.Material; depth: THREE.Material }[] = [];
 const uncast: THREE.Object3D[] = [];
 
-function addModel(inst: Instances, o: { style?: number; outline?: number; flat?: boolean; shadow?: boolean } = {}): Instances {
-  const style = { uStyle: u(o.style ?? 0) };
-  const lit = raw(GL.modelVert, GL.modelFrag, { ...light, ...style, uLeaf: leaf, uOutline: u(o.outline ?? 0), uFlat: u(o.flat ? 1 : 0) });
+function addModel(inst: Instances, o: { outline?: number; flat?: boolean; shadow?: boolean } = {}): Instances {
+  const lit = raw(GL.modelVert, GL.modelFrag, { ...light, uLeaf: leaf, uOutline: u(o.outline ?? 0), uFlat: u(o.flat ? 1 : 0) });
   const mesh = new THREE.Mesh(inst.geometry, lit);
   mesh.frustumCulled = false;
   scene.add(mesh);
   if (o.shadow === false) uncast.push(mesh);
-  else casters.push({ mesh, lit, depth: raw(GL.modelDepthVert, GL.depthFrag, style, { side: THREE.DoubleSide }) });
+  else casters.push({ mesh, lit, depth: raw(GL.modelDepthVert, GL.depthFrag, {}, { side: THREE.DoubleSide }) });
   return inst;
 }
 
@@ -120,11 +120,20 @@ for (const m of giant.meshes) if (m !== giant.beam) casters.push({ mesh: m, lit:
 uncast.push(giant.beam);
 
 const army = new Army(BOSS, 1200);
-addModel(army.draws.sword, { style: 0 });
-addModel(army.draws.pike, { style: 1 });
-addModel(army.draws.archer, { style: 2 });
-addModel(army.draws.mage, { style: 3 });
-const arrows = addModel(new Instances(arrowModel(), 400), { shadow: false });
+const troops: { mesh: THREE.Mesh; inst: Instances }[] = [];
+function addSoldiers(inst: Instances, kit: SoldierKit, shadow = true): Instances {
+  const bones = { uBones: u(kit.bones), uPx: ground.uPx };
+  const lit = raw(GL.soldierVert, GL.soldierFrag, { ...light, ...bones }), mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(inst.far, lit);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  troops.push({ mesh, inst });
+  if (shadow) casters.push({ mesh, lit, depth: raw(GL.soldierDepthVert, GL.depthFrag, bones, { side: THREE.DoubleSide }) });
+  else uncast.push(mesh);
+  return inst;
+}
+for (const t of UNIT_TYPES) addSoldiers(army.draws[t], army.kits[t]);
+const arrowParts = arrowKit();
+const arrows = addSoldiers(new Instances(arrowParts.near, 400), arrowParts, false);
 const chunks = addModel(new Instances(chunkModel(), 900));
 
 // ---- scenery ----
@@ -145,17 +154,17 @@ function scatter(): void {
     const clump = Math.sin(x * 0.075 + 1.3) + Math.sin(z * 0.09 - 0.4) + Math.sin((x + z) * 0.05);
     if (clump < 0.55 || (Math.abs(x) < 30 && z > BOSS.y - 4 && z < 62)) continue;
     const kind = Math.sin(x * 0.045 - z * 0.03) > -0.1 ? conifers : rand() < 0.62 ? oaks : birches;
-    kind.put({ x, y: 0, z }, 0.8 + rand() * 0.5, yaw(rand() * 6.28), [1, 1, 1], 0, 0, 0, 0, rand());
+    kind.put({ x, y: 0, z }, 0.8 + rand() * 0.5, yaw(rand() * 6.28), [1, 1, 1], 0, rand());
   }
   for (let i = 0; i < 80; i++) {
     const a = rand() * Math.PI * 2, r = 17 + rand() * 80, x = Math.sin(a) * r, z = BOSS.y + Math.cos(a) * r;
     if (Math.abs(x) < 24 && z > BOSS.y + 8 && z < 40) continue;
-    for (let k = 0; k < 1 + rand() * 3; k++) rocks.put({ x: x + (rand() - 0.5) * 4, y: 0, z: z + (rand() - 0.5) * 4 }, 0.5 + rand() * 1.1, yaw(rand() * 6.28), [1, 1, 1], 0, 0, 0, 0, rand());
+    for (let k = 0; k < 1 + rand() * 3; k++) rocks.put({ x: x + (rand() - 0.5) * 4, y: 0, z: z + (rand() - 0.5) * 4 }, 0.5 + rand() * 1.1, yaw(rand() * 6.28), [1, 1, 1], 0, rand());
   }
   for (let i = 0; i < 5200; i++) {
     const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190;
     if (Math.hypot(x - BOSS.x, z - BOSS.y) < 13) continue;
-    tufts.put({ x, y: 0, z }, 0.7 + rand() * 0.6, yaw(rand() * 6.28), [1, 1, 1], 0, 0, 0, 0, rand());
+    tufts.put({ x, y: 0, z }, 0.7 + rand() * 0.6, yaw(rand() * 6.28), [1, 1, 1], 0, rand());
   }
 }
 scatter();
@@ -357,7 +366,7 @@ function resize(): void {
 /** World units from top to bottom of the screen: 60, or more on a tall one so that the giant still fits across. */
 const span = () => Math.max(60, (52 * canvas.height) / canvas.width) / look.zoom;
 
-const shift = new THREE.Vector2();
+const shift = new THREE.Vector2(), onScreen = new THREE.Vector3();
 function aimCamera(): void {
   eye.px = span() / (canvas.height / eye.scale);
   const px = eye.px, dir = new THREE.Vector3(Math.sin(look.angle) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(look.angle) * Math.cos(PITCH));
@@ -419,6 +428,9 @@ function pass(material: THREE.Material, to: THREE.WebGLRenderTarget | null): voi
 function render(): void {
   resize();
   aimCamera();
+  // A soldier in view is within a pike's length of the screen.
+  army.draw((p) => { onScreen.copy(p).project(camera); return Math.abs(onScreen.x) < 1 + 8 / camera.right && Math.abs(onScreen.y) < 1 + 8 / camera.top; });
+  for (const t of troops) t.mesh.geometry = t.inst.far;
   const seen = uncast.map((o) => o.visible);
   uncast.forEach((o) => (o.visible = false));
   for (const c of casters) c.mesh.material = c.depth;
@@ -426,6 +438,8 @@ function render(): void {
   renderer.clear();
   renderer.render(scene, sunCamera);
   for (const c of casters) c.mesh.material = c.lit;
+  // The full models once a soldier is about 20 pixels tall; the simpler cut below that, and for every shadow.
+  if (eye.px < 0.085) for (const t of troops) t.mesh.geometry = t.inst.geometry;
   uncast.forEach((o, i) => (o.visible = seen[i]));
 
   renderer.setRenderTarget(sceneRT);
@@ -486,7 +500,7 @@ refresh.forEach((f) => f());
 
 const held = new Map<number, { x: number; y: number }>();
 let pinch = 0;
-const zoomTo = (z: number) => (look.zoom = Math.min(3.5, Math.max(0.6, z)));
+const zoomTo = (z: number) => (look.zoom = Math.min(6, Math.max(0.6, z)));
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
@@ -536,7 +550,6 @@ function step(dt: number): void {
   army.step(dt);
   giantStep(dt);
   flyStep(dt);
-  army.draw();
 }
 
 army.muster(settings.soldiers);
@@ -563,6 +576,7 @@ else requestAnimationFrame(frame);
 
 (window as unknown as Record<string, unknown>).__px3d = {
   look,
+  army,
   set(o: Partial<typeof settings>) {
     Object.assign(settings, o);
     if (o.soldiers) army.muster(o.soldiers);
@@ -574,5 +588,5 @@ else requestAnimationFrame(frame);
     for (let t = 0; t < seconds - 1e-6; t += 1 / 30) step(1 / 30);
     render();
   },
-  stats: () => ({ ...eye, calls: renderer.info.render.calls, down: army.soldiers.filter((s) => s.state !== "up").length, act: act.kind, actTime: act.t }),
+  stats: () => ({ ...eye, calls: renderer.info.render.calls, triangles: troops.map((t) => [t.inst.geometry, t.inst.far].map((g) => g.attributes.position.count / 3)), down: army.soldiers.filter((s) => s.state !== "up").length, act: act.kind, actTime: act.t }),
 };

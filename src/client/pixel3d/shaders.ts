@@ -52,35 +52,16 @@ void put(vec3 c, float glow, vec3 worldN, float level, float outlined){
 
 const HEAD = "precision highp float;\nprecision highp int;\n";
 
-// ---- instanced models: soldiers, trees, rocks, tufts, arrows, debris ----
+// ---- instanced models: trees, rocks, tufts, debris ----
 
-/** Limbs swing about their own pivot, so a whole army is one draw call per unit type. */
-const RIG = /* glsl */ `
-in vec3 position; in vec3 normal; in vec3 aCol; in vec4 aRig; in vec2 aMat; // aRig: pivot, part. aMat: tint, leaf
-in vec4 iPos; in vec4 iRot; in vec4 iTint; in vec4 iAnim; // iPos.w scale, iTint.a glow, iAnim: phase, walk, attack, seed
+const PLACE = /* glsl */ `
+in vec4 iPos; in vec4 iRot; in vec4 iTint; in vec4 iAnim; // iPos.w scale, iTint.a glow, iAnim: frame, charge, -, seed
 uniform mat4 viewMatrix, projectionMatrix;
-uniform int uStyle;
-vec3 qrot(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-vec3 rx(vec3 v, float a){ float s = sin(a), c = cos(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
-void rig(out vec3 p, out vec3 n){
-  p = position; n = normal;
-  float part = aRig.w, ph = floor(iAnim.x / 0.7854) * 0.7854; // eight held poses a stride, like a sprite
-  float sw = sin(ph) * iAnim.y, atk = iAnim.z, a = 0.0; vec3 push = vec3(0.0);
-  if (part == 1.0) a = sw * 0.85;
-  else if (part == 2.0) a = -sw * 0.85;
-  else if (part == 3.0) {
-    a = -sw * 0.35;
-    if (atk > 0.0) {
-      if (uStyle == 0) a = atk < 0.4 ? -2.5 : atk < 0.7 ? 0.5 : -0.4;
-      else if (uStyle == 1) { a = 1.15; push.z = atk < 0.4 ? -0.6 : atk < 0.7 ? 1.0 : 0.2; }
-      else if (uStyle == 3) a = atk < 0.45 ? -0.45 : 0.6;
-    }
-  }
-  else if (part == 4.0) { a = sw * 0.35; if (uStyle == 2 && atk > 0.0) push.z = atk < 0.5 ? 0.12 : 0.28; }
-  p = rx(p - aRig.xyz, a) + aRig.xyz + push; n = rx(n, a);
-  p.y += abs(sin(ph)) * 0.12 * iAnim.y;
-  p = qrot(iRot, p * iPos.w) + iPos.xyz; n = qrot(iRot, n);
-}`;
+vec3 qrot(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }`;
+
+const RIG = PLACE + /* glsl */ `
+in vec3 position; in vec3 normal; in vec3 aCol; in vec2 aMat; // aMat: tint, leaf
+void rig(out vec3 p, out vec3 n){ p = qrot(iRot, position * iPos.w) + iPos.xyz; n = qrot(iRot, normal); }`;
 
 export const modelVert = HEAD + RIG + /* glsl */ `
 out vec3 vN, vW, vL, vC; out float vLeaf, vGlow, vSeed;
@@ -118,6 +99,60 @@ void main(){
   if (uFlat > 0.5) { level = s; c = s > 0.5 ? vC : vC * uShadeTint; }
   else c = stepped(vC, n, s, level);
   put(c, 0.0, n, level, uOutline);
+}`;
+
+// ---- soldiers ----
+
+const BONES = PLACE + /* glsl */ `
+in vec3 position; in vec3 normal; in vec4 aCol; in vec4 aThin; // aCol.a material; aThin: offset from a centre line, bone
+uniform sampler2D uBones; uniform float uPx;
+void rig(out vec3 p, out vec3 n){
+  int tag = int(aThin.w + 0.5), need = tag / 32, b = (tag - need * 32) * 3, r = int(iAnim.x + 0.5);
+  vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0);
+  mat3 turn = transpose(mat3(x.xyz, y.xyz, z.xyz));
+  p = turn * position + vec3(x.w, y.w, z.w); n = turn * normal;
+  float thin = length(aThin.xyz);
+  if (thin > 0.0) p += turn * aThin.xyz * max(1.0, uPx * 0.62 / (thin * iPos.w)); // never under a pixel across
+  if (need > 0 && uPx * 1000.0 > float(need)) p = vec3(0.0); // trim too fine for this view: folded away
+  p = qrot(iRot, p * iPos.w) + iPos.xyz; n = qrot(iRot, n);
+}`;
+
+export const soldierVert = HEAD + BONES + /* glsl */ `
+out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; // material, slim, charge, seed
+void main(){
+  vec3 p, n; rig(p, n); vN = n; vW = p; vC = aCol.rgb;
+  vKind = vec4(aCol.a, dot(aThin.xyz, aThin.xyz) > 0.0 ? 1.0 : 0.0, iAnim.y, iAnim.w);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+export const soldierDepthVert = HEAD + BONES + /* glsl */ `
+void main(){ vec3 p, n; rig(p, n); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`;
+
+export const soldierFrag = HEAD + LIGHT + OUT + /* glsl */ `
+in vec3 vN, vW; in vec3 vC; flat in vec4 vKind; uniform float uPx;
+void main(){
+  vec3 n = normalize(vN), c = vC;
+  if (vKind.x > 2.5) { put(mix(c, vec3(1.0, 0.92, 1.0), vKind.z * 0.6), vKind.z > 0.05 ? 1.0 : 0.0, n, 1.0, 0.1); return; }
+  // Shade cast by other things only, looked up a little way towards the sun. A figure this small shading itself
+  // from a shadow map is just speckle: its own form comes from the light on its surfaces.
+  float s = sunlit(vW + uSun * 0.8, n), l = dot(n, uSun);
+  if (vKind.x > 1.5) { float t = fract(vKind.w * 5.7); c *= t < 0.45 ? vec3(1.0) : t < 0.7 ? vec3(0.84, 0.76, 0.72) : t < 0.88 ? vec3(0.62, 0.52, 0.50) : vec3(0.46, 0.37, 0.38); }
+  else if (vKind.x < 0.5) c *= 0.95 + 0.1 * fract(vKind.w * 7.3);
+  float level = l > 0.4 ? 1.0 : l > 0.05 ? 0.5 : 0.0;
+  if (vKind.y > 0.5) {
+    // Shafts, blades and bows are a pixel or two across: one flat tone each, or a rank of pikes turns to barcode.
+    bool blade = vKind.x > 0.5;
+    c *= s < 0.5 ? (blade ? vec3(0.62, 0.64, 0.76) : uShadeTint) : uPx > 0.03 || l > -0.1 ? vec3(1.0) : blade ? vec3(0.74, 0.76, 0.84) : vec3(0.76, 0.70, 0.78);
+  } else if (vKind.x > 0.5 && vKind.x < 1.5) {
+    // Polished metal: more contrast than cloth, and one hard glint where the sun bounces to the eye.
+    vec3 eye = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+    float glint = dot(n, normalize(uSun + eye));
+    c = s < 0.5 ? c * mix(uShadeTint, vec3(0.7), 0.3) * (glint > 0.9 ? 1.25 : l > 0.2 ? 1.0 : 0.8)
+      : glint > 0.965 && uPx < 0.085 ? mix(c, vec3(1.0), 0.85) : l > 0.62 ? c * 1.08 : l > 0.28 ? c * vec3(0.84, 0.85, 0.88) : l > -0.05 ? c * vec3(0.62, 0.64, 0.72) : c * vec3(0.45, 0.46, 0.58);
+  } else {
+    c = s < 0.5 ? c * uShadeTint * (l > 0.35 ? 1.08 : 0.86)
+      : l > 0.80 ? mix(c, vec3(1.0, 0.96, 0.80), 0.20) : l > 0.36 ? c : l > 0.02 ? c * vec3(0.78, 0.73, 0.84) : c * vec3(0.57, 0.52, 0.70);
+  }
+  put(min(c, 1.0), 0.0, n, level * s, vKind.y > 0.5 ? 0.1 : 0.3); // 0.3 asks for a contour, 0.1 is too slim for one
 }`;
 
 // ---- single meshes: the giant's slabs and the beam ----
@@ -260,6 +295,17 @@ void main(){
     }
     if (pale > 0.5) c = mix(c, vec3(0.93, 0.90, 0.80), g.b > 0.3 ? 0.55 : 0.22);
     else if (dark > 0.5) c *= vec3(0.36, 0.33, 0.46);
+  }
+  // Soldiers get a thin dark contour on whatever is behind them, which keeps them apart in a crowd. It is drawn
+  // outside the figure, so none of its few pixels are spent on it, and it fades out where the feet meet the ground.
+  if (uOutlines > 0.5 && src.a < 0.5) {
+    float z = texelFetch(uDepth, at, 0).r * uRange, gap = max(0.09, uPx * 2.4), edge = 0.0;
+    for (int i = 0; i < 4; i++) {
+      ivec2 q = clamp(at + (i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(0, 1) : ivec2(0, -1)), ivec2(0), hi);
+      float m = texelFetch(uNormal, q, 0).a;
+      if (m > 0.2 && m < 0.5 && z - texelFetch(uDepth, q, 0).r * uRange > gap) edge = 1.0;
+    }
+    if (edge > 0.5) c *= g.a > 0.2 && g.a < 0.5 ? vec3(0.50, 0.45, 0.56) : vec3(0.46, 0.44, 0.52);
   }
   c += texture(uGlow, gl_FragCoord.xy / uSize).rgb * (1.0 - src.a) * 0.95;
   o = vec4(c, 1.0);
