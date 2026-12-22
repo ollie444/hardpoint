@@ -26,9 +26,10 @@ from any existing tabletop game are used.
 - **Shoves:** go straight away from the attacker. Shoves from different directions on one mech cancel out and
   deal a bump instead (a pin). A shove into empty space is an instant ring-out, except in round 1, when the rails are
   up (`MatchState.rails`, which rooms turn on): a duel starts on the rim, and going out where you started is no fight. You can't plan a dash that lands off the arena.
-- **Cull:** at the end of round 1 the outer ring is flagged; it drops at the end of round 2. Then one ring per
-  round, flagged a round ahead. Ring 2 is the exception: it drops in two alternating halves (its six corners,
-  then the six plates between them) over two rounds. The arena never shrinks below 7 plates (the centre and
+- **Cull:** the outer ring is flagged at the end of round 1 on the biggest arena (radius 5) and a round later for each
+  size smaller (`firstFlagRound`), and drops at the end of the round after. Then one ring per round, flagged a round
+  ahead. Ring 2 is the exception: it drops in two halves (its six corners, then the six plates between them) over two
+  rounds. The arena never shrinks below 7 plates (the centre and
   ring 1). Anyone on a dropping plate is rung out.
 - **Starting spots:** `startingSpots` turns the usual seating round the arena, keeping only turns that are as fair (no
   closer together, as much room to move, equally far from the rim). Rooms draw one from the match's seed; a career
