@@ -15,6 +15,7 @@ const BOSS = new THREE.Vector2(0, -14);
 const PITCH = (40 * Math.PI) / 180;
 const REACH = 140; // camera distance; it is orthographic, so this only has to clear the giant
 const RANGE = 300; // far plane
+const MOST = 5000; // soldiers
 
 interface Biome {
   ground: string[];
@@ -119,7 +120,7 @@ scene.add(giant.root, giant.beam);
 for (const m of giant.meshes) if (m !== giant.beam) casters.push({ mesh: m, lit: stone, depth: stoneDepth });
 uncast.push(giant.beam);
 
-const army = new Army(BOSS, 1200);
+const army = new Army(BOSS, MOST);
 const troops: { mesh: THREE.Mesh; inst: Instances }[] = [];
 function addSoldiers(inst: Instances, kit: SoldierKit, shadow = true): Instances {
   const bones = { uBones: u(kit.bones), uPx: ground.uPx };
@@ -133,8 +134,8 @@ function addSoldiers(inst: Instances, kit: SoldierKit, shadow = true): Instances
 }
 for (const t of UNIT_TYPES) addSoldiers(army.draws[t], army.kits[t]);
 const arrowParts = arrowKit();
-const arrows = addSoldiers(new Instances(arrowParts.cuts, 400), arrowParts, false);
-const chunks = addModel(new Instances(chunkModel(), 900));
+const arrows = addSoldiers(new Instances(arrowParts.cuts, 1200), arrowParts, false);
+const chunks = addModel(new Instances(chunkModel(), 2000));
 
 // ---- scenery ----
 
@@ -168,6 +169,18 @@ function scatter(): void {
   }
 }
 scatter();
+
+const planted = [conifers, oaks, birches, rocks].map((kind) => ({ kind, size: Array.from({ length: kind.count }, (_, i) => kind.pos[i * 4 + 3]) }));
+/** Call up `n` soldiers, and clear the trees and rocks from any ground they need. */
+function muster(n: number): void {
+  settings.soldiers = n;
+  army.muster(n);
+  for (const { kind, size } of planted) {
+    size.forEach((full, i) => (kind.pos[i * 4 + 3] = army.needs(kind.pos[i * 4], kind.pos[i * 4 + 2]) ? 0 : full));
+    kind.flush();
+  }
+  pan(0, 0);
+}
 
 function paint(): void {
   const b = BIOMES[settings.biome] ?? BIOMES.Grass;
@@ -525,7 +538,7 @@ choice("Camera", [["Turning", true], ["Still", false]], () => settings.rotate, (
 choice("Ground", [["Grass", "Grass"], ["Snow", "Snow"]], () => settings.biome, (v) => { settings.biome = v; paint(); });
 choice("Pixels", [["Chunky", 1], ["Medium", 0], ["Fine", -1]], () => settings.pixels, (v) => (settings.pixels = v));
 choice("Outlines", [["On", true], ["Off", false]], () => settings.outlines, (v) => (settings.outlines = v));
-choice("Soldiers", [["300", 300], ["1,000", 1000]], () => settings.soldiers, (v) => { settings.soldiers = v; army.muster(v); });
+choice("Soldiers", [["300", 300], ["1,000", 1000], ["5,000", 5000]], () => settings.soldiers, muster);
 refresh.forEach((f) => f());
 
 const held = new Map<number, { x: number; y: number }>();
@@ -559,8 +572,9 @@ canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomTo(look.zoom *
 /** Move the view by an amount to its own right and away from the viewer. */
 function pan(right: number, away: number): void {
   const c = Math.cos(look.angle), s = Math.sin(look.angle);
-  look.x = Math.min(50, Math.max(-50, look.x + right * c - away * s));
-  look.z = Math.min(55, Math.max(-50, look.z - right * s - away * c));
+  const side = army.host ? 75 : 50, back = army.host ? 105 : 55;
+  look.x = Math.min(side, Math.max(-side, look.x + right * c - away * s));
+  look.z = Math.min(back, Math.max(-50, look.z - right * s - away * c));
 }
 const keys = new Set<string>();
 addEventListener("keydown", (e) => { if (!e.ctrlKey && !e.metaKey) keys.add(e.key.toLowerCase()); });
@@ -582,7 +596,7 @@ function step(dt: number): void {
   flyStep(dt);
 }
 
-army.muster(settings.soldiers);
+muster(settings.soldiers);
 if (settings.fight) setFight(true);
 paint();
 step(0.001);
@@ -609,7 +623,7 @@ else requestAnimationFrame(frame);
   army,
   set(o: Partial<typeof settings>) {
     Object.assign(settings, o);
-    if (o.soldiers) army.muster(o.soldiers);
+    if (o.soldiers) muster(o.soldiers);
     if (o.fight !== undefined) setFight(o.fight);
     paint();
     refresh.forEach((f) => f());

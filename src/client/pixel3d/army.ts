@@ -1,4 +1,4 @@
-// The army: a plain simulation of a few hundred soldiers holding slots, either on parade or around the giant's feet.
+// The army: a plain simulation of hundreds or thousands of soldiers holding slots, either on parade or around the giant's feet.
 // No pathfinding: each walks straight to its slot, fights there, is thrown when something hits it, and comes back.
 
 import * as THREE from "three";
@@ -43,6 +43,14 @@ const RELEASE = 0.72, CAST = 0.62;
 export enum Sight { None, Shadow, Seen }
 /** Runners closer than this shoulder each other apart. */
 const ELBOW_ROOM = 0.85;
+/** More soldiers than this are a host: they form up closer, all round the giant when they fight, and need a bigger field. */
+const HOST = 2000;
+/** How a parade forms up: men across and deep in a block, blocks side by side, and the room for each man and block. */
+interface Drill { files: number; ranks: number; across: number; man: [number, number]; block: [number, number] }
+const COMPANY: Drill = { files: 5, ranks: 5, across: 5, man: [1.65, 1.5], block: [12.5, 8] };
+const REGIMENT: Drill = { files: 10, ranks: 7, across: 9, man: [1.45, 1.4], block: [16, 12.2] };
+/** How far round the giant soldiers stand, to either side of straight ahead of it. */
+const AROUND = 2.3;
 
 export class Army {
   readonly draws: Record<UnitType, Instances>;
@@ -53,8 +61,12 @@ export class Army {
   private fighting = false;
   private rand = rng(7);
   private clock = 0;
+  /** How far behind the giant's front the fallen's replacements walk on. */
+  private camp = 72;
 
-  constructor(private boss: THREE.Vector2, capacity: number) {
+  /** Up to `most` soldiers. */
+  constructor(private boss: THREE.Vector2, most: number) {
+    const capacity = Math.ceil(most / UNIT_TYPES.length);
     this.kits = Object.fromEntries(UNIT_TYPES.map((t) => [t, soldierKit(t)])) as Record<UnitType, SoldierKit>;
     this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, new Instances(this.kits[t].cuts, capacity)])) as Record<UnitType, Instances>;
   }
@@ -81,36 +93,51 @@ export class Army {
     for (const s of this.soldiers) s.p.set(s.slotX, 0, s.slotZ);
   }
 
-  /** Give everyone a place: blocks of 25 in rows by type, or rings about the giant. */
+  get host(): boolean {
+    return this.soldiers.length > HOST;
+  }
+
+  /** Whether a host needs this spot, on parade or fighting. A smaller army fits the meadow as it is. */
+  needs(x: number, z: number): boolean {
+    const dx = Math.abs(x - this.boss.x), dz = z - this.boss.y;
+    return this.host && ((dx < 75 && dz > 17 && dz < 124) || (Math.hypot(dx, dz) < 84 && Math.atan2(dx, dz) < AROUND + 0.1));
+  }
+
+  /** Give everyone a place: blocks in rows by type, or rings about the giant. */
   order(fight: boolean): void {
     this.fighting = fight;
+    const { host } = this;
     let rowZ = this.boss.y + 23, ring = 11.5;
     for (const type of UNIT_TYPES) {
       const men = this.soldiers.filter((s) => s.type === type);
       if (fight) {
         if (type === "archer") ring = Math.max(ring + 5, 25);
+        const shooters = type === "archer" || type === "mage";
         let i = 0;
         while (i < men.length) {
-          const arc = ring < 20 ? 2.3 : 1.25, fit = Math.floor((2 * arc * ring) / (ring > 20 ? 1.7 : 1.45)), here = Math.min(fit, men.length - i);
+          // Close in they pack tight; the ranks behind stand in loose knots of a dozen.
+          const loose = host ? shooters : ring > 20, arc = host || !loose ? AROUND : 1.25;
+          const fit = Math.floor((2 * arc * ring) / (loose ? 1.7 : 1.45)), here = Math.min(fit, men.length - i);
           for (let k = 0; k < here; k++, i++) {
-            // Close in they pack tight; the ranks behind stand in loose knots of a dozen.
-            const loose = ring > 20, knot = loose ? (Math.sin((i * Math.PI) / 6) * 1.2) / ring : 0;
-            const a = here === 1 ? 0 : -arc + (2 * arc * (k + 0.5)) / here + knot, r = ring + (this.rand() - 0.5) * (loose ? 3.4 : 0.8);
+            const knot = loose ? (Math.sin((i * Math.PI) / 6) * 1.2) / ring : 0;
+            const a = here === 1 ? 0 : -arc + (2 * arc * (k + 0.5)) / here + knot, r = ring + (this.rand() - 0.5) * (!loose ? 0.8 : host ? 1.4 : 3.4);
             men[i].slotX = this.boss.x + Math.sin(a) * r + (this.rand() - 0.5) * 0.5;
             men[i].slotZ = this.boss.y + Math.cos(a) * r;
           }
-          ring += ring > 20 ? 3 : 1.5;
+          ring += !loose ? 1.5 : host ? 1.9 : 3;
         }
       } else {
-        const blocks = Math.ceil(men.length / 25), perRow = Math.min(blocks, blocks > 5 ? 5 : 3);
+        const { files, ranks, across, man, block } = host ? REGIMENT : COMPANY, size = files * ranks;
+        const blocks = Math.ceil(men.length / size), perRow = Math.min(blocks, blocks > across ? across : host ? across : 3);
         men.forEach((s, i) => {
-          const b = Math.floor(i / 25), row = Math.floor(b / perRow), inRow = Math.min(perRow, blocks - row * perRow);
-          s.slotX = this.boss.x + ((b % perRow) - (inRow - 1) / 2) * 12.5 + ((i % 25) % 5 - 2) * 1.65;
-          s.slotZ = rowZ + row * 8 + Math.floor((i % 25) / 5) * 1.5;
+          const b = Math.floor(i / size), n = i % size, row = Math.floor(b / perRow), inRow = Math.min(perRow, blocks - row * perRow);
+          s.slotX = this.boss.x + ((b % perRow) - (inRow - 1) / 2) * block[0] + ((n % files) - (files - 1) / 2) * man[0];
+          s.slotZ = rowZ + row * block[1] + Math.floor(n / files) * man[1];
         });
-        rowZ += Math.ceil(blocks / perRow) * 8;
+        rowZ += Math.ceil(blocks / perRow) * block[1];
       }
     }
+    this.camp = Math.max(72, fight ? ring + 3 : 0);
   }
 
   /** Throw everyone within r of a point. Returns how many were caught. */
@@ -173,7 +200,7 @@ export class Army {
         if (s.timer <= 0) {
           // A fresh soldier walks on from the camp to take the empty place.
           s.state = "up";
-          s.p.set(this.boss.x + (this.rand() - 0.5) * 50, 0, this.boss.y + 72 + this.rand() * 8);
+          s.p.set(this.boss.x + (this.rand() - 0.5) * 50, 0, this.boss.y + this.camp + this.rand() * 8);
           s.attack = -this.rand();
         }
         continue;
@@ -200,7 +227,7 @@ export class Army {
           const mage = s.type === "mage", out = mage ? 1.2 : 0.7;
           this.shots.push({ from: new THREE.Vector3(s.p.x + Math.sin(s.yaw) * out, mage ? 2 : 1.75, s.p.z + Math.cos(s.yaw) * out), type: s.type });
         }
-        if (s.attack > len) s.attack = -(0.3 + this.rand() * (s.type === "archer" ? 2 : s.type === "mage" ? 7 : 0.8));
+        if (s.attack > len) s.attack = -(0.3 + this.rand() * (s.type === "archer" ? 2 : s.type === "mage" ? (this.host ? 20 : 7) : 0.8)); // a host's bolts would hide the giant
       } else s.attack = Math.min(s.attack, 0);
     }
     this.jostle();
