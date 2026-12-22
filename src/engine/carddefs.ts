@@ -408,8 +408,9 @@ export const faceOf = (id: CardId, level = 1): [string, string] => {
 
 /** The stock cards every deck may hold: move, hit, shoot, defend. */
 export const BASIC_CARDS: CardId[] = ["step", "jab", "potshot", "guard"];
-/** The deck every pilot starts with: the 8-card minimum, heavy on movement so a stock mech can outrun the cull. */
-export const BASIC_DECK: CardId[] = ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"];
+/** The deck every pilot starts with: the 8-card minimum. Attacks outnumber the rest, so a hand with nothing to hit with
+ *  is rare; any card can be flipped to LURCH when a stock mech has to outrun the cull. */
+export const BASIC_DECK: CardId[] = ["step", "step", "jab", "jab", "jab", "potshot", "potshot", "guard"];
 /** Classic mode's four moves, every round. */
 export const CLASSIC_CARDS: CardId[] = ["dash", "swipe", "missile", "brace"];
 

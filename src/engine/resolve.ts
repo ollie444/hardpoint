@@ -734,8 +734,12 @@ function face(m: Mech, a: Action): void {
   else if (a.targets?.length) m.facing = roughDir(m.pos, a.targets[0]);
 }
 
-/** MAG BOOTS: may this mech go over the edge now? If not, a use is spent and it stops at the edge. */
+/** Are the rails up? In round 1 (of a match with them) a push stops at the edge, so nobody goes out where they started. */
+export const railsUp = (s: MatchState): boolean => !!s.rails && s.round === 1;
+
+/** May this mech go over the edge now? The rails stop it, or its MAG BOOTS do (which spends a use). */
 function mayFall(c: Ctx, m: Mech): boolean {
+  if (railsUp(c.s)) return false;
   const n = passive(m, "magboots");
   if (!n || (m.st.magUsed ?? 0) >= (n >= 2 ? 2 : 1)) return true;
   m.st.magUsed = (m.st.magUsed ?? 0) + 1;

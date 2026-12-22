@@ -104,9 +104,8 @@ export function roundLog(res: Resolution, name: Name): LogLine[] {
         const credit = koCredit(ev, i);
         for (const x of e.elims) {
           const by = credit.get(x.id) ?? [];
-          const what = x.cause === "ringout" ? "RINGED OUT" : "KNOCKED OUT";
           const alone = x.cause === "ringout" ? "WENT DOWN WITH THE PLATE" : "WENT DOWN";
-          out.push({ slot, text: by.length ? `${and(by.map(name))} ${what} ${name(x.id)}` : `${name(x.id)} ${alone}`, kind: "ko", who: [x.id, ...by] });
+          out.push({ slot, text: by.length ? `${and(by.map(name))} ${x.cause === "ringout" ? `PUT ${name(x.id)} OUT OF THE RING` : `KNOCKED OUT ${name(x.id)}`}` : `${name(x.id)} ${alone}`, kind: "ko", who: [x.id, ...by] });
         }
         break;
       }

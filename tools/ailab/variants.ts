@@ -37,6 +37,9 @@ const ACE1: Pick<Variant, "weights" | "persona" | "profile"> = {
   profile: { samples: 22, pickTop: 3, temp: 0.25, deals: 0, brawlSamples: 22, brawlDeals: 0 },
 };
 
+/** How much cards in hand were worth before round 44, tuned when an empty hand drew back up to full by itself. */
+const SPEND: Partial<Weights> = { handExtra: 4, short: 0 };
+
 export const VARIANTS: Record<string, Variant> = {
   pro: { note: "The shipped ace AI (since round 17: dealt rival hands). Variants before round 17 were measured against ace2.", difficulty: "ace" },
   ace1: { note: "The ace before the lab's changes (round 1-5's 'pro').", difficulty: "ace", ...ACE1 },
@@ -52,6 +55,10 @@ export const VARIANTS: Record<string, Variant> = {
   ace2: { note: "The ace before round 17 (rival plans from anything left in its deck, no dealt hands).", difficulty: "ace", profile: { deals: 0, brawlSamples: 22, brawlDeals: 0 } },
   ace3: { note: "The ace before round 26 (full search in brawls too).", difficulty: "ace", profile: { brawlSamples: 22, brawlDeals: 4 } },
   plain: { note: "Ace with base weights, no personality.", difficulty: "ace", plain: true },
+  // hands, under the rule that an empty one doesn't refill (round 44)
+  aceSpend: { note: "The ace before round 44: spends its hand down to a card or two.", difficulty: "ace", weights: SPEND },
+  vetSpend: { note: "The veteran before round 44.", difficulty: "veteran", weights: SPEND, profile: { samples: 6, pickTop: 6, temp: 1 } },
+  vet6: { note: "The veteran before round 44 with the new hand weights: 6 samples, top 6, temperature 1.", difficulty: "veteran", profile: { samples: 6, pickTop: 6, temp: 1 } },
   // search
   wide: { note: "Ace scoring a longer shortlist against more rival samples.", difficulty: "ace", profile: { samples: 32, shortlist: 200 } },
   narrow: { note: "Ace with half the rival samples.", difficulty: "ace", profile: { samples: 11 } },

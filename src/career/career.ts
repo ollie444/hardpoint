@@ -1549,6 +1549,9 @@ export function placeOf(p: PendingFight): number {
 /** Did the last two go out together? In a duel that's a draw (see finishFight). */
 export const wasDraw = (p: PendingFight): boolean => !!p.outcome?.draw;
 
+/** Where everyone starts in a fight: fixed when it goes up on the board, so the scouting map can show it. */
+export const startTurn = (f: Fight): number => (f.tutorial ? 0 : hashString(`${f.id}:${f.venue}`) % 997);
+
 /** The local room for a fight: every seat, build and venue fixed in advance. */
 export function fightSetup(c: Career, p: PendingFight) {
   const f = p.fight;
@@ -1559,6 +1562,7 @@ export function fightSetup(c: Career, p: PendingFight) {
     you: { color: c.color, loadout: loadoutOf(c), mechName: fr.name },
     autostart: true,
     seed: p.seed,
+    turn: startTurn(f),
     resume: p.match,
   };
 }

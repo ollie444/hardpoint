@@ -38,6 +38,7 @@ import {
   canRecal,
   recalPlan,
   recalRule,
+  emptyRule,
   commitSlots,
   LURCH,
   heldActions,
@@ -92,6 +93,9 @@ export interface Weights {
   cycle: number;
   /** Each rival a strike card in hand can reach from where the pilot stands: set up next round's hit. */
   reach: number;
+  /** Per card short of three at the end of the round, when an empty hand doesn't refill (the rule rooms play by): the
+   *  round after next has nothing in it unless the pilot recalibrates. */
+  short: number;
   /** A rival within 2 could shove the pilot, straight away from it, onto a plate about to drop or off the arena. */
   brink: number;
 }
@@ -100,14 +104,20 @@ export interface Weights {
 // the old weights about 54-46 over 786 mirror duels, and personalities that kept their distance backed onto the
 // rim of the smaller arenas, so every personality now closes in.
 export const BASE: Weights = {
-  myHp: 40, theirHp: 26, kill: 130, center: 3, danger: 70, proximity: 6, edge: 4, hand: 12, handExtra: 4,
-  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6, reach: 0, brink: 0,
+  myHp: 40, theirHp: 26, kill: 130, center: 3, danger: 70, proximity: 6, edge: 4, hand: 12, handExtra: 10,
+  doom: 160, escape: 10, strand: 20, keepMove: 0, keepStrike: 0, chargeAim: 14, cycle: 6, reach: 0, brink: 0, short: 20,
 };
 export const PERSONA: Record<Personality, Partial<Weights>> = {
   brawler: { theirHp: 28, proximity: 7 },
   sniper: { proximity: 5 },
   cautious: { myHp: 55, center: 5 },
   edgehunter: { edge: 10 },
+};
+
+/** What a level weighs differently. The rookie spends its hand and only then thinks about the next round, as new
+ *  pilots do: catch it with one card left. */
+export const LEVEL: Partial<Record<Difficulty, Partial<Weights>>> = {
+  rookie: { handExtra: 4, short: 0 },
 };
 
 /** How hard the AI looks: rival samples, how many of them are greedy guesses, the shortlist scored against every
@@ -176,8 +186,9 @@ export const PROFILE: Record<Difficulty, Profile> = {
   // it guesses from a random plan, as before
   rookie: { samples: 2, greedyShare: 0, greedyTop: 1, pickTop: 8, temp: 1.0, shortlist: 40, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0, hold: 0.8 },
   // the lab's weights went to every difficulty and left the veteran level with the ace; a thinner rival model (6
-  // samples) and a freer pick among its top 6 put it back at about 40% against the ace and 60% against the rookie
-  veteran: { samples: 6, greedyShare: 0.6, greedyTop: 8, pickTop: 6, temp: 1.0, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
+  // samples) and a freer pick among its top 6 put it back at about 40% against the ace and 60% against the rookie.
+  // Since round 44 (10 samples, top 4): 41% and 63%, under the rules rooms play by
+  veteran: { samples: 10, greedyShare: 0.6, greedyTop: 8, pickTop: 4, temp: 0.6, shortlist: 120, stillShare: 0.1, risk: 0, level2: 0, mixDraws: 0, countCards: 0, deals: 0 },
   // the lab found a near-greedy pick (top 2, low temperature) plays as well as always taking the best plan while
   // staying a little harder to read; halving the samples looked free in three tests but cost about 4 points in a
   // fourth, so the ace keeps 22
@@ -705,6 +716,7 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
     const hand = self.cards.hand.filter((c): c is CardId => c !== HIDDEN);
     const h = self.cards.hand.length;
     score += w.hand * Math.min(h, 2) + w.handExtra * Math.max(0, Math.min(h, 6) - 2);
+    if (w.short && emptyRule(after) === "none") score -= w.short * Math.max(0, 3 - h);
     moveCards = hand.filter((c) => CARDS[c]?.phase === "move" || movesYou(self, { kind: c })).length;
     if (cullOn && moveCards > 0) score += w.keepMove;
     if (hand.some((c) => CARDS[c]?.phase === "strike")) score += w.keepStrike;
@@ -831,8 +843,8 @@ function staying(s: MatchState, r: Mech, plans: Plan[]): Plan[] {
 }
 const IDLE_PLAN: Plan = [IDLE, IDLE];
 
-function weightsFor(p: Personality | undefined): Weights {
-  return { ...BASE, ...(p ? PERSONA[p] : {}) };
+function weightsFor(p: Personality | undefined, d?: Difficulty): Weights {
+  return { ...BASE, ...(d ? LEVEL[d] : {}), ...(p ? PERSONA[p] : {}) };
 }
 
 /** Plans `id` would pick if everyone else stood still (or played `fixed`): a cheap model of a rival who goes
@@ -918,7 +930,7 @@ function planFor(real: MatchState, id: string, opt: AiOptions): Plan {
   const me = s.mechs.find((m) => m.id === id);
   if (!me || !me.alive || s.over) return IDLE_PLAN;
   const rand = mulberry32(opt.seed);
-  const w = { ...weightsFor(opt.personality), ...opt.weights };
+  const w = { ...weightsFor(opt.personality, opt.difficulty), ...opt.weights };
   const rivals = s.mechs.filter((m) => m.alive && m.id !== id);
   // a turn where the AI doesn't read the rival's move: it aims at where each rival stands and expects it to stay
   const hold = (prof.hold ?? 0) > 0 && mulberry32(opt.seed ^ 0x3a9f12c5)() < (prof.hold ?? 0);

@@ -247,7 +247,7 @@ describe("frames, modules and kits", () => {
   });
 
   it("the stock deck: Step, Jab, Potshot and Defend, and a hand of 4", () => {
-    expect(BASIC_DECK).toEqual(["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"]);
+    expect(BASIC_DECK).toEqual(["step", "step", "jab", "jab", "jab", "potshot", "potshot", "guard"]);
     expect([...allowedCards(stockKit())].sort()).toEqual(["guard", "jab", "potshot", "step"]);
     expect(stockKit().energy).toBe(2);
     expect(stockKit().hand).toBe(4);

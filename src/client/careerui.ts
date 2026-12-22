@@ -60,6 +60,7 @@ import {
   acceptSponsor,
   dropSponsor,
   contractText,
+  startTurn,
   fightProblem,
   startFight,
   finishFight,
@@ -114,7 +115,7 @@ import {
   VENUES,
   cardRules,
   radiusFor,
-  spawnPoints,
+  startingSpots,
   frameLines,
   type Hex,
   key,
@@ -2498,7 +2499,7 @@ export class CareerUI {
     const mapH = portrait ? Math.min(130, Math.max(84, Math.floor((A.y + A.h - y) * 0.36))) : Math.max(84, y - A.y - 12);
     if (venue) {
       const M = portrait ? { x: A.x, y, w: mapW, h: mapH } : { x: A.x + A.w - mapW, y: A.y, w: mapW, h: mapH };
-      this.arenaMap(M, f.venue, pilots);
+      this.arenaMap(M, f.venue, pilots, startTurn(f));
       if (portrait) y += mapH + 4;
     }
     if (!portrait) y = Math.max(y, A.y + mapH + 4);
@@ -2589,7 +2590,7 @@ export class CareerUI {
   }
 
   /** The arena from above, as it will be for this many pilots: plates, the edge, walls, pillars, holes and start plates, with a key. */
-  private arenaMap(M: Rect, venueId: string, pilots: number): void {
+  private arenaMap(M: Rect, venueId: string, pilots: number, turn: number): void {
     const v = VENUES[venueId];
     if (!v) return;
     const ctx = this.ctx;
@@ -2600,7 +2601,7 @@ export class CareerUI {
     const l = venueLayout(v, R, 1);
     const voids = new Set(l.voids.map(key));
     const terrain = new Map(l.terrain.map((t) => [key(t.at), t.kind]));
-    const starts = new Set(spawnPoints(pilots, R, (h) => voids.has(key(h)) || terrain.has(key(h))).map(key));
+    const starts = new Set(startingSpots(pilots, R, (h) => voids.has(key(h)) || terrain.has(key(h)), turn).map(key));
     // flat-top hexes sized to fit the panel's left part, the key on the right
     const keyW = 92;
     const s = Math.max(2, Math.min((M.h - 8) / (Math.sqrt(3) * (2 * R + 1)), (M.w - keyW - 10) / (3 * R + 2)));

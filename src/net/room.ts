@@ -63,6 +63,8 @@ export interface RoomSetup {
   /** Start straight away instead of showing the lobby. */
   autostart?: boolean;
   seed?: number;
+  /** Where everyone starts (see startingSpots); the seed's choice by default. */
+  turn?: number;
   /** Pick up a saved fight where it left off (the start of a round) instead of starting a new one. */
   resume?: MatchState;
 }
@@ -442,7 +444,7 @@ export class Room {
       seed,
       {},
       this.settings.mode,
-      { loadouts, venue, peek: !!this.settings.peek, lurch: this.settings.lurch !== false, empty: this.settings.empty ?? "none", roundDraw: this.settings.roundDraw === 0 ? 0 : 1, recalRule: this.settings.recalRule ?? "both" },
+      { loadouts, venue, turn: this.setup?.turn ?? seed % 997, rails: true, peek: !!this.settings.peek, lurch: this.settings.lurch !== false, empty: this.settings.empty ?? "none", roundDraw: this.settings.roundDraw === 0 ? 0 : 1, recalRule: this.settings.recalRule ?? "both" },
     );
     this.resolution = null;
     this.beginPlanning();

@@ -44,7 +44,8 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
     seed,
     {},
     "cards",
-    { loadouts, venue },
+    // the rules a room plays by
+    { loadouts, venue, turn: seed % 997, rails: true, lurch: true, empty: "none" },
   );
   const by = new Map(pilots.map((p) => [p.id, p]));
   const out: MatchStats["out"] = [];

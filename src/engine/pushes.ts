@@ -3,7 +3,7 @@
 
 import { eq, key, step, type Hex } from "./hex";
 import { CARDS } from "./carddefs";
-import { canBePushed } from "./resolve";
+import { canBePushed, railsUp } from "./resolve";
 import { boardOf, footprint, playedCard, standable, type AimCtx } from "./targets";
 import type { Action, MatchState, Mech } from "./types";
 
@@ -18,6 +18,8 @@ export interface PushPath {
   end: "stands" | "falls" | "crash";
   /** The plate (or the drop) it ends on, or crashes into. */
   at: Hex;
+  /** It would have gone over the edge, but it's round 1 and the rails are up. */
+  railed?: boolean;
 }
 
 export function pushPaths(s: MatchState, me: Mech, a: Action, from: Hex, ctx: AimCtx = {}): PushPath[] {
@@ -49,7 +51,8 @@ export function pushPaths(s: MatchState, me: Mech, a: Action, from: Hex, ctx: Ai
     for (let i = 0; i < sh.n; i++) {
       const next = step(p.at, sh.dir);
       if (!b.exists(next)) {
-        if (!boots) (p.end = "falls"), (p.at = next), p.path.push(next);
+        if (railsUp(s)) p.railed = true;
+        else if (!boots) (p.end = "falls"), (p.at = next), p.path.push(next);
         break;
       }
       const hit = mechAt(next);

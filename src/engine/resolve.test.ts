@@ -562,8 +562,8 @@ describe("decks", () => {
     expect(deckProblem(BASIC_DECK, basics)).toBeNull();
     expect(deckProblem(BASIC_DECK.slice(1), basics)).toMatch(/at least 8/);
     // stock cards go to 4 copies, so a bare 5-energy frame can still fill its 14-card minimum
-    expect(deckProblem([...BASIC_DECK, "step"], basics)).toBeNull();
-    expect(deckProblem([...BASIC_DECK, "step", "step"], basics)).toMatch(/at most 4/);
+    expect(deckProblem([...BASIC_DECK, "jab"], basics)).toBeNull();
+    expect(deckProblem([...BASIC_DECK, "jab", "jab"], basics)).toMatch(/at most 4/);
     expect(deckProblem([...BASIC_DECK, "dash"], basics)).toMatch(/needs its module/);
   });
 });

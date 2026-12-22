@@ -355,5 +355,6 @@ export function pushWord(p: PushPath, state: MatchState): { at: Hex; text: strin
   const at = p.path.length ? p.at : step(p.from, p.dir);
   if (p.end === "falls") return { at, text: "RING-OUT!", color: PUSH_GOLD };
   if (p.end === "crash") return { at, text: "CRASH", color: CRASH_RED };
+  if (p.railed) return { at: p.at, text: "RAILS HOLD", color: "#ffffff" };
   return dropsNow(state, p.at) ? { at, text: "PLATE DROPS", color: PUSH_GOLD } : null;
 }

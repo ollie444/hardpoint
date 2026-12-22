@@ -16,7 +16,7 @@
 //   5. You flip a card to LURCH back to 1,-1 (after his strikes), then JAB him onto the flagged -1,-1. Guarding, he
 //      takes 1, and drops with the plate: a ring-out.
 
-import { LURCH, IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
+import { BASIC_DECK, LURCH, IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
 
 /** The tutorials: this scripted first bout and the workshop walk-through after it. Off, a new career starts with
  *  them done and a save still in one skips it on load. */
@@ -48,7 +48,7 @@ export const RIVAL_SCRIPT: Plan[] = [
 ];
 
 /** A stock Journeyman with the stock deck: TIN CAN's mech. */
-export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"] };
+export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: [...BASIC_DECK] };
 
 /** One card the player must play, and the coach's prompts for it. */
 export interface TutorMove {

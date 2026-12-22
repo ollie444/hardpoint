@@ -8,7 +8,7 @@
 // Env:   WORKERS=n (default: cores), MIN=n games before stopping early (default 60, and only once the 99% interval
 //        clears 50%), SEED=n, BUILDS=mirror|mixed,
 //        VENUE=id|random, RADIUS=n, TAG=text (stored with the run), QUIET=1, AILAB_OUT=dir/ (where runs.jsonl goes),
-//        ONLY=build,build (play just these builds), CAREER=league|all (rival builds from the career's generator
+//        RULES=old (no LURCH, an empty hand refills: the rules before Dec 2026), ONLY=build,build (play just these builds), CAREER=league|all (rival builds from the career's generator
 //        instead of the prebuilts: 3 per maker per league; ONLY then takes ids such as prime-redledger-0).
 //
 // Duels seat both pilots in the same build (mirror, the default) so only the AI differs. Brawls of 4 seat two
@@ -18,7 +18,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { availableParallelism } from "node:os";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, LEAGUE_ORDER, MAKER_ORDER, mulberry32, type Plan, type MatchState, type Loadout, type League } from "../src/engine";
+import { newMatch, resolveRound, applyPlanning, PREBUILTS, EXAMPLE_BUILDS, VENUE_ORDER, LEAGUE_ORDER, MAKER_ORDER, mulberry32, type Plan, type MatchState, type MatchExtras, type Loadout, type League } from "../src/engine";
 import { choosePlan, playInstants, type Personality } from "../src/ai/ai";
 import { makeBuild, PERSONA_OF } from "../src/career/career";
 import { VARIANTS } from "./ailab/variants";
@@ -44,6 +44,9 @@ const ONLY = (process.env.ONLY ?? "").split(",").filter(Boolean).map((id) => {
   if (i < 0) throw new Error(`no build "${id}"`);
   return i;
 });
+
+/** The card rules rooms play by default (RULES=old: the ones the lab's rounds up to 30 were played under). */
+const RULES: MatchExtras = process.env.RULES === "old" ? {} : { lurch: true, empty: "none" };
 
 interface Game {
   seed: number;
@@ -81,7 +84,7 @@ function play(g: Game): Result {
   const ids = g.sides.map((_, i) => `s${i}`);
   const loadouts: Record<string, Loadout> = {};
   ids.forEach((id, i) => (loadouts[id] = BUILDS[g.builds[i]].loadout));
-  let s: MatchState = newMatch(ids, g.seed, {}, "cards", { loadouts, venue: g.venue, radius: g.radius });
+  let s: MatchState = newMatch(ids, g.seed, {}, "cards", { loadouts, venue: g.venue, radius: g.radius, ...RULES });
   const culled = ids.map(() => false), shoved = ids.map(() => false), destroyed = ids.map(() => false);
   const instants = ids.map(() => 0), dealt = ids.map(() => 0);
   const outRound: number[] = ids.map(() => Infinity);

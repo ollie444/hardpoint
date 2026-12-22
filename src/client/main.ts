@@ -43,6 +43,7 @@ import {
   pushPaths,
   dropsNow,
   dropCountdown,
+  railsUp,
   plannedEnd,
   MAX_ROUNDS,
   BUMP_DAMAGE,
@@ -3038,7 +3039,8 @@ class App {
     const drop = dropCountdown(m);
     const text = drop ? drop.text : `DECISION AFTER ROUND ${MAX_ROUNDS}`;
     if (!drop && m.round < MAX_ROUNDS - 4 && !L.portrait) return;
-    const line = L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
+    // (round 1 says why nobody can be shoved off yet)
+    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : `RAILS UP: NO RING-OUTS THIS ROUND. ${text}`) : L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
     const hot = !!drop?.now;
     drawText(ctx, line, L.portrait ? L.W / 2 : L.W / 2, L.portrait ? L.arena.y + 2 : 20, hot ? (Math.floor(this.scene.time * 2) % 2 ? "#ffffff" : C.hazard) : C.dim, { font: "mini", align: "center", outline: C.ink });
   }
@@ -3680,7 +3682,7 @@ class App {
       ["PLAN", classic ? "PICK A MOVE FOR EACH OF YOUR TWO ACTIONS. EVERYONE PLANS IN SECRET." : `${tap} A CARD, THEN A GLOWING PLATE. YOU HAVE TWO ACTIONS. EVERYONE PLANS IN SECRET.`],
       ["ORDER", `ACTION 1 PLAYS FOR EVERYONE, THEN ACTION 2. IN EACH: ${classic ? "BRACES, DASHES, STRIKES, PUSHES." : "DEFENDS, FAST ATTACKS, MOVES, ATTACKS, SLOW CARDS, PUSHES."}`],
       ["AIM", "YOU HIT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE."],
-      ["RING-OUT", "OFF THE EDGE, DOWN A HOLE OR ON A RED PLATE WHEN IT DROPS: YOU'RE OUT."],
+      ["RING-OUT", "OFF THE EDGE, DOWN A HOLE OR ON A RED PLATE WHEN IT DROPS: YOU'RE OUT. THE RAILS SAVE YOU IN ROUND 1."],
       ["CRASH", `MOVE OR GET PUSHED INTO A MECH AND YOU BOTH TAKE ${BUMP_DAMAGE}. INTO A WALL, JUST YOU.`],
       ["TIME", `LAST MECH STANDING WINS. AFTER ROUND ${MAX_ROUNDS}, THE MOST STRUCTURE WINS.`],
     ];
