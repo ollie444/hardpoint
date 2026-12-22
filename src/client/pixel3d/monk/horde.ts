@@ -1,0 +1,311 @@
+// The horde: hundreds of soldiers who come at the monk from every side. Each heads straight for its target, queues
+// behind whoever is in front, and fights when in reach. They can be thrown, knocked flat, slowed and killed.
+
+import * as THREE from "three";
+import { ATTACK_TIME, CAST, GRAVITY, MIDDLE, RELEASE, Sight } from "../army";
+import { Instances, hex, rng, type RGB } from "../models";
+import { UNIT_TYPES, arrowKit, soldierKit, strideOf, type Move, type SoldierKit, type UnitType } from "../soldiers";
+import type { Stage } from "../stage";
+import type { Debris } from "./earth";
+
+const HEALTH: Record<UnitType, number> = { sword: 40, pike: 36, archer: 26, mage: 30 };
+const SPEED: Record<UnitType, number> = { sword: 6.2, pike: 5.6, archer: 5.8, mage: 5 };
+/** How close each comes before it fights, and how much further off a few of its kind stand. */
+const REACH: Record<UnitType, [number, number]> = { sword: [2, 0], pike: [3.2, 0], archer: [15, 9], mage: [13, 6] };
+const HURT: Record<UnitType, number> = { sword: 3, pike: 3, archer: 3, mage: 7 };
+const BLOW: Record<"sword" | "pike", number> = { sword: 0.44, pike: 0.46 };
+/** Seconds that mud on a soldier slows it, and how much. */
+const MUDDY = 5, SLOW = 0.36;
+const CLEAN: RGB = [1, 1, 1], CAKED: RGB = [0.60, 0.46, 0.36];
+const BOLT = hex("#ff7ae0");
+/** How close they stand to each other, and to the monk, who must stay in sight. */
+const ROOM = 0.92, ELBOW_ROOM = 1.75;
+
+export interface Foe {
+  type: UnitType;
+  p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3;
+  hp: number; yaw: number; phase: number; walk: number; attack: number; seed: number;
+  state: "up" | "thrown" | "down";
+  /** Seconds left lying down, slowed by mud, held up by a hit, and flashing from one. */
+  timer: number; mud: number; stun: number; flash: number;
+  /** Moving this step, or stopped behind someone. */
+  going: boolean;
+  gone: boolean;
+}
+export interface Target { p: THREE.Vector3; alive: boolean; hurt(n: number): void }
+interface Shot { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; type: UnitType }
+
+const SIDE = 200, HALF = SIDE / 2; // the field, in one-unit squares
+
+export class Horde {
+  foes: Foe[] = [];
+  /** Until this is set they stand on parade. */
+  charging = false;
+  kills = 0;
+  /** Something they can't walk through. */
+  block: { x: number; z: number; r: number } | null = null;
+  private shots: Shot[] = [];
+  private rand = rng(11);
+  private clock = 0;
+  private first = new Int32Array(SIDE * SIDE);
+  private after = new Int32Array(0);
+  private draws: Record<UnitType, Instances>;
+  private kits: Record<UnitType, SoldierKit>;
+  private arrows: Instances;
+
+  constructor(stage: Stage, private debris: Debris, most: number) {
+    this.kits = Object.fromEntries(UNIT_TYPES.map((t) => [t, soldierKit(t)])) as Record<UnitType, SoldierKit>;
+    this.draws = Object.fromEntries(UNIT_TYPES.map((t) => [t, stage.addSoldiers(new Instances(this.kits[t].cuts, most), this.kits[t])])) as Record<UnitType, Instances>;
+    const kit = arrowKit();
+    this.arrows = stage.addSoldiers(new Instances(kit.cuts, 400), kit, false);
+  }
+
+  get standing(): number {
+    let n = 0;
+    for (const f of this.foes) if (f.hp > 0) n++;
+    return n;
+  }
+
+  /** A block of soldiers in ranks about a point, facing `yaw`. */
+  spawn(type: UnitType, n: number, x: number, z: number, yaw: number, files = 5): void {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let i = 0; i < n; i++) {
+      const a = ((i % files) - (files - 1) / 2) * 1.45, b = -(Math.floor(i / files) - (Math.ceil(n / files) - 1) / 2) * 1.45;
+      this.foes.push({
+        type, p: new THREE.Vector3(x + a * c + b * s, 0, z - a * s + b * c), v: new THREE.Vector3(), q: new THREE.Quaternion(), spin: new THREE.Vector3(),
+        hp: HEALTH[type], yaw, phase: this.rand(), walk: 0, attack: -this.rand() * 0.8, seed: this.rand(), state: "up", timer: 0, mud: 0, stun: 0, flash: 0, going: false, gone: false,
+      });
+    }
+  }
+
+  clear(): void {
+    this.foes = [];
+    this.shots = [];
+    this.kills = 0;
+  }
+
+  /** Everyone on their feet, or in the air no higher than `high`, within r of a point. */
+  within(x: number, z: number, r: number, high = 0.5): Foe[] {
+    return this.foes.filter((f) => f.p.y <= high && f.state !== "down" && (f.p.x - x) ** 2 + (f.p.z - z) ** 2 < r * r);
+  }
+
+  /** Take health off a soldier. Returns whether that finished it. */
+  hurt(f: Foe, n: number): boolean {
+    f.flash = 0.09;
+    if (f.hp <= 0) return false;
+    f.hp -= n;
+    if (f.hp > 0) return false;
+    this.kills++;
+    return true;
+  }
+
+  /** Send a soldier flying. */
+  toss(f: Foe, vx: number, vy: number, vz: number, spin = 1): void {
+    if (f.state !== "thrown") f.p.y += MIDDLE;
+    f.state = "thrown";
+    f.v.set(vx, vy, vz);
+    f.spin.set((this.rand() - 0.5) * 15 * spin, (this.rand() - 0.5) * 8 * spin, (this.rand() - 0.5) * 15 * spin);
+    f.attack = -0.6 - this.rand();
+  }
+
+  /** Throw everyone near a point outwards. */
+  blast(x: number, z: number, r: number, power: number, harm: number): number {
+    const caught = this.within(x, z, r, 3);
+    for (const f of caught) {
+      const dx = f.p.x - x, dz = f.p.z - z, d = Math.max(0.3, Math.hypot(dx, dz)), k = power * (1.15 - (0.6 * d) / r);
+      this.hurt(f, harm);
+      this.toss(f, (dx / d) * k * (0.5 + this.rand() * 0.5), k * (0.7 + this.rand() * 0.6), (dz / d) * k * (0.5 + this.rand() * 0.5));
+    }
+    return caught.length;
+  }
+
+  private square(x: number, z: number): number {
+    const i = Math.min(SIDE - 1, Math.max(0, Math.floor(x) + HALF)), j = Math.min(SIDE - 1, Math.max(0, Math.floor(z) + HALF));
+    return i * SIDE + j;
+  }
+
+  step(dt: number, hero: Target, wet: (x: number, z: number) => boolean): void {
+    this.clock += dt;
+    const { foes, first } = this;
+    if (this.after.length < foes.length) this.after = new Int32Array(foes.length + 256);
+    first.fill(-1);
+    foes.forEach((f, i) => {
+      if (f.state !== "up") return;
+      const c = this.square(f.p.x, f.p.z);
+      this.after[i] = first[c];
+      first[c] = i;
+    });
+    for (const f of foes) {
+      f.flash = Math.max(0, f.flash - dt);
+      f.mud = Math.max(0, f.mud - dt);
+      if (f.state === "thrown") this.fall(f, dt);
+      else if (f.state === "down") this.lie(f, dt);
+      else this.advance(f, dt, hero, wet);
+    }
+    if (foes.some((f) => f.gone)) this.foes = foes.filter((f) => !f.gone);
+    this.fly(dt, hero);
+  }
+
+  private turn = new THREE.Quaternion();
+  private axis = new THREE.Vector3();
+  private fall(f: Foe, dt: number): void {
+    f.v.y -= GRAVITY * dt;
+    f.p.addScaledVector(f.v, dt);
+    const w = f.spin.length();
+    if (w > 0.01) f.q.premultiply(this.turn.setFromAxisAngle(this.axis.copy(f.spin).divideScalar(w), w * dt)).normalize();
+    if (f.p.y >= 0.3 || f.v.y >= 0) return;
+    f.p.y = 0.3;
+    if (f.v.y < -11) this.hurt(f, 10); // a hard landing
+    if (f.v.y < -6) {
+      if (this.rand() < 0.3) this.debris.burst(f.p.x, 0.2, f.p.z, 1, 3, "dust", 0.3, 0.7);
+      f.v.set(f.v.x * 0.5, -f.v.y * 0.28, f.v.z * 0.5);
+      f.spin.multiplyScalar(0.5);
+      return;
+    }
+    f.state = "down";
+    f.p.y = 0.17;
+    f.timer = f.hp > 0 ? 0.9 + this.rand() * 0.9 : 1.6 + this.rand() * 1.6;
+    f.q.setFromEuler(new THREE.Euler(this.rand() < 0.5 ? Math.PI / 2 : -Math.PI / 2, this.rand() * 6.28, 0, "YXZ"));
+  }
+
+  private lie(f: Foe, dt: number): void {
+    f.timer -= dt;
+    if (f.hp <= 0) {
+      if (f.timer < 0.6) f.p.y -= dt * 1.2;
+      f.gone = f.timer <= 0;
+    } else if (f.timer <= 0) {
+      f.state = "up";
+      f.p.y = 0;
+      f.stun = 0.25;
+      f.walk = 0;
+    }
+  }
+
+  private advance(f: Foe, dt: number, hero: Target, wet: (x: number, z: number) => boolean): void {
+    if (f.hp <= 0) return this.toss(f, 0, 4, 0, 0.5);
+    f.stun = Math.max(0, f.stun - dt);
+    let dx = hero.p.x - f.p.x, dz = hero.p.z - f.p.z;
+    const d = Math.hypot(dx, dz) || 1, near = REACH[f.type][0] + REACH[f.type][1] * f.seed, busy = f.attack > 0;
+    dx /= d;
+    dz /= d;
+    // Make room for others, and wait behind anyone who has stopped.
+    let px = 0, pz = 0, held = false;
+    const ci = Math.min(SIDE - 2, Math.max(1, Math.floor(f.p.x) + HALF)), cj = Math.min(SIDE - 2, Math.max(1, Math.floor(f.p.z) + HALF));
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = this.first[i * SIDE + j]; k >= 0; k = this.after[k]) {
+      const o = this.foes[k], x = f.p.x - o.p.x, z = f.p.z - o.p.z, s = Math.hypot(x, z);
+      if (o === f || s > 1.25) continue;
+      if (s < ROOM) {
+        const push = s > 0.01 ? (ROOM - s) / s : 0;
+        px += x * push + (s > 0.01 ? 0 : f.seed - 0.5);
+        pz += z * push + (s > 0.01 ? 0 : 0.5 - f.seed);
+      }
+      if (!o.going && -(x * dx + z * dz) > 0.6 * s) held = true;
+    }
+    const go = this.charging && hero.alive && f.stun <= 0 && !busy && d > near + (f.going ? 0 : 0.35) && !(held && d < 40);
+    f.going = go;
+    if (wet(f.p.x, f.p.z)) f.mud = Math.max(f.mud, 1.2);
+    const speed = SPEED[f.type] * (0.88 + 0.24 * f.seed) * (f.mud > 0 ? SLOW : 1), ease = Math.min(1, dt * 9);
+    if (go) {
+      f.p.x += dx * speed * dt;
+      f.p.z += dz * speed * dt;
+      f.phase += (speed * dt) / strideOf(f.type);
+    }
+    f.p.x += px * ease * 0.5;
+    f.p.z += pz * ease * 0.5;
+    if (d < ELBOW_ROOM) { // shouldered aside
+      f.p.x -= dx * (ELBOW_ROOM - d) * 0.5;
+      f.p.z -= dz * (ELBOW_ROOM - d) * 0.5;
+    }
+    const b = this.block;
+    if (b) {
+      const x = f.p.x - b.x, z = f.p.z - b.z, s = Math.hypot(x, z) || 1;
+      if (s < b.r) {
+        // Round it rather than into it.
+        const way = dx * z - dz * x > 0 ? 1 : -1;
+        f.p.x += (x / s) * (b.r - s) * ease + (z / s) * way * speed * dt;
+        f.p.z += (z / s) * (b.r - s) * ease - (x / s) * way * speed * dt;
+      }
+    }
+    f.walk += ((go ? 1 : 0) - f.walk) * Math.min(1, dt * 12);
+    const face = this.charging ? Math.atan2(dx, dz) : f.yaw;
+    let dy = (face - f.yaw) % (Math.PI * 2);
+    if (dy > Math.PI) dy -= Math.PI * 2;
+    if (dy < -Math.PI) dy += Math.PI * 2;
+    f.yaw += dy * ease;
+    f.q.set(0, Math.sin(f.yaw / 2), 0, Math.cos(f.yaw / 2));
+
+    // Fight.
+    if (!this.charging || !hero.alive || f.stun > 0 || (!busy && (go || d > near + 0.6))) {
+      f.attack = Math.min(f.attack, f.attack > 0 ? -0.4 : f.attack);
+      return;
+    }
+    const was = f.attack, len = ATTACK_TIME[f.type], melee = f.type === "sword" || f.type === "pike";
+    f.attack += dt * (f.mud > 0 ? 0.6 : 1);
+    const at = len * (f.type === "archer" ? RELEASE : f.type === "mage" ? CAST : BLOW[f.type]);
+    if (was < at && f.attack >= at) {
+      if (melee) { if (d < near + 0.8) hero.hurt(HURT[f.type]); }
+      else {
+        const mage = f.type === "mage", miss = mage ? 0.5 : 2.4, time = mage ? d / 13 : 0.55 + d / 34;
+        this.shots.push({
+          from: new THREE.Vector3(f.p.x + dx * (mage ? 1.2 : 0.7), mage ? 2 : 1.75, f.p.z + dz * (mage ? 1.2 : 0.7)),
+          to: new THREE.Vector3(hero.p.x + (this.rand() - 0.5) * miss * 2, 1, hero.p.z + (this.rand() - 0.5) * miss * 2), t: 0, time, type: f.type,
+        });
+      }
+    }
+    if (f.attack > len) f.attack = -(melee ? 0.5 + this.rand() * 0.9 : f.type === "archer" ? 1.5 + this.rand() * 3 : 3 + this.rand() * 4);
+  }
+
+  private fly(dt: number, hero: Target): void {
+    this.arrows.count = 0;
+    const p = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), ahead = new THREE.Vector3(0, 0, 1);
+    this.shots = this.shots.filter((s) => {
+      s.t += dt;
+      const k = s.t / s.time, mage = s.type === "mage", arc = mage ? 0 : s.time * s.time * 11 * 0.5;
+      if (k >= 1) {
+        if (hero.alive && Math.hypot(hero.p.x - s.to.x, hero.p.z - s.to.z) < (mage ? 1.5 : 1)) hero.hurt(HURT[s.type]);
+        if (mage) this.debris.burst(s.to.x, 0.8, s.to.z, 3, 4, "rubble", 0.3);
+        return false;
+      }
+      p.lerpVectors(s.from, s.to, k);
+      p.y += arc * 4 * k * (1 - k);
+      d.copy(s.to).sub(s.from).setY(s.to.y - s.from.y + arc * 4 * (1 - 2 * k)).normalize();
+      if (mage) for (let i = 0; i < 3; i++) this.debris.chunks.put({ x: p.x - d.x * i * 0.5, y: p.y - d.y * i * 0.5, z: p.z - d.z * i * 0.5 }, 0.95 - i * 0.26, q.identity(), BOLT, 1);
+      else this.arrows.put(p, 1, q.setFromUnitVectors(ahead, d), CLEAN);
+      return true;
+    });
+    this.arrows.flush();
+  }
+
+  /** Write the place and pose of everyone in view, then of those who only cast a shadow into it. */
+  draw(sight: (p: THREE.Vector3) => Sight): void {
+    for (const t of UNIT_TYPES) this.draws[t].count = 0;
+    const at = new THREE.Vector3(), middle = new THREE.Vector3(), shadows: Foe[] = [];
+    const put = (f: Foe) => {
+      const kit = this.kits[f.type], hit = Math.max(0, f.attack) / ATTACK_TIME[f.type];
+      const [move, part]: [Move, number] =
+        f.state === "thrown" ? ["flail", this.clock * 1.8 + f.seed]
+        : f.state === "down" ? ["fallen", f.seed * 0.999]
+        : f.walk > 0.5 ? ["run", f.phase]
+        : hit > 0 ? ["attack", Math.min(hit, 0.999)]
+        : [this.charging ? "guard" : "parade", this.clock * 0.38 + f.seed];
+      const clip = kit.clips[move], frame = clip.row + Math.floor((part % 1) * clip.frames);
+      at.copy(f.p);
+      if (f.state !== "up") at.sub(middle.set(0, MIDDLE, 0).applyQuaternion(f.q));
+      const charge = move === "attack" && f.type === "mage" && hit < CAST + 0.06 ? hit / CAST : 0;
+      this.draws[f.type].put(at, 0.97 + 0.06 * f.seed, f.q, f.mud > 0 ? CAKED : CLEAN, f.flash > 0 ? 0.75 : 0, f.seed, frame, charge);
+    };
+    for (const f of this.foes) {
+      const how = sight(f.p);
+      if (how === Sight.Seen) put(f);
+      else if (how === Sight.Shadow) shadows.push(f);
+    }
+    const seen = UNIT_TYPES.map((t) => this.draws[t].count);
+    shadows.forEach(put);
+    UNIT_TYPES.forEach((t, i) => this.draws[t].flush(seen[i]));
+  }
+
+  /** Cover a soldier in mud. */
+  muddy(f: Foe): void {
+    f.mud = MUDDY;
+  }
+}

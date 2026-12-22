@@ -5,11 +5,11 @@ import * as THREE from "three";
 import { Instances, rng, type RGB } from "./models";
 import { UNIT_TYPES, soldierKit, strideOf, type Move, type SoldierKit, type UnitType } from "./soldiers";
 
-const GRAVITY = 26;
+export const GRAVITY = 26;
 const UP = new THREE.Vector3(0, 1, 0);
 const PLAIN: RGB = [1, 1, 1];
 /** Thrown and fallen soldiers turn about their middle, this far above their feet. */
-const MIDDLE = 0.95;
+export const MIDDLE = 0.95;
 
 interface Soldier {
   type: UnitType;
@@ -36,9 +36,9 @@ export interface Shot {
   type: UnitType;
 }
 
-const ATTACK_TIME: Record<UnitType, number> = { sword: 0.8, pike: 0.85, archer: 1.5, mage: 1.4 };
+export const ATTACK_TIME: Record<UnitType, number> = { sword: 0.8, pike: 0.85, archer: 1.5, mage: 1.4 };
 /** When in its attack an archer looses, or a mage casts. */
-const RELEASE = 0.72, CAST = 0.62;
+export const RELEASE = 0.72, CAST = 0.62;
 /** Whether a soldier is in view, casts a shadow into it, or neither. */
 export enum Sight { None, Shadow, Seen }
 /** Runners closer than this shoulder each other apart. */

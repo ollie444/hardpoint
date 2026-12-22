@@ -31,6 +31,9 @@ export class Giant {
   private torso = new THREE.Group();
   private arms: THREE.Group[][] = [];
   private legs: THREE.Group[][] = [];
+  private feet: THREE.Group[] = [];
+  /** How far each foot is from where it stands at rest: left, right. */
+  readonly step = [V(0, 0, 0), V(0, 0, 0)];
   private crown: THREE.Mesh[] = [];
   private coreMesh: THREE.Mesh;
   private rand = rng(41);
@@ -69,8 +72,10 @@ export class Giant {
     for (let k = 0; k < 2; k++) {
       this.legs.push([this.thigh(), this.shin()]);
       const s = k ? 1 : -1;
-      this.slab(this.root, [6.2, 2.6, 8.6], [s * 6.2, 1.2, 1.1], PALE, [0, s * 0.18, 0]);
-      this.slab(this.root, [4.6, 2, 5], [s * 6.2, 3, 0.2], STONE, [0, s * 0.18, 0]);
+      const foot = this.limb();
+      this.feet.push(foot);
+      this.slab(foot, [6.2, 2.6, 8.6], [s * 6.2, 1.2, 1.1], PALE, [0, s * 0.18, 0]);
+      this.slab(foot, [4.6, 2, 5], [s * 6.2, 3, 0.2], STONE, [0, s * 0.18, 0]);
     }
     const beam = new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1).toNonIndexed();
     beam.rotateX(Math.PI / 2);
@@ -184,7 +189,8 @@ export class Giant {
     const at = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(this.torso.matrix);
     this.bend(this.arms[0], at(-10.4, 12.6, 0), this.handL, UPPER, FORE, V(-0.7, 0.1, -1));
     this.bend(this.arms[1], at(10.4, 12.6, 0), this.handR, UPPER, FORE, V(0.7, 0.1, -1));
-    for (const [k, s] of [[0, -1], [1, 1]]) this.bend(this.legs[k], V(s * 4, this.torso.position.y - 0.5, 0), V(s * 6.2, 2.6, 0.2), THIGH, SHIN, V(s * 0.35, 0, 1));
+    for (const [k, s] of [[0, -1], [1, 1]]) this.bend(this.legs[k], V(s * 4, this.torso.position.y - 0.5, 0), V(s * 6.2, 2.6, 0.2).add(this.step[k]), THIGH, SHIN, V(s * 0.35, 0, 1));
+    this.feet.forEach((f, k) => f.position.copy(this.step[k]));
     this.crown.forEach((m, i) => {
       const a = (i - 3) * 0.36, lift = Math.sin(t * 1.1 + i * 0.9) * 0.35 + this.charge * 1.6;
       m.position.set(Math.sin(a) * (13 + lift), 11.5 + Math.cos(a) * (10.5 + lift), -6.4);
@@ -192,6 +198,11 @@ export class Giant {
     this.coreMesh.scale.setScalar(1 + 0.05 * Math.sin(t * 5) + this.charge * 0.5);
     this.root.updateMatrixWorld(true);
     this.coreMesh.getWorldPosition(this.core);
+  }
+
+  /** Lose the standing stones of its crown until `n` are left. Returns where those that went were. */
+  shed(n: number): THREE.Vector3[] {
+    return this.crown.slice(Math.max(0, n)).filter((m) => m.visible).map((m) => { m.visible = false; return m.getWorldPosition(V(0, 0, 0)); });
   }
 
   /** Stretch the beam from the core to a point in the world, or put it out. */

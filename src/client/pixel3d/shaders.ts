@@ -118,9 +118,9 @@ void rig(out vec3 p, out vec3 n){
 }`;
 
 export const soldierVert = HEAD + BONES + /* glsl */ `
-out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; // material, slim, charge, seed
+out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; flat out float vFlash; // vKind: material, slim, charge, seed
 void main(){
-  vec3 p, n; rig(p, n); vN = n; vW = p; vC = aCol.rgb;
+  vec3 p, n; rig(p, n); vN = n; vW = p; vC = aCol.rgb * iTint.rgb; vFlash = iTint.a;
   vKind = vec4(aCol.a, dot(aThin.xyz, aThin.xyz) > 0.0 ? 1.0 : 0.0, iAnim.y, iAnim.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -128,7 +128,7 @@ export const soldierDepthVert = HEAD + BONES + /* glsl */ `
 void main(){ vec3 p, n; rig(p, n); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`;
 
 export const soldierFrag = HEAD + LIGHT + OUT + /* glsl */ `
-in vec3 vN, vW; in vec3 vC; flat in vec4 vKind; uniform float uPx;
+in vec3 vN, vW; in vec3 vC; flat in vec4 vKind; flat in float vFlash; uniform float uPx;
 void main(){
   vec3 n = normalize(vN), c = vC;
   if (vKind.x > 2.5) { put(mix(c, vec3(1.0, 0.92, 1.0), vKind.z * 0.6), vKind.z > 0.05 ? 1.0 : 0.0, n, 1.0, 0.1); return; }
@@ -152,6 +152,7 @@ void main(){
     c = s < 0.5 ? c * uShadeTint * (l > 0.35 ? 1.08 : 0.86)
       : l > 0.80 ? mix(c, vec3(1.0, 0.96, 0.80), 0.20) : l > 0.36 ? c : l > 0.02 ? c * vec3(0.78, 0.73, 0.84) : c * vec3(0.57, 0.52, 0.70);
   }
+  c = mix(c, vec3(1.0, 0.97, 0.9), vFlash); // just hit
   put(min(c, 1.0), 0.0, n, level * s, vKind.y > 0.5 ? 0.1 : 0.3); // 0.3 asks for a contour, 0.1 is too slim for one
 }`;
 
@@ -197,8 +198,10 @@ export const groundVert = HEAD + /* glsl */ `
 in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vW;
 void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
-export const groundFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
+/** The ground, with places for a scene to add to it: `sides` for faces that aren't the top, `wet` before the shade, `marks` over it. */
+const groundWith = (at: string, declare = "", sides = "", wet = "", marks = "", outlined = "0.0") => HEAD + NOISE + LIGHT + OUT + /* glsl */ `
 in vec3 vW;
+${declare}
 uniform vec3 uGround[4];
 uniform vec3 uDirt[3];
 uniform vec3 uSpeck[2];
@@ -209,7 +212,8 @@ uniform vec4 uTele;                 // circle: x, z, radius, progress
 uniform vec4 uArc;                  // band round the giant: radius, from, to, progress
 uniform vec4 uRing;                 // shock ring: x, z, radius, strength
 void main(){
-  vec2 p = vW.xz;
+  vec2 p = ${at};
+  ${sides}
   float wob = noise2(p * 0.55) - 0.5, fine = noise2(p * 1.7) - 0.5;
   float f = noise2(p * 0.045) * 0.62 + noise2(p * 0.11 + 7.0) * 0.38 + wob * 0.07;
   vec3 c = f > 0.62 ? uGround[3] : f > 0.485 ? uGround[2] : f > 0.36 ? uGround[1] : uGround[0];
@@ -229,6 +233,7 @@ void main(){
   vec2 id = floor(p / 1.25), h = hash2(id), at = (id + 0.1 + 0.8 * h) * 1.25;
   if (length(p - at) < uPx * 0.72 && h.x > 0.30) c = bare < 0.0 ? uDirt[h.y > 0.5 ? 2 : 0] : uSpeck[h.y > 0.45 ? 1 : 0];
 
+  ${wet}
   float s = sunlit(vW, vec3(0, 1, 0));
   if (s < 0.5) c *= uShadeTint;
 
@@ -247,7 +252,99 @@ void main(){
     }
   }
   if (uRing.w > 0.0 && abs(length(p - uRing.xy) - uRing.z) < 0.16 + 0.5 * uRing.w) c = mix(c, vec3(1.0, 0.97, 0.86), 0.45 + 0.45 * uRing.w);
-  put(c, 0.0, vec3(0, 1, 0), s, 0.0);
+  ${marks}
+  put(c, 0.0, vec3(0, 1, 0), s, ${outlined});
+}`;
+export const groundFrag = groundWith("vW.xz");
+
+// ---- earthbending: ground that rises, runs with mud, and shows where a blow will land ----
+
+export const MAX_MUD = 4;
+
+/** The ground for the game. `vG` is where a point lies when the ground is at rest, so grass keeps its pattern as it rises. */
+export const earthFrag = groundWith("vG", /* glsl */ `
+in vec3 vN; in vec2 vG; in float vDeep; // how far under the turf
+uniform vec4 uMudLine[${MAX_MUD}];   // from x, z, to x, z
+uniform vec2 uMudLook[${MAX_MUD}];   // half width, how wet
+uniform vec4 uAim;    // x, z, radius, how clear
+uniform vec3 uHero;   // x, z, radius
+uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius, middle angle, half the arc, progress to the right or, below 0, left`, /* glsl */ `
+  if (vDeep > 0.02) {
+    // A cut through the earth: a lip of turf, then soil with stones in it.
+    vec3 n = normalize(vN); float lip = 0.34 + 0.22 * noise2(p * 2.3 + 4.0), level, seam = noise2(vec2(p.x + p.y, vDeep * 1.9) * 1.3);
+    vec3 soil = vDeep < lip ? uGround[1] * 0.86 : seam > 0.70 ? uDirt[2] : seam > 0.34 ? uDirt[1] : uDirt[0];
+    if (noise2(vec2(p.x - p.y, vDeep) * 2.6 + 30.0) > 0.80 && vDeep > lip) soil = vec3(0.56, 0.55, 0.60);
+    soil = stepped(soil, n, sunlit(vW, n), level);
+    put(soil, 0.0, n, level, 1.0); return;
+  }`, /* glsl */ `
+  float mud = 9.0, wetness = 0.0;
+  for (int i = 0; i < ${MAX_MUD}; i++) if (uMudLook[i].y > 0.0) {
+    vec2 a = uMudLine[i].xy, b = uMudLine[i].zw - a; float l = max(length(b), 0.01); b /= l;
+    vec2 q = p - a; float f = dot(q, b), d = max(abs(dot(q, vec2(-b.y, b.x))) - uMudLook[i].x, max(-f, f - l)) + (1.0 - uMudLook[i].y) * 5.0;
+    if (d < mud) mud = d;
+  }
+  mud += wob * 1.9 + fine * 0.9;
+  if (mud < 0.0) {
+    float run = noise2(p * vec2(0.9, 0.9) + 60.0);
+    c = mud > -0.22 ? vec3(0.23, 0.14, 0.11) : run > 0.66 ? vec3(0.52, 0.35, 0.22) : run > 0.40 ? vec3(0.40, 0.26, 0.17) : vec3(0.31, 0.19, 0.14);
+    if (noise2(p * 1.9 + 11.0) > 0.80 && mud < -0.6) c = vec3(0.72, 0.60, 0.46); // where it catches the light
+  }`, /* glsl */ `
+  float ring = abs(length(p - uAim.xy) - uAim.z);
+  if (uAim.w > 0.0 && ring < uPx * 0.62) c = mix(c, vec3(1.0, 0.95, 0.78), uAim.w);
+  float mine = length(p - uHero.xy) - uHero.z;
+  if (abs(mine) < uPx * 0.62) c = vec3(1.0, 0.95, 0.78); else if (mine < 0.0) c = mix(c, vec3(1.0, 0.93, 0.70), 0.24);
+  if (uSweep.w != 0.0) {
+    vec2 v = p - uSweepAt; float a = mod(atan(v.x, v.y) - uSweep.y + 9.42478, 6.28319) - 3.14159, d = abs(length(v) - uSweep.x) - 2.0;
+    if (abs(a) < uSweep.z) {
+      if (d < 0.0) c = mix(c, red, (uSweep.w > 0.0 ? a : -a) < mix(-uSweep.z, uSweep.z, abs(uSweep.w)) ? 0.80 : 0.46);
+      if (abs(d) < uPx * 0.95) c = orange;
+    }
+  }`, "vN.y < 0.9999 ? 1.0 : 0.0");
+
+const EARTH_OUT = "out vec3 vW, vN; out vec2 vG; out float vDeep;\n";
+export const earthVert = HEAD + EARTH_OUT + /* glsl */ `
+in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vG = w.xz; vN = vec3(0, 1, 0); vDeep = 0.0; gl_Position = projectionMatrix * viewMatrix * w; }`;
+
+// A lifted section of ground: one mesh of cracked pieces. Each finds its own height from how far out it is and how long
+// ago the stomp came; those outside the circle fold away.
+const LIFT = HEAD + /* glsl */ `
+in vec3 position; in vec3 normal; in vec3 aCell; // its middle, and a number of its own
+uniform mat4 viewMatrix, projectionMatrix;
+uniform vec4 uLift; // x, z, radius, age
+uniform float uTall;
+bool lift(out vec3 w, out vec3 n, out vec2 g){
+  float out_ = length(aCell.xy) / uLift.z, t = uLift.w - out_ * 0.09 - aCell.z * 0.03;
+  float up = t <= 0.0 ? 0.0 : t < 0.12 ? 1.0 - pow(1.0 - t / 0.12, 3.0) : t < 0.55 ? 1.0 + 0.06 * sin((t - 0.12) * 14.0) * (0.55 - t) : 1.0 - smoothstep(0.55, 1.05, t);
+  up *= uTall * (1.0 - 0.5 * out_ * out_) * (0.72 + 0.5 * aCell.z);
+  bool gone = out_ > 0.86 + 0.2 * aCell.z || up < 0.03;
+  vec3 mid = vec3(aCell.x, 0.0, aCell.y), v = position - mid;
+  // Each piece leans outwards a little, as if the middle were pushing through.
+  vec2 lean = aCell.xy / max(length(aCell.xy), 0.01) * out_ * 0.22 * min(up, 1.0);
+  v.xz += lean * v.y * 0.6; v.y -= dot(v.xz, lean);
+  n = normalize(vec3(normal.x + lean.x * normal.y, normal.y - dot(normal.xz, lean), normal.z + lean.y * normal.y));
+  g = position.xz + uLift.xy; w = gone ? vec3(0.0, -9.0, 0.0) : mid + v + vec3(uLift.x, up, uLift.y);
+  return gone;
+}
+`;
+export const liftVert = LIFT + EARTH_OUT + /* glsl */ `
+void main(){ lift(vW, vN, vG); vDeep = max(0.0, -position.y) + (normal.y < 0.5 ? 0.021 : 0.0); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`;
+export const liftDepthVert = LIFT + /* glsl */ `
+void main(){ vec3 w, n; vec2 g; lift(w, n, g); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`;
+
+/** The mud wave: its shape is worked out as it rolls, and this only paints it. */
+export const mudVert = HEAD + /* glsl */ `
+in vec3 position; in vec3 normal; in vec2 aFlow; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vN, vW; out vec2 vF;
+void main(){ vN = normal; vW = position; vF = aFlow; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+export const mudFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
+in vec3 vN, vW; in vec2 vF; uniform float uTime;
+void main(){
+  vec3 n = normalize(gl_FrontFacing ? vN : -vN); float level;
+  float s = noise2(vec2(vF.x * 1.1, vF.y * 9.0 + uTime * 6.0)), t = noise2(vec2(vF.x * 0.6 + 9.0, vF.y * 4.0 + uTime * 3.5));
+  vec3 c = s > 0.66 ? vec3(0.62, 0.43, 0.27) : t > 0.5 ? vec3(0.47, 0.31, 0.20) : vec3(0.36, 0.23, 0.16);
+  c = stepped(c, n, sunlit(vW, n), level);
+  if (vF.y > 0.40 - 0.12 * s && vF.y < 0.58 + 0.12 * t) c = s > 0.45 ? vec3(0.90, 0.80, 0.64) : vec3(0.74, 0.58, 0.41); // the breaking lip
+  put(c, 0.0, n, level, 1.0);
 }`;
 
 export const depthFrag = HEAD + "out vec4 o; void main(){ o = vec4(1.0); }";

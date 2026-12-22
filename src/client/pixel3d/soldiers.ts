@@ -14,12 +14,12 @@ export const UNIT_TYPES: UnitType[] = ["sword", "pike", "archer", "mage"];
 
 /** 0 cloth and leather, 1 polished metal, 2 skin, 3 crystal (glows while a spell is cast). */
 type Mat = 0 | 1 | 2 | 3;
-interface Paint { col: RGB; mat: Mat }
-const cloth = (h: string): Paint => ({ col: hex(h), mat: 0 });
+export interface Paint { col: RGB; mat: Mat }
+export const cloth = (h: string): Paint => ({ col: hex(h), mat: 0 });
 const metal = (h: string): Paint => ({ col: hex(h), mat: 1 });
 
 const STEEL = metal("#c3cddb"), IRON = metal("#8792a6"), GOLD = metal("#eabb52");
-const SKIN: Paint = { col: hex("#e9b086"), mat: 2 };
+export const SKIN: Paint = { col: hex("#e9b086"), mat: 2 };
 const LEATHER = cloth("#7d4c2c"), HIDE = cloth("#4b2f28"), INK = cloth("#241c2e"), CREAM = cloth("#f3e6c6"), WOOD = cloth("#94602f");
 
 const AMBER = cloth("#f0a322"), AMBER_DEEP = cloth("#b9651d");
@@ -40,7 +40,7 @@ export const CUTS = [0.02, 0.044, 0.085] as const;
 /** How far, in pixels, a rounded edge may stray from true. */
 const SMOOTH = 0.3;
 
-class Figure {
+export class Figure {
   private pos: number[] = [];
   private nrm: number[] = [];
   private col: number[] = [];
@@ -212,10 +212,10 @@ class Figure {
   }
 }
 
-const side = (p: V3, s: number, dx = 0, dy = 0, dz = 0): V3 => [p[0] * s + dx * s, p[1] + dy, p[2] + dz];
-const SIDES = [[-1, B.armR, B.foreR, B.thighR, B.shinR, B.footR], [1, B.armL, B.foreL, B.thighL, B.shinL, B.footL]] as const;
+export const side = (p: V3, s: number, dx = 0, dy = 0, dz = 0): V3 => [p[0] * s + dx * s, p[1] + dy, p[2] + dz];
+export const SIDES = [[-1, B.armR, B.foreR, B.thighR, B.shinR, B.footR], [1, B.armL, B.foreL, B.thighL, B.shinL, B.footL]] as const;
 
-function legs(f: Figure, thigh: Paint, shin: Paint, shoe: Paint, r = 0.08): void {
+export function legs(f: Figure, thigh: Paint, shin: Paint, shoe: Paint, r = 0.08): void {
   const k = f.near ? 1 : 1.12;
   for (const [s, , , t, n, foot] of SIDES) {
     f.limb(side(HIP, s), side(KNEE, s), r * k, 0.062 * k, t, thigh);
@@ -224,7 +224,7 @@ function legs(f: Figure, thigh: Paint, shin: Paint, shoe: Paint, r = 0.08): void
   }
 }
 
-function arms(f: Figure, upper: Paint, fore: Paint, hand: Paint, r = 0.06): void {
+export function arms(f: Figure, upper: Paint, fore: Paint, hand: Paint, r = 0.06): void {
   const k = f.near ? 1 : 1.12;
   for (const [s, a, e] of SIDES) {
     f.limb(side(SHOULDER, s), side(ELBOW, s), r * k, 0.048 * k, a, upper);
@@ -234,17 +234,17 @@ function arms(f: Figure, upper: Paint, fore: Paint, hand: Paint, r = 0.06): void
 }
 
 const TORSO: [number, number][] = [[0.122, 1.0], [0.12, 1.08], [0.142, 1.24], [0.166, 1.37], [0.158, 1.46], [0.11, 1.53], [0.055, 1.57]];
-const torso = (f: Figure, paint: Paint, grow = 1) => f.turned(TORSO.map(([r, y]) => [r * grow, y]), B.chest, paint, { flat: 0.72 });
-const skirt = (f: Figure, paint: Paint, hem: number, wide: number) => f.turned([[0.122, 1.1], [0.142, 1.0], [wide * 0.9, (hem + 1) / 2], [wide, hem], [wide - 0.02, hem + 0.01]], B.skirt, paint, { flat: 0.84 });
+export const torso = (f: Figure, paint: Paint, grow = 1) => f.turned(TORSO.map(([r, y]) => [r * grow, y]), B.chest, paint, { flat: 0.72 });
+export const skirt = (f: Figure, paint: Paint, hem: number, wide: number) => f.turned([[0.122, 1.1], [0.142, 1.0], [wide * 0.9, (hem + 1) / 2], [wide, hem], [wide - 0.02, hem + 0.01]], B.skirt, paint, { flat: 0.84 });
 const belt = (f: Figure, paint: Paint) => {
   f.turned([[0.126, 1.045], [0.139, 1.06], [0.139, 1.09], [0.126, 1.105]], B.pelvis, paint, { flat: 0.78 });
   if (f.near) f.fine(0.036).block([0, 1.075, 0.11], [0.06, 0.055, 0.03], B.pelvis, GOLD).fine();
 };
 /** Heads are drawn a little large from far off, as they are on any small figure. */
-const headScale = (f: Figure) => (f.near ? 1.06 : 1.3);
+export const headScale = (f: Figure) => (f.near ? 1.06 : 1.3);
 const HEAD_Y = 1.72;
 
-function face(f: Figure): void {
+export function face(f: Figure): void {
   const k = headScale(f);
   f.limb([0, 1.52, 0], [0, 1.6, 0.005], 0.055, 0.05, B.chest, SKIN);
   f.ball([0, HEAD_Y, 0.005], [0.098 * k, 0.122 * k, 0.108 * k], B.head, SKIN);
@@ -254,10 +254,10 @@ function face(f: Figure): void {
   f.fine();
 }
 /** A profile about the head's middle, scaled with it. */
-const cap = (f: Figure, p: [number, number][]) => p.map(([r, y]) => [r * headScale(f), HEAD_Y + y * headScale(f)] as [number, number]);
-const onHead = (f: Figure, x: number, y: number, z: number): V3 => [x * headScale(f), HEAD_Y + y * headScale(f), z * headScale(f)];
+export const cap = (f: Figure, p: [number, number][]) => p.map(([r, y]) => [r * headScale(f), HEAD_Y + y * headScale(f)] as [number, number]);
+export const onHead = (f: Figure, x: number, y: number, z: number): V3 => [x * headScale(f), HEAD_Y + y * headScale(f), z * headScale(f)];
 
-function shape(points: [number, number][], curve?: (s: THREE.Shape) => void): THREE.Shape {
+export function shape(points: [number, number][], curve?: (s: THREE.Shape) => void): THREE.Shape {
   const s = new THREE.Shape();
   if (curve) curve(s);
   else s.setFromPoints(points.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -474,10 +474,10 @@ function mage(f: Figure): THREE.BufferGeometry {
 
 // ---- how they move ----
 
-const wide = { footR: [-0.17, 0.09, -0.2] as V3, footL: [0.13, 0.09, 0.22] as V3 };
+export const wide = { footR: [-0.17, 0.09, -0.2] as V3, footL: [0.13, 0.09, 0.22] as V3 };
 
 /** Standing about: breath, and a slow shift of weight. */
-const breathe = (p: Pose, amount = 1) => (t: number): Pose => {
+export const breathe = (p: Pose, amount = 1) => (t: number): Pose => {
   const a = t * Math.PI * 2, s = Math.sin(a) * amount;
   const up = (v: V3): V3 => [v[0], v[1] + 0.008 * s, v[2]];
   return { ...p, hip: [p.hip[0] + 0.008 * Math.cos(a) * amount, p.hip[1] - 0.004 + 0.004 * s, p.hip[2]], chest: [p.chest[0] - 1.6 * s, p.chest[1], p.chest[2]], handR: up(p.handR), handL: up(p.handL), cape: [p.cape[0] + 1.5 * s, 3 * Math.cos(a) * amount, Math.cos(a) * amount], head: [p.head[0] + s, p.head[1], p.head[2]] };
@@ -549,12 +549,12 @@ const DRILL: Record<UnitType, Drill> = {
 };
 
 const FLAIL: Pose = { ...STAND, hip: [0, 0.98, 0], chest: [-12, 12, 6], head: [14, 0, 10], handR: [-0.62, 1.72, 0.12], aimR: [-0.6, 0.7, 0.3], handL: [0.6, 1.62, 0.16], footR: [-0.3, 0.34, -0.3], footL: [0.3, 0.22, 0.26], toes: [30, 24, 0], cape: [26, 30, 8] };
-const flailing = (t: number): Pose => {
+export const flailing = (t: number): Pose => {
   const s = Math.sin(t * Math.PI * 2), c = Math.cos(t * Math.PI * 2);
   return { ...FLAIL, handR: [-0.62, 1.7 + 0.16 * s, 0.2 * c], handL: [0.6, 1.62 - 0.18 * c, 0.2 * s], footR: [-0.24, 0.34 + 0.1 * c, -0.3 * s], footL: [0.24, 0.26 - 0.1 * c, 0.3 * s] };
 };
 /** Flat out, two ways: everything close to one plane, since the ground is right there. */
-const FALLEN: Pose[] = [
+export const FALLEN: Pose[] = [
   { ...STAND, chest: [0, 0, 9], head: [0, 34, 8], handR: [-0.6, 1.7, 0], aimR: [-0.8, 0.6, 0], faceR: [0, 0, 1], handL: [0.52, 1.08, 0], aimL: [0.4, 0.9, 0], footR: [-0.3, 0.16, 0], footL: [0.16, 0.12, 0], toes: [50, 50, 0], cape: [1, 0, 0] },
   { ...STAND, chest: [0, 0, -7], head: [0, -30, -6], handR: [-0.55, 1.14, 0], aimR: [-0.9, -0.3, 0], handL: [0.5, 1.8, 0], aimL: [0.8, 0.5, 0], footR: [-0.13, 0.12, 0], footL: [0.34, 0.24, 0], toes: [50, 50, 0], cape: [1, 0, 0] },
 ];
