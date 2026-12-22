@@ -2440,7 +2440,6 @@ class App {
     if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "PLAY ONLINE", { color: "#33c4ff", icon: "swipe" })) this.screen = "online";
     const open = lobby.rooms.filter((l) => l.phase === "lobby" && l.people < ROOM_CAPACITY).length;
     if (open) drawText(ctx, `${open} OPEN`, bx + bw - 6, y + 8, "#5bff8a", { font: "mini", align: "right" });
-    drawText(ctx, "INSPIRED BY TACTICS GAMES AND MECH TABLETOP RPGS. ALL ART ORIGINAL.", W / 2, H - 10, C.faint, { font: "mini", align: "center" });
     this.muteButton();
   }
 
@@ -2691,13 +2690,12 @@ class App {
       drawText(ctx, "LIVE", 13, 4, "#ffffff");
     }
     const lx = onAir ? 40 : 6;
-    const left = this.careerFight ? "" : this.view.layout.portrait ? "HARDPOINT" : "HARDPOINT // CRUCIBLE CIRCUIT";
     if (this.careerFight) {
       if (this.ui.button({ x: lx - 2, y: 2, w: 54, h: 11 }, "< HANGAR", { font: "mini", quiet: true })) return this.leaveCareerFight();
-    } else drawText(ctx, left, lx, 4, C.dim);
-    // hype meter: the crowd
-    const hx = this.careerFight ? lx + 60 : lx + measure(left) + 10;
-    if (W > 300 && !this.view.layout.portrait) {
+    }
+    // hype meter: the crowd, once there is a show to cheer
+    const hx = this.careerFight ? lx + 60 : lx;
+    if (onAir && W > 300 && !this.view.layout.portrait) {
       drawText(ctx, "HYPE", hx, 5, C.faint, { font: "mini" });
       for (let i = 0; i < 8; i++) {
         ctx.fillStyle = i < Math.round(this.hype * 8) ? (i > 5 ? C.live : C.gold) : "#221e33";
@@ -2796,7 +2794,7 @@ class App {
         else tag = s.kind === "ai" || s.autopilot ? "THINKING" : "PLANNING";
       } else if (s.kind === "ai") tag = "AI";
       else if (s.autopilot) tag = "AUTOPILOT";
-      if (me && !tag) tag = "YOU";
+      if (me && !tag && portrait) tag = "YOU";
       if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
       if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
       const pts = mech ? this.hypeOf(s.id) : 0;
@@ -3035,7 +3033,7 @@ class App {
           this.ui.consume();
         }
       }
-      const tags = [s.id === r.hostId ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
+      const tags = [s.id === r.hostId && !solo ? "HOST" : "", s.kind === "ai" ? "AI" : "", me ? "YOU" : ""].filter(Boolean).join(" ");
       drawText(ctx, tags, rect.x + pw - (isHost && s.kind === "ai" ? 22 : 6), rect.y + 7, C.dim, { font: "mini", align: "right" });
       // ready: a light by the portrait (the host is ready when they press START)
       if (s.kind === "human" && s.id !== r.hostId && !solo) {

@@ -1291,7 +1291,8 @@ export class HandUI {
       if (first < 0) hint = "BOTH SLOTS SET. LOCK IN WHEN READY.";
       else if (left === 0 && h.emptyRule() === "refill") hint = `HAND EMPTY: YOU DRAW BACK UP TO ${lim} AT ROUND END. LOCK IN.`;
       else if (left === 0) hint = why ? "HAND EMPTY. LOCK IN TO HOLD." : `HAND EMPTY: RECALIBRATE TO DRAW ${lim}, OR LOCK IN TO HOLD`;
-      else hint = `PLAY A CARD INTO SLOT ${first + 1}.${h.lurchOk() ? ` ${this.portrait ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT` : ""}`;
+      // the how-to prompt is for the opening rounds: after that it's just noise over the board
+      else if (h.round() <= 2) hint = `PLAY A CARD INTO SLOT ${first + 1}.${h.lurchOk() ? ` ${this.portrait ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT` : ""}`;
     }
     if (this.portrait) {
       const lx = this.slotRect(1).x + MW + 6, rx = this.recalRect().x - 6;
