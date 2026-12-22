@@ -24,11 +24,15 @@ from any existing tabletop game are used.
 - **Collisions:** two mechs entering the same plate, or swapping plates head-on, both stop and take 1 bump damage.
   A mech moving into a mech that stays put stops and both take 1.
 - **Shoves:** go straight away from the attacker. Shoves from different directions on one mech cancel out and
-  deal a bump instead (a pin). A shove into empty space is an instant ring-out. You can't plan a dash that lands off the arena.
+  deal a bump instead (a pin). A shove into empty space is an instant ring-out, except in round 1, when the rails are
+  up (`MatchState.rails`, which rooms turn on): a duel starts on the rim, and going out where you started is no fight. You can't plan a dash that lands off the arena.
 - **Cull:** at the end of round 1 the outer ring is flagged; it drops at the end of round 2. Then one ring per
   round, flagged a round ahead. Ring 2 is the exception: it drops in two alternating halves (its six corners,
   then the six plates between them) over two rounds. The arena never shrinks below 7 plates (the centre and
   ring 1). Anyone on a dropping plate is rung out.
+- **Starting spots:** `startingSpots` turns the usual seating round the arena, keeping only turns that are as fair (no
+  closer together, as much room to move, equally far from the rim). Rooms draw one from the match's seed; a career
+  fight's is fixed when it goes on the board, so its scouting map is right.
 - **Win:** last pilot standing. If everyone left goes down together, the one with most Structure at the start of
   that phase wins, otherwise it is a draw.
 - **Self Destruct** (`selfdestruct`, in `CARDS` but in no deck or shop): every mech may plan it, from no hand, in any
@@ -335,12 +339,15 @@ stand up to that champion; a pilot who loses more gets there later and with more
 per league, how many fights in the first title bout came, what the pilot brought to it, and how title bouts went.
 
 The fight board offers duels, brawls, maker contracts, grudge matches with named rivals (whose builds counter the
-maker you use most) and the title bout. Each fight's purse is the league's usual one scaled by a random 80-120% in
-steps of 5 (`PAY_RANGE`, `fightPay`), and from the Regional League on one maker watches each fight (a contract's own
+maker you use most) and the title bout. Each fight's purse is the league's usual one scaled to 80-120% by how hard it
+is for your mech (`threatRatio`; `PAY_RANGE`), plus a quarter for each rival past the first (`BRAWL_PAY`, `fightPay`).
+The board shows that as SOFT, EVEN or TOUGH (`gradeOf`) with the fame at stake, and keeps at least one soft and one
+tough fight up when it can. Both mechs going down together in a duel is a draw: second-place pay, no fame lost, and a
+title shot isn't used up. And from the Regional League on one maker watches each fight (a contract's own
 maker watches it): win with any of their parts fitted for 30 bonus reputation (`WATCHED_REP`). The scouting screen
 shows the pay for each place, the arena as it will be for that head count (plates, edge, walls, pillars, holes and
 start plates), the watching maker, and each rival's passives (maker module, frame passive, passive parts). Rewards are credits, fame and maker reputation, plus the crowd's bonus for
-style: 1% of the league's winning purse for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
+style: 1% of what the fight paid you for every 5 hype (up to 60%), and 1% of its winning fame for every 3 hype
 (up to 100%), shared by where you placed. A flawless win or a comeback adds 50 hype, but only with a knockout of your
 own, so hiding earns neither. Maker reputation only counts from the Regional League on (a tutorial there brings it
 in): in the Pit there are no contracts, sponsors or partner deals, and the shop sells only walk-in parts. Reputation comes from buying (40) and upgrading (50) a maker's parts and from each of their parts you fight with (20 a

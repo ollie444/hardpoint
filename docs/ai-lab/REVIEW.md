@@ -681,6 +681,31 @@ and expects you to fight from there, so stepping away beats it. 95% of its attac
 So it's a fairness fix, not a strength change: the ladder keeps its steps, the AI stops spending cards on
 attacks that can't land, and the rookie can be outplayed by moving.
 
+## Round 44: minding the hand, under the rules rooms play by (seeds 70-76, 100-160 duels each)
+
+Playtesters beat the veteran by recalibrating while it sat on one card. The rounds above were all played with an
+empty hand drawing back up to full and no LURCH, so the AI had learned to spend everything. Rooms play the other way
+now (`RULES=old` brings the old rules back to the lab). `tools/ailab/habits.ts` measures what it does with its hand:
+
+| Veteran duels, stock decks | Before | After |
+| --- | --- | --- |
+| Turns begun with 0 or 1 cards | 24% | 13% |
+| Turns begun without an attack | 17% | 5% (with the new stock deck) |
+
+What changed: a third to sixth card is worth 10 (was 4), and each card short of three at the end of the round costs 20
+(`short`, only when an empty hand stays empty). Weighing hands harder still (`hand` 26) made it passive. The rookie
+keeps the old weights (`LEVEL`): running dry is a mistake you can catch it in. The veteran went back to 10 samples,
+picking among its top 4 at temperature 0.6.
+
+| Duel (room rules) | Share |
+| --- | --- |
+| veteran with the new weights vs without, same search | 50-55% |
+| ace with the new weights vs without | 48% |
+| the shipped veteran vs rookie | 63% |
+| ace vs the shipped veteran | 59% |
+
+So the ladder keeps its 60-40 steps, and an AI that plays about as well stops handing you free turns.
+
 ## What shipped
 
 From the lab, in `src/ai/ai.ts`:
@@ -691,8 +716,10 @@ From the lab, in `src/ai/ai.ts`:
 - The AI pass's cull terms (escape, strand, doom, cycle): the clearest gain before dealt hands. Cull deaths fell by
   about 40% (0.22 -> 0.13 a game against the same opponent), and `old` (the ace without them) lost every time it
   was tested.
-- Veteran search (round 10): 6 rival samples (was 10), pick among its top 6 at temperature 1 (was top 5 at 0.5).
-  Restores the ladder: the ace beats it about 60-40 and it beats the rookie about 60-40.
+- Hands (round 44): cards past the second are worth 10 each, and ending a round under three costs 20 a card when an
+  empty hand doesn't refill. Veteran and ace only.
+- Veteran search (round 44): 10 rival samples, pick among its top 4 at temperature 0.6 (6 samples, top 6 at 1 from
+  round 10). The ace beats it about 60-40 and it beats the rookie about 60-40.
 - Ace rival model (round 17): 4 dealt hands per rival (`deals: 4`) instead of a rival that may play any card
   left in its deck. About 58% of decided duels against the ace without it: the largest single gain in the lab.
 - Ace against 3+ rivals (round 25): 16 samples and 2 dealt hands, halving its thinking time in big brawls.

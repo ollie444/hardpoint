@@ -782,8 +782,9 @@ class App {
     if (this.clips) return this.endClips();
     if (!this.player || this.player.done) return;
     this.player.skip();
-    // the title cards belong to what was skipped
+    // the title cards and the announcer's call belong to what was skipped
     this.juice.slams = [];
+    this.juice.hush();
     this.onReplayDone();
   }
 
@@ -1331,8 +1332,9 @@ class App {
     const k = Math.min(H / 1500, W / 2100) * (film ? 0.85 : portrait ? 0.8 : 0.62);
     const slide = (1 - inK + out) * 360 * k;
     // he stands on the edge of the hand, clear of the orders and LOCK IN (over a replay's letterbox, on the bottom of
-    // the screen; beside the results, not over them)
-    const foot = film ? H : results ? (portrait ? L.panel.y : H) : A.y + A.h + (portrait || !this.view.cardMode ? 0 : 14);
+    // the screen; beside the results, not over them). A last word that runs into planning is said above the buttons.
+    const planning = this.room?.phase === "planning" && !this.replaying() && this.view.cardMode && !portrait;
+    const foot = film ? H : results ? (portrait ? L.panel.y : H) : planning ? this.handUI.recalRect().y - 3 : A.y + A.h + (portrait || !this.view.cardMode ? 0 : 14);
     const edge = results && !portrait ? L.panel.x : W;
     const ex = edge - 330 * k + slide;
     this.art.stand(p, { x: ex, y: foot - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) }, { x: 0, y: 0, w: edge, h: foot });
@@ -1343,7 +1345,7 @@ class App {
     const rows = wrap(c.text, bw - 16, "big");
     const bh = rows.length * 10 + 10;
     // just above the hand, clear of the cards and of the line that says what's resolving
-    const low = film ? H - 40 : results && !portrait ? H - 24 : this.view.cardMode && !portrait ? this.handUI.hintTop() : foot;
+    const low = film ? H - 40 : results && !portrait ? H - 24 : planning ? foot : this.view.cardMode && !portrait ? this.handUI.hintTop() : foot;
     const box: Rect = { x: right - bw, y: Math.round(low - bh - 6), w: bw, h: bh };
     px.globalAlpha = Math.min(1, inK * 2) * (1 - out);
     const ctx = this.view.ctx;
@@ -1450,11 +1452,16 @@ class App {
     return this.view.touch ? 24 : 13;
   }
 
+  /** Where the buttons over the board's top left start: under the countdown line. */
+  barY(): number {
+    return this.view.layout.arena.y + (this.view.layout.portrait ? 12 : 14);
+  }
+
   /** The LAST TURN button, while it shows (planning, with a round behind you). */
   lastTurnRect(): Rect | null {
     const r = this.room, A = this.view.layout.arena;
     if (!r || r.phase !== "planning" || !this.history.length || this.bare || this.replaying()) return null;
-    return { x: A.x + 6, y: A.y + (this.view.layout.portrait ? 12 : 6), w: 70, h: this.tapH() };
+    return { x: A.x + 6, y: this.barY(), w: 70, h: this.tapH() };
   }
 
   /**
@@ -1467,8 +1474,8 @@ class App {
     const playing = this.replaying();
     if (!playing) {
       const rr = this.lastTurnRect();
-      if (this.canRush() && !this.bare) this.drawRush(rr ? rr.y + rr.h + 5 : A.y + (L.portrait ? 12 : 6));
-      else if (this.rushing && (r.phase === "planning" || r.phase === "resolving")) drawText(ctx, "SKIPPING TO THE RESULT...", A.x + 6, A.y + 26, C.gold, { font: "mini", outline: C.ink });
+      if (this.canRush() && !this.bare) this.drawRush(rr ? rr.y + rr.h + 5 : this.barY());
+      else if (this.rushing && (r.phase === "planning" || r.phase === "resolving")) drawText(ctx, "SKIPPING TO THE RESULT...", A.x + 6, this.barY() + 4, C.gold, { font: "mini", outline: C.ink });
       if (!rr) return;
       if (this.logAt !== null) return;
       if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) return this.startRewatch();
@@ -1492,7 +1499,7 @@ class App {
       // in the letterbox, under the replay
       const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
       sr = { x: Math.round(L.W / 2 - (sw + 6 + hw) / 2), y: Math.round(L.H - bar / 2 - h / 2), w: sw, h };
-    } else sr = { x: A.x + 6 + (L.portrait ? 0 : this.ordersWidth()), y: A.y + (L.portrait ? 12 : 6), w: sw, h };
+    } else sr = { x: A.x + 6 + (L.portrait ? 0 : this.ordersWidth()), y: this.barY(), w: sw, h };
     if (this.ui.button(sr, label, { font: "mini", color: C.gold })) return this.skipReplay();
     if (this.skipHold > 0) {
       ctx.fillStyle = C.gold;
@@ -1740,7 +1747,7 @@ class App {
       const p = this.plateRect(o.at);
       if (!p) continue;
       const w = measure(o.text, "mini");
-      const r = { x: Math.max(A.x + 3, Math.min(A.x + A.w - w - 3, Math.round(p.x + p.w / 2 - w / 2))), y: Math.max(A.y + 12, Math.min(floor, Math.round(p.y + p.h / 2) - 2)), w, h: 7 };
+      const r = { x: Math.max(A.x + 3, Math.min(A.x + A.w - w - 3, Math.round(p.x + p.w / 2 - w / 2))), y: Math.max(A.y + 12, Math.min(floor, Math.round(p.y + p.h) - 3)), w, h: 7 }; // (clear of the cursor and the mech there)
       for (let n = 0; n < 6 && done.some((d) => d.x < r.x + r.w && r.x < d.x + d.w && d.y < r.y + r.h && r.y < d.y + d.h); n++) r.y -= 8;
       done.push(r);
       drawText(this.view.ctx, o.text, r.x, r.y, o.color, { font: "mini", outline: C.ink });
@@ -2361,7 +2368,7 @@ class App {
     // up top under the countdown, below LAST TURN if it's in the way, else just above the hand. On a phone the camera
     // buttons have the right edge, so it's narrower and keeps left.
     const A = L.arena, port = L.portrait, x = (w: number) => (port ? 6 : L.W / 2 - w / 2);
-    drawCoach(ctx, this.ui, port ? L.W - 36 : L.W, this.view.touch ? forTouch(now.text) : now.text, t, (w, h) => [[x(w), A.y + 12], [x(w), A.y + (port ? 16 + this.tapH() : 23)], [x(w), A.y + A.h - h - 4]], now.at, [now.mark ? this.plateRect(now.mark) : null, this.lastTurnRect()]);
+    drawCoach(ctx, this.ui, port ? L.W - 36 : L.W, this.view.touch ? forTouch(now.text) : now.text, t, (w, h) => [[x(w), A.y + 12], [x(w), this.barY() + this.tapH() + 4], [x(w), A.y + A.h - h - 4]], now.at, [now.mark ? this.plateRect(now.mark) : null, this.lastTurnRect()]);
   }
 
   // ------------------------------------------------------------------------------------------ screens
@@ -3040,7 +3047,7 @@ class App {
     const text = drop ? drop.text : `DECISION AFTER ROUND ${MAX_ROUNDS}`;
     if (!drop && m.round < MAX_ROUNDS - 4 && !L.portrait) return;
     // (round 1 says why nobody can be shoved off yet)
-    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : `RAILS UP: NO RING-OUTS THIS ROUND. ${text}`) : L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
+    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : "RAILS UP: NO RING-OUTS THIS ROUND") : L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
     const hot = !!drop?.now;
     drawText(ctx, line, L.portrait ? L.W / 2 : L.W / 2, L.portrait ? L.arena.y + 2 : 20, hot ? (Math.floor(this.scene.time * 2) % 2 ? "#ffffff" : C.hazard) : C.dim, { font: "mini", align: "center", outline: C.ink });
   }
