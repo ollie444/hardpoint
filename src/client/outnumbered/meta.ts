@@ -12,6 +12,10 @@ export interface Saved {
   volume: number; music: number; shake: number; pixels: number;
   /** Which first hints have been learned, a bit for each. */
   tips: number;
+  /** Which places cast by themselves, the ultimate's last. */
+  auto: boolean[];
+  /** How much of the show to leave out, 0 to 2. */
+  calm: number;
   /** A run by one page alone, as it stood when its last stop began. */
   run: Kept | null;
 }
@@ -24,7 +28,7 @@ export interface Kept {
   count: Tally;
 }
 /** Everything a hero carries from one stop to the next. */
-export interface Worn { slot: number; held: string[]; relics: string[]; attuned: string[]; hp: number; feathers: number; gold: number; charge: number; kills: number; combos: number; links: number; best: number }
+export interface Worn { slot: number; held: string[]; relics: string[]; spells: (string | null)[]; hp: number; feathers: number; gold: number; charge: number; kills: number; combos: number; links: number; best: number }
 export interface Keepsake { id: string; name: string; say: string; feat: string; done: (t: Tally, s: Saved) => boolean }
 const keep = (id: string, name: string, say: string, feat: string, done: Keepsake["done"]): Keepsake => ({ id, name, say, feat, done });
 export const KEEPSAKES: Keepsake[] = [
@@ -32,7 +36,7 @@ export const KEEPSAKES: Keepsake[] = [
   keep("ear", "Goblin Ear", "Start with a boon", "Beat the first boss", (t) => t.boss >= 1),
   keep("boots", "Soft Boots", "Start with Second Wind", "Ten perfect dodges in a run", (t) => t.dodges >= 10),
   keep("whistle", "Tin Whistle", "Start with Inner Fire and your ultimate ready", "Throw 60 at once", (t) => t.best >= 60),
-  keep("pages", "Loose Pages", "Start attuned to a second element", "See 40 different combos", (_t, s) => s.seen.length >= 40),
+  keep("pages", "Loose Pages", "Start with a second spell of your element", "See 40 different combos", (_t, s) => s.seen.length >= 40),
   keep("coal", "Warm Coal", "Start with a rare boon", "Become Unstoppable", (t) => t.rank >= 4),
   keep("knot", "Friendship Knot", "Start with the Friendship Bracelet", "200 Links in a run", (t) => t.links >= 200),
   keep("stone", "Hearthstone", "One more second chance for the party", "Be beaten five times", (t, s) => !t.won && s.runs - s.wins >= 5),
@@ -41,7 +45,7 @@ export const KEEPSAKES: Keepsake[] = [
 export const THREATS = ["The usual", "Tougher", "Angrier", "More of them", "No mercy", "Outnumbered"];
 
 const KEY = "outnumbered.1";
-const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: 0, run: null });
+const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: 0, auto: [false, false, false, false], calm: 1, run: null });
 
 export class Meta {
   s: Saved = fresh();
@@ -50,6 +54,7 @@ export class Meta {
     try {
       const was = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Saved>, now = this.s as unknown as Record<string, unknown>;
       for (const [k, v] of Object.entries(was)) if (k in now && typeof v === typeof now[k] && Array.isArray(v) === Array.isArray(now[k])) now[k] = v;
+      if (this.s.run && !this.s.run.heroes.every((h) => Array.isArray(h.spells))) this.s.run = null; // from when heroes had elements to change between
     } catch { /* nothing kept, or not allowed to look */ }
   }
   save(): void {

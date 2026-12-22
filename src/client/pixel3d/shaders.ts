@@ -261,7 +261,7 @@ export const groundFrag = groundWith("vW.xz");
 
 // ---- the elementalists' ground: it rises, is left muddy, wet or burnt, and shows where a blow will land ----
 
-export const MAX_POOLS = 16, MAX_ZONES = 20, MAX_HEROES = 4, MAX_STORMS = 5;
+export const MAX_POOLS = 16, MAX_ZONES = 36, MAX_HEROES = 4, MAX_STORMS = 5;
 
 /** The ground for the game. `vG` is where a point lies when the ground is at rest, so grass keeps its pattern as it rises. */
 export const earthFrag = groundWith("vG", /* glsl */ `

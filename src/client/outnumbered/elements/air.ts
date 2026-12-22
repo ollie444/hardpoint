@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { hex, type RGB } from "../../pixel3d/models";
 import { BLOW_ART, EYE_ART, LIFT_ART, WHIRL_ART } from "../art";
-import { Column, type Point } from "../effects";
+import { Column, view, type Point } from "../effects";
 import { FLAME, SPARK, SPLASH, VAPOUR, WIND } from "../gl";
 import type { Prime } from "../book";
 import { SOUL, type Zone } from "../combos";
@@ -40,7 +40,7 @@ export class Air implements Element {
   private howl = 0;
 
   constructor(private w: World) {
-    this.whirls = [0, 1, 2, 3].map(() => ({ row: "whirl" as const, by: w.hero.slot, r: WHIRL.r, mix: null, was: null, age: 0, lasts: WHIRL.lasts, grown: 1, bolt: 0, col: new Column(w.stage, "wind"), x: 0, z: 0, t: 0, area: 1, damage: 1, on: false, eaten: 0, side: 0 }));
+    this.whirls = [0, 1].map(() => ({ row: "whirl" as const, by: w.hero.slot, r: WHIRL.r, mix: null, was: null, age: 0, lasts: WHIRL.lasts, grown: 1, bolt: 0, col: new Column(w.stage, "wind"), x: 0, z: 0, t: 0, area: 1, damage: 1, on: false, eaten: 0, side: 0 }));
   }
 
   held: Held = {
@@ -148,13 +148,13 @@ export class Air implements Element {
       horde.hurt(f, EYE.harm * e.damage * dt, 0);
     }
     if (fromBoss(this.w, cx, cz) < e.r) boss.hurt(over ? 900 * e.damage : EYE.boss * e.damage * dt), (boss.slow = 0.5);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < [5, 3, 2][view.calm]; i++) {
       const a = rand() * 6.283, r = 3 + rand() * (e.r - 3), v = 24;
       this.gust(cx + Math.sin(a) * r, 0.4 + rand() * 9, cz + Math.cos(a) * r, Math.cos(a) * v, -Math.sin(a) * v, -v / r, 0.4, 0.22 + rand() * 0.16, 1);
       if (i < 2) cards.add(VAPOUR, cx + Math.sin(a) * r, 0.4, cz + Math.cos(a) * r, Math.cos(a) * 13, 1 + rand() * 2, -Math.sin(a) * 13, 0.4 + rand() * 0.4, 0.5, { grow: 1.2, tint: DUST, see: 1 });
       if (rand() < 0.3) debris.fling(cx + Math.sin(a) * r, 1 + rand() * 5, cz + Math.cos(a) * r, "leaf", Math.cos(a) * 18, 5, -Math.sin(a) * 18, 0.8);
     }
-    this.w.shake(0.15);
+    this.w.shake(0.06);
     if (!over) return;
     this.eye = null;
     for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.283; this.gust(cx + Math.sin(a) * 4, 0.6 + rand() * 4, cz + Math.cos(a) * 4, Math.sin(a) * 50, Math.cos(a) * 50, 2, 0.4, 0.4); }
@@ -195,7 +195,7 @@ export class Air implements Element {
 
   private spin(w: Whirl, dt: number): void {
     const { horde, boss, aim, cards, debris, rand, combos } = this.w, { mix } = w;
-    w.grown += ((mix === "air" ? 1.55 : 1) - w.grown) * Math.min(1, dt * 4);
+    w.grown += ((mix === "air" ? 1.35 : 1) - w.grown) * Math.min(1, dt * 4);
     if (mix !== w.was) (w.was = mix), (w.lasts = Math.max(w.lasts, w.t + (mix === "air" ? 7 : 4.5)));
     const wide = Math.pow(w.area, 0.75) * w.grown, reach = WHIRL.r * wide * (this.w.build.has("vacuum") ? 1.5 : 1) * (mix === "shadow" ? 1.4 : 1), tall = WHIRL.tall * Math.min(1.5, Math.sqrt(Math.max(1, w.area)));
     w.t += dt;
@@ -205,7 +205,7 @@ export class Air implements Element {
     w.col.mix.value = MIXES.indexOf(mix);
     const nx = w.x + (dx / (d || 1)) * go, nz = w.z + (dz / (d || 1)) * go;
     if (fromBoss(this.w, nx, nz) > Math.min(1, fromBoss(this.w, w.x, w.z))) (w.x = nx), (w.z = nz); // it stays against the boss, not under it
-    w.col.set(w.x, w.z, 4.6 * wide * (0.4 + 0.6 * strength), tall, w.on ? strength : 0, dt);
+    w.col.set(w.x, w.z, 4 * Math.min(1.6, wide) * (0.4 + 0.6 * strength), tall, w.on ? strength : 0, dt);
     if (!w.on) return combos.zones.splice(combos.zones.indexOf(w), 1), this.w.caught(w.eaten, "swallowed");
     combos.touch(w.x, w.z, reach * 0.4, "air", w);
     this.stir(w, reach, tall, dt);
@@ -240,29 +240,28 @@ export class Air implements Element {
       f.crash = WHIRL.fling * w.damage;
     }
     if (fromBoss(this.w, w.x, w.z) < reach) boss.hurt(WHIRL.boss * w.damage * dt * (mix ? 1.5 : 1)), (boss.slow = 0.5), LEAVES[mix ?? "air"] && combos.primeBoss(LEAVES[mix ?? "air"]!, 5, "whirlwind");
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < 2; k++) if (rand() < [1, 0.4, 0.2][view.calm]) {
       const a = rand() * 6.283, r = reach * (0.35 + rand() * 0.5), v = 17, y = 0.3 + rand() * 1.4;
       this.gust(w.x + Math.sin(a) * r, y + (k ? rand() * tall * 0.7 : 0), w.z + Math.cos(a) * r, Math.cos(a) * v, -Math.sin(a) * v, -v / r, 0.42, 0.24, k ? 5 : 1.5);
-      cards.add(VAPOUR, w.x + Math.sin(a) * r * 0.8, 0.4, w.z + Math.cos(a) * r * 0.8, Math.cos(a) * 9, 2 + rand() * 3, -Math.sin(a) * 9, 0.32 + rand() * 0.4, 0.55, { grow: 1.3, tint: DUST, see: rand() < 0.6 ? 1 : 0 });
+      cards.add(VAPOUR, w.x + Math.sin(a) * r * 0.8, 0.4, w.z + Math.cos(a) * r * 0.8, Math.cos(a) * 9, 2 + rand() * 3, -Math.sin(a) * 9, 0.32 + rand() * 0.4, 0.55, { grow: 1.3, tint: DUST, see: 1 });
     }
-    if (rand() < dt * 22) { const a = rand() * 6.283; debris.fling(w.x + Math.sin(a) * 2, 1, w.z + Math.cos(a) * 2, "leaf", Math.cos(a) * 12, 12 + rand() * 8, -Math.sin(a) * 12, 0.8); }
-    this.w.shake(0.16);
+    if (rand() < dt * 9) { const a = rand() * 6.283; debris.fling(w.x + Math.sin(a) * 2, 1, w.z + Math.cos(a) * 2, "leaf", Math.cos(a) * 12, 12 + rand() * 8, -Math.sin(a) * 12, 0.8); }
   }
 
   /** What another element adds to it. */
   private stir(w: Whirl, reach: number, tall: number, dt: number): void {
     const { horde, cards, debris, arcs, rand, combos, stage } = this.w, { mix } = w, { clock } = stage.motion;
-    if (mix === "earth") for (let i = 0; i < 16; i++) {
+    if (mix === "earth") for (let i = 0; i < 10; i++) {
       // Boulders going round, higher the further out.
       const k = (i * 0.618) % 1, up = 0.6 + k * tall * 0.8, r = (2.2 + k * 3.8) * Math.min(2, reach / WHIRL.r), a = clock * (6.5 - k * 2.4) + i * 2.4;
       TURN.setFromAxisAngle(AXIS, clock * 5 + i);
       debris.chunks.put({ x: w.x + Math.sin(a) * r, y: up, z: w.z + Math.cos(a) * r }, 0.8 + ((i * 0.37) % 1) * 1.2, TURN, STONE, 0);
     }
-    if (mix === "fire") for (let i = 0; i < 3; i++) {
+    if (mix === "fire") for (let i = 0; i < 2; i++) {
       const a = rand() * 6.283, k = rand(), r = reach * (0.25 + 0.4 * k), v = 15;
       cards.add(FLAME, w.x + Math.sin(a) * r, 0.5 + k * tall * 0.8, w.z + Math.cos(a) * r, Math.cos(a) * v, 5, -Math.sin(a) * v, 0.6 + rand() * 0.6, 0.35, { grow: 0.4 });
     }
-    if (mix === "water") for (let i = 0; i < 4; i++) {
+    if (mix === "water") for (let i = 0; i < 2; i++) {
       const a = rand() * 6.283, k = rand(), r = reach * (0.25 + 0.45 * k), v = 15;
       cards.add(SPLASH, w.x + Math.sin(a) * r, 0.3 + k * tall * 0.8, w.z + Math.cos(a) * r, Math.cos(a) * v + Math.sin(a) * 5, 3 + rand() * 5, -Math.sin(a) * v + Math.cos(a) * 5, 0.35 + rand() * 0.45, 0.45, { fall: 16 });
     }

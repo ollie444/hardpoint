@@ -6,13 +6,14 @@ import { rng } from "../pixel3d/models";
 import { Bot } from "./bot";
 import { Build, boonOf } from "./build";
 import { camp, market, SHRINES, type Choice, type Pick, type Shrine } from "./deals";
-import { SLOTS, still, type Fighter } from "./fighter";
+import { SKILLS, still, type Fighter } from "./fighter";
 import { RANKS } from "./fury";
 import { Game, type Seat, type Tidings } from "./game";
-import { ELEMENTS, HERO_IDS, HEROES, type ElementId, type HeroId } from "./heroes";
+import { ELEMENTS, HERO_IDS, HEROES, type HeroId } from "./heroes";
 import { KEEPSAKES, tally, type Keepsake, type Meta, type Tally, type Worn } from "./meta";
 import { alone, Link, type Wire } from "./net/link";
 import { Run, type Stop } from "./run";
+import { findSpells, isSpell, spellOf, type SpellId } from "./spells";
 
 export type Phase = "lobby" | "fight" | "spoils" | "road" | "shrine" | "market" | "camp" | "end";
 export interface Party { turn: number; phase: Phase; seed: number; threat: number; act: number; at: number; passed: number[]; lives: number; won: boolean; seats: Seat[] }
@@ -21,8 +22,10 @@ export interface Local { name: string; hero: HeroId; by: number; ready: boolean 
 /** Something one of this page's people has to choose before the party can go on. */
 export interface Task {
   slot: number; kind: Pick | "shrine" | "market" | "camp";
-  /** Ids of boons, relics or elements. */
+  /** Ids of boons, relics or spells. */
   from: string[];
+  /** A spell taken, which still needs a place. */
+  placing?: SpellId;
   shrine?: Shrine; choices?: Choice[];
   /** What came of it. */
   said?: string;
@@ -43,6 +46,8 @@ interface Live {
   b?: number;
   d?: number[];
 }
+/** After which battles a hero finds a second spell, and a third. */
+const SPELLS_AT = [0, 3];
 const PER_SLICE = 34, SEND = 1 / 15;
 const num = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const round = (n: number, k = 10) => Math.round(n * k) / k;
@@ -216,12 +221,12 @@ export class Session {
     if (fresh) Object.assign(this, { count: tally(), won: [] }), this.worn.clear();
     g.seat(party.seats, this.me);
     for (const [slot, w] of this.worn) if (g.fighters[slot]) this.dress(g.fighters[slot]!, w[0], w[1], w[2]);
-    for (const w of was) if (w && g.fighters[w.slot]) { const f = g.fighters[w.slot]!; this.dress(f, w.held, w.relics, w.attuned); const { gold, charge, kills, combos, links, best } = w; Object.assign(f, { gold, charge, kills, combos, links, best }); f.hero.hp = Math.min(w.hp, f.hero.most); f.hero.feathers = w.feathers; }
+    for (const w of was) if (w && g.fighters[w.slot]) { const f = g.fighters[w.slot]!; this.dress(f, w.held, w.relics, w.spells); const { gold, charge, kills, combos, links, best } = w; Object.assign(f, { gold, charge, kills, combos, links, best }); f.hero.hp = Math.min(w.hp, f.hero.most); f.hero.feathers = w.feathers; }
     this.claims(true);
     if (fresh) for (const [slot, l] of this.mine) if (l.by === -1) this.keepsake(g.fighters[slot]!);
   }
   private carried(): Worn[] {
-    return this.g.fighters.filter((f): f is Fighter => !!f).map(({ hero, gold, charge, kills, combos, links, best }) => ({ slot: hero.slot, held: [...hero.build.held], relics: [...hero.build.relics], attuned: [...hero.attuned], hp: hero.hp, feathers: hero.feathers, gold, charge, kills, combos, links, best }));
+    return this.g.fighters.filter((f): f is Fighter => !!f).map(({ hero, gold, charge, kills, combos, links, best }) => ({ slot: hero.slot, held: [...hero.build.held], relics: [...hero.build.relics], spells: [...hero.build.spells], hp: hero.hp, feathers: hero.feathers, gold, charge, kills, combos, links, best }));
   }
   /** Write down how things stand, so that closing the page does not lose the run. */
   private keep(): void {
@@ -276,11 +281,11 @@ export class Session {
     const { keep, feats } = this.meta.s, { build } = f.hero, rand = Math.random;
     if (!KEEPSAKES.some((k) => k.id === keep) || !feats.includes(keep)) return;
     if (keep === "purse") f.gold += 90;
-    if (keep === "ear") build.add(Build.offer(rand, build, f.hero.attuned, 1)[0].id);
+    if (keep === "ear") build.add(Build.offer(rand, build, 1)[0].id);
     if (keep === "boots") build.add("second");
     if (keep === "whistle") build.add("inner"), (f.charge = 1);
-    if (keep === "pages") f.hero.attuned.push(pickOne(ELEMENTS.filter((e) => !f.hero.attuned.includes(e)), rand));
-    if (keep === "coal") build.add(Build.offer(rand, build, f.hero.attuned, 1, "rare")[0].id);
+    if (keep === "pages") build.place(`${build.own}.${rand() < 0.5 ? "first" : "second"}`, 1);
+    if (keep === "coal") build.add(Build.offer(rand, build, 1, "rare")[0].id);
     if (keep === "knot") build.add("bracelet");
     if (keep === "ring") build.add(Build.offerRelics(rand, build, 1)[0].id);
     this.tellBuild(f.hero.slot);
@@ -317,12 +322,12 @@ export class Session {
   }
   /** Prizes for a battle won. */
   private spoils(stop: Stop): void {
-    const { g, party, run } = this, crowd = party.seats.length > 1, deep = run.depth, boss = stop.kind === "boss";
-    const attuned = crowd ? (deep >= 13 ? 3 : deep >= 2 ? 2 : 1) : deep >= 6 ? 3 : 2;
+    const { g, run } = this, boss = stop.kind === "boss", due = run.depth >= SPELLS_AT[1] ? 3 : run.depth >= SPELLS_AT[0] ? 2 : 1;
     for (const f of g.fighters) {
       if (!f?.hero.mine) continue;
       const { slot } = f.hero, kinds: Pick[] = [];
-      if (f.hero.attuned.length < attuned) kinds.push("attune");
+      // A new spell when it is time for one; otherwise something for those they have.
+      kinds.push(f.hero.build.spells.filter(Boolean).length < due ? "spell" : "up");
       if (boss) kinds.push("relic", "rare");
       else if (stop.prize !== "none") kinds.push(stop.prize);
       for (const kind of kinds) this.ask(slot, kind);
@@ -337,22 +342,36 @@ export class Session {
   /** What there is to choose from. */
   private deal(t: Task): void {
     const { hero } = this.g.fighters[t.slot]!, rand = Math.random;
-    if (t.kind === "boon" || t.kind === "rare") t.from = Build.offer(rand, hero.build, hero.attuned, 3, t.kind === "rare" ? "rare" : "any").map((b) => b.id);
+    if (t.kind === "boon" || t.kind === "rare") t.from = Build.offer(rand, hero.build, 3, t.kind === "rare" ? "rare" : "any").map((b) => b.id);
+    if (t.kind === "up") t.from = Build.offer(rand, hero.build, 3, "up").map((b) => b.id);
     if (t.kind === "relic") t.from = Build.offerRelics(rand, hero.build, 3).map((r) => r.id);
-    if (t.kind === "attune") { const left = ELEMENTS.filter((e) => !hero.attuned.includes(e)); t.from = []; while (t.from.length < 3 && left.length) t.from.push(left.splice(Math.floor(rand() * left.length), 1)[0]); }
+    if (t.kind === "spell") t.from = findSpells(rand, hero.build.own, hero.build.spells);
   }
   private auto(t: Task): void {
-    const f = this.g.fighters[t.slot]!, order = ["common", "rare", "epic"], best = [...t.from].sort((a, b) => order.indexOf(boonOf(b)?.rarity ?? "") - order.indexOf(boonOf(a)?.rarity ?? ""))[0];
+    const f = this.g.fighters[t.slot]!;
+    if (t.kind === "spell") {
+      // The computer likes to have something of each: to prime with and to detonate with.
+      const had = f.hero.build.spells.map((s) => spellOf(s)), wants = (id: string) => { const s = spellOf(id)!; return (had.some((h) => h && h.part !== s.part) ? 1 : 0) + (s.kind === "held" ? -1 : 0) + (s.of === f.hero.build.own ? 0.5 : 0); };
+      const id = [...t.from].sort((a, b) => wants(b) - wants(a))[0] as SpellId | undefined, free = f.hero.build.spells.indexOf(null);
+      if (id) this.put(f, id, free >= 0 ? free : [2, 1, 0].find((i) => f.hero.build.may(id, i)) ?? 2);
+      return;
+    }
+    const order = ["common", "rare", "epic"], best = [...t.from].sort((a, b) => order.indexOf(boonOf(b)?.rarity ?? "") - order.indexOf(boonOf(a)?.rarity ?? ""))[0];
     if (best) this.take(f, t.kind as Pick, best);
   }
   private take(f: Fighter, kind: Pick, id: string): void {
     const { hero } = f, was = hero.most;
-    if (kind === "attune") hero.attuned.push(id as ElementId);
-    else hero.build.add(id);
+    hero.build.add(id);
+    void kind;
     if (id === "feather") hero.feathers = 1;
     if (hero.most > was) hero.hp += hero.most - was;
     hero.hp = Math.min(hero.hp, hero.most);
     this.tellBuild(hero.slot);
+  }
+  private put(f: Fighter, id: SpellId, at: number): void {
+    f.hero.build.place(id, at);
+    f.wait[at] = 0;
+    this.tellBuild(f.hero.slot);
   }
   private visit(phase: "shrine" | "market" | "camp"): void {
     const { g, party, run } = this, shrine = SHRINES[Math.floor(rng(party.seed + party.turn * 97)() * SHRINES.length)];
@@ -363,7 +382,7 @@ export class Session {
       if (this.bots.has(slot)) {
         // The computer rests when it is hurt, trains when it is not, and buys what it can.
         if (phase === "camp") this.outcome(slot, choices[f.hero.hp < f.hero.most * 0.5 ? 0 : 1]);
-        if (phase === "market") for (const c of choices) if (c.id && c.id !== "chance" && c.can && f.gold >= (c.gold ?? 0) && (c.id !== "stew" || f.hero.hp < f.hero.most * 0.6)) c.take();
+        if (phase === "market") for (const c of choices) if (c.id && c.id !== "chance" && !isSpell(c.id) && c.can && f.gold >= (c.gold ?? 0) && (c.id !== "stew" || f.hero.hp < f.hero.most * 0.6)) c.take();
         this.tellBuild(slot);
       } else this.tasks.push({ slot, kind: phase, from: [], choices, shrine: phase === "shrine" ? shrine : undefined });
     }
@@ -371,7 +390,8 @@ export class Session {
   private outcome(slot: number, c: Choice): string {
     const r = c.take();
     if (!r) return "";
-    if (r.then) this.ask(slot, r.then, true);
+    if (r.then) for (let i = r.twice ? 2 : 1; i > 0; i--) this.ask(slot, r.then, true);
+    if (r.spell) this.tasks.unshift({ slot, kind: "spell", from: [r.spell], placing: r.spell });
     this.tellBuild(slot);
     return r.text;
   }
@@ -382,9 +402,19 @@ export class Session {
   pick(id: string): void {
     const t = this.tasks[0];
     if (!t || !t.from.includes(id)) return;
+    if (t.kind === "spell") { t.placing = id as SpellId; return this.changed(); }
     this.take(this.g.fighters[t.slot]!, t.kind as Pick, id);
     this.next();
   }
+  /** Where the spell just taken goes. */
+  place(at: number): void {
+    const t = this.tasks[0], f = t && this.g.fighters[t.slot];
+    if (!t?.placing || !f || !f.hero.build.may(t.placing, at)) return;
+    this.put(f, t.placing, at);
+    this.next();
+  }
+  /** Thought better of it. */
+  unplace(): void { const t = this.tasks[0]; if (t?.placing && t.from.length > 1) (t.placing = undefined), this.changed(); }
   /** Other things to choose from, once, for gold. */
   again(): boolean {
     const t = this.tasks[0], f = t && this.g.fighters[t.slot], cost = this.cost;
@@ -501,8 +531,8 @@ export class Session {
   private catchUp(f: Fighter): void {
     const { hero } = f, wins = this.run.depth;
     if (hero.build.held.length || wins < 1) return;
-    for (let i = 0; i < wins; i++) { const b = Build.offer(Math.random, hero.build, hero.attuned, 1)[0]; if (b) hero.build.add(b.id); }
-    if (wins > 2) hero.attuned.push(pickOne(ELEMENTS.filter((e) => !hero.attuned.includes(e)), Math.random));
+    for (let i = 0; i < wins; i++) { for (const b of [...Build.offer(Math.random, hero.build, 1), ...Build.offer(Math.random, hero.build, 1, "up")]) hero.build.add(b.id); }
+    for (const [i, at] of SPELLS_AT.entries()) if (wins > at) hero.build.place(findSpells(Math.random, hero.build.own, hero.build.spells, 1)[0], i + 1);
     f.gold = 60 + wins * 20;
     hero.hp = hero.most;
     this.tellBuild(hero.slot);
@@ -512,7 +542,7 @@ export class Session {
 
   private tellBuild(slot: number): void {
     const f = this.g.fighters[slot];
-    if (f?.hero.mine) this.say(["u", slot, f.hero.build.held, f.hero.build.relics, f.hero.attuned]);
+    if (f?.hero.mine) this.say(["u", slot, f.hero.build.held, f.hero.build.relics, f.hero.build.spells]);
   }
   /** What each of the others was last said to have. */
   private worn = new Map<number, [unknown, unknown, unknown, string]>();
@@ -520,11 +550,9 @@ export class Session {
     const f = this.g.fighters[slot], w = this.worn.get(slot);
     if (f && w && !f.hero.mine && f.hero.page === w[3]) this.dress(f, w[0], w[1], w[2]);
   }
-  private dress(f: Fighter, held: unknown, relics: unknown, attuned: unknown): void {
+  private dress(f: Fighter, held: unknown, relics: unknown, spells: unknown): void {
     const ids = (x: unknown) => (Array.isArray(x) ? x.filter((i): i is string => typeof i === "string") : []);
-    f.hero.build.set(ids(held), ids(relics));
-    const all = ids(attuned).filter((e): e is ElementId => (ELEMENTS as string[]).includes(e));
-    f.hero.attuned.splice(0, 9, ...new Set([f.hero.who.element, ...all]));
+    f.hero.build.set(ids(held), ids(relics), Array.isArray(spells) ? spells : []);
   }
 
   private early = new Map<string, { at: number; m: unknown[] }[]>();
@@ -577,11 +605,12 @@ export class Session {
     else if (t[0] === "b" && boss) g.lead(t[1], t[2], t[3], t[4], t[5], false);
     else if (t[0] === "m" && boss) g.world.boss.play(t[1]);
     else if (t[0] === "r" && boss) g.rally(false);
+    else if (t[0] === "v" && boss) { const v = t[1]; if (Array.isArray(v) && v.length === 5 && v.every(num) && v[0] >= 0 && v[0] < 4 && v[4] >= 0 && v[4] < 4) g.barrage.send([Math.floor(v[0]), at(v[1], 70), at(v[2], 70), Math.floor(v[3]), Math.floor(v[4])]); }
     else if (t[0] === "w" && boss) g.battle.finish(!!t[1]);
     else if (t[0] === "c") {
       const f = g.fighters[t[1]];
-      if (!f || f.hero.page !== from || f.hero.mine || !SLOTS[t[2]] || !ELEMENTS.includes(t[3]) || !num(t[4]) || !num(t[5])) return;
-      f.answer(SLOTS[t[2]], t[3], { x: at(t[4], 70), z: at(t[5], 70) });
+      if (!f || f.hero.page !== from || f.hero.mine || !SKILLS[t[2]] || !ELEMENTS.includes(t[3]) || !num(t[4]) || !num(t[5])) return;
+      f.answer(SKILLS[t[2]], t[3], { x: at(t[4], 70), z: at(t[5], 70) });
     } else if (t[0] === "k") {
       const [, by, ...ids] = t, f = g.fighters[by];
       if (by >= 0 ? f?.hero.page !== from : !boss) return;
@@ -597,7 +626,7 @@ export class Session {
     l.h = g.fighters.filter((f): f is Fighter => !!f?.hero.mine).map(({ hero: h, aim }) => {
       const p = this.last.get(h.slot) ?? { x: h.p.x, z: h.p.z }, vx = (h.p.x - p.x) / SEND, vz = (h.p.z - p.z) / SEND;
       this.last.set(h.slot, { x: h.p.x, z: h.p.z });
-      return [h.slot, round(h.p.x), round(h.p.z), round(at(vx, 20)), round(at(vz, 20)), round(h.yaw, 100), Math.round(h.hp), Math.round(h.shield), (h.alive ? 1 : 0) | (h.spraying ? 2 : 0) | (h.focus > 0 ? 4 : 0) | (h.giant > 0 ? 8 : 0) | (h.grace > 0 ? 16 : 0), round(aim.x), round(aim.z), ELEMENTS.indexOf(h.element), h.rolled, Math.round(h.help * 100), Math.round(g.fighters[h.slot]!.charge * 100)];
+      return [h.slot, round(h.p.x), round(h.p.z), round(at(vx, 20)), round(at(vz, 20)), round(h.yaw, 100), Math.round(h.hp), Math.round(h.shield), (h.alive ? 1 : 0) | (h.spraying ? 2 : 0) | (h.focus > 0 ? 4 : 0) | (h.giant > 0 ? 8 : 0) | (h.grace > 0 ? 16 : 0), round(aim.x), round(aim.z), g.fighters[h.slot]!.runs.reduce((n, on, i) => n | (on ? 1 << i : 0), h.bound ? 8 : 0), h.rolled, Math.round(h.help * 100), Math.round(g.fighters[h.slot]!.charge * 100)];
     });
     if (this.host) {
       // A few of the enemy at a time, round and round.
@@ -635,8 +664,10 @@ export class Session {
       if (n[8] & 16) h.grace = Math.max(h.grace, 0.2);
       f.aim.set(at(n[9], 90), 0, at(n[10], 90));
       f.charge = n[14] / 100;
-      const e = h.attuned.indexOf(ELEMENTS[n[11]]);
-      if (e >= 0) f.choose(e);
+      f.runs = [0, 1, 2].map((i) => h.spraying && !!(n[11] & (1 << i)));
+      // Whose chain it is: the nearest of those who have one.
+      const gaoler = n[11] & 8 ? horde.foes.filter((o) => o.great === "chain" && o.hp > 0).sort((a, b) => Math.hypot(a.p.x - n[1], a.p.z - n[2]) - Math.hypot(b.p.x - n[1], b.p.z - n[2]))[0] : undefined;
+      h.bound = gaoler ? { by: gaoler, left: 1, from: 0 } : null;
       if ((this.rolls.get(n[0]) ?? n[12]) !== n[12]) h.tumble(n[3], n[4]);
       this.rolls.set(n[0], n[12]);
     }
@@ -697,4 +728,3 @@ export class Session {
   get here(): Fighter[] { return [...this.mine.keys()].map((s) => this.g.fighters[s]).filter((f): f is Fighter => !!f); }
   climbed(f: Fighter): void { if (this.mine.has(f.hero.slot)) this.count.rank = Math.max(this.count.rank, Math.min(RANKS.length - 1, f.fury.rank)); }
 }
-const pickOne = <T,>(list: T[], rand: () => number): T => list[Math.floor(rand() * list.length)];

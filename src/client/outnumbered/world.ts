@@ -11,7 +11,8 @@ import type { Danger } from "./danger";
 import type { Arcs, Cards, Debris, Pools, Ribbons, Spikes } from "./effects";
 import type { Act, Hero } from "./hero";
 import type { ElementId } from "./heroes";
-import type { Horde } from "./horde";
+import type { Foe, Horde } from "./horde";
+import type { SpellId } from "./spells";
 
 export interface World {
   stage: Stage;
@@ -41,8 +42,8 @@ export interface World {
   shade(x: number, z: number, r: number, dark: number): void;
   /** Tell the player how many something caught. */
   caught(n: number, how: string): void;
-  /** One of this hero's skills need not be waited for any longer. */
-  ready(slot: "first" | "second"): void;
+  /** One of this hero's spells need not be waited for any longer, or all of them. */
+  ready(spell?: SpellId): void;
   /** Light up the whole picture for an instant. */
   flash(): void;
   sound(name: string, x?: number, z?: number, loud?: number): void;
@@ -96,13 +97,13 @@ export function onBoss({ boss, hero }: World, angle: number, half: number, far: 
 /** How far a point is from the boss's flanks, below 0 under it. */
 export const fromBoss = ({ boss }: Pick<World, "boss">, x: number, z: number) => (boss.open ? Math.hypot(boss.at.x - x, boss.at.y - z) - boss.girth : 1e9);
 /** The middle of the thickest crowd about a point, or null if there is nobody. */
-export function crowd({ horde, boss }: World, x: number, z: number, far: number, r = 5): { x: number; z: number; n: number } | null {
+export function crowd({ horde, boss }: World, x: number, z: number, far: number, r = 5, worth: (f: Foe) => number = (f) => (f.big ? 5 : 1)): { x: number; z: number; n: number } | null {
   const near = horde.foes.filter((f) => f.hp > 0 && f.rise <= 0 && f.p.y < 3 && Math.hypot(f.p.x - x, f.p.z - z) < far);
   let best: { x: number; z: number; n: number } | null = boss.open && Math.hypot(boss.at.x - x, boss.at.y - z) < far + boss.girth ? { x: boss.at.x, z: boss.at.y, n: 14 } : null;
   for (let i = 0; i < Math.min(14, near.length); i++) {
     const c = near[Math.floor((i * near.length) / Math.min(14, near.length))];
     let n = 0;
-    for (const f of near) if (Math.abs(f.p.x - c.p.x) < r && Math.abs(f.p.z - c.p.z) < r) n += f.big ? 5 : 1;
+    for (const f of near) if (Math.abs(f.p.x - c.p.x) < r && Math.abs(f.p.z - c.p.z) < r) n += worth(f);
     if (!best || n > best.n) best = { x: c.p.x, z: c.p.z, n };
   }
   return best;

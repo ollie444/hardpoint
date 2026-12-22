@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { hex } from "../pixel3d/models";
 import { calm, PITCH } from "../pixel3d/stage";
 import { Bot } from "./bot";
-import type { Fighter } from "./fighter";
+import { view } from "./effects";
+import { ULT, type Fighter } from "./fighter";
 import { Game } from "./game";
 import { HEROES, HERO_IDS, type HeroId } from "./heroes";
 import { Hud } from "./hud";
@@ -16,6 +17,7 @@ import { GOALS, TWISTS } from "./run";
 import { Screens } from "./screens";
 import { Session, type Phase } from "./session";
 import { Sound } from "./sound";
+import { spellOf } from "./spells";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement, ask = new URLSearchParams(location.search), manual = ask.has("manual");
 const g = new Game(canvas), meta = new Meta(), sound = new Sound(), session = new Session(g, meta), { look, stage, marks } = g, { motion } = stage;
@@ -82,6 +84,7 @@ function settings(): void {
   sound.music = meta.s.music;
   sound.levels();
   g.settings.pixels = meta.s.pixels;
+  view.calm = meta.s.calm;
 }
 
 // ---- before a run: heroes fight on behind the menus ----
@@ -116,6 +119,7 @@ session.moved = (phase: Phase) => {
   screens.over = "";
   hud.show(phase === "fight");
   const land = session.run.land;
+  if (phase === "fight" && session.here[0]) session.here[0].auto = [0, 1, 2, 3].map((i) => !!meta.s.auto[i]);
   if (phase === "lobby") { muster(true); if (screens.view !== "title" && screens.view !== "friends" && screens.view !== "invite") screens.view = "party"; sound.score("title", "title"); }
   else if (phase === "fight") {
     const stop = session.run.stop, start = stop.row === 0;
@@ -134,6 +138,17 @@ session.moved = (phase: Phase) => {
 // ---- keys, mouse and gamepads ----
 
 const keys = new Set<string>(), mouse = { x: innerWidth / 2, y: innerHeight / 3, left: false };
+/** Have a place cast by itself, or not. What whoever has the keyboard likes is remembered. */
+function flip(f: Fighter, i: number): void {
+  if (i !== ULT && !f.in(i)) return;
+  f.auto[i] = !f.auto[i];
+  const name = i === ULT ? f.ult.name : spellOf(f.hero.build.spells[i])!.name;
+  sound.play(f.auto[i] ? "choose" : "tick");
+  hud.toast(`${name} ${f.auto[i] ? "casts itself now" : "is yours to cast"}`);
+  if (f === session.here[0]) (meta.s.auto = [...f.auto]), meta.save();
+}
+hud.flip = (i) => { const f = session.here[0]; if (f) flip(f, i); };
+document.getElementById("skills")!.addEventListener("pointerdown", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-place]"); if (!b || !playing()) return; e.preventDefault(); e.stopPropagation(); hud.flip(Number(b.dataset.place)); });
 const letGo = () => { keys.clear(); mouse.left = false; };
 const playing = () => session.party.phase === "fight" && !screens.open;
 /** Whoever has the keyboard. */
@@ -155,9 +170,10 @@ addEventListener("keydown", (e) => {
   }
   const f = typist();
   if (f) {
-    const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
-    if (n) f.pad.swap = Number(n[1]) - 1;
-    if (k === "tab") f.pad.swap = (f.hero.attuned.indexOf(f.hero.element) + 1) % f.hero.attuned.length;
+    const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (n) flip(f, Number(n[1]) - 1);
+    if (k === "q") f.pad.hit[1] = true;
+    if (k === "e" || k === "f") f.pad.hit[2] = true;
     if (k === " ") f.pad.dodge = true;
     if (k === "r") f.pad.ult = true;
   }
@@ -224,13 +240,12 @@ function pads(real: number): void {
       if (!f) (stick = 0.4), (hud.pad = true);
       if (r > 0.3) { const far = 6 + r * 12; aim.set(hero.p.x + ((rx * c + ry * s) / r) * far, 0, hero.p.z + ((-rx * s + ry * c) / r) * far); }
       else if (moving) aim.set(hero.p.x + pad.mx * 13, 0, hero.p.z + pad.mz * 13);
-      pad.hold = now.has(7) || now.has(5) || r > 0.5;
-      if (hit(2)) pad.first = true;
-      if (hit(3)) pad.second = true;
+      pad.on = [now.has(7) || now.has(5) || r > 0.5, now.has(2), now.has(3)];
+      if (hit(2)) pad.hit[1] = true;
+      if (hit(3)) pad.hit[2] = true;
       if (hit(6) || hit(4)) pad.ult = true;
       if (hit(0) || hit(1)) pad.dodge = true;
-      if (hit(15)) pad.swap = (hero.attuned.indexOf(hero.element) + 1) % hero.attuned.length;
-      if (hit(14)) pad.swap = (hero.attuned.indexOf(hero.element) + hero.attuned.length - 1) % hero.attuned.length;
+      [14, 12, 15, 13].forEach((b, i) => hit(b) && flip(mine, i));
     }
   }
 }
@@ -256,9 +271,7 @@ function type(dt: number): void {
   pad.mx = (rx * c - ry * s) / l;
   pad.mz = (-rx * s - ry * c) / l;
   if (!manual || mouse.left) point(f.aim);
-  pad.hold = mouse.left;
-  if (on("q")) pad.first = true;
-  if (on("e", "f", "right")) pad.second = true;
+  pad.on = [mouse.left, !!on("q"), !!on("e", "f", "right")];
 }
 
 // ---- the camera ----
@@ -292,15 +305,15 @@ function follow(dt: number): void {
   look.zoom = zoom / wide;
 }
 
-/** The ring where the next big skill would land. */
+/** The ring where the next spell with a place to land would land. */
 function aimRing(): void {
   const f = typist() ?? session.here[0], ring = marks.uAim.value;
   if (!f || !playing() || !f.hero.alive || g.battle.phase !== "on") return void (ring.w = 0);
-  const e = f.now, w = f.waits(f.hero.element), slot = e.first.spot && (!e.second.spot || w.first <= w.second) ? "first" : "second", { spot } = e[slot];
-  if (!spot) return void (ring.w = 0);
-  const at = f.reach(spot.far);
-  ring.set(at.x, at.z, spot.r(1 + f.hero.build.stat.area), w[slot] > 0 ? 0.22 : 0.8);
-  marks.uInk.value.set(...hex(inkOf(f.hero.element)));
+  const next = [0, 1, 2].filter((i) => !f.auto[i] && f.in(i) && f.in(i)!.kind !== "held" && f.element(f.in(i)!.of)[f.in(i)!.kind as "first"].spot).sort((a, b) => f.wait[a] - f.wait[b])[0], s = next === undefined ? null : f.in(next);
+  if (!s) return void (ring.w = 0);
+  const { spot } = f.element(s.of)[s.kind as "first"], at = f.reach(spot!.far);
+  ring.set(at.x, at.z, spot!.r(f.hero.build.skill(s.of, s.kind).area), f.wait[next] > 0 ? 0.22 : 0.8);
+  marks.uInk.value.set(...hex(inkOf(s.of)));
 }
 
 // ---- run ----
@@ -319,7 +332,7 @@ function step(dt: number): void {
     for (const b of bots) b.step(dt), (b.f.charge = Math.min(1, b.f.charge + dt * 0.03));
   } else if (auto && phase === "fight") { for (const f of session.here) (auto.get(f) ?? auto.set(f, new Bot(g, f, wits)).get(f)!).step(dt); }
   else if (playing()) type(dt);
-  else for (const f of session.here) Object.assign(f.pad, { mx: 0, mz: 0, hold: false });
+  else for (const f of session.here) Object.assign(f.pad, { mx: 0, mz: 0, on: [false, false, false] });
   session.think(dt);
   const shook = motion.shake, live = phase === "lobby" || phase === "fight";
   g.step(dt, live && (phase === "lobby" || g.battle.phase === "on"));

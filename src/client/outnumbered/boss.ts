@@ -47,6 +47,10 @@ export abstract class Boss {
   primed = 0;
   primer = "";
   primedBy = -1;
+  /** How far a spell has got with priming it, and when it last tried. */
+  soak = 0;
+  soaked = -9;
+  readonly seed = 0.13;
   /** Seconds before that can change. */
   set = 0;
   /** Blows bounce off. */

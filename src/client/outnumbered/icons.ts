@@ -3,6 +3,7 @@
 import * as A from "./art";
 import { boonOf } from "./build";
 import type { ElementId } from "./heroes";
+import { isSpell, type SpellId } from "./spells";
 
 const ART: Record<string, string> = {
   // The eight elements
@@ -105,10 +106,18 @@ const SKILL: Record<string, string[]> = {
   prism: A.BEAM_ART, verdict: A.JUDGE_ART, procession: A.HAVEN_ART, pyre: A.SUN_ART,
   hungry: A.SIPHON_ART, mass: A.HANDS_ART, plague: A.CURSE_ART, restless: A.DEAD_ART,
 };
+const SPELL: Record<SpellId, string[]> = {
+  "earth.held": A.SPRAY_ART, "earth.first": A.STOMP_ART, "earth.second": A.MUD_ART, "fire.held": A.FLAMES_ART, "fire.first": A.PILLAR_ART, "fire.second": A.BALL_ART,
+  "water.held": A.GUN_ART, "water.first": A.RAIN_ART, "water.second": A.TIDE_ART, "lightning.held": A.ZAP_ART, "lightning.first": A.THUNDER_ART, "lightning.second": A.ORB_ART,
+  "air.held": A.BLOW_ART, "air.first": A.WHIRL_ART, "air.second": A.LIFT_ART, "steel.held": A.CLEAVE_ART, "steel.first": A.LEAP_ART, "steel.second": A.RUSH_ART,
+  "light.held": A.BEAM_ART, "light.first": A.JUDGE_ART, "light.second": A.HAVEN_ART, "shadow.held": A.SIPHON_ART, "shadow.first": A.HANDS_ART, "shadow.second": A.CURSE_ART,
+};
+Object.assign(SKILL, SPELL);
 const OF: Record<string, string> = {
   cinders: "boot", oasis: "heart", static: "roll", conduit: "chain", sharp: "scythe", parting: "bomb",
   might: "fist", reach: "wide", haste: "clock", chain: "chain", hide: "heart", feet: "boot", inner: "flame", stream: "stream", opener: "one", closer: "two", slayer: "horns", leech: "blood",
   keen: "eye", rage: "mask", greed: "coin", plate: "shield", second: "roll", mind: "mind", outnumbered: "crowd", last: "skull", mercy: "scythe", bowling: "bowl", volatile: "bomb", ward: "shield", aftermath: "star", echo: "echo", stubborn: "blood", undying: "skull", tempo: "clock", encore: "star",
+  legs: "boot", fleet: "roll", runner: "boots", chase: "horns", quicksilver: "wing", tinder: "flame", sandals: "boots",
   scar: "scythe", oath: "fist", hurry: "clock", sprawl: "wide", heartrelic: "gem", heart: "gem", bracelet: "ring", tailwind: "wing", martyr: "heart",
 };
 const INK: Record<ElementId, string> = { earth: "#d79a5b", fire: "#ff7a3c", water: "#5cb8ff", lightning: "#ffd84a", air: "#c9efff", steel: "#b9c4d6", light: "#ffe89a", shadow: "#b07cf0" };
@@ -150,8 +159,11 @@ function outlined(id: string): string {
 /** The picture of a boon, a relic or an element. */
 export function iconOf(id: string): string {
   const b = boonOf(id);
+  if (isSpell(id)) return outlined(id);
+  if (b?.gain) return outlined(b.spell!);
   if (b && SKILL[id]) return outlined(id);
   if (b) return icon(b.of && !OF[id] ? b.of : OF[id] ?? id, b.of ? INK[b.of] : RARE[b.rarity]);
   if (id in INK) return icon(id, INK[id as ElementId]);
+  if (id === "sandals") return icon("boots", "#ffe89a");
   return icon(id === "heart" ? "gem" : id === "glass" ? "glass" : OF[id] && !ART[id] ? OF[id] : id, RARE.relic);
 }

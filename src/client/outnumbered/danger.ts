@@ -13,6 +13,8 @@ export interface Zone {
   /** Seconds until it lands, and so far. */
   time: number; t: number;
   harm: number;
+  /** Told of each hero it hits. */
+  caught?: (p: Prey) => void;
   /** Told when it lands. */
   land?: (z: Zone) => void;
   /** Whose it is: gone if that dies first. */
@@ -59,7 +61,7 @@ export class Danger {
         if (!p.alive) continue;
         const how = p.near(z);
         if (how === "dodged") p.dodged();
-        else if (how === "hit" && z.harm) p.hurt(z.harm, true);
+        else if (how === "hit" && z.harm) (p.hurt(z.harm, true), p.alive && z.caught?.(p));
       }
       z.land?.(z);
       return false;

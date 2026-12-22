@@ -13,12 +13,23 @@ vec4 fire(float heat){
 vec3 tinged(vec3 f, vec3 t){ float h = dot(f, vec3(0.42, 0.42, 0.16)); return h > 0.80 ? mix(t, vec3(1.0), 0.82) : h > 0.62 ? mix(t, vec3(1.0), 0.38) : h > 0.30 ? t : h > 0.17 ? t * 0.62 : t * 0.34; }
 vec3 water(float k){ return k > 0.74 ? vec3(0.95, 1.0, 1.0) : k > 0.52 ? vec3(0.62, 0.90, 0.98) : k > 0.30 ? vec3(0.28, 0.66, 0.92) : vec3(0.15, 0.45, 0.80); }`;
 
+// Whatever is drawn here lets a hero behind it, or in the middle of it, show through: the nearer on the screen, the more.
+const SEEN = /* glsl */ `uniform vec3 uSee[4]; out vec4 vNear;
+void seen(vec4 v){ for (int i = 0; i < 4; i++) vNear[i] = uSee[i].y < -5.0 ? 9.0 : length(v.xy - (viewMatrix * vec4(uSee[i], 1.0)).xy); }
+`, SEE = /* glsl */ `in vec4 vNear;
+void see(){
+  float d = min(min(vNear.x, vNear.y), min(vNear.z, vNear.w)); if (d > 2.6) return;
+  vec2 q = mod(floor(gl_FragCoord.xy), 2.0);
+  if (d < 1.5 ? q.x + q.y > 0.5 : mod(q.x + q.y, 2.0) < 0.5) discard;
+}
+`;
+
 // ---- cards ----
 
 export const FLAME = 0, SPLASH = 1, VAPOUR = 2, SPARK = 3, STREAK = 4, ORB = 5;
 
 // iRot is the way it flies and how far that stretches it; iAnim is kind, age from 0 to 1, -, seed.
-export const cardVert = HEAD + PLACE + /* glsl */ `
+export const cardVert = HEAD + PLACE + SEEN + /* glsl */ `
 in vec3 position; out vec2 vP; out vec3 vW; flat out vec4 vA; flat out vec4 vT;
 void main(){
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), eye = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
@@ -26,11 +37,12 @@ void main(){
   vec2 y = l > 0.001 && iRot.w > 0.0 ? d / l : vec2(0.0, 1.0), x = vec2(y.y, -y.x), q = position.x * x + position.y * y * (1.0 + iRot.w * min(l, 1.0));
   vP = position.xy; vA = iAnim; vT = iTint;
   vW = iPos.xyz + (right * q.x + up * q.y + eye * 0.5) * iPos.w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+  vec4 at = viewMatrix * vec4(vW, 1.0); seen(at); gl_Position = projectionMatrix * at;
 }`;
-export const cardFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
+export const cardFrag = HEAD + NOISE + FIRE + OUT + SEE + /* glsl */ `
 in vec2 vP; in vec3 vW; flat in vec4 vA; flat in vec4 vT; uniform float uTime;
 void main(){
+  see();
   float age = vA.y, seed = vA.w * 40.0, r = length(vP), glow = 0.0; vec3 c = vT.rgb;
   if (vA.x < 0.5) {
     float n = noise2(vP * 1.9 + vec2(seed, seed * 1.7 - uTime * 3.0)) * 0.72 + noise2(vP * 4.3 + vec2(seed * 2.0, -uTime * 5.0)) * 0.24, d = r + (n - 0.5) * 1.05;
@@ -59,12 +71,13 @@ void main(){
 
 export const BOLT = 0, JET = 1, WIND = 2;
 
-export const stripVert = HEAD + /* glsl */ `
-in vec3 position; in vec4 aTint; in vec3 aFlow; uniform mat4 viewMatrix, projectionMatrix; out vec4 vT; out vec2 vF; flat out float vKind;
-void main(){ vT = aTint; vF = aFlow.xy; vKind = aFlow.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
-export const stripFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
+export const stripVert = HEAD + "uniform mat4 viewMatrix, projectionMatrix;\n" + SEEN + /* glsl */ `
+in vec3 position; in vec4 aTint; in vec3 aFlow; out vec4 vT; out vec2 vF; flat out float vKind;
+void main(){ vT = aTint; vF = aFlow.xy; vKind = aFlow.z; vec4 at = viewMatrix * vec4(position, 1.0); seen(at); gl_Position = projectionMatrix * at; }`;
+export const stripFrag = HEAD + NOISE + FIRE + OUT + SEE + /* glsl */ `
 in vec4 vT; in vec2 vF; flat in float vKind; uniform float uTime;
 void main(){
+  see();
   vec3 c = vT.rgb; float a = abs(vF.x);
   if (vKind < 0.5) { if (a < 0.52) c = vec3(1.0, 1.0, 0.93); }
   else if (vKind < 1.5) {
@@ -77,8 +90,8 @@ void main(){
 
 // ---- columns ----
 
-export const columnVert = HEAD + /* glsl */ `
-in vec3 position; in float aShell; uniform mat4 viewMatrix, projectionMatrix;
+export const columnVert = HEAD + "uniform mat4 viewMatrix, projectionMatrix;\n" + SEEN + /* glsl */ `
+in vec3 position; in float aShell;
 uniform vec4 uAt;   // x, z, radius, age
 uniform vec3 uForm; // height, strength from 0 to 1, 0 fire or 1 wind
 out vec3 vL; out float vShell;
@@ -88,11 +101,12 @@ void main(){
   vec2 sway = uForm.z < 0.5 ? vec2(0.0) : vec2(sin(v * 3.2 + t * 3.4), cos(v * 2.7 + t * 2.9)) * v * uAt.z * 0.28;
   vec3 w = vec3(uAt.x + position.x * wide * uAt.z * aShell + sway.x, v * uForm.x * mix(uForm.y, 1.0, 0.4), uAt.y + position.z * wide * uAt.z * aShell + sway.y);
   vL = vec3(position.x, v, position.z); vShell = aShell;
-  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  vec4 at = viewMatrix * vec4(w, 1.0); seen(at); gl_Position = projectionMatrix * at;
 }`;
-export const columnFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
-in vec3 vL; in float vShell; uniform vec4 uAt; uniform vec3 uForm; uniform float uMix; // what a funnel has picked up: 1 rock, 2 fire, 3 water, 4 lightning, 5 wind, 6 steel, 7 light, 8 shadow; for fire: 1 sunlight, 2 shadow, 3 cold
+export const columnFrag = HEAD + NOISE + FIRE + OUT + SEE + /* glsl */ `
+in vec3 vL; in float vShell; uniform vec4 uAt; uniform vec3 uForm; uniform float uMix, uCalm; // what a funnel has picked up: 1 rock, 2 fire, 3 water, 4 lightning, 5 wind, 6 steel, 7 light, 8 shadow; for fire: 1 sunlight, 2 shadow, 3 cold
 void main(){
+  see();
   float v = vL.y, t = uAt.w, a = atan(vL.x, vL.z), k = max(uAt.z * vShell, 0.5);
   if (uForm.z < 0.5) {
     vec3 q = vec3(sin(a), cos(a), 0.0) * k * 0.42 + vec3(0.0, 0.0, v * uForm.x * 0.20 - t * 3.6 + vShell * 7.0);
@@ -105,7 +119,10 @@ void main(){
   float turn = a + t * 8.0 + v * 4.5;
   vec3 q = vec3(sin(turn), cos(turn), 0.0) * 1.5 + vec3(0.0, 0.0, v * 8.5 + vShell * 5.0 - a * 0.0);
   float n = noise3(q) * 0.7 + noise3(q * vec3(1.6, 1.6, 2.6)) * 0.3;
-  if (n < 0.46 + (1.0 - uForm.y) * 0.5 + (v > 0.94 ? 0.12 : 0.0)) discard;
+  // A few bands of wind with gaps between them, most of their pixels left out: the fight goes on behind it.
+  if (uCalm > 0.5 && vShell < 0.9 && vShell > 0.5) discard;
+  if (n < 0.46 + 0.05 * uCalm + (1.0 - uForm.y) * 0.5 + (v > 0.94 ? 0.12 : 0.0) + (uCalm > 0.5 ? 0.10 * smoothstep(0.25, 0.8, v) : 0.0)) discard;
+  if (uCalm > 0.5) { vec2 q = mod(floor(gl_FragCoord.xy), 2.0); if (n < 0.66 || uCalm > 1.5 ? q.x + q.y > 0.5 : mod(q.x + q.y, 2.0) < 0.5) discard; }
   vec3 c = n > 0.68 ? vec3(1.0) : n > 0.58 ? vec3(0.86, 0.94, 1.0) : v < 0.22 ? vec3(0.74, 0.62, 0.48) : vec3(0.66, 0.78, 0.92);
   float glow = 0.0;
   if (uMix > 3.5 && uMix < 4.5) { c = n > 0.66 ? vec3(1.0, 1.0, 0.93) : n > 0.58 ? vec3(0.74, 0.66, 1.0) : vec3(0.36, 0.30, 0.72); glow = n > 0.58 ? 1.0 : 0.0; }

@@ -50,6 +50,7 @@ export class Perks {
     who.fury.kill(f.kind.worth);
     who.gain(0.0026 * Math.min(10, f.kind.worth) + (f.big ? 0.02 : 0));
     who.rage = Math.min(1, who.rage + 0.035);
+    if (build.has("chase")) hero.chase = Math.min(0.35, hero.chase + 0.01);
     if (build.stat.steal) hero.heal(build.stat.steal);
     if (hero.who.id === "nerin" && on === "wet") hero.heal(1.6);
     if (hero.who.id === "cinder" && on === "aflame") combos.after(0.08, () => { for (const o of combos.near(x, z, 3.4).filter((o) => o.hp > 0 && condition(o) !== "aflame").slice(0, 3)) combos.prime(o, "aflame", 4, "contagion"); });
@@ -61,7 +62,7 @@ export class Perks {
       g.world.ring(hero.p.x, hero.p.z, 3);
       g.world.sound("bell", hero.p.x, hero.p.z, 0.7);
     }
-    if (Math.random() < (f.big ? 1 : 0.02 + (hero.hp < hero.most * 0.35 ? 0.025 : 0))) g.drop("heart", x, z, f.big ? 3 : 1);
+    if (Math.random() < (f.big ? 1 : 0.02 + (hero.hp < hero.most * 0.35 ? 0.025 : 0))) g.drop("heart", x, z, f.great ? 6 : f.big ? 3 : 1);
   }
   private raise(who: Fighter, x: number, z: number): void {
     const { hero } = who, { horde, combos, cards } = this.g.world, slot = hero.slot, twice = hero.build.has("restless");
@@ -120,7 +121,7 @@ export class Perks {
     who.gain(0.04);
     cards.burst(SPARK, x, 1.2, z, 16, 15, 0.22, 0.5, { tint: GOLD, fall: 4 });
     sound("perfect", x, z, 1);
-    if (build.has("mind")) who.world.ready("first"), who.world.ready("second");
+    if (build.has("mind")) who.world.ready();
     if (build.relic("magnet")) combos.as(hero.slot, false, () => {
       for (const f of horde.within(x, z, 13, 3)) {
         const dx = x - f.p.x, dz = z - f.p.z, d = Math.hypot(dx, dz) || 1;

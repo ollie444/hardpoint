@@ -83,8 +83,9 @@ export async function mesh(door: string, begin: boolean, make: (id: string) => E
     const t = now();
     for (const [id, s] of strangers) if (t >= s.next && s.tries < 5) (s.tries++), (s.next = t + 6000), call(id);
     if (t > again) for (const e of [self, minded]) if (e?.disconnected && !e.destroyed) (again = t + 4000), e.reconnect();
-    // Nobody has the door: whoever is first by name takes it.
-    if (!minded && !claiming && lines.size && t - kept > 4000 && [...lines.keys()].every((id) => me < id)) void mind().catch(() => {});
+    // Nobody has the door: whoever is first by name takes it, of those still heard from. A line can stay up long after
+    // the page at its other end has gone.
+    if (!minded && !claiming && lines.size && t - kept > 4000 && [...lines.keys()].every((id) => me < id || t - (texts.get(id)?.at ?? -Infinity) > 4000)) void mind().catch(() => {});
   }, 500);
   globalThis.addEventListener?.("pagehide", close);
 

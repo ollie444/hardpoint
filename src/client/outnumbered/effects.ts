@@ -78,6 +78,9 @@ export class Debris {
   }
 }
 
+/** How much of the show is left out, 0 for none of it to 2; whether what is being added now is somebody else's; and where the heroes are, who always show through. */
+export const view = { calm: 1, others: false, see: u(Array.from({ length: 4 }, () => new THREE.Vector3(0, -9, 0))), left: u(1) };
+
 // ---- cards ----
 
 interface Card { kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; drag: number; fall: number; stretch: number; see: number; life: number; full: number; seed: number; tint: RGB }
@@ -91,13 +94,19 @@ export class Cards {
   private time = u(0);
 
   constructor(stage: Stage) {
-    addLoose(stage, this.inst.geometry, raw(FX.cardVert, FX.cardFrag, { uTime: this.time }, { side: THREE.DoubleSide }));
+    addLoose(stage, this.inst.geometry, raw(FX.cardVert, FX.cardFrag, { uTime: this.time, uSee: view.see }, { side: THREE.DoubleSide }));
   }
 
   /** Let one go. It swells by `grow` over its life, slows by `drag`, falls by `fall` and stretches as it flies. With `see`, vapour lets half of what is behind it show. */
   add(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, look: CardLook = {}): void {
-    if (this.list.length >= 2400) return;
-    this.list.push({ kind, x, y, z, vx, vy, vz, size, life, full: life, seed: rand(), grow: 0, drag: 0, fall: 0, stretch: 0, see: 0, ...look, tint: look.tint ?? PLAIN });
+    const n = this.list.length;
+    if (n >= 2400) return;
+    // Smoke and flame thin out as more of them hang about, those of others first. Sparks and drops are small enough.
+    if (view.calm && (kind === FX.FLAME || kind === FX.VAPOUR || kind === FX.SPLASH)) {
+      const keep = (kind === FX.VAPOUR ? 0.62 : 0.86) * (view.others ? 0.6 : 1) * (view.calm > 1 ? 0.5 : 1) * Math.min(1, 420 / Math.max(1, n));
+      if (rand() > keep) return;
+    }
+    this.list.push({ kind, x, y, z, vx, vy, vz, size, life, full: life, seed: rand(), grow: 0, drag: 0, fall: 0, stretch: 0, see: 0, ...look, ...(view.calm && kind === FX.VAPOUR ? { see: 1 } : null), tint: look.tint ?? PLAIN });
   }
 
   /** Several from about a point, flung outwards. */
@@ -112,7 +121,7 @@ export class Cards {
 
   /** Draw one for this frame only. */
   show(kind: number, x: number, y: number, z: number, size: number, age: number, seed: number, tint: RGB = PLAIN, see = 0): void {
-    this.inst.put({ x, y, z }, size, FLAT, tint, see, seed, kind, age);
+    this.inst.put({ x, y, z }, size, FLAT, tint, view.calm && kind === FX.VAPOUR ? 1 : see, seed, kind, age);
   }
 
   begin(dt: number): void {
@@ -164,7 +173,7 @@ export class Ribbons {
 
   constructor(stage: Stage) {
     this.geometry.setAttribute("position", this.pos).setAttribute("aTint", this.tint).setAttribute("aFlow", this.flow);
-    addLoose(stage, this.geometry, raw(FX.stripVert, FX.stripFrag, { uTime: u(0) }, { side: THREE.DoubleSide }));
+    addLoose(stage, this.geometry, raw(FX.stripVert, FX.stripFrag, { uTime: u(0), uSee: view.see }, { side: THREE.DoubleSide }));
   }
 
   /** `angle` is the camera's. */
@@ -219,7 +228,7 @@ export class Column {
 
   constructor(stage: Stage, kind: "fire" | "wind") {
     this.form = new THREE.Vector3(1, 0, kind === "fire" ? 0 : 1);
-    this.mesh = addLoose(stage, Column.shape ??= Column.build(), raw(FX.columnVert, FX.columnFrag, { uAt: u(this.at), uForm: u(this.form), uMix: this.mix }, { side: THREE.DoubleSide }));
+    this.mesh = addLoose(stage, Column.shape ??= Column.build(), raw(FX.columnVert, FX.columnFrag, { uAt: u(this.at), uForm: u(this.form), uMix: this.mix, uSee: view.see, uCalm: view.left }, { side: THREE.DoubleSide }));
     this.mesh.visible = false;
   }
 
