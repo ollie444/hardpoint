@@ -140,7 +140,7 @@ describe("open garage", () => {
     room.receive("c1", { type: "loadout", loadout: l, name: "Mine" });
     expect(seat("p1").build).toBe("garage");
     expect(seat("p1").loadout).toMatchObject({ up: { energy: 3, hp: 2 }, extra: ["armL", "legs"] });
-    expect(buildCost(l)).toBe(225 + 350 + 450 + 575 + 675 + 500 + 1000 + 200 + 400);
+    expect(buildCost(l)).toBe(200 + 275 + 350 + (300 + 500) + 500 + 1000 + 200 + 400);
     // another frame's upgrades are thrown away on the way in
     room.receive("c1", { type: "loadout", loadout: { ...garageMech(), up: { energy: 9, hp: 9 } }, name: "Cheat" });
     expect(seat("p1").loadout?.up).toBeUndefined();

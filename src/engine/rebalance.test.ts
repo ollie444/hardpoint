@@ -112,10 +112,16 @@ describe("timing: FAST, PRIORITY and SLOW", () => {
     expect(pos(r.after, "b")).toEqual(H(0, 1));
   });
 
-  it("Quickstep makes the next attack this round FAST", () => {
+  it("Quickstep makes the next attack this round FAST, and it deals +1 to the first mech it hits", () => {
     const s = arena({ a: { at: H(0, 0), cards: { quickstep: 1 } }, b: { at: H(0, 2) } });
     const r = run(s, { a: plan(A("quickstep", { dir: 3, dist: 1 }), A("jab", { dir: 3 })), b: plan(idle, A("step", { dir: 2, dist: 1 })) });
-    expect(hp(r.after, "b")).toBe(6);
+    expect(hp(r.after, "b")).toBe(5);
+    // only the first mech, and only this round
+    const s2 = arena({ a: { at: H(0, 0), cards: { quickstep: 1, swipe: 1 } }, b: { at: H(0, 2) }, c: { at: H(1, 1) } });
+    const r2 = run(s2, { a: plan(A("quickstep", { dir: 3, dist: 1 }), A("swipe", { dir: 3 })) });
+    expect([hp(r2.after, "b"), hp(r2.after, "c")].sort()).toEqual([5, 6]);
+    const r3 = run(run(s, { a: plan(A("quickstep", { dir: 3, dist: 1 })) }).after, { a: plan(A("jab", { dir: 3 })) });
+    expect(hp(r3.after, "b")).toBe(6);
   });
 
   it("PUSHes come last in an action, after every hit", () => {
@@ -156,6 +162,15 @@ describe("damage rules", () => {
     const r = run(s, { a: plan(idle, A("allin", { dir: 3, x: 2 })), b: plan(A("endure")) });
     expect(hp(r.after, "b")).toBe(7);
     expect(pos(r.after, "b")).toEqual(H(0, 1));
+  });
+
+  it("ENDURE Mk I: PUSHes move you 1 tile less", () => {
+    const s = arena({ a: { at: H(0, 0), cards: { kick: 1 } }, b: { at: H(0, 1), cards: { endure: 1 } } });
+    const far = pos(run(s, { a: plan(A("kick", { dir: 3 })) }).after, "b").r;
+    expect(far).toBeGreaterThan(1);
+    expect(pos(run(s, { a: plan(A("kick", { dir: 3 })), b: plan(A("endure")) }).after, "b")).toEqual(H(0, far - 1));
+    // a PUSH 1 doesn't move you at all
+    expect(pos(run(s, { a: plan(idle, A("jab", { dir: 3 })), b: plan(A("endure")) }).after, "b")).toEqual(H(0, 1));
   });
 
   it("a bump deals 1 to both; Shock Absorbers (Bastion) take none", () => {
@@ -204,16 +219,28 @@ describe("2-action cards", () => {
     expect(hp(r.after, "c")).toBe(6);
   });
 
-  it("HELLFIRE Mk II: a third volley in the first action of next round, at plates everyone can see now", () => {
+  it("HELLFIRE Mk II: a third volley lands next round at plates everyone can see now, and you still take both actions", () => {
     const s = arena({ a: { at: H(0, 0), cards: { hellfire: 2 } }, b: { at: H(0, 4) } });
     const r = run(s, { a: plan(A("hellfire")) });
     const a1 = mech(r.after, "a");
-    expect(a1.st.charge).toMatchObject({ round: 4, slot: 0, action: { kind: "hellfire", part: 3 } });
-    expect(a1.st.charge!.action.targets!.length).toBe(9);
-    expect(lockedSlots(r.after, a1)).toBe(1);
+    expect(a1.st.charge).toBeNull();
+    expect(a1.st.salvo).toMatchObject({ round: 4 });
+    expect(a1.st.salvo!.tiles.length).toBe(9);
+    expect(lockedSlots(r.after, a1)).toBe(0);
     const r2 = run(r.after, { a: plan(A("step", { dir: 0, dist: 1 }), A("step", { dir: 0, dist: 1 })) });
-    expect(r2.plans.a[0].kind).toBe("wind");
-    expect(ofType(r2.events, "strikes").flatMap((e) => e.strikes).some((x) => x.move === "hellfire")).toBe(true);
+    expect(r2.plans.a.map((x) => x.kind)).toEqual(["step", "step"]);
+    expect(pos(r2.after, "a")).toEqual(H(0, -2));
+    const vol = ofType(r2.events, "strikes").flatMap((e) => e.strikes).filter((x) => x.move === "hellfire");
+    expect(vol.map((x) => x.tiles.map(key).sort())).toEqual([a1.st.salvo!.tiles.map(key).sort()]);
+    // it lands once, and it hits a mech that stays on one of those plates for 2, whatever its owner does
+    expect(mech(r2.after, "a").st.salvo).toBeUndefined();
+    const stand = structuredClone(r.after);
+    mech(stand, "b").pos = { ...a1.st.salvo!.tiles[0] };
+    const r3 = run(stand, { a: plan(A("guard"), A("guard")) });
+    expect(hp(r3.after, "b")).toBe(6);
+    // a mech destroyed before then never fires it
+    mech(stand, "a").alive = false;
+    expect(hp(run(stand, {}).after, "b")).toBe(8);
   });
 });
 
@@ -246,15 +273,17 @@ describe("movement cards", () => {
     expect(hp(r.after, "a")).toBe(8);
   });
 
-  it("Ram hits the first mech it reaches for 2 and PUSHes it 1; you take 1 (Mk II: only if you reach no one)", () => {
+  it("Ram hits the first mech it reaches for 2 and PUSHes it 1; you take 1 only if you reach one (Mk II: never)", () => {
     const s = arena({ a: { at: H(0, 0), cards: { ram: 1 } }, b: { at: H(0, 2) } });
     const r = run(s, { a: plan(A("ram", { dir: 3, dist: 3 })) });
     expect(pos(r.after, "a")).toEqual(H(0, 1));
     expect(hp(r.after, "b")).toBe(6);
     expect(pos(r.after, "b")).toEqual(H(0, 3));
     expect(hp(r.after, "a")).toBe(7);
+    expect(hp(run(s, { a: plan(A("ram", { dir: 0, dist: 3 })) }).after, "a")).toBe(8);
     mech(s, "a").kit!.levels.ram = 2;
     expect(hp(run(s, { a: plan(A("ram", { dir: 3, dist: 3 })) }).after, "a")).toBe(8);
+    expect(hp(run(s, { a: plan(A("ram", { dir: 0, dist: 3 })) }).after, "a")).toBe(8);
   });
 
   it("Teleport is SLOW and cancelled by damage that action (Mk II: not)", () => {
@@ -354,11 +383,16 @@ describe("melee cards", () => {
     expect(hp(run(s, { a: plan(A("allin", { dir: 0, x: 2 })) }).after, "a")).toBe(8);
   });
 
-  it("Scrap Burst hits every neighbour for 3 and PUSH 1, and costs you 2 (1 at Mk II)", () => {
+  it("Scrap Burst hits every neighbour for 3 and PUSH 1, and costs you 2 if it hits a mech (1 at Mk II)", () => {
     const s = arena({ a: { at: H(0, 0), cards: { scrapburst: 1 } }, b: { at: H(0, 1) }, c: { at: H(1, -1) } });
     const r = run(s, { a: plan(A("scrapburst")) });
     expect([hp(r.after, "b"), hp(r.after, "c"), hp(r.after, "a")]).toEqual([5, 5, 6]);
     expect(pos(r.after, "b")).toEqual(H(0, 2));
+    // nobody next to you: it costs nothing
+    const alone = arena({ a: { at: H(0, 0), cards: { scrapburst: 1 } }, b: { at: H(0, 3) } });
+    expect(hp(run(alone, { a: plan(A("scrapburst")) }).after, "a")).toBe(8);
+    mech(s, "a").kit!.levels.scrapburst = 2;
+    expect(hp(run(s, { a: plan(A("scrapburst")) }).after, "a")).toBe(7);
   });
 
   it("Cyclone is SLOW (PRIORITY at Mk II)", () => {
@@ -391,6 +425,46 @@ describe("melee cards", () => {
     const r2 = run(s, { a: plan(idle, A("issen", { dir: 3 })), d: plan(A("potshot", { targets: [H(0, 0), H(1, -1)] })) });
     expect(hp(r2.after, "b")).toBe(6);
   });
+
+  it("Issen: once PARRY or IRON STANCE stops a hit, the next one deals full damage even if you've lost Structure", () => {
+    for (const block of ["parry", "stance"]) {
+      const s = arena({ a: { at: H(0, 0), cards: { issen: 1, [block]: 1 } }, b: { at: H(0, 1) }, d: { at: H(0, -2) } });
+      const shoot = A("potshot", { targets: [H(0, 0), H(1, -1)] });
+      const after = run(s, { a: plan(A(block)), b: plan(A("jab", { dir: 0 })) }).after;
+      expect(mech(after, "a").st.focus).toBe(true);
+      mech(after, "b").pos = H(0, 1);
+      const r = run(after, { a: plan(idle, A("issen", { dir: 3 })), d: plan(shoot) });
+      expect([block, hp(r.after, "a") < mech(after, "a").hp, mech(after, "b").hp - hp(r.after, "b")]).toEqual([block, true, 4]);
+      // one ISSEN only
+      expect(mech(r.after, "a").st.focus).toBe(false);
+      // a stance that stopped nothing gives nothing
+      expect(mech(run(s, { a: plan(A(block)) }).after, "a").st.focus).toBeFalsy();
+    }
+  });
+
+  it("Body Check: move 1, then hit the next tile in that LINE for 1 and PUSH 1; bumps deal you nothing", () => {
+    const s = arena({ a: { at: H(0, 0), cards: { shoulder: 1 } }, b: { at: H(0, 2) } });
+    const r = run(s, { a: plan(A("shoulder", { dir: 3, dist: 1 })) });
+    expect(pos(r.after, "a")).toEqual(H(0, 1));
+    expect(pos(r.after, "b")).toEqual(H(0, 3));
+    expect([hp(r.after, "a"), hp(r.after, "b")]).toEqual([8, 7]);
+    // someone already next to you: you bump them (1), and the hit still lands (1)
+    const near = arena({ a: { at: H(0, 0), cards: { shoulder: 1 } }, b: { at: H(0, 1) } });
+    const r2 = run(near, { a: plan(A("shoulder", { dir: 3, dist: 1 })) });
+    expect([pos(r2.after, "a"), pos(r2.after, "b")]).toEqual([H(0, 0), H(0, 2)]);
+    expect([hp(r2.after, "a"), hp(r2.after, "b")]).toEqual([8, 6]);
+    // nobody there: it's a plain step
+    const far = arena({ a: { at: H(0, 0), cards: { shoulder: 1 } }, b: { at: H(0, 4) } });
+    expect(pos(run(far, { a: plan(A("shoulder", { dir: 3, dist: 1 })) }).after, "a")).toEqual(H(0, 1));
+    // Mk I goes 1, Mk II up to 2
+    const b = boardOf(far);
+    expect(aimOk(b, mech(far, "a"), A("shoulder", { dir: 3, dist: 2 }), H(0, 0))).toBe(false);
+    mech(far, "a").kit!.levels.shoulder = 2;
+    expect(aimOk(b, mech(far, "a"), A("shoulder", { dir: 3, dist: 2 }), H(0, 0))).toBe(true);
+    // it's a melee PUSH, so Hydraulic Pistons carry it further
+    const hyd = arena({ a: { at: H(0, 0), cards: { shoulder: 1 }, passives: { hydraulics: 1 } }, b: { at: H(0, 2) } });
+    expect(pos(run(hyd, { a: plan(A("shoulder", { dir: 3, dist: 1 })) }).after, "b")).toEqual(H(0, 4));
+  });
 });
 
 describe("ranged cards", () => {
@@ -416,8 +490,8 @@ describe("ranged cards", () => {
     expect([hp(r2.after, "b"), hp(r2.after, "c")]).toEqual([5, 5]);
   });
 
-  it("Harpoon hits the first mech in the line for 1 and PULLs it 2", () => {
-    const s = arena({ a: { at: H(0, 0), cards: { harpoon: 1 } }, b: { at: H(0, 3) } });
+  it("Harpoon hits the first mech within 4 in the line for 1 and PULLs it 3, right up to you", () => {
+    const s = arena({ a: { at: H(0, 0), cards: { harpoon: 1 } }, b: { at: H(0, 4) } });
     const r = run(s, { a: plan(A("harpoon", { dir: 3 })) });
     expect(hp(r.after, "b")).toBe(7);
     expect(pos(r.after, "b")).toEqual(H(0, 1));

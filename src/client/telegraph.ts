@@ -64,6 +64,9 @@ function pieces(p: PlanView): { b: Board; list: Piece[] } {
   const plan = [p.plan[0] ?? IDLE, p.plan[1] ?? IDLE, ...(p.plan[2] ? [p.plan[2]] : [])] as Plan;
   const frames = slotFrames(p.state, p.mech, plan);
   const list: Piece[] = [];
+  // a HELLFIRE Mk II's third volley lands in the first slot, on top of what's planned there; everyone can see it
+  const volley = p.mech.st.salvo;
+  if (volley?.round === p.state.round && (p.only ?? 0) === 0) list.push({ slot: 0, a: { kind: "hellfire", targets: volley.tiles }, from: p.mech.pos, aim: {}, charge: true, lands: null });
   frames.forEach((f, k) => {
     if (p.only !== undefined && p.only !== k) return;
     if (f.held === "charge") {

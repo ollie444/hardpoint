@@ -38,6 +38,7 @@ export const FX_SCENES: FxScene[] = [
   { card: "blink", a: H(-2, 0), b: H(2, -1), act: A("blink", { target: H(1, 0) }) },
   { card: "flutter", a: H(-1, 0), b: H(1, 0), act: A("flutter", { target: H(0, 0) }), bAct: A("jab", { dir: 5 }) },
   { card: "trance", a: H(0, 0), b: H(1, 0), act: A("trance"), bAct: A("jab", { dir: 5 }) },
+  { card: "shoulder", a: H(-2, 0), b: H(0, 0), act: A("shoulder", { dir: 2, dist: 1 }) },
   { card: "passcut", a: H(-1, 0), b: H(0, 0), act: A("passcut", { target: H(1, 0) }) },
   { card: "strafe", a: H(-2, 0), b: H(1, 0), c: H(1, -1), act: A("strafe", { dir: 2, dist: 1, targets: [H(1, 0), H(1, -1)] }) },
   { card: "lurch", a: H(-1, 0), b: H(2, 0), act: A("lurch", { dir: 2, dist: 1, of: "jab" }), lurch: true },

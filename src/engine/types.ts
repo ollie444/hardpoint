@@ -58,8 +58,7 @@ export interface Action {
   fixed?: boolean;
   /** The AP this card cost after discounts; set by the resolver, not trusted from players. */
   cost?: number;
-  /** A card that fills both actions (or HELLFIRE's third volley): which part of it this is (2 or 3). Set by the
-   *  resolver only. */
+  /** A card that fills both actions: its second part (2). Set by the resolver only. */
   part?: number;
 }
 
@@ -184,8 +183,10 @@ export interface Status {
   heldAt?: Hex;
   /** The hold ends with this round (0: when the holder is hurt or moved). */
   heldUntil?: number;
-  /** QUICKSTEP: your next attack this round is FAST. */
+  /** QUICKSTEP: your next attack this round is FAST... */
   quick?: boolean;
+  /** ...and deals +1 to the first mech it hits. */
+  quickHit?: boolean;
   /** MOMENTUM GOVERNOR: you've moved, so your next attack this round deals +1. */
   momentum?: boolean;
   /** RACE TELEMETRY: you've moved, so your next ranged attack this round gets +1 range. */
@@ -202,6 +203,10 @@ export interface Status {
   whirl?: boolean;
   /** HELLFIRE: the plates its second volley hits. */
   volley?: Hex[];
+  /** HELLFIRE Mk II: the plates its third volley hits in the first action of round `round`. Public. Takes no action. */
+  salvo?: { tiles: Hex[]; round: number };
+  /** PARRY or IRON STANCE stopped a hit: your next ISSEN deals full damage even if you've been hurt. */
+  focus?: boolean;
   /** BLOOD RUSH: cards to draw at the end of the round for melee hits. */
   rush?: number;
   /** TELEPORT: damage taken this action cancels it. */
@@ -329,6 +334,8 @@ export interface MatchState {
   lurch?: boolean;
   /** Nobody can be pushed out of the arena in round 1 (rooms turn this on). */
   rails?: boolean;
+  /** A duel that both mechs go out of at once is a draw, whoever had more Structure (career duels). */
+  evenOut?: boolean;
   /** What an empty hand does (an experimental lobby option); default "refill". */
   empty?: EmptyRule;
   /** Old matches: false meant no refill ("none"). */

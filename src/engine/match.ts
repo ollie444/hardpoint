@@ -64,6 +64,8 @@ export interface MatchExtras {
   turn?: number;
   /** The rails are up in round 1: nobody can be pushed out of the arena before they've had a round to move. Default off. */
   rails?: boolean;
+  /** A duel that both mechs go out of at once is a draw. Default off: whoever had more Structure going in wins it. */
+  evenOut?: boolean;
   /** Each pilot sees the top card of their own draw pile. Off by default, here and in rooms (Settings.peek). */
   peek?: boolean;
   /** Experimental: LURCH is allowed. Default off. */
@@ -146,6 +148,7 @@ export function newMatch(
     ...(extras.peek ? { peek: true } : {}),
     ...(extras.lurch ? { lurch: true } : {}),
     ...(extras.rails ? { rails: true } : {}),
+    ...(extras.evenOut && ids.length === 2 ? { evenOut: true } : {}),
     ...(extras.empty && extras.empty !== "refill" ? { empty: extras.empty } : {}),
     ...(extras.roundDraw === 0 ? { roundDraw: 0 } : {}),
     ...(extras.recalRule && extras.recalRule !== "both" ? { recalRule: extras.recalRule } : {}),

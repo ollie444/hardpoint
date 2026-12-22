@@ -592,7 +592,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
   if (fresh) {
     const m = moduleOf(c, moduleUid)!;
     for (const card of moduleCards(MODULES[m.id], m.mk)) {
-      const want = isInstant(card) || copiesAllowed(card) === 1 ? 1 : 2;
+      const want = isInstant(card) ? 1 : Math.min(2, copiesAllowed(card));
       while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
     }
   }
@@ -618,21 +618,34 @@ export function setActive(c: Career, uid: number): void {
   if (frameOf(c, uid)) c.active = uid;
 }
 
-/** Threat: Structure plus energy plus the tiers of the parts, the fight board's yardstick. */
+/** A mech's rough size, for the playtest's reports: Structure plus energy plus the tiers of the parts. */
 export const threatOf = (l: Loadout): number =>
   kitStructure(kitOf(l), l.damaged ?? 0) + energyCapOf(l) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
-export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
-export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
 
-/** How good the pilot is counts too: a rookie flies a mech below its worth, an ace above it. */
-const PILOT_THREAT: Record<Difficulty, number> = { rookie: -1, veteran: 0, ace: 1 };
+/**
+ * What a mech is worth in a fight, in logits: Structure (each doubling counts the same), the tiers of its fitted parts
+ * and who flies it. The weights are fitted to about a thousand simulated fights by tools/grades.ts; run it again after
+ * a balance change. Energy counts only through the parts it runs, so energy bought and not used doesn't make a fight
+ * look softer than it is.
+ */
+const POWER = { structure: 1.3, tier: 0.1, pilot: { rookie: -0.65, veteran: 0, ace: 0.8 } as Record<Difficulty, number> };
 
-/** How this fight's average rival compares with you: 1 is an even match. */
-export const threatRatio = (c: Career, f: Fight): number =>
-  f.rivals.reduce((n, r) => n + threatOf(r.loadout) + PILOT_THREAT[r.difficulty], 0) / Math.max(1, f.rivals.length) / Math.max(1, myThreat(c));
+export const mechPower = (l: Loadout, pilot: Difficulty = "veteran"): number =>
+  POWER.structure * Math.log(Math.max(1, kitStructure(kitOf(l), l.damaged ?? 0))) +
+  POWER.tier * l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0) +
+  POWER.pilot[pilot];
 
+/** Every pilot's chance is their share of the power in the fight, which holds for duels and brawls alike. */
+export const chanceOf = (mine: number, rivals: number[]): number => 1 / (1 + rivals.reduce((n, p) => n + Math.exp(p - mine), 0));
+
+/** Your chance of winning a fight, going by the mechs and their pilots. */
+export const winChance = (c: Career, f: Fight): number => chanceOf(mechPower(loadoutOf(c)), f.rivals.map((r) => mechPower(r.loadout, r.difficulty)));
+
+/** What the board calls a fight: SOFT, you should win it; EVEN, it could go either way; TOUGH, you'd be the underdog. */
 export type Grade = "SOFT" | "EVEN" | "TOUGH";
-export const gradeOf = (k: number): Grade => (k > 1.12 ? "TOUGH" : k < 0.9 ? "SOFT" : "EVEN");
+export const SOFT_FROM = 0.65;
+export const TOUGH_UNDER = 0.4;
+export const gradeOf = (chance: number): Grade => (chance >= SOFT_FROM ? "SOFT" : chance < TOUGH_UNDER ? "TOUGH" : "EVEN");
 
 // ================================================================================================ the shop
 
@@ -810,14 +823,14 @@ export function sellModule(c: Career, uid: number): string | null {
   return null;
 }
 
-/** The price of the Revenant's next upgrade, energy or Structure: it goes up with each one. Null for other frames. */
-export const statUpgradeCost = (f: OwnedFrame): number | null => (FRAMES[f.frame].unique ? frameUpPrice((f.up?.energy ?? 0) + (f.up?.hp ?? 0)) : null);
+/** The price of the Revenant's next +1 energy or +1 Structure: each goes up with every one of its own. Null for other frames. */
+export const statUpgradeCost = (f: OwnedFrame, stat: FrameStat): number | null => (FRAMES[f.frame].unique ? frameUpPrice(stat, f.up?.[stat] ?? 0) : null);
 
 /** +1 energy or +1 Structure on the Revenant, as many times as you can pay for. */
 export function upgradeStat(c: Career, uid: number, stat: FrameStat): string | null {
   const f = frameOf(c, uid);
   if (!f) return "no such frame";
-  const cost = statUpgradeCost(f);
+  const cost = statUpgradeCost(f, stat);
   if (cost === null) return `the ${FRAMES[f.frame].name} can't be upgraded that way`;
   if (c.credits < cost) return "not enough credits";
   c.credits -= cost;
@@ -945,7 +958,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
   const copies = tier >= 2 ? 3 : 2;
   for (const card of allowed) {
     if (BASIC_CARDS.includes(card)) continue;
-    const n = copiesAllowed(card) === 1 ? 1 : isInstant(card) ? Math.min(2, copies - 1) : copies;
+    const n = isInstant(card) ? Math.min(2, copies - 1) : Math.min(copies, copiesAllowed(card));
     for (let k = 0; k < n; k++) deck.push(card);
   }
   const fill: CardId[] = ["step", "step", "jab", "potshot", "step", "guard", "jab", "potshot"];
@@ -1066,8 +1079,9 @@ function makeFight(c: Career, kind: FightKind, rand: () => number, league: Leagu
     const goal = pick<ContractGoal>(["ringout", "makercard", "flawless", "quick", "destroy"], rand);
     f.contract = { maker, goal, rep: 60 + Math.floor(rand() * 10) * 10, credits: Math.round(L.pay[0] * 0.4) };
   }
-  // the purse follows the odds, and no two are quite the same
-  const odds = Math.round(((threatRatio(c, f) - 1) * 100) / 5) + Math.floor(rand() * 3) - 1;
+  // the purse follows the odds, and no two are quite the same (extra rivals are paid for apart, by BRAWL_PAY)
+  const p = winChance(c, f);
+  const odds = Math.round(3 * Math.log((1 - p) / p / f.rivals.length)) + Math.floor(rand() * 3) - 1;
   f.pay = Math.min(PAY_RANGE[1], Math.max(PAY_RANGE[0], 100 + 5 * odds));
   // a maker in the stands, once the makers are watching (a contract's maker watches their own contract)
   if (league !== "pit") f.watcher = f.contract?.maker ?? pick(watchers(), rand);
@@ -1122,11 +1136,20 @@ export function refreshBoard(c: Career): void {
     const contracts = c.board.filter((f) => f.kind === "contract").length;
     const roll = rand();
     const kind: FightKind = canContract && contracts < 2 && roll < 0.25 ? "contract" : roll < 0.55 ? "brawl" : "duel";
-    // a real choice on the board: something soft and something tough among them, when the league has any to offer
-    const have = new Set(c.board.map((f) => gradeOf(threatRatio(c, f))));
-    const want = (["SOFT", "TOUGH"] as const).find((g) => !have.has(g));
     let f = makeFight(c, kind, rand);
-    for (let k = 0; k < 8 && want && gradeOf(threatRatio(c, f)) !== want; k++) f = makeFight(c, kind, rand);
+    // a real choice on the board: something soft and something tough among them, when the league has any to offer.
+    // A brawl is hardly ever soft, and a duel with a mech of your league hardly ever tough, so look in both.
+    const grade = (x: Fight) => gradeOf(winChance(c, x));
+    const have = new Set(c.board.map(grade));
+    const wanted = (x: Fight) => grade(x) !== "EVEN" && !have.has(grade(x));
+    if (!have.has("SOFT") || !have.has("TOUGH"))
+      for (let k = 0, x = f; k < 10; k++) {
+        if (wanted(x)) {
+          f = x;
+          break;
+        }
+        x = makeFight(c, have.has("TOUGH") || (k % 2 === 0 && !have.has("SOFT")) ? "duel" : "brawl", rand);
+      }
     c.board.push(f);
   }
   ensureScrapBout(c, rand);
@@ -1563,6 +1586,7 @@ export function fightSetup(c: Career, p: PendingFight) {
     autostart: true,
     seed: p.seed,
     turn: startTurn(f),
+    evenOut: true,
     resume: p.match,
   };
 }

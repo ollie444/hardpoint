@@ -2,7 +2,7 @@
 // Shared by the career workshop and the lobby's build editor. Click a card (or +) to add a copy, - to take one out;
 // cards not in the deck are dimmed, cards a part has just unlocked glow.
 
-import { CARDS, MAX_DECK, MIN_DECK, copiesAllowed, type CardId } from "../engine";
+import { CARDS, MAX_DECK, MIN_DECK, cardTier, copiesAllowed, tierCopies, type CardId } from "../engine";
 import type { Rect, View } from "./view";
 import { inRect } from "./view";
 import { C, type UI } from "./ui";
@@ -87,7 +87,7 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
   x += drawText(ctx, `${deck.length}/${MAX_DECK} CARDS`, x, R.y + 2, bad ? C.hazard : "#ffffff") + 6;
   x += sizeBar(ctx, x, R.y + 3, deck.length, min) + 8;
   if (R.x + R.w - x > 120) drawDeckMix(ctx, deck, x, R.y + 3);
-  const note = o.note ?? { text: `TAKE ${min} TO ${MAX_DECK} CARDS: UP TO 3 COPIES OF EACH, 4 OF A STARTER CARD, 1 OF A TIER 3 CARD. ${h.pointer.inside ? "CLICK" : "TAP"} ONE TO ADD A COPY.`, color: C.faint };
+  const note = o.note ?? { text: `TAKE ${min} TO ${MAX_DECK} CARDS: UP TO 3 COPIES OF EACH, 4 OF A STARTER CARD, ${tierCopies(3)} OF A TIER 3 CARD. ${h.pointer.inside ? "CLICK" : "TAP"} ONE TO ADD A COPY.`, color: C.faint };
   const says = wrap(note.text, R.w - 8, "mini").slice(0, 2);
   says.forEach((l, i) => drawText(ctx, l, R.x + 4, R.y + 13 + i * 7, note.color, { font: "mini" }));
   // the grid: full card faces when they all fit, small cards when they don't
@@ -151,7 +151,7 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
     if (ui.button({ x: cr.x + cr.w - 10, y: by, w: 10, h: 9 }, "+", { font: "mini", disabled: !canAdd, quiet: true })) o.set(id, n + 1);
     if (ui.clicked(cr) && canAdd) o.set(id, n + 1);
     if (hover) ui.hot = true;
-    const why = n >= most ? (most === 1 ? "A SIGNATURE CARD: 1 COPY." : `THE MOST COPIES: ${most}.`) : deck.length >= MAX_DECK ? `THE DECK IS FULL (${MAX_DECK}).` : "CLICK TO ADD A COPY.";
+    const why = n >= most ? (cardTier(id) >= 3 ? `A SIGNATURE CARD: ${most} COPIES AT MOST.` : `THE MOST COPIES: ${most}.`) : deck.length >= MAX_DECK ? `THE DECK IS FULL (${MAX_DECK}).` : "CLICK TO ADD A COPY.";
     h.hint(cr, () => cardTip(id, lv, `${n ? `${n} IN THE DECK. ` : "NOT IN THE DECK. "}${why}`));
   });
   if (maxOff) {

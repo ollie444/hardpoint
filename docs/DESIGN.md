@@ -74,7 +74,10 @@ arrives. `tools/hand.mjs` drives the hand with a real mouse and checks it.
 Ollie's full card, module and passive rebalance. Its spec is the "Final catalogue" tab of the review doc; the
 sections below this one describe earlier versions where they differ.
 
-- **Actions.** Two a round, one card each; nothing carries into the next round (bar HELLFIRE Mk II's third volley).
+- **Actions.** Two a round, one card each; nothing carries into the next round. The one
+  exception is HELLFIRE Mk II's third volley (`st.salvo`): its plates are drawn as the round ends, everyone sees them
+  while planning, and it lands after the first action's normal attacks. It takes no action, and nothing but the mech
+  going down stops it.
   No card costs more than 2 actions, and a 2-action card fills both actions of one round (`sanitizePlan`: slot 0 with
   slot 1 free; the second is a `wind` the resolver plays as `part: 2`).
 - **Order within an action** (`runAction`): DEFEND cards go up, FAST attacks, moves (PRIORITY ones first: Reflex
@@ -93,16 +96,21 @@ sections below this one describe earlier versions where they differ.
   or it plays another DEFEND card.
 - **Frames and modules.** Every frame has its maker's module built in for free (`MAKER_MODULES`; League Mount gives
   Circuit frames their GENERIC hardpoint, the only ones left). Frame Mk II is +1 energy only. A module's Mk II costs 1
-  more energy (`moduleEnergy`). Tier is apart from energy: it sets price, standing and copies (1 of a Tier 3 card).
+  more energy (`moduleEnergy`). Tier is apart from energy: it sets price, standing and copies (2 of a Tier 3 card).
   Bird mechs (Kitehawk, Swiftlet, Peregrine) are Kestrel's; Shrike, Weaver and Spindle are Calder & Vey's.
 - **The Revenant** (`STARTER`, `Frame.unique`) is the only mech a career flies: other frames can't be bought. It stays
-  Mk I and carries `up` (energy and Structure bought, no limit; `frameUpPrice` rises by half the first price each time,
-  whichever you raise) and `extra` (hardpoints added, one of each in `EXTRA_SLOTS`; `slotPrice`). `hardpointsOf` and
+  Mk I and carries `up` (energy and Structure bought, no limit; `FRAME_UP_PRICE` gives each its own rising price, 200 CR
+  +75 a time for energy and 300 CR +200 a time for Structure, so parts and survival aren't bought from one queue) and `extra` (hardpoints added, one of each in `EXTRA_SLOTS`; `slotPrice`). `hardpointsOf` and
   `energyCapOf` read both, so ask them, not `FRAMES[id]`. It has no maker module: its GENERIC hardpoint is its own. Old
   saves' Journeyman becomes it on load (a Mk II counts as one energy upgrade); frames bought before stay in the hangar.
 - **Decks.** At least 8 (`MIN_DECK`), at most 20, on any frame. In a career the minimum rises by 2 a league (`minDeckIn`:
   8, 10, 12, 14), for rivals too; moving up tops a short deck up with stock cards and the results screen says so. Up to 3
-  copies of a card, 4 of a stock card (so stock cards alone can still make 14), 1 of a Tier 3 card. Hand 4 for all.
+  copies of a card, 4 of a stock card (so stock cards alone can still make 14), 2 of a Tier 3 card. Hand 4 for all.
+- **After the builds playtest (Dec 22 2026)** the weakest parts got help. QUICKSTEP's next attack also deals +1 to the first
+  mech it hits. The Mine Layer and Hydraulic Pistons cost 1 energy. HARPOON reaches 4 and PULLs 3. RECKLESS RAM (Mk I) and
+  SCRAP BURST only hurt you when they hit a mech. Brannock gained the Shoulder Plate (BODY CHECK: move 1, then hit the next
+  tile in the LINE for 1 and PUSH 1). A hit stopped by PARRY or IRON STANCE leaves you focused (`st.focus`): the next ISSEN
+  isn't halved. BOMBARDMENT reaches 2 to 3. ENDURE Mk I takes 1 off every PUSH (`pushCut`).
 - **Saves.** On load, parts go back into a hardpoint that fits them (their own slot first), a frame sheds parts it no
   longer has the energy for, and decks are topped up to the league's minimum. Mags Vey's gift is now her All-In
   Pistons (`MAGS_GIFT`); the script's line says so.
@@ -327,10 +335,10 @@ one per league (the story calls them divisions): **The Pit** (an underground rin
 **Regional Division**, the **Prime Division** and **The Crucible** (the world championship, every four years). Code
 ids stay `pit`, `regional`, `national`, `crucible`. You fight in one league at a time. Fame is kept from league to league, but each
 league's fights are worth ten times the last one's (a win is 100 fame in the Pit, 1,000 in Regional, 10,000 in
-National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 500, 6,500, 70,000 and
-650,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
-with the champion in their own mech (`src/engine/bosses.ts`). Win it to move up a league; lose it and you drop three
-wins' worth of fame and have to earn the shot again. Fame never falls below the league's floor (the mark of the
+National, 100,000 in the Crucible), so it is the league's own wins that reach its mark: 400, 5,000, 55,000 and
+500,000. At the mark the league's champion notices you and the title bout goes on the board: a free one-on-one duel
+with the champion in their own mech (`src/engine/bosses.ts`). Win it to move up a league; lose it and you drop a
+win's worth of fame and have to earn the shot again. Fame never falls below the league's floor (the mark of the
 league below). Beating the Crucible's champion makes you world champion: the win screen shows the climb as a fame
 chart (log scale), each title bout and the career in numbers, and scores the career by how few fights it took (par
 30). The career then carries on in endless mode, in the Crucible, with no more title bouts.
@@ -340,11 +348,16 @@ stand up to that champion; a pilot who loses more gets there later and with more
 per league, how many fights in the first title bout came, what the pilot brought to it, and how title bouts went.
 
 The fight board offers duels, brawls, maker contracts, grudge matches with named rivals (whose builds counter the
-maker you use most) and the title bout. Each fight's purse is the league's usual one scaled to 80-120% by how hard it
-is for your mech (`threatRatio`; `PAY_RANGE`), plus a quarter for each rival past the first (`BRAWL_PAY`, `fightPay`).
-The board shows that as SOFT, EVEN or TOUGH (`gradeOf`) with the fame at stake, and keeps at least one soft and one
-tough fight up when it can. Both mechs going down together in a duel is a draw: second-place pay, no fame lost, and a
-title shot isn't used up. And from the Regional League on one maker watches each fight (a contract's own
+maker you use most) and the title bout. Each fight's purse is the league's usual one scaled to 80-120% by how your
+mech compares with the average rival's (`PAY_RANGE`), plus a quarter for each rival past the first (`BRAWL_PAY`, `fightPay`).
+The board marks it SOFT, EVEN or TOUGH (`gradeOf`) with the fame at stake, and keeps at least one soft and one tough
+fight up when it can. The mark is your chance of winning (`winChance`): each mech has a power (`mechPower`: the log of its
+Structure, the tiers of its fitted parts, its pilot), and your chance is your share of the power in the fight. 65% and
+up is SOFT, under 40% is TOUGH. The weights come from `tools/grades.ts`, which plays mechs a career could own against
+fights the board could offer: over 950 fights a SOFT one was won 72% of the time, an EVEN one 53% and a TOUGH one 29%.
+Duels between mechs of a league come out SOFT or EVEN, so most TOUGH fights are brawls. Run
+`npx tsx tools/grades.ts 1000 4` again after a balance change. Both mechs going down together in a duel is always a draw, whatever Structure they had left (`MatchState.evenOut`; other
+matches still give it to the one with more): second-place pay, no fame lost, and a title shot isn't used up. And from the Regional League on one maker watches each fight (a contract's own
 maker watches it): win with any of their parts fitted for 30 bonus reputation (`WATCHED_REP`). The scouting screen
 shows the pay for each place, the arena as it will be for that head count (plates, edge, walls, pillars, holes and
 start plates), the watching maker, and each rival's passives (maker module, frame passive, passive parts). Rewards are credits, fame and maker reputation, plus the crowd's bonus for

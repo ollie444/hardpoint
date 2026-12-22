@@ -74,6 +74,8 @@ export const MINE_DAMAGE = 3;
 export const MAX_MINES = 3;
 /** What RECKLESS RAM deals to the first mech it reaches. */
 export const RAM_DAMAGE = 2;
+/** What each HELLFIRE volley deals to a mech it hits. */
+export const HELLFIRE_DAMAGE = 2;
 /** Kept for older call sites. */
 export const RAM_MIN = RAM_DAMAGE;
 /** The most 0 AP cards a pilot can play in one round (no card is one now). */
@@ -165,6 +167,7 @@ function cloneMech(m: Mech): Mech {
       ...(m.st.defend ? { defend: { ...m.st.defend, at: { ...m.st.defend.at } } } : {}),
       ...(m.st.trance ? { trance: [...m.st.trance] } : {}),
       ...(m.st.volley ? { volley: m.st.volley.map((h) => ({ ...h })) } : {}),
+      ...(m.st.salvo ? { salvo: { ...m.st.salvo, tiles: m.st.salvo.tiles.map((h) => ({ ...h })) } } : {}),
       ...(m.st.heldAt ? { heldAt: { ...m.st.heldAt } } : {}),
     },
     priv: {
@@ -268,7 +271,7 @@ export function normalizeAction(a: unknown): Action {
   return out;
 }
 
-/** How many slots at the start of this round a charge from last round holds (HELLFIRE Mk II's third volley). */
+/** How many slots at the start of this round a charge from last round holds. */
 export function lockedSlots(s: MatchState, m: Mech): number {
   const c = m.st.charge;
   return c && c.round === s.round ? c.slot + 1 : 0;
@@ -637,6 +640,9 @@ export function canBePushed(s: MatchState, m: Mech): boolean {
   return defendUp(m)?.card !== "stance";
 }
 
+/** How many tiles shorter PUSHes on this mech are (ENDURE). */
+export const pushCut = (s: MatchState, m: Mech): number => ((m.st.endureUntil ?? 0) >= s.round ? 1 : 0);
+
 /** How much less each hit deals: the biggest reduction up, as reductions don't stack. */
 function reduction(c: Ctx, m: Mech, melee: boolean): number {
   let r = m.kit?.trait === "citadel" ? 1 : 0;
@@ -941,6 +947,7 @@ function eliminate(c: Ctx, hpBefore: Map<string, number>, fell: string[] = []): 
     if (gone.has(m.id)) {
       m.alive = false;
       m.st.charge = null;
+      m.st.salvo = undefined;
     }
   c.events.push({ t: "elim", elims });
   const awards: HypeAward[] = [];
@@ -957,6 +964,8 @@ function settle(s: MatchState, events: GameEvent[], justGone: string[], hpBefore
     s.winner = alive[0].id;
   } else if (justGone.some((id) => scuttled.has(id))) {
     // a self-destruct took the last rival down with it: nobody wins
+    s.draw = true;
+  } else if (s.evenOut) {
     s.draw = true;
   } else {
     // everyone left went down together: most Structure at the start of that phase wins
@@ -1117,8 +1126,10 @@ interface Blow {
   ranged: boolean;
   /** An attack card: attack bonuses ride on it. */
   attack: boolean;
+  /** HELLFIRE Mk II's third volley, landing beside whatever its mech plays: it takes no attack bonuses. */
+  flat?: boolean;
   self?: number;
-  /** The self-damage is only paid if the blow lands on a mech (All In). */
+  /** The self-damage is only paid if the blow lands on a mech (ALL IN, SCRAP BURST). */
   selfOnHit?: boolean;
   /** Can't be reduced. */
   pierce?: boolean;
@@ -1139,7 +1150,7 @@ function timingOf(c: Ctx, m: Mech, a: Action): Timing | null {
   if (!def || (def.cat !== "melee" && def.cat !== "ranged") || card === "passcut") return card === SELF_DESTRUCT && a.part === 2 ? "normal" : null;
   if (card === SELF_DESTRUCT && a.part !== 2) return null;
   const lv = level(m, card);
-  if (card === "strafe" || card === "bombard" || card === "hellfire") return "normal";
+  if (card === "strafe" || card === "shoulder" || card === "bombard" || card === "hellfire") return "normal";
   let t: Timing = def.tags.includes("fast") ? "fast" : def.tags.includes("priority") ? "priority" : def.tags.includes("slow") ? "slow" : "normal";
   if (card === "cyclone") t = lv >= 2 ? "priority" : "slow";
   if (t === "normal" || t === "slow") {
@@ -1170,14 +1181,15 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
   const lv = level(m, card);
   let tiles: Area[];
   if (card === "hellfire") {
-    if (a.part === 3) tiles = (a.targets ?? []).map((at) => ({ at, dmg: 2 }));
-    else if (a.part === 2) tiles = (m.st.volley ?? []).map((at) => ({ at, dmg: 2 }));
+    if (a.part === 2) tiles = (m.st.volley ?? []).map((at) => ({ at, dmg: HELLFIRE_DAMAGE }));
     else {
       const [first, rest] = hellfireSplit(c, m.pos);
       m.st.volley = rest;
-      tiles = first.map((at) => ({ at, dmg: 2 }));
+      tiles = first.map((at) => ({ at, dmg: HELLFIRE_DAMAGE }));
     }
-  } else tiles = footprint(c.b, m, a, m.pos, { telemetry: !!m.st.telemetry });
+  }
+  // BODY CHECK has done its moving by now: it hits the next plate from here
+  else tiles = footprint(c.b, m, card === "shoulder" ? { ...a, dist: 0 } : a, m.pos, { telemetry: !!m.st.telemetry });
   if (def.tags.includes("ranged")) m.st.telemetry = false;
   if (!tiles.length) return null;
   const target = a.target ? { ...a.target } : tiles[0]?.at ?? m.pos;
@@ -1200,12 +1212,14 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
       break;
     case "scrapburst":
       blow.self = lv >= 2 ? 1 : 2;
+      blow.selfOnHit = true;
       break;
     case "vendetta":
       blow.self = 1;
       break;
     case "issen":
-      if (!untouched(c.s, m)) for (const t of blow.tiles) t.dmg = Math.max(0, t.dmg - 2);
+      if (!untouched(c.s, m) && !m.st.focus) for (const t of blow.tiles) t.dmg = Math.max(0, t.dmg - 2);
+      m.st.focus = false;
       break;
     case "railshot":
       blow.firstOnly = lv < 2;
@@ -1262,10 +1276,14 @@ function blockOf(c: Ctx, tm: Mech, blow: Blow, src: Mech): Hit["note"] | null {
   const d = defendUp(tm);
   if (d) {
     if (d.card === "barrier" && blow.ranged) return "shield";
-    if (d.card === "parry" && (blow.melee || (blow.ranged && d.level >= 2))) return "parry";
+    if (d.card === "parry" && (blow.melee || (blow.ranged && d.level >= 2))) {
+      tm.st.focus = true;
+      return "parry";
+    }
     if (d.card === "shieldwall" && shieldBlocks(tm, d.dir ?? tm.facing, src)) return "shield";
     if (d.card === "stance" && blow.melee && !d.spent) {
       d.spent = true;
+      tm.st.focus = true;
       return "block";
     }
   }
@@ -1307,7 +1325,8 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
     // what the attacker brings to this attack: some to the first mech it hits, some to every hit
     let first = 0;
     let every = 0;
-    if (blow.attack) {
+    if (blow.attack && !blow.flat) {
+      if (src.st.quickHit) first++;
       if (src.st.momentum) {
         if (passive(src, "momentum") >= 2) every++;
         else if (passive(src, "momentum")) first++;
@@ -1317,6 +1336,7 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
       if (src.st.calm) first++;
       if (blow.melee && src.st.stanceUp) first++;
       if (blow.melee && passive(src, "heavyact")) every++;
+      src.st.quickHit = false;
       src.st.momentum = false;
       src.st.furnace = false;
       src.st.calm = false;
@@ -1346,7 +1366,7 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
         continue;
       }
       let amount = area.dmg;
-      if (amount > 0 && blow.attack) {
+      if (amount > 0 && blow.attack && !blow.flat) {
         amount += every;
         if (firstLeft) {
           amount += first;
@@ -1475,6 +1495,24 @@ function attacksAt(c: Ctx, acts: Map<string, Action>, t: Timing): Blow[] {
   return out;
 }
 
+/** HELLFIRE Mk II's third volleys, from last round: they land in the first action, after its attacks, whatever their mechs do. */
+function salvos(c: Ctx): Blow[] {
+  if (c.slot !== 0) return [];
+  const out: Blow[] = [];
+  for (const m of c.s.mechs) {
+    const v = m.st.salvo;
+    if (!v || v.round !== c.s.round) continue;
+    m.st.salvo = undefined;
+    if (!v.tiles.length) continue;
+    const at = v.tiles[0];
+    out.push({
+      src: m.id, card: "hellfire", fx: "shell", dir: roughDir(m.pos, at), target: { ...at }, tiles: v.tiles.map((t) => ({ at: { ...t }, dmg: HELLFIRE_DAMAGE })),
+      melee: false, ranged: true, attack: true, flat: true,
+    });
+  }
+  return out;
+}
+
 // ================================================================================================ move
 
 interface Walker {
@@ -1520,8 +1558,8 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
       c.noBump.add(id);
       if (lv >= 2) c.hardBump.add(id);
     }
-    if (card === "bulldoze") c.noBump.add(id);
-    if (card === "quickstep") m.st.quick = true;
+    if (card === "bulldoze" || card === "shoulder") c.noBump.add(id);
+    if (card === "quickstep") (m.st.quick = true), (m.st.quickHit = true);
     if (isJump(card)) {
       if (card === "flutter") m.st.flying = false;
       if (a.target && !eq(a.target, m.pos)) jumps.push({ id, to: { ...a.target }, card, level: lv, from: { ...m.pos } });
@@ -1598,7 +1636,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
         at = step(at, dir);
       }
       if (!chain.length) continue;
-      if (chain.some((o) => !canBePushed(c.s, o))) continue; // can't push: the bulldozer is blocked
+      if (chain.some((o) => !canBePushed(c.s, o) || pushCut(c.s, o) >= 1)) continue; // can't push: the bulldozer is blocked
       for (const o of chain) {
         const to = step(o.pos, dir);
         intents.push({ id: o.id, to, fall: c.b.exists(to) || mayFall(c, o), shove: true });
@@ -1664,9 +1702,9 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
     checkMines(c, r.moved.map((mv) => mv.id));
   }
 
-  // RECKLESS RAM costs 1 (Mk II: only if it reached no one)
+  // RECKLESS RAM costs 1 if it reached someone (Mk II: nothing)
   for (const w of walkers)
-    if (w.ram && (w.ram.level < 2 || !w.ram.hit)) {
+    if (w.ram?.hit && w.ram.level < 2) {
       const m = c.byId.get(w.id)!;
       if (m.alive) selfHits.push(hitOf(m, m.id, "ram", hurt(c, m, 1, { self: true }), "self"));
     }
@@ -1678,7 +1716,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
 
 /**
  * PUSHes and PULLs, all at once. FORTIFY, ANCHOR, LOCKDOWN and WINGS hold you still, IRON STANCE and ENDURE Mk II
- * shrug off PUSHes, Mag Boots stop a ring-out at the edge, and being pushed two different ways pins you for a bump.
+ * shrug off PUSHes (ENDURE Mk I makes them 1 shorter), Mag Boots stop a ring-out at the edge, and being pushed two different ways pins you for a bump.
  * Returns the mechs that went over the edge.
  */
 function displace(c: Ctx, reqs: Displace[]): string[] {
@@ -1690,7 +1728,9 @@ function displace(c: Ctx, reqs: Displace[]): string[] {
     if (!m.alive || m.hp <= 0) continue; // wrecks stay where they fell
     if (!canBeMoved(c.s, m)) continue;
     if (r.kind === "shove" && !canBePushed(c.s, m)) continue;
-    byMech.set(m.id, [...(byMech.get(m.id) ?? []), r]);
+    const n = r.kind === "shove" ? r.n - pushCut(c.s, m) : r.n;
+    if (n <= 0) continue;
+    byMech.set(m.id, [...(byMech.get(m.id) ?? []), { ...r, n }]);
   }
   const plan: Displace[] = [];
   for (const [id, rs] of byMech) {
@@ -1836,6 +1876,9 @@ function runAction(c: Ctx, acts: Map<string, Action>, plans: Record<string, Plan
       c.events.push({ t: "hits", hits });
     }
   });
+  // a HELLFIRE Mk II's third volley, on top of whatever its mech played
+  const volleys = salvos(c);
+  if (volleys.length) step(() => landBlows(c, volleys.filter((bw) => c.byId.get(bw.src)!.alive), q));
   step(() => movePhase(c, acts, [], "slow"));
   step(() => landBlows(c, attacksAt(c, acts, "slow"), q));
   // then the PUSHes, and the mines land
@@ -1922,13 +1965,13 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     eliminate(c, hp, fell);
   }
 
-  // ---- HELLFIRE Mk II: a third volley next round, at plates everyone sees while planning
+  // ---- HELLFIRE Mk II: a third volley next round, at plates everyone sees while planning. It takes no action.
   if (!s.over)
     for (const m of s.mechs) {
       const p = sane[m.id];
-      if (!m.alive || !p || p[0].kind !== "hellfire" || level(m, "hellfire") < 2 || m.st.charge) continue;
+      if (!m.alive || !p || p[0].kind !== "hellfire" || level(m, "hellfire") < 2 || !m.st.volley) continue;
       const [tiles] = hellfireSplit(c, m.pos);
-      m.st.charge = { action: { kind: "hellfire", targets: tiles, part: 3, cost: 1 }, round: s.round + 1, slot: 0 };
+      m.st.salvo = { tiles, round: s.round + 1 };
     }
 
   // ---- LOCKDOWN Mk II repairs as the round ends
@@ -2016,6 +2059,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     m.st.stanceBlock = false;
     m.st.tranceUsed = false;
     m.st.quick = false;
+    m.st.quickHit = false;
     m.st.momentum = false;
     m.st.telemetry = false;
     m.st.stanceUp = false;

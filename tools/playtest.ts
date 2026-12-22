@@ -45,7 +45,7 @@ import {
   takeSalvage,
   placeOf,
   wasDraw,
-  myThreat,
+  winChance,
   threatOf,
   allowedFor,
   deckIssue,
@@ -168,7 +168,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
       { id: you, loadout: lo, personality: STYLE[maker], skill: SKILL[persona] },
       ...fight.rivals.map((r, i) => ({ id: `r${i}`, loadout: r.loadout, personality: r.personality, skill: r.difficulty as Skill })),
     ];
-    const st = playMatch(pilots, (seed * 7919 + n) >>> 0, fight.venue);
+    const st = playMatch(pilots, (seed * 7919 + n) >>> 0, fight.venue, 25, true);
     p.you = you;
     p.elims = st.groups;
     p.outcome = { winner: st.winner, draw: st.draw };
@@ -293,11 +293,12 @@ function beginnerShop(c: Career, maker: Maker, log: CareerLog): void {
 /** One upgrade for the mech, keeping `reserve` credits back: energy while its parts need it, then turn about with Structure. */
 function upgradeMech(c: Career, reserve: number, log: CareerLog): void {
   const f = frameOf(c)!;
-  const cost = statUpgradeCost(f);
-  if (cost === null || c.credits < cost + reserve) return;
   const spare = c.modules.some((m) => !f.slots.includes(m.uid) && hardpointsOf(f).some((h, i) => f.slots[i] === null && fits(MODULES[m.id], h)));
   const up = f.up ?? { energy: 0, hp: 0 };
-  if (!upgradeStat(c, f.uid, spare || up.energy <= up.hp ? "energy" : "hp")) log.spent.upgrades += cost;
+  const stat = spare || up.energy <= up.hp ? "energy" : "hp";
+  const cost = statUpgradeCost(f, stat);
+  if (cost === null || c.credits < cost + reserve) return;
+  if (!upgradeStat(c, f.uid, stat)) log.spent.upgrades += cost;
 }
 
 /** A new hardpoint, when a spare part has nowhere to go. */
@@ -412,26 +413,23 @@ function chooseFight(c: Career, persona: PersonaId, maker: Maker, rand: () => nu
   if (!open.length) return null;
   if (persona === "noob") return open[0];
   const title = open.find((f) => f.kind === "title");
-  const mine = myThreat(c);
   if (persona === "beginner") return title ?? open[Math.floor(rand() * open.length)];
-  const worst = (f: Fight) => Math.max(...f.rivals.map((r) => threatOf(r.loadout)));
   if (title) {
     // the pro takes it at once; the strategist once the mech is close to the champion's, or now and then anyway
-    if (persona === "pro" || mine >= worst(title) - 1 || rand() < 0.25) return title;
+    if (persona === "pro" || winChance(c, title) >= 0.4 || rand() < 0.25) return title;
   }
   const rest = open.filter((f) => f.kind !== "title");
   if (!rest.length) return title ?? null;
   if (persona === "pro") {
-    const fair = rest.filter((f) => worst(f) <= mine + 2);
+    const fair = rest.filter((f) => winChance(c, f) >= 0.35);
     const pool = fair.length ? fair : rest;
     return pool.find((f) => f.kind === "duel" || f.kind === "contract") ?? pool[0];
   }
-  // strategist: expected credits and fame, with a win chance guessed from threat
+  // strategist: expected credits and fame, by the board's own win chance
   const L = LEAGUES[c.league];
   const value = (f: Fight) => {
     const pilots = f.rivals.length + 1;
-    const edge = mine - f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0) / f.rivals.length;
-    const p = Math.min(0.9, Math.max(0.05, 1 / pilots + 0.08 * edge));
+    const p = winChance(c, f);
     const contract = f.contract && f.contract.maker === maker ? 0.5 * (f.contract.credits + f.contract.rep * 2) : 0;
     return p * (fightPay(f) + L.fame * 3 + contract) + (1 - p) * (fightPay(f, pilots) - L.bill * (pilots === 2 ? 1 : 0.4)) - f.entry;
   };
