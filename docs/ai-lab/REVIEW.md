@@ -690,7 +690,7 @@ now (`RULES=old` brings the old rules back to the lab). `tools/ailab/habits.ts` 
 | Veteran duels, stock decks | Before | After |
 | --- | --- | --- |
 | Turns begun with 0 or 1 cards | 24% | 13% |
-| Turns begun without an attack | 17% | 5% (with the new stock deck) |
+| Turns begun without an attack | 17% | 12% |
 
 What changed: a third to sixth card is worth 10 (was 4), and each card short of three at the end of the round costs 20
 (`short`, only when an empty hand stays empty). Weighing hands harder still (`hand` 26) made it passive. The rookie

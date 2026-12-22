@@ -948,7 +948,7 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     const n = copiesAllowed(card) === 1 ? 1 : isInstant(card) ? Math.min(2, copies - 1) : copies;
     for (let k = 0; k < n; k++) deck.push(card);
   }
-  const fill: CardId[] = ["step", "step", "jab", "potshot", "jab", "guard", "jab", "potshot"];
+  const fill: CardId[] = ["step", "step", "jab", "potshot", "step", "guard", "jab", "potshot"];
   let steps = 0;
   for (const card of fill) {
     if (deck.length >= MAX_DECK || (deck.length >= 12 && !(card === "step" && steps < 2))) continue;

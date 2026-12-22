@@ -122,7 +122,7 @@ you can stand on joins up, the last 7 plates keep at most 2 walls or holes, and 
 A random venue rolls again until it passes. The career's fight board draws the fixed venues of its league and every
 earlier one.
 
-The stock deck every pilot starts with is Step ×2, Jab ×3, Potshot ×2 and Defend ×1:
+The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Defend ×1:
 
 | Card | Effect |
 | --- | --- |
