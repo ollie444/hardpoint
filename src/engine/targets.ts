@@ -124,11 +124,10 @@ export function aimOf(p: Pilot, card: CardId, ctx: AimCtx = {}, level = levelOf(
   }
 }
 
-/** Railgun's and Harpoon's reach: 3, and range passives stretch it. */
-export const lineReach = (p: Pilot, ctx: AimCtx = {}): number => 3 + rangeBonus(p, ctx);
-/** Kept for older call sites: the Railgun's reach. */
-export const railLength = (p: Pilot, ctx: AimCtx = {}): number => lineReach(p, ctx);
-export const HARPOON_RANGE = 3;
+/** How far the cards that shoot down a line reach. */
+export const LINE_REACH: Partial<Record<CardId, number>> = { railshot: 3, harpoon: 4 };
+/** A line card's reach for this pilot: range passives stretch it. 1 for a card that hits next door. */
+export const lineReach = (p: Pilot, card: CardId, ctx: AimCtx = {}): number => (LINE_REACH[card] ? LINE_REACH[card]! + rangeBonus(p, ctx) : 1);
 export const ZIP_RANGE = 3;
 
 // ------------------------------------------------------------------------------------------------ checks
@@ -433,9 +432,9 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx 
     case "cluster":
       return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? (mk2 ? 4 : 3) : 1 })) : [];
     case "railshot":
-      return lineTiles(b, from, dir, lineReach(p, ctx)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
+      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
     case "harpoon":
-      return lineTiles(b, from, dir, lineReach(p, ctx)).map((at) => ({ at, dmg: mk2 ? 2 : 1, pull: 2 }));
+      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: mk2 ? 2 : 1, pull: 3 }));
     case "kick":
       return [{ at: adj(dir), dmg: 1, shove: { dir, n: mk2 ? 3 : 2 } }];
     case "grab":
@@ -469,6 +468,16 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx 
     }
     case "issen":
       return lineTiles(b, from, dir, 2).map((at) => ({ at, dmg: mk2 ? 5 : 4 }));
+    case "shoulder": {
+      // the plate past where it ends up: a mech in the way stops it short, and takes the hit there
+      let at = from;
+      for (let i = 0; i < (a.dist ?? 0); i++) {
+        const next = step(at, dir), who = b.mech(next);
+        if (!standable(b, next) || (who && who.id !== p.id)) break;
+        at = next;
+      }
+      return [{ at: step(at, dir), dmg: 1, shove: { dir, n: 1 } }];
+    }
     case "passcut":
       // the plate between you and where you land
       return a.target && distance(from, a.target) === 2 ? [{ at: step(from, roughDir(from, a.target)), dmg: mk2 ? 2 : 1 }] : [];

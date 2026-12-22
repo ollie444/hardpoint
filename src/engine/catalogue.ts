@@ -169,16 +169,19 @@ export const NO_UPS: Readonly<FrameUps> = { energy: 0, hp: 0 };
 /** The hardpoints a one-of-a-kind frame can be given, once each. */
 export const EXTRA_SLOTS: Hardpoint[] = ["legs", "armL", "back", "generic"];
 
-/** What the first upgrade costs. */
-export const FRAME_UP_PRICE = 225;
-/** The next upgrade's price after `done` of them, energy and Structure together: half the first one's more each time. */
-export const frameUpPrice = (done: number): number => Math.round((FRAME_UP_PRICE * (1 + done / 2)) / 25) * 25;
+/** What the first upgrade of each kind costs, and how much more each one after it does. The two rise apart. */
+export const FRAME_UP_PRICE: Readonly<Record<FrameStat, { first: number; more: number }>> = {
+  energy: { first: 200, more: 75 },
+  hp: { first: 300, more: 200 },
+};
+/** The price of the next +1 `stat` after `done` of that kind. */
+export const frameUpPrice = (stat: FrameStat, done: number): number => FRAME_UP_PRICE[stat].first + FRAME_UP_PRICE[stat].more * done;
 /** The next hardpoint's price after `done` of them. */
 export const slotPrice = (done: number): number => 500 * (done + 1);
 /** Everything paid for upgrades and hardpoints so far. */
 export function frameUpsCost(up: FrameUps = NO_UPS, slots = 0): number {
   let n = 0;
-  for (let k = 0; k < up.energy + up.hp; k++) n += frameUpPrice(k);
+  for (const stat of ["energy", "hp"] as const) for (let k = 0; k < up[stat]; k++) n += frameUpPrice(stat, k);
   for (let k = 0; k < slots; k++) n += slotPrice(k);
   return n;
 }
@@ -262,6 +265,7 @@ export const MODULES: Record<string, ModuleDef> = {
   phantom: M({ id: "phantom", name: "Phantom Greaves", maker: "kestrel", slot: "legs", tier: 3, energy: 3, cards: ["trance"], art: "wingstep" }),
   // ---- melee
   breaker: M({ id: "breaker", name: "Breaker Legs", maker: "brannock", slot: "legs", tier: 1, energy: 1, cards: ["kick"], art: "stomp" }),
+  shoulderplate: M({ id: "shoulderplate", name: "Shoulder Plate", maker: "brannock", slot: "chassis", tier: 1, energy: 1, cards: ["shoulder"], art: "bulldozer" }),
   wingstep: M({ id: "wingstep", name: "Windstep Greaves", maker: "hagane", slot: "legs", tier: 1, energy: 1, cards: ["passcut"] }),
   clamps: M({ id: "clamps", name: "Clamp Hands", maker: "redledger", slot: "arm", tier: 1, energy: 1, cards: ["grab"] }),
   piston: M({ id: "piston", name: "Piston Fists", maker: "brannock", slot: "arm", tier: 1, energy: 1, cards: ["haymaker"] }),
@@ -278,7 +282,7 @@ export const MODULES: Record<string, ModuleDef> = {
   // ---- ranged
   missilepod: M({ id: "missilepod", name: "Missile Pod", maker: "circuit", slot: "back", tier: 1, energy: 1, cards: ["missile"] }),
   artillery: M({ id: "artillery", name: "Artillery Mount", maker: "lumen", slot: "back", tier: 1, energy: 1, cards: ["mortar"] }),
-  minelayer: M({ id: "minelayer", name: "Mine Layer", maker: "calder", slot: "back", tier: 1, energy: 2, cards: ["mine"] }),
+  minelayer: M({ id: "minelayer", name: "Mine Layer", maker: "calder", slot: "back", tier: 1, energy: 1, cards: ["mine"] }),
   rail: M({ id: "rail", name: "Longshot Rail", maker: "calder", slot: "arm", tier: 1, energy: 2, cards: ["railshot"] }),
   harpoon: M({ id: "harpoon", name: "Tether Harpoon", maker: "calder", slot: "arm", tier: 2, energy: 1, cards: ["harpoon"] }),
   barrage: M({ id: "barrage", name: "Barrage Rack", maker: "lumen", slot: "back", tier: 2, energy: 1, cards: ["bombard"], art: "twinrack" }),
@@ -300,7 +304,7 @@ export const MODULES: Record<string, ModuleDef> = {
   reinforced: M({ id: "reinforced", name: "Reinforced Plating", maker: "circuit", slot: "chassis", tier: 1, energy: 1, cards: [], passive: "reinforced", text: pt("+1 max Structure.", "+2 max Structure.") }),
   visor: M({ id: "visor", name: "Targeting Visor", maker: "circuit", slot: "head", tier: 1, energy: 1, cards: [], passive: "visor", text: pt("Your ranged attacks get +1 range.", "+2 range.") }),
   afterburner: M({ id: "afterburner", name: "Afterburner", maker: "kestrel", slot: "back", tier: 1, energy: 1, cards: [], passive: "afterburner", text: pt("Your first move each round goes 1 tile further.", "Every move goes 1 tile further."), art: "overdrive" }),
-  hydraulics: M({ id: "hydraulics", name: "Hydraulic Pistons", maker: "brannock", slot: "arm", tier: 2, energy: 2, cards: [], passive: "hydraulics", text: pt("Your melee PUSHes move mechs 1 tile further.", "Bumps you cause also deal 1 extra."), art: "piston" }),
+  hydraulics: M({ id: "hydraulics", name: "Hydraulic Pistons", maker: "brannock", slot: "arm", tier: 2, energy: 1, cards: [], passive: "hydraulics", text: pt("Your melee PUSHes move mechs 1 tile further.", "Bumps you cause also deal 1 extra."), art: "piston" }),
   stabiliser: M({ id: "stabiliser", name: "Stabiliser Legs", maker: "lumen", slot: "legs", tier: 1, energy: 1, cards: [], passive: "stabiliser", text: pt("If you haven't moved this round, your ranged attacks get +1 range.", "+2 range.") }),
   firecontrol: M({ id: "firecontrol", name: "Fire Control Unit", maker: "lumen", slot: "head", tier: 2, energy: 2, cards: [], passive: "firecontrol", text: pt("Your first ranged hit each round deals +1.", "Your first 2 ranged hits each round."), art: "drone" }),
   retaliation: M({ id: "retaliation", name: "Retaliation Plate", maker: "bastion", slot: "chassis", tier: 2, energy: 2, cards: [], passive: "retaliation", text: pt("A mech that hits you with melee takes 1.", "Takes 2.") }),
@@ -318,8 +322,8 @@ export const moduleEnergy = (m: ModuleDef, mk = 1): number => m.energy + (mk >= 
 export const modulePrice = (m: ModuleDef): number => TIER_PRICE[m.tier];
 /** Mk II costs the part's price again. */
 export const upgradePrice = (m: ModuleDef): number => TIER_PRICE[m.tier];
-/** Copies of a part's card a deck may hold: one of a Tier 3 signature card. */
-export const tierCopies = (t: Tier): number => (t >= 3 ? 1 : 3);
+/** Copies of a part's card a deck may hold: two of a Tier 3 signature card. */
+export const tierCopies = (t: Tier): number => (t >= 3 ? 2 : 3);
 /** The tier of the part that unlocks a card (0 for the stock cards). */
 export const cardTier = (card: CardId): number => (CARD_MODULE[card] ? MODULES[CARD_MODULE[card]].tier : 0);
 export const moduleCards = (m: ModuleDef, mk: number): CardId[] => [...m.cards, ...(mk >= 2 ? m.mk2Cards ?? [] : [])];
@@ -364,7 +368,7 @@ export interface Prebuilt {
   personality: "brawler" | "sniper" | "cautious" | "edgehunter";
 }
 
-/** The stock deck plus two copies of each card the modules unlock (one of a signature card's), topped up with stock
+/** The stock deck plus two copies of each card the modules unlock, topped up with stock
  *  cards to `min`. */
 export function partsDeck(modules: (string | [string, number])[], min = 8): CardId[] {
   const out = [...BASIC_DECK];
@@ -372,11 +376,11 @@ export function partsDeck(modules: (string | [string, number])[], min = 8): Card
     const [id, mmk] = typeof entry === "string" ? [entry, 1] : entry;
     const def = MODULES[id];
     if (!def) continue;
-    for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(def.tier >= 3 ? 1 : 2).fill(c));
+    for (const c of moduleCards(def, mmk)) out.push(...Array<CardId>(2).fill(c));
   }
   // top up to the minimum: stock cards with the fewest copies first, then more copies of the parts' cards
   const count = (c: CardId) => out.filter((x) => x === c).length;
-  const most = (c: CardId) => (cardTier(c) >= 3 ? 1 : BASIC_DECK.includes(c) ? 4 : 3);
+  const most = (c: CardId) => (cardTier(c) >= 3 ? tierCopies(3) : BASIC_DECK.includes(c) ? 4 : 3);
   const pool: CardId[] = ["step", "guard", "jab", "potshot", ...new Set(out.filter((c) => !BASIC_DECK.includes(c)))];
   while (out.length < min) {
     const next = pool.filter((c) => count(c) < most(c)).sort((a, b) => count(a) - count(b))[0];

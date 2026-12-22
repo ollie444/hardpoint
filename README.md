@@ -86,19 +86,20 @@ ignores them, but not blocks.
 
 **Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers, plus the career's own: the stock Journeyman, 9 entry
 frames (600 CR, walk-in), 8 line frames (1,400 CR, Customer) and 8 flagships (3,500 CR, Partner; Energy 5, 6
-hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 56 modules
+hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 57 modules
 from 9 makers, and every frame comes with its maker's module built in, for free (Circuit's adds a GENERIC
 hardpoint that fits anything; no other frame has one). Each module fits one kind of hardpoint, costs energy and
 adds cards to what your deck may hold, or gives a passive. Every module has a **tier** that sets its price
 and the standing it needs: Tier 1 (200 CR, walk-in), Tier 2 (600 CR, Customer) and Tier 3 (1,500 CR, Partner; a
-signature card, 1 copy in a deck). Energy is set per module. A module goes to Mk II for its price again and
+signature card, 2 copies in a deck). Energy is set per module. A module goes to Mk II for its price again and
 1 more energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
 card before and after. A frame goes to Mk II once (+1 energy); there is no Mk III.
 
 **The Revenant.** Every career is flown in one mech, the Revenant, and no other can be bought. It starts with the
 Journeyman's numbers (Structure 4, energy 2, five hardpoints), but its trait, LIMITLESS, lets you raise its energy or
-its Structure any number of times (225 CR, then 350, 450, 575 and so on) and add up to four hardpoints, one each of
-LEGS, ARM, BACK and GENERIC (500, 1,000, 1,500 and 2,000 CR). It is not offered in a Standard lobby.
+its Structure any number of times and add up to four hardpoints, one each of LEGS, ARM, BACK and GENERIC (500, 1,000,
+1,500 and 2,000 CR). Energy costs 200 CR and 75 more each time, Structure 300 CR and 200 more each time; buying one
+doesn't raise the other's price. It is not offered in a Standard lobby.
 
 **Lobbies.** In a **Standard** lobby each pilot picks one of 9 prebuilt mechs, any other frame in stock trim (no modules,
 the stock deck) or STOCK, a Journeyman with a missile pod and jump jets. Everyone starts in Standard Issue: a
@@ -137,7 +138,8 @@ The first parts you buy are cheap Circuit modules (1 energy each): **Jump Jets**
 
 **Hagane Blade Works** is the duellists' maker. Its Kata Servos, built into every Hagane frame, keep a DEFEND card up
 until the round ends (unless damage gets through, you move or you play another). KATANA deals 3 that can't be
-reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line while you're untouched this round.
+reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line while you're untouched this
+round, or right after PARRY or IRON STANCE has stopped a hit.
 
 - Running into another mech deals 1 damage to both and neither moves.
 - A shove off the edge or into a hole is an instant **ring-out**. In round 1 the rails are up: a shove stops at the
@@ -176,7 +178,8 @@ reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line w
 
 **Career.** Sign with the Crucible Circuit in the Revenant and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Each fight is
-marked SOFT, EVEN or TOUGH against your mech, and pays more the tougher it is and the more rivals it has. The board
+marked SOFT, EVEN or TOUGH by your chance of winning it (65% and up, in between, under 40%), and pays more the tougher
+it is and the more rivals it has. The board
 always has a soft one and a tough one when it can. Fights pay
 credits and fame, and the crowd adds up to 60% of what you were paid for your hype (1% for every 5 points,
 win or lose; a flawless win or a comeback with a knockout of your own adds 50 points). The board also keeps one fight from the league below: its pay, half its fame, and it never

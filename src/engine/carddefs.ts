@@ -131,14 +131,14 @@ export const CARDS: Record<CardId, CardDef> = {
   ram: C({
     id: "ram", name: "RECKLESS RAM", maker: "redledger", ap: [1, 1], phase: "move", cat: "move", tags: ["line", "self"], fx: "ram",
     aim: same({ type: "line", min: 2, max: 3, walk: false }),
-    rules: up("Move 2-3 tiles in a LINE. The first mech you reach takes 2 and is PUSHed 1. You take 1.", "You take 1 only if you reach no one."),
+    rules: up("Move 2-3 tiles in a LINE. The first mech you reach takes 2 and is PUSHed 1. If you reach one, you take 1.", "You take no damage."),
     face: ["CHARGE 2-3", "2 DMG PUSH"], face2: ["CHARGE 2-3", "NO RECOIL"], flavour: "Head down, throttle open.",
   }),
   quickstep: C({
     id: "quickstep", name: "QUICKSTEP", maker: "kestrel", ap: [1, 1], phase: "move", cat: "move", tags: [], fx: "none",
     aim: [{ type: "line", min: 1, max: 1, walk: true }, { type: "line", min: 1, max: 2, walk: true }],
-    rules: up("Move 1 tile. Your next attack this round is FAST.", "Move 1-2 tiles in a LINE."),
-    face: ["MOVE 1", "NEXT FAST"], face2: ["MOVE 1-2", "NEXT FAST"], flavour: "Reflex greaves. Step in, strike first.",
+    rules: up("Move 1 tile. Your next attack this round is FAST and deals +1 to the first mech it hits.", "Move 1-2 tiles in a LINE."),
+    face: ["MOVE 1", "FAST HIT+1"], face2: ["MOVE 1-2", "FAST HIT+1"], flavour: "Reflex greaves. Step in, strike first.",
   }),
   blink: C({
     id: "blink", name: "TELEPORT", maker: "kestrel", ap: [1, 1], phase: "move", cat: "move", tags: ["teleport", "slow"], fx: "none",
@@ -168,6 +168,12 @@ export const CARDS: Record<CardId, CardDef> = {
     aim: same(dir),
     rules: up("Hit a tile: 1 damage, PUSH 2.", "PUSH 3."),
     face: ["1 DMG", "PUSH 2"], face2: ["1 DMG", "PUSH 3"], flavour: "Breaker legs. Out of my plate.",
+  }),
+  shoulder: C({
+    id: "shoulder", name: "BODY CHECK", maker: "brannock", ap: [1, 1], phase: "move", cat: "melee", tags: ["melee", "line"], fx: "slash",
+    aim: [{ type: "line", min: 1, max: 1, walk: true }, { type: "line", min: 1, max: 2, walk: true }],
+    rules: up("Move 1 tile, then hit the next tile in that LINE: 1 damage, PUSH 1. Bumps deal you no damage.", "Move 1-2 tiles."),
+    face: ["MOVE, THEN", "PUSH 1 DMG"], face2: ["MOVE 1-2", "PUSH 1 DMG"], flavour: "Lead with the shoulder. The rest follows.",
   }),
   passcut: C({
     id: "passcut", name: "PASSING CUT", maker: "hagane", ap: [1, 1], phase: "move", cat: "melee", tags: ["teleport", "melee", "line"], fx: "slash",
@@ -220,7 +226,7 @@ export const CARDS: Record<CardId, CardDef> = {
   scrapburst: C({
     id: "scrapburst", name: "SCRAP BURST", maker: "redledger", ap: [1, 1], phase: "strike", cat: "melee", tags: ["melee", "area", "self"], fx: "pulse",
     aim: same(none),
-    rules: up("Hit every adjacent tile: 3 damage, PUSH 1. You take 2.", "You take 1."),
+    rules: up("Hit every adjacent tile: 3 damage, PUSH 1. If it hits a mech, you take 2.", "You take 1."),
     face: ["3 DMG ALL", "TAKE 2"], face2: ["3 DMG ALL", "TAKE 1"], flavour: "Blow the scrap charge. Hold on.",
   }),
   cyclone: C({
@@ -238,13 +244,13 @@ export const CARDS: Record<CardId, CardDef> = {
   vendetta: C({
     id: "vendetta", name: "VENDETTA", maker: "redledger", ap: [1, 1], phase: "strike", cat: "melee", tags: ["melee", "self"], fx: "slash",
     aim: same(dir),
-    rules: up("Hit a tile: 1 damage, +1 for each Structure you're missing (6 at most), PUSH 1. You take 1.", "PUSH 2."),
+    rules: up("Hit a tile: 1 damage, +1 for each Structure you're missing (6 at most), PUSH 1. You take 1, hit or miss.", "PUSH 2."),
     face: ["1+MISSING", "TAKE 1"], face2: ["1+MISSING", "PUSH 2"], flavour: "The grudge hammer remembers every dent.",
   }),
   issen: C({
     id: "issen", name: "ISSEN", maker: "hagane", ap: [1, 1], phase: "strike", cat: "melee", tags: ["melee", "line"], fx: "slash",
     aim: same(dir),
-    rules: up("Hit the 2 tiles in a LINE in front: 4 damage each, or 2 each if you've lost Structure this round.", "5 each, or 3."),
+    rules: up("Hit the 2 tiles in a LINE in front: 4 damage each, or 2 each if you've lost Structure this round. Once PARRY or IRON STANCE stops a hit, your next ISSEN deals full damage.", "5 each, or 3."),
     face: ["LINE OF 2", "4 UNHURT"], face2: ["LINE OF 2", "5 UNHURT"], flavour: "One stroke. The rest is ceremony.",
   }),
 
@@ -276,13 +282,13 @@ export const CARDS: Record<CardId, CardDef> = {
   harpoon: C({
     id: "harpoon", name: "HARPOON", maker: "calder", ap: [1, 1], phase: "strike", cat: "ranged", tags: ["ranged", "line"], fx: "beam",
     aim: same(dir),
-    rules: up("Hit the first mech in a LINE within 3: 1 damage, PULL 2.", "2 damage."),
-    face: ["LINE OF 3", "PULL 2"], face2: ["2 DMG", "PULL 2"], flavour: "Tether harpoon. Come here.",
+    rules: up("Hit the first mech in a LINE within 4: 1 damage, PULL 3.", "2 damage."),
+    face: ["LINE OF 4", "PULL 3"], face2: ["2 DMG", "PULL 3"], flavour: "Tether harpoon. Come here.",
   }),
   bombard: C({
     id: "bombard", name: "BOMBARDMENT", maker: "lumen", ap: [1, 1], phase: "strike", cat: "ranged", tags: ["ranged", "area"], fx: "shell",
-    aim: same({ type: "tiles", n: 3, min: 3, max: 3 }),
-    rules: up("Hit 3 tiles at range 3: 2 damage each. Lands at the end of the round, before plates drop.", "3 damage each."),
+    aim: same({ type: "tiles", n: 3, min: 2, max: 3 }),
+    rules: up("Hit 3 tiles at range 2-3: 2 damage each. Lands at the end of the round, before plates drop.", "3 damage each."),
     face: ["3 TILES", "ROUND END"], face2: ["3 DMG X3", "ROUND END"], flavour: "The barrage rack fires high. It comes down later.",
   }),
   cluster: C({
@@ -302,7 +308,7 @@ export const CARDS: Record<CardId, CardDef> = {
     aim: same(none),
     rules: up(
       "2 actions. Hit a random half of the tiles within 2 in action 1, and the other half in action 2: 2 damage each. Never hits you.",
-      "A third volley hits a random half in action 1 of the next round, at tiles shown while planning.",
+      "A third volley hits a random half in action 1 of the next round, at tiles shown while planning. It doesn't use up that action.",
     ),
     face: ["2 VOLLEYS", "WITHIN 2"], face2: ["3 VOLLEYS", "WITHIN 2"], flavour: "The battery empties. Everything nearby burns.",
   }),
@@ -323,7 +329,7 @@ export const CARDS: Record<CardId, CardDef> = {
   endure: C({
     id: "endure", name: "ENDURE", maker: "bastion", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: up("Until the round ends, each hit deals you at most 1 damage.", "You also can't be PUSHed."),
+    rules: up("Until the round ends, each hit deals you at most 1 damage and PUSHes move you 1 tile less.", "You can't be PUSHed at all."),
     face: ["MAX 1 DMG", "PER HIT"], face2: ["MAX 1 DMG", "NO PUSH"], flavour: "The damping frame soaks it all.",
   }),
   fieldrepair: C({

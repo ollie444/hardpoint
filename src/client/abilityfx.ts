@@ -368,6 +368,7 @@ export class AbilityFx {
       case "quickstep":
         return this.styleQuick();
       case "bulldoze":
+      case "shoulder":
         return this.styleBarge();
       case "ram":
         return this.styleRam();
@@ -1253,6 +1254,19 @@ export class AbilityFx {
             this.thrust(a, b, m.color, 3, 0.16);
             this.scene.fx.spawn("bluntHit", { x: Math.round(b.x), y: Math.round(b.y + 6), height: 8 });
             this.parts.ring(b.x, b.y, WHITE, 70, 0.2, 2);
+          }),
+        );
+      case "shoulder":
+        // BODY CHECK: straight off the walk, shoulder first
+        return A(0.45, 0.2, () => pose("strike", 0.45), (t) =>
+          once("bc", t, 0.08, () => {
+            sfx.impact();
+            const b = this.aimAt(s.target);
+            const mid = { x: (m.x + b.x) / 2, y: (m.y - 10 + b.y) / 2 };
+            this.scene.fx.spawn("bluntHit", { x: Math.round(mid.x), y: Math.round(mid.y + 8), height: 12 });
+            this.parts.sparks(mid.x, mid.y, 10, WHITE, 110, ang, 1.2);
+            this.parts.debris(b.x, b.y + 8, 4, DUST, undefined, 60);
+            this.juice.shake(0.3);
           }),
         );
       case "kick":

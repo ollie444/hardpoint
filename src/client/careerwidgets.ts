@@ -2,7 +2,7 @@
 // follows the pointer. Tooltips are built from parts (a title, a row of chips, a card with its rules, wrapped
 // text), measured, then drawn beside the pointer and kept on screen.
 
-import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, energyCapOf, hardpointsOf, type CardId, type FrameFit, type MakerId } from "../engine";
+import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, tierCopies, energyCapOf, hardpointsOf, type CardId, type FrameFit, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
 import { C, drawIcon, type UI } from "./ui";
 import { inRect, type Rect, type View } from "./view";
@@ -327,7 +327,7 @@ export function moduleTip(id: string, mk = 1, o: { locked?: string | null; owned
         { k: "text", label: "ENERGY", color: ENERGY },
       ],
     },
-    { k: "chips", chips: [{ k: "tag", label: `TIER ${md.tier}: ${TIER_NAMES[md.tier]}`, color: TIER_COLOR[md.tier], filled: md.tier >= 3 }, ...(md.tier >= 3 && md.cards.length ? [{ k: "text" as const, label: "1 COPY IN A DECK", color: C.dim }] : [])] },
+    { k: "chips", chips: [{ k: "tag", label: `TIER ${md.tier}: ${TIER_NAMES[md.tier]}`, color: TIER_COLOR[md.tier], filled: md.tier >= 3 }, ...(md.tier >= 3 && md.cards.length ? [{ k: "text" as const, label: `${tierCopies(3)} COPIES IN A DECK`, color: C.dim }] : [])] },
   ];
   if (md.text) parts.push({ k: "text", text: md.text[mk >= 2 ? 1 : 0].toUpperCase(), color: "#e8b8ff" });
   for (const card of moduleCards(md, mk)) parts.push({ k: "card", id: card, level: mk });

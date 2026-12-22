@@ -1640,7 +1640,7 @@ class App {
     if (r.phase !== "planning" || this.replaying()) return;
     // charging cards are public: everyone sees what's coming, and where
     for (const mech of m.mechs) {
-      if (!mech.alive || mech.id === this.you || !mech.st.charge) continue;
+      if (!mech.alive || mech.id === this.you || !(mech.st.charge || mech.st.salvo)) continue;
       const ci = this.colorOf(mech.id);
       const pv = { state: m, mech, plan: [null, null], color: PILOT_COLORS[ci], colorIndex: ci, flip: this.scene.mechs.get(mech.id)?.flip ?? false, chargesOnly: true, dim: true };
       markPlan(this.scene, pv);

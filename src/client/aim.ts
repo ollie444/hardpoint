@@ -98,7 +98,7 @@ export function aimChoices(b: Board, p: Pilot, card: CardId, from: Hex, ctx: Aim
     case "echo":
       return [];
     case "dir": {
-      const reach = real === "railshot" || real === "harpoon" ? lineReach(p, ctx) : 1;
+      const reach = lineReach(p, real, ctx);
       for (let d = 0; d < 6; d++) {
         if (reach <= 1) {
           push(step(from, d), mk({ dir: d }));

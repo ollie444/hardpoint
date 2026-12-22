@@ -113,6 +113,8 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   // statuses: what's on them right now
   const st: [string, string][] = [];
   if (mech.st.charge) st.push([`CHARGING ${CARDS[mech.st.charge.action.kind]?.name ?? ""}: ${mech.st.charge.round > m.round ? "NEXT ROUND" : "THIS ROUND"}, SLOT ${mech.st.charge.slot + 1}`, "#ffffff"]);
+  if (mech.st.salvo) st.push([`HELLFIRE: A THIRD VOLLEY LANDS ${mech.st.salvo.round > m.round ? "NEXT ROUND" : "THIS ROUND"}, ACTION 1`, "#ffffff"]);
+  if (mech.st.focus && mech.deckList?.includes("issen")) st.push(["FOCUSED: NEXT ISSEN DEALS FULL DAMAGE", C.gold]);
   if (plating) st.push([`PLATING ${plating}`, "#9fe8ff"]);
   if (mech.st.markUntil >= m.round) st.push([`MARKED: NEXT HIT +${mech.st.markN}`, C.live]);
   if (mech.st.jammed) st.push(["JAMMED: NEXT ACTION FAILS", C.gold]);

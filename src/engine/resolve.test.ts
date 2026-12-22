@@ -243,6 +243,17 @@ describe("strike phase", () => {
     expect(r.after.winner).toBe("a");
   });
 
+  it("in a career duel (evenOut) a mutual kill is always a draw, however much Structure they had", () => {
+    const r = resolveRound(state({ a: [H(0, 0), 2], b: [H(0, 2), 1] }, { evenOut: true }), {
+      a: plan(missile(0, 2)),
+      b: plan(missile(0, 0)),
+    });
+    expect([r.after.over, r.after.winner, r.after.draw]).toEqual([true, null, true]);
+    // one mech left standing still wins
+    const w = resolveRound(state({ a: [H(0, 0), 3], b: [H(0, 2), 1] }, { evenOut: true }), { a: plan(missile(0, 2)) });
+    expect([w.after.winner, w.after.draw]).toEqual(["a", false]);
+  });
+
   it("a mech destroyed in slot 1 does nothing in slot 2", () => {
     const r = resolveRound(state({ a: [H(0, 0), 2], b: H(0, 2), c: H(3, -3) }), {
       b: plan(missile(0, 0), idle),

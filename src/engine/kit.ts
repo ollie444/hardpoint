@@ -26,6 +26,7 @@ import {
   MAX_MK,
   prebuilt,
   cardTier,
+  tierCopies,
   type Hardpoint,
   type Loadout,
   type Prebuilt,
@@ -140,8 +141,8 @@ export function loadoutProblems(l: Loadout): string[] {
 /** Copies of a stock card a deck may hold: 4, so a bare frame can still make a legal deck in every league (the Crucible asks for 14). */
 export const STOCK_COPIES = 4;
 
-/** How many copies of a card a deck may hold: 1 of a Tier 3 signature card, 4 of a stock card, else 3. */
-export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? 1 : BASIC_CARDS.includes(card) ? STOCK_COPIES : MAX_COPIES);
+/** How many copies of a card a deck may hold: 2 of a Tier 3 signature card, 4 of a stock card, else 3. */
+export const copiesAllowed = (card: CardId): number => (cardTier(card) >= 3 ? tierCopies(3) : BASIC_CARDS.includes(card) ? STOCK_COPIES : MAX_COPIES);
 
 /** Checks a deck list against the deck-building rules. Returns a reason, or null if it is legal. */
 export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardId>, min = MIN_DECK): string | null {
@@ -153,7 +154,7 @@ export function deckProblem(cards: readonly CardId[], allowed: ReadonlySet<CardI
     if (!CARDS[c]) return `unknown card ${c}`;
     if (!allowed.has(c)) return `${CARDS[c].name} needs its module fitted`;
     const most = copiesAllowed(c);
-    if (n > most) return most === 1 ? `${CARDS[c].name} is a signature card: 1 copy` : `at most ${most} copies of ${CARDS[c].name}`;
+    if (n > most) return cardTier(c) >= 3 ? `${CARDS[c].name} is a signature card: ${most} copies at most` : `at most ${most} copies of ${CARDS[c].name}`;
   }
   return null;
 }

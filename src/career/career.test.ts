@@ -57,15 +57,16 @@ import {
   fightPay,
   fameStakes,
   gradeOf,
-  threatRatio,
+  winChance,
   BRAWL_PAY,
   fitsMaker,
   PAY_RANGE,
   WATCHED_REP,
   type Career,
   type Tally,
+  type Fight,
 } from "./career";
-import { FRAMES, bareLoadout, loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
+import { FRAMES, hardpointsOf, fits, bareLoadout, loadoutProblems, kitOf, kitStructure, mulberry32, LEAGUE_ORDER, MAKER_ORDER, MODULES, CARDS, bossOf, modulePrice } from "../engine";
 
 const tally = (over: Partial<Tally> = {}): Tally => ({ ringouts: 0, destroyed: 1, minHp: 2, startHp: 4, rounds: 6, played: [], ...over });
 
@@ -270,7 +271,7 @@ describe("the shop and the hangar", () => {
     expect(c.credits).toBe(100);
     expect(f.slots[1]).toBeNull();
   });
-  it("starts every career in the Revenant, which upgrades without limit, each time for more", () => {
+  it("starts every career in the Revenant, which upgrades without limit, energy and Structure each on their own rising price", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     const f = frameOf(c)!;
     expect(f.frame).toBe("revenant");
@@ -282,7 +283,8 @@ describe("the shop and the hangar", () => {
       expect(upgradeStat(c, f.uid, stat)).toBeNull();
       paid.push(before - c.credits);
     }
-    expect(paid).toEqual([225, 350, 450, 575, 675, 800]);
+    expect(paid).toEqual([200, 300, 275, 350, 425, 500]);
+    expect([statUpgradeCost(f, "energy"), statUpgradeCost(f, "hp")]).toEqual([500, 700]);
     expect(f.up).toEqual({ energy: 4, hp: 2 });
     expect(energyOf(f)).toBe(6);
     expect(kitStructure(kitOf(loadoutOf(c)))).toBe(6);
@@ -337,7 +339,8 @@ describe("the shop and the hangar", () => {
     const c = rich(newCareer(1, "T", 0, 3));
     c.frames.push({ uid: 90, frame: "rampart", mk: 1, slots: FRAMES.rampart.hardpoints.map(() => null), deck: [...bareLoadout("rampart").deck], bills: 0, owed: 0, name: "OLD" });
     const ramp = c.frames.at(-1)!;
-    expect(statUpgradeCost(ramp)).toBeNull();
+    expect(statUpgradeCost(ramp, "energy")).toBeNull();
+    expect(statUpgradeCost(ramp, "hp")).toBeNull();
     expect(slotCost(ramp)).toBeNull();
     expect(upgradeStat(c, 90, "energy")).toMatch(/can't/);
     expect(frameUpgradeCost(ramp)).toBe(700);
@@ -495,7 +498,8 @@ describe("fights and rewards", () => {
     c.board = [];
     refreshBoard(c);
     const f = c.board.find((x) => !x.contract)!;
-    const maker = f.watcher!;
+    expect(f.watcher).toBeDefined();
+    const maker = (f.watcher = "bastion");
     // stock parts only: no bonus
     expect(fitsMaker(c, maker)).toBe(false);
     startFight(c, f.id);
@@ -656,12 +660,33 @@ describe("fights and rewards", () => {
   it("the board always offers a choice of odds, and the purse follows them", () => {
     for (let seed = 1; seed <= 12; seed++) {
       const c = newCareer(1, "T", 0, seed);
-      const grades = new Set(c.board.map((f) => gradeOf(threatRatio(c, f))));
+      const grades = new Set(c.board.map((f) => gradeOf(winChance(c, f))));
       expect(grades.has("SOFT"), `seed ${seed}: ${[...grades]}`).toBe(true);
       expect(grades.has("TOUGH"), `seed ${seed}: ${[...grades]}`).toBe(true);
-      const pay = (g: string) => c.board.filter((f) => gradeOf(threatRatio(c, f)) === g).map((f) => f.pay!);
+      const pay = (g: string) => c.board.filter((f) => gradeOf(winChance(c, f)) === g).map((f) => fightPay(f));
       expect(Math.min(...pay("TOUGH"))).toBeGreaterThan(Math.max(...pay("SOFT")));
     }
+  });
+  it("grades a fight by the chance of winning it: Structure, fitted parts, pilots and head count", () => {
+    const c = rich(newCareer(1, "T", 0, 5));
+    const f = c.board.find((x) => x.kind === "duel")!;
+    const stock = { ...bareLoadout("journeyman") };
+    const duel = (difficulty: "rookie" | "veteran" | "ace"): Fight => ({ ...f, rivals: [{ ...f.rivals[0], loadout: stock, difficulty }] });
+    // the same mech and the same skill is a coin toss, and rookies and aces tip it
+    expect(winChance(c, duel("veteran"))).toBeCloseTo(0.5, 5);
+    expect([winChance(c, duel("rookie")), winChance(c, duel("ace"))].map(gradeOf)).toEqual(["SOFT", "TOUGH"]);
+    // so is every seat of a brawl between equals
+    expect(winChance(c, { ...f, rivals: Array(3).fill(duel("veteran").rivals[0]) })).toBeCloseTo(0.25, 5);
+    // energy with nothing fitted to it changes nothing; Structure and parts do
+    const uid = frameOf(c)!.uid;
+    upgradeStat(c, uid, "energy");
+    expect(winChance(c, duel("veteran"))).toBeCloseTo(0.5, 5);
+    upgradeStat(c, uid, "hp");
+    const hp = winChance(c, duel("veteran"));
+    expect(hp).toBeGreaterThan(0.5);
+    expect(buyModule(c, "missilepod")).toBeNull();
+    expect(equip(c, uid, hardpointsOf(frameOf(c)!).findIndex((h) => fits(MODULES.missilepod, h)), c.modules.at(-1)!.uid)).toBeNull();
+    expect(winChance(c, duel("veteran"))).toBeGreaterThan(hp);
   });
   it("losing the title bout costs a win, and the champion waits until you earn the shot again", () => {
     const c = newCareer(1, "T", 0, 5);

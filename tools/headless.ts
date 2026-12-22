@@ -36,7 +36,7 @@ export interface MatchStats {
   state: MatchState;
 }
 
-export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRounds = 25): MatchStats {
+export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRounds = 25, evenOut = false): MatchStats {
   const loadouts: Record<string, Loadout> = {};
   for (const p of pilots) if (p.loadout) loadouts[p.id] = p.loadout;
   let s: MatchState = newMatch(
@@ -45,7 +45,7 @@ export function playMatch(pilots: Pilot[], seed: number, venue = "pit", maxRound
     {},
     "cards",
     // the rules a room plays by
-    { loadouts, venue, turn: seed % 997, rails: true, lurch: true, empty: "none" },
+    { loadouts, venue, turn: seed % 997, rails: true, evenOut, lurch: true, empty: "none" },
   );
   const by = new Map(pilots.map((p) => [p.id, p]));
   const out: MatchStats["out"] = [];

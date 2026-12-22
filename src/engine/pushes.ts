@@ -3,7 +3,7 @@
 
 import { eq, key, step, type Hex } from "./hex";
 import { CARDS } from "./carddefs";
-import { canBePushed, railsUp } from "./resolve";
+import { canBePushed, pushCut, railsUp } from "./resolve";
 import { boardOf, footprint, playedCard, standable, type AimCtx } from "./targets";
 import type { Action, MatchState, Mech } from "./types";
 
@@ -48,7 +48,8 @@ export function pushPaths(s: MatchState, me: Mech, a: Action, from: Hex, ctx: Ai
     if (who && (who.id === me.id || !canBePushed(s, who))) continue;
     const boots = who ? (who.st.off.includes("magboots") ? 0 : who.kit?.passives.magboots ?? 0) > 0 : false;
     const p: PushPath = { id: who?.id ?? null, from: sh.at, dir: sh.dir, path: [], end: "stands", at: sh.at };
-    for (let i = 0; i < sh.n; i++) {
+    const n = who ? sh.n - pushCut(s, who) : sh.n;
+    for (let i = 0; i < n; i++) {
       const next = step(p.at, sh.dir);
       if (!b.exists(next)) {
         if (railsUp(s)) p.railed = true;

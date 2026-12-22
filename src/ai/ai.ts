@@ -51,6 +51,7 @@ import {
   extraKind,
   extraAllows,
   aimAfter,
+  LINE_REACH,
   lineReach,
   footprint,
   isSlow,
@@ -338,7 +339,7 @@ function aimsFor(s: MatchState, me: Mech, mode: "reach" | "wide" | "now"): Aims 
  *  the shove left it stays in the plan list. */
 function pushedTo(s: MatchState, m: Mech, a: Action, from: Hex, ctx: AimCtx, onto: Hex[]): Hex[] {
   const card = playedCard(a);
-  if (CARDS[card]?.phase !== "strike" && card !== "strafe") return [];
+  if (CARDS[card]?.phase !== "strike" && card !== "strafe" && card !== "shoulder") return [];
   const at = new Set(onto.map(key));
   const out: Hex[] = [];
   const ex = existsIn(s);
@@ -736,6 +737,7 @@ export function evaluate(after: MatchState, me: string, w: Weights = BASE): numb
     const at = self.st.charge.action.target;
     if (at && rivals.some((r) => r.alive && distance(r.pos, at) <= 1)) score += w.chargeAim;
   }
+  if (self.st.salvo) score += 10;
   if (self.st.jammed) score -= 15;
   if (pinnedIn(after, self, 0)) score -= 12;
   // a barrier beside you softens the next hits
@@ -826,7 +828,7 @@ function reachOf(m: Mech, card: CardId): [number, number] {
     case "near":
       return [1, aim.max];
     case "dir":
-      return card === "railshot" || card === "harpoon" ? [1, lineReach(m)] : card === "cut" && cardLevel(m.kit, card) >= 2 ? [1, 2] : card === "issen" ? [1, 2] : [1, 1];
+      return LINE_REACH[card] ? [1, lineReach(m, card)] : card === "cut" && cardLevel(m.kit, card) >= 2 ? [1, 2] : card === "issen" ? [1, 2] : [1, 1];
     case "echo":
       return [Infinity, -1];
     default:

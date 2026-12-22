@@ -81,7 +81,7 @@ import {
   repOpen,
   fightPay,
   fameStakes,
-  threatRatio,
+  winChance,
   gradeOf,
   type Grade,
   BRAWL_PAY,
@@ -1272,7 +1272,7 @@ export class CareerUI {
         this.scout = f.id;
       }
       drawText(ctx, `${kindLabel(f)}${f.kind === "brawl" ? ` (${f.rivals.length + 1})` : ""}`, r.x + 6, r.y + 4, KIND_COLOR[f.kind], { font: "mini" });
-      const g = gradeOf(threatRatio(c, f));
+      const g = gradeOf(winChance(c, f));
       drawText(ctx, g, r.x + r.w - 5, r.y + 4, GRADE_COLOR[g], { font: "mini", align: "right" });
       const pay = `WIN ${fightPay(f) + (f.contract?.credits ?? 0)} CR`;
       drawText(ctx, pay, r.x + r.w - 5, r.y + 13, C.gold, { font: "mini", align: "right" });
@@ -1465,7 +1465,7 @@ export class CareerUI {
     else drawText(ctx, clip(frameTag(def).toUpperCase(), tw), x, y, "#e8b8ff", { font: "mini" });
     // the frame's own buttons, two to a row, from the bottom
     const btns: [string, { color?: string; disabled?: boolean }, () => void][] = [];
-    const cost = statUpgradeCost(f) ?? frameUpgradeCost(f);
+    const cost = statUpgradeCost(f, "energy") ?? frameUpgradeCost(f);
     if (cost !== null)
       btns.push(["UPGRADE >", { color: ENERGY }, () => {
         this.shelf = "upgrades";
@@ -2254,8 +2254,7 @@ export class CareerUI {
       else buy(r, `${cost} CR`, cost, ENERGY, () => void this.act(() => upgradeFrame(c, f.uid)));
       return;
     }
-    say("UPGRADE IT AS OFTEN AS YOU LIKE. EACH UPGRADE COSTS MORE THAN THE LAST, WHICHEVER YOU PICK.");
-    const cost = statUpgradeCost(f)!;
+    say("UPGRADE IT AS OFTEN AS YOU LIKE. ENERGY AND STRUCTURE EACH HAVE THEIR OWN PRICE, WHICH GOES UP WHEN YOU BUY IT.");
     const stats: [FrameStat, string, string, number, string][] = [
       ["energy", "ENERGY", ENERGY, energyOf(f), "ROOM FOR MORE PARTS"],
       ["hp", "STRUCTURE", "#5bff8a", def.structure + (f.up?.hp ?? 0), "TAKES MORE HITS"],
@@ -2265,8 +2264,8 @@ export class CareerUI {
       this.row(r, false, color);
       const w = drawText(ctx, name, r.x + 8, r.y + 6, "#ffffff");
       drawText(ctx, `${now}`, r.x + 14 + w, r.y + 6, color);
-      const n = f.up?.[stat] ?? 0;
-      drawText(ctx, clip(`${n ? `UPGRADED ${n} TIME${n > 1 ? "S" : ""}. ` : ""}${why}`, r.w - 88), r.x + 8, r.y + 18, C.dim, { font: "mini" });
+      const n = f.up?.[stat] ?? 0, cost = statUpgradeCost(f, stat)!;
+      drawText(ctx, clip(`${n ? `+${n} SO FAR. ` : ""}${why}`, r.w - 88), r.x + 8, r.y + 18, C.dim, { font: "mini" });
       buy(r, `+1: ${cost} CR`, cost, color, () => void this.act(() => upgradeStat(c, f.uid, stat)));
     }
     y += 5;
@@ -2426,9 +2425,9 @@ export class CareerUI {
       const lose = stake.lose ? `-${fameText(stake.lose)}` : "NO FAME LOST";
       const fw = drawText(ctx, `${lose}${stake.lose ? " IF YOU LOSE" : ""}`, right, r.y + 13, C.dim, { font: "mini", align: "right" });
       drawText(ctx, `+${fameText(stake.win)} FAME`, right - fw - 6, r.y + 13, "#e8b8ff", { font: "mini", align: "right" });
-      const k = threatRatio(c, f), g = gradeOf(k);
+      const p = winChance(c, f), g = gradeOf(p);
       const gy = r.y + (portrait ? 30 : 21), gx = right - 42;
-      this.bar(gx, gy + 1, 42, k / 2, GRADE_COLOR[g]);
+      this.bar(gx, gy + 1, 42, 1 - p, GRADE_COLOR[g]);
       drawText(ctx, g, gx - 5, gy, GRADE_COLOR[g], { font: "mini", align: "right" });
       drawText(ctx, clip(`VS ${versus(f)}`, portrait ? r.w - 90 : gx - 30 - r.x - 130), portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 30 : r.y + 5, "#ffffff", { font: "mini" });
       if (f.contract) drawText(ctx, clip(`${MAKERS[f.contract.maker].short}: ${contractText(f.contract)} (+${f.contract.rep} REP)`, portrait ? r.w - 12 : gx - 30 - r.x - 130), portrait ? r.x + 6 : r.x + 130, portrait ? r.y + 22 : r.y + 21, "#5bff8a", { font: "mini" });

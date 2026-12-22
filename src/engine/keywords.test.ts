@@ -169,14 +169,14 @@ describe("frames, modules and kits", () => {
     }
   });
 
-  it("the catalogue has 26 frames (stock, 9 entry, 8 line, 8 flagships) and the career's Revenant, 56 modules, and every module card exists", () => {
+  it("the catalogue has 26 frames (stock, 9 entry, 8 line, 8 flagships) and the career's Revenant, 57 modules, and every module card exists", () => {
     const common = Object.values(FRAMES).filter((f) => !f.unique);
     expect(common.map((f) => f.id).sort()).toEqual([...FRAME_ORDER].sort());
     expect(common.length).toBe(26);
     expect(Object.values(FRAMES).filter((f) => f.unique).map((f) => f.id)).toEqual(["revenant"]);
     expect([0, 1, 2, 3].map((t) => common.filter((f) => f.tier === t).length)).toEqual([1, 9, 8, 8]);
     for (const f of Object.values(FRAMES)) if (f.tier === 3) expect([f.id, f.structure >= 6, f.energy, f.price]).toEqual([f.id, true, 5, 3500]);
-    expect(Object.keys(MODULES).length).toBe(56);
+    expect(Object.keys(MODULES).length).toBe(57);
     for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
     // every card but the stock four, the classic-only Brace, Self Destruct and LURCH comes from one module
     const loose = Object.keys(CARDS).filter((c) => !CARD_MODULE[c] && !BASIC_CARDS.includes(c));
@@ -220,14 +220,15 @@ describe("frames, modules and kits", () => {
     expect(kitOf(buildLoadout("swiftlet", 1, [["blinkdrive", 2]], [])).levels.blink).toBe(2);
   });
 
-  it("a part's tier sets its price and standing, apart from its energy; a Tier 3 card is 1 copy", () => {
+  it("a part's tier sets its price and standing, apart from its energy; a Tier 3 card is 2 copies", () => {
     expect([MODULES.armblade, MODULES.katana, MODULES.nodachi].map((m) => [m.tier, m.energy, m.standing, modulePrice(m)])).toEqual([
       [1, 1, "walkin", 200],
       [2, 1, "customer", 600],
       [3, 2, "partner", 1500],
     ]);
     const sig = buildLoadout("hatamoto", 1, ["nodachi"]);
-    expect(sig.deck.filter((c) => c === "issen").length).toBe(1);
+    expect(sig.deck.filter((c) => c === "issen").length).toBe(2);
+    expect(loadoutProblems(sig)).toEqual([]);
     sig.deck.push("issen");
     expect(loadoutProblems(sig).join()).toMatch(/signature/);
   });

@@ -40,7 +40,7 @@ export const CARD_ICON: Record<CardId, string> = {
   // movement
   dash: "dash", leap: "leap", zipline: "hook", bulldoze: "ram", ram: "ram", quickstep: "sprint", blink: "blink", flutter: "wing", trance: "vortex",
   // melee
-  kick: "ram", passcut: "dash", grab: "throw", haymaker: "fist", swipe: "swipe", whirl: "swipe", cut: "katana", stun: "zap", allin: "skull",
+  kick: "ram", shoulder: "ram", passcut: "dash", grab: "throw", haymaker: "fist", swipe: "swipe", whirl: "swipe", cut: "katana", stun: "zap", allin: "skull",
   scrapburst: "pulse", cyclone: "vortex", quake: "pulse", vendetta: "fire", issen: "katana",
   // ranged
   missile: "missile", mortar: "salvo", mine: "mine", railshot: "beam", harpoon: "hook", bombard: "salvo", cluster: "cluster", strafe: "dash",
@@ -55,7 +55,7 @@ export const iconOf = (id: string): string => CARD_ICON[id] ?? (ICONS[id] ? id :
 /** A name that fits the card's banner. */
 const SHORT: Record<CardId, string> = {
   zipline: "HOOK", grab: "GRAPPLE", stun: "STUN FIST", ram: "RAM", scoot: "SCOOT", flutter: "WINGS", allin: "ALL IN", scrapburst: "SCRAP", quake: "QUAKE", selfdestruct: "SELF DEST",
-  passcut: "PASS CUT", whirl: "BLADES", bombard: "BOMBARD", fieldrepair: "REPAIR", shieldwall: "WALL", stance: "STANCE", hellfire: "HELLFIRE",
+  passcut: "PASS CUT", shoulder: "CHECK", whirl: "BLADES", bombard: "BOMBARD", fieldrepair: "REPAIR", shieldwall: "WALL", stance: "STANCE", hellfire: "HELLFIRE",
 };
 export function shortName(id: CardId, max = CW - 12): string {
   const name = CARDS[id]?.name ?? id.toUpperCase();
