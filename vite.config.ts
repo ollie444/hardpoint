@@ -14,5 +14,5 @@ export default defineConfig({
       "/.proxy/ws": { target: "ws://localhost:8787", ws: true, rewrite: (p) => p.replace(/^\/\.proxy/, "") },
     },
   },
-  build: { outDir: "dist", assetsInlineLimit: 0, target: "es2022" },
+  build: { outDir: "dist", assetsInlineLimit: 0, target: "es2022", rolldownOptions: { input: ["index.html", "outnumbered.html"] } },
 });

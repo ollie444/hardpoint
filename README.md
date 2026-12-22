@@ -225,6 +225,9 @@ Actions**. The Pages workflow then publishes the game to `https://<owner>.github
 (re-run it from the Actions tab the first time). That copy is the whole browser game: solo, career (saves in the
 player's browser) and online rooms, which run peer to peer and need no server.
 
+The same site carries **Outnumbered**, a separate co-op roguelike, at `outnumbered.html`. Its **Copy invite link** button
+brings friends straight into a party. See [docs/OUTNUMBERED.md](docs/OUTNUMBERED.md).
+
 To use your own signalling server instead of PeerJS's free one (`npx peerjs --port 9000`, from the `peer`
 package), build with `VITE_PEER_HOST`, and if needed `VITE_PEER_PORT`, `VITE_PEER_PATH`, `VITE_PEER_SECURE=0` and
 `VITE_PEER_KEY`.
