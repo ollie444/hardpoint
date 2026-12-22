@@ -34,9 +34,10 @@ export const lookKey = (l: Look): string => `${l.skin ?? l.frame}|${l.fits.map((
 /** The art a look is drawn from: a champion's skin, or its frame. */
 export const artKey = (l: Look): string => (l.skin && SKIN_ART[l.skin] ? l.skin : l.frame);
 
-/** Which hardpoint each module sits in: kits list their modules in hardpoint order. */
-export function fitsOf(frame: string, modules: readonly { id: string; mk: number }[]): Fit[] {
-  const hps = FRAMES[frame]?.hardpoints ?? [];
+/** Which hardpoint each module sits in: kits list their modules in hardpoint order. `extra`:
+ *  hardpoints added to the frame. */
+export function fitsOf(frame: string, modules: readonly { id: string; mk: number }[], extra: readonly Hardpoint[] = []): Fit[] {
+  const hps = [...(FRAMES[frame]?.hardpoints ?? []), ...extra];
   const used = new Set<number>();
   const out: Fit[] = [];
   for (const m of modules) {
@@ -156,9 +157,9 @@ interface MakerPal {
   lit: RGBA;
 }
 
-/** A champion's colours for M, K, m and L. */
-const skinPal = (skin: string): MakerPal => {
-  const [a, b, d] = SKIN_ART[skin].colors.map((c) => fromHex(c));
+/** A champion's or a one-off frame's own colours for M, K, m and L. */
+const ownPal = (colors: readonly string[]): MakerPal => {
+  const [a, b, d] = colors.map((c) => fromHex(c));
   return { main: a, accent: b, dark: d, lit: mix(a, WHITE, 0.35) };
 };
 
@@ -235,7 +236,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   const fits = skinned ? [] : look.fits;
   const fit = (hp: string) => fits.find((f) => f.hp === hp);
   const backs = fits.filter((f) => f.hp === "back");
-  const frameMaker = skinned ? skinPal(key) : makerPal(FRAMES[look.frame]?.maker ?? "circuit");
+  const frameMaker = skinned ? ownPal(SKIN_ART[key].colors) : art.colors ? ownPal(art.colors) : makerPal(FRAMES[look.frame]?.maker ?? "circuit");
   const ink: Ink = { p, m: frameMaker, fire: P.pod, dim: 0 };
   const far: Ink = { ...ink, dim: 1 };
 
@@ -243,7 +244,7 @@ export function drawMechArt(p: Pal, P: PoseParams, look: Look): Buf {
   if (art.rear) paint(b, art.rear.art, g.ox + art.rear.at[0], g.oy + art.rear.at[1], art.rear.lit ? ink : far);
   if (backs[1]) backModule(b, backs[1], g.anchors.back2, P, S);
   if (backs[0]) backModule(b, backs[0], g.anchors.back, P, S);
-  else if (!skinned && FRAMES[look.frame]?.hardpoints.includes("back")) stockPod(b, p, g.anchors.back, P);
+  else if (!skinned && art.stockPod !== false && FRAMES[look.frame]?.hardpoints.includes("back")) stockPod(b, p, g.anchors.back, P);
   const armL = fit("armL");
   if (armL) farArm(b, armL, g.anchors.armL, P, S);
 

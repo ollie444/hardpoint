@@ -88,7 +88,7 @@ export function newMatch(
     if (mode === "cards") {
       const allowed = allowedCards(kit);
       let list = loadout?.deck ?? decks[id] ?? BASIC_DECK;
-      if (deckProblem(list, allowed, kit.minDeck)) list = fixDeck(list, allowed, kit.minDeck);
+      if (deckProblem(list, allowed)) list = fixDeck(list, allowed);
       const [cards, r1] = newDeck(list, rng);
       rng = r1;
       m.cards = cards;

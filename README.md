@@ -50,8 +50,8 @@ it over WebRTC. PeerJS's free public service introduces the browsers to each oth
 networks can't connect directly), and the public room list is kept by one of the open copies of the game, handing
 over to another if that one closes. So the host should keep their tab open: when the host leaves, the room closes.
 
-- **Cards** (default): every pilot brings a mech and a **deck** of 20 cards at most, and at least 4 + 2 per energy
-  of its frame (8 to 14). A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
+- **Cards** (default): every pilot brings a mech and a **deck** of 20 cards at most and 8 at least. In a career the
+  minimum rises with each league: 8 in the Pit, then 10, 12 and 14. A deck holds up to 3 copies of a card, 4 of a stock card and 1 of a Tier 3 card.
   You start with a hand of 4 and have **2 actions** a round. Most cards take 1; a 2-action card takes both actions of
   one round. Some frames get a third action (Peregrine, Shogun, and Kiln at half Structure). Cards you don't play
   **stay in your hand**. At the end of each round you draw 1 card; a hand played out stays empty until then.
@@ -84,7 +84,7 @@ order: DEFEND cards go up, **FAST** attacks, moves (**PRIORITY** ones first), **
 **SLOW** moves and attacks, then every PUSH and PULL. Damage reductions don't stack; damage that "can't be reduced"
 ignores them, but not blocks.
 
-**Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers: the stock Journeyman, 9 entry
+**Mechs.** A mech is a frame plus modules. There are 26 frames in four tiers, plus the career's own: the stock Journeyman, 9 entry
 frames (600 CR, walk-in), 8 line frames (1,400 CR, Customer) and 8 flagships (3,500 CR, Partner; Energy 5, 6
 hardpoints and a built-in part). Each has Structure, an energy budget, hardpoints and a trait. There are 56 modules
 from 9 makers, and every frame comes with its maker's module built in, for free (Circuit's adds a GENERIC
@@ -95,8 +95,14 @@ signature card, 1 copy in a deck). Energy is set per module. A module goes to Mk
 1 more energy (Customer standing with its maker; Circuit parts need none): hit UP on a fitted part to see the
 card before and after. A frame goes to Mk II once (+1 energy); there is no Mk III.
 
-**Lobbies.** In a **Standard** lobby each pilot picks the stock Journeyman, one of 9 prebuilt mechs, or any other
-frame in stock trim (no modules, the stock deck). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
+**The Revenant.** Every career is flown in one mech, the Revenant, and no other can be bought. It starts with the
+Journeyman's numbers (Structure 4, energy 2, five hardpoints), but its trait, LIMITLESS, lets you raise its energy or
+its Structure any number of times (225 CR, then 350, 450, 575 and so on) and add up to four hardpoints, one each of
+LEGS, ARM, BACK and GENERIC (500, 1,000, 1,500 and 2,000 CR). It is not offered in a Standard lobby.
+
+**Lobbies.** In a **Standard** lobby each pilot picks one of 9 prebuilt mechs, any other frame in stock trim (no modules,
+the stock deck) or STOCK, a Journeyman with a missile pod and jump jets. Everyone starts in Standard Issue: a
+Contender Mk II with a missile pod, jump jets, an arm blade and extra plating (STOCK if the cost cap is under its price). Prebuilts fly decks tuned around their parts. In an **Open Garage** lobby each pilot can bring a mech from
 their career instead; the host sets a tier cap (stock, tier 1, tier 2 or any; it caps frames and parts alike)
 and an energy cap, and the server checks every mech against the catalogue and the caps. The host also picks the venue from a picker with a page per league and a map of each.
 
@@ -163,7 +169,7 @@ reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line w
 - Behind the menus, an AI match plays out in silence under the roaming cameras: a random venue and random
   prebuilts each time, and a new match when one ends.
 
-**Career.** Sign with the Crucible Circuit in a stock Journeyman and work up four leagues. Each league has a
+**Career.** Sign with the Crucible Circuit in the Revenant and work up four leagues. Each league has a
 fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
 credits and fame, and the crowd adds up to 60% of the winning purse and fame for your hype (1% for every 5 points,
 win or lose; a flawless win or a comeback with a knockout of your own adds 50 points). The board also keeps one fight from the league below: its pay, half its fame, and it never

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { Room } from "./room";
 import type { ServerMsg, RoomView } from "./protocol";
-import { STANDARD_BUILDS, standardLoadout, buildName, buildCost, prebuilt, loadoutProblems, loadoutEnergy, FRAMES, type Loadout } from "../engine";
+import { STANDARD_BUILDS, standardLoadout, buildName, buildCost, prebuilt, loadoutProblems, loadoutEnergy, bareLoadout, FRAMES, type Loadout } from "../engine";
 import { emptyRule, recalRule, roundDraw } from "../engine/resolve";
 
 const rooms: Room[] = [];
@@ -33,7 +33,7 @@ describe("lobby builds", () => {
   it("offers stock, every prebuilt and every frame in stock trim, all legal", () => {
     expect(STANDARD_BUILDS).toContain("basic");
     expect(STANDARD_BUILDS).toContain("standard");
-    for (const f of Object.keys(FRAMES)) if (f !== "journeyman") expect(STANDARD_BUILDS).toContain(`frame:${f}`);
+    for (const f of Object.keys(FRAMES)) if (f !== "journeyman" && !FRAMES[f].unique) expect(STANDARD_BUILDS).toContain(`frame:${f}`);
     for (const b of STANDARD_BUILDS) {
       expect(buildName(b)).not.toBe("");
       if (b === "basic") continue; // no kit: the stock Journeyman and basic deck
@@ -133,8 +133,26 @@ describe("open garage", () => {
     expect(seat("p1").build).not.toBe("garage");
   });
 
+  it("takes a Revenant with its upgrades and hardpoints, priced under the cost cap, and nobody else's", () => {
+    const { room, seat, errors } = lobby();
+    room.receive("c0", { type: "settings", settings: { garage: "open" } });
+    const l: Loadout = { ...bareLoadout("revenant"), up: { energy: 3, hp: 2 }, extra: ["armL", "legs"], slots: [null, null, null, null, null, { module: "armblade", mk: 1 }, { module: "jumpjets", mk: 2 }] };
+    room.receive("c1", { type: "loadout", loadout: l, name: "Mine" });
+    expect(seat("p1").build).toBe("garage");
+    expect(seat("p1").loadout).toMatchObject({ up: { energy: 3, hp: 2 }, extra: ["armL", "legs"] });
+    expect(buildCost(l)).toBe(225 + 350 + 450 + 575 + 675 + 500 + 1000 + 200 + 400);
+    // another frame's upgrades are thrown away on the way in
+    room.receive("c1", { type: "loadout", loadout: { ...garageMech(), up: { energy: 9, hp: 9 } }, name: "Cheat" });
+    expect(seat("p1").loadout?.up).toBeUndefined();
+    room.receive("c0", { type: "settings", settings: { costCap: 2000 } });
+    room.receive("c1", { type: "loadout", loadout: l, name: "Too Dear" });
+    expect(errors("c1").at(-1)).toMatch(/allows 2000/);
+    expect(STANDARD_BUILDS).not.toContain("frame:revenant");
+  });
+
   it("prices builds: frame, parts and their Mk IIs", () => {
-    expect(buildCost(standardLoadout("standard")!)).toBe(400); // stock Journeyman + two Tier 1 parts
+    expect(buildCost(standardLoadout("standard")!)).toBe(1700); // a Contender Mk II + four Tier 1 parts
+    expect(buildCost(standardLoadout("basic")!)).toBe(400); // a Journeyman + two Tier 1 parts
     expect(buildCost(standardLoadout("frame:swiftlet")!)).toBe(1400);
     const l = structuredClone(prebuilt("ram")!.loadout);
     const before = buildCost(l);
@@ -159,7 +177,11 @@ describe("open garage", () => {
     for (const s of view().seats.filter((x) => x.kind === "ai")) expect(buildCost(standardLoadout(s.build) ?? standardLoadout("standard")!)).toBeLessThanOrEqual(2000);
     // a lower cap sends builds over it back to a fair pick; caps outside the list are ignored
     room.receive("c0", { type: "settings", settings: { costCap: 1000 } });
-    expect(seat("p1").build).toBe("standard");
+    expect(seat("p1").build).toBe("basic");
+    // and so does anyone who joins under it
+    room.connect({ id: "late", send: () => {} });
+    room.receive("late", { type: "hello", playerId: "p9", name: "Late" });
+    expect(seat("p9").build).toBe("basic");
     room.receive("c0", { type: "settings", settings: { costCap: 1234 } });
     expect(view().settings.costCap).toBe(1000);
   });

@@ -26,11 +26,12 @@ import {
   shopModules,
   buyModule,
   equip,
-  setActive,
-  shopFrames,
-  buyFrame,
-  frameUpgradeCost,
-  upgradeFrame,
+  statUpgradeCost,
+  minDeckFor,
+  upgradeStat,
+  slotsLeft,
+  slotCost,
+  addSlot,
   upgradeCost,
   upgradeProblem,
   upgradeModule,
@@ -59,6 +60,7 @@ import {
   CARDS,
   MODULES,
   FRAMES,
+  hardpointsOf,
   EXAMPLE_BUILDS,
   LEAGUE_ORDER,
   MAKERS,
@@ -69,6 +71,7 @@ import {
   moduleCards,
   isInstant,
   fixDeck,
+  copiesAllowed,
   kitOf,
   kitStructure,
   mulberry32,
@@ -137,7 +140,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
   const log: CareerLog = {
     persona, maker, seed, fights: [], reached: { pit: 0 }, titleTries: {}, maxStreak: 0, repairsPaid: 0,
     spent: { modules: 0, frames: 0, upgrades: 0, entry: 0 }, longestStall: 0, stuck: null, cardsPlayed: {},
-    endFrame: "", endMk: 1, endModules: [], sponsor: null, events: [],
+    endFrame: "", endMk: 0, endModules: [], sponsor: null, events: [],
   };
   // the beginner settles on the first maker it buys from: the one we gave it
   let stall = 0;
@@ -202,7 +205,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
   }
   const f = frameOf(c)!;
   log.endFrame = f.frame;
-  log.endMk = f.mk;
+  log.endMk = (f.up?.energy ?? 0) + (f.up?.hp ?? 0);
   log.endModules = f.slots.map((u) => c.modules.find((m) => m.uid === u)).filter(Boolean).map((m) => `${m!.id}${m!.mk >= 2 ? "+" : ""}`);
   log.sponsor = c.sponsor;
   return log;
@@ -255,7 +258,7 @@ function buy(c: Career, id: string, log: CareerLog): number | null {
 function fitFree(c: Career, uid: number): boolean {
   const f = frameOf(c)!;
   const def = MODULES[c.modules.find((m) => m.uid === uid)!.id];
-  const hps = FRAMES[f.frame].hardpoints;
+  const hps = hardpointsOf(f);
   for (let i = 0; i < hps.length; i++) if (f.slots[i] === null && fits(def, hps[i]) && !equip(c, f.uid, i, uid)) return true;
   return false;
 }
@@ -279,34 +282,39 @@ function beginnerShop(c: Career, maker: Maker, log: CareerLog): void {
     if (uid !== null && fitFree(c, uid)) {
       // two copies of each new card, never taking anything out
       for (const card of moduleCards(MODULES[want.id], 1))
-        for (let k = 0; k < 2 && f.deck.length < MAX_DECK; k++) if (f.deck.filter((x) => x === card).length < 3) f.deck.push(card);
+        for (let k = 0; k < 2 && f.deck.length < MAX_DECK; k++) if (f.deck.filter((x) => x === card).length < copiesAllowed(card)) f.deck.push(card);
     }
     return;
   }
-  const cost = frameUpgradeCost(f);
-  if (cost !== null && c.credits >= cost + 200) {
-    upgradeFrame(c, f.uid);
-    log.spent.upgrades += cost;
-  }
+  upgradeMech(c, 200, log);
+}
+
+/** One upgrade for the mech, keeping `reserve` credits back: energy while its parts need it, then turn about with Structure. */
+function upgradeMech(c: Career, reserve: number, log: CareerLog): void {
+  const f = frameOf(c)!;
+  const cost = statUpgradeCost(f);
+  if (cost === null || c.credits < cost + reserve) return;
+  const spare = c.modules.some((m) => !f.slots.includes(m.uid) && hardpointsOf(f).some((h, i) => f.slots[i] === null && fits(MODULES[m.id], h)));
+  const up = f.up ?? { energy: 0, hp: 0 };
+  if (!upgradeStat(c, f.uid, spare || up.energy <= up.hp ? "energy" : "hp")) log.spent.upgrades += cost;
+}
+
+/** A new hardpoint, when a spare part has nowhere to go. */
+function growMech(c: Career, reserve: number, log: CareerLog): void {
+  const f = frameOf(c)!;
+  const cost = slotCost(f);
+  if (cost === null || c.credits < cost + reserve) return;
+  const homeless = c.modules.filter((m) => !f.slots.includes(m.uid));
+  const hp = slotsLeft(f).find((h) => homeless.some((m) => fits(MODULES[m.id], h)));
+  if (hp && !addSlot(c, f.uid, hp)) log.spent.frames += cost;
 }
 
 /** The pro and the strategist: work toward a target build for the maker, then keep the fit and deck tight. */
 function proShop(c: Career, persona: PersonaId, maker: Maker, log: CareerLog): void {
   const ex = EXAMPLE_BUILDS.find((b) => b.id === EXAMPLE[maker])!;
-  const targetFrame = persona === "strategist" ? ex.loadout.frame : Object.values(FRAMES).find((fr) => fr.maker === maker)?.id ?? "journeyman";
   const reserve = LEAGUES[c.league].entry + 60;
-  // 1. the maker's frame, once it's for sale and affordable
-  if (frameOf(c)!.frame !== targetFrame) {
-    const item = shopFrames(c).find((i) => i.id === targetFrame);
-    if (item && !item.locked && c.credits >= item.price + reserve) {
-      const before = c.credits;
-      if (!buyFrame(c, targetFrame)) {
-        log.spent.frames += before - c.credits;
-        setActive(c, c.frames[c.frames.length - 1].uid);
-        log.events.push(`fight ${c.stats.fights}: bought a ${targetFrame}`);
-      }
-    }
-  }
+  // 1. somewhere to put a part that has no slot
+  growMech(c, reserve, log);
   // 2. parts: the target build's first (strategist), then the maker's, cheapest first
   const wanted =
     persona === "strategist"
@@ -320,13 +328,9 @@ function proShop(c: Career, persona: PersonaId, maker: Maker, log: CareerLog): v
     buy(c, id, log);
     break; // one purchase per visit, like a player checking the shop between fights
   }
-  // 3. a frame Mk, when the parts are in
+  // 3. a mech upgrade, when the parts are in
+  upgradeMech(c, reserve + 150, log);
   const f = frameOf(c)!;
-  const cost = frameUpgradeCost(f);
-  if (cost !== null && c.credits >= cost + reserve + 150) {
-    upgradeFrame(c, f.uid);
-    log.spent.upgrades += cost;
-  }
   // 4. Mk II on a fitted maker part, once rich
   for (const u of f.slots) {
     const m = c.modules.find((x) => x.uid === u);
@@ -341,11 +345,11 @@ function proShop(c: Career, persona: PersonaId, maker: Maker, log: CareerLog): v
   rebuildDeck(c, maker, persona === "strategist" ? ex.loadout.deck : null);
 }
 
-/** Could this part go in the active frame (in some slot, ignoring what's there now)? */
+/** Could this part go in the active frame (in some slot it has or could be given, ignoring what's there now)? */
 function fitsSomewhere(c: Career, id: string): boolean {
   const f = frameOf(c)!;
   const def = MODULES[id];
-  return FRAMES[f.frame].hardpoints.some((h) => fits(def, h)) && moduleEnergy(def, 1) <= energyOf(f);
+  return [...hardpointsOf(f), ...slotsLeft(f)].some((h) => fits(def, h)) && moduleEnergy(def, 1) <= energyOf(f);
 }
 
 /** Refit the active frame: the build's parts first, then the maker's, then stock parts, as energy allows. */
@@ -357,7 +361,7 @@ function refit(c: Career, maker: Maker, prefer: string[]): void {
   const seen = new Set<string>();
   for (const m of mods) {
     if (seen.has(m.id)) continue;
-    const hps = FRAMES[f.frame].hardpoints;
+    const hps = hardpointsOf(f);
     for (let i = 0; i < hps.length; i++)
       if (f.slots[i] === null && fits(MODULES[m.id], hps[i]) && !equip(c, f.uid, i, m.uid)) {
         seen.add(m.id);
@@ -371,7 +375,7 @@ function rebuildDeck(c: Career, maker: Maker, example: CardId[] | null): void {
   const f = frameOf(c)!;
   const allowed = allowedFor(c);
   if (example && example.every((card) => allowed.has(card))) {
-    f.deck = [...example];
+    f.deck = fixDeck(example, allowed, minDeckFor(c));
     return;
   }
   const deck: CardId[] = [];
@@ -383,7 +387,7 @@ function rebuildDeck(c: Career, maker: Maker, example: CardId[] | null): void {
   const hasMove = deck.some((card) => CARDS[card].phase === "move");
   const basics: [CardId, number][] = [["step", hasMove ? 2 : 3], ["jab", 2], ["potshot", 2], ["guard", 1]];
   for (const [card, n] of basics) for (let k = 0; k < n && deck.length < 14; k++) deck.push(card);
-  f.deck = fixDeck(deck, allowed);
+  f.deck = fixDeck(deck, allowed, minDeckFor(c));
   void maker;
 }
 
@@ -501,7 +505,7 @@ function report(logs: CareerLog[], secs: number): void {
     console.log(`  idle rounds ${pct(fights.reduce((n, f) => n + f.idle, 0), fights.reduce((n, f) => n + f.rounds, 0))}; fights with part cards missing from the deck ${pct(fights.filter((f) => f.deadParts > 0).length, fights.length)}`);
     const tries = ls.flatMap((l) => Object.values(l.titleTries) as number[]);
     console.log(`  title bouts per league won: median ${median(tries) ?? "-"}, most ${tries.length ? Math.max(...tries) : "-"}`);
-    console.log(`  spent: parts ${ls.reduce((n, l) => n + l.spent.modules, 0)}, frames ${ls.reduce((n, l) => n + l.spent.frames, 0)}, upgrades ${ls.reduce((n, l) => n + l.spent.upgrades, 0)}, entry fees ${ls.reduce((n, l) => n + l.spent.entry, 0)}`);
+    console.log(`  spent: parts ${ls.reduce((n, l) => n + l.spent.modules, 0)}, hardpoints ${ls.reduce((n, l) => n + l.spent.frames, 0)}, upgrades ${ls.reduce((n, l) => n + l.spent.upgrades, 0)}, entry fees ${ls.reduce((n, l) => n + l.spent.entry, 0)}`);
     const stuck = ls.filter((l) => l.stuck);
     if (stuck.length) console.log(`  STUCK: ${stuck.map((l) => `${l.maker}: ${l.stuck}`).join("; ")}`);
     // per maker
@@ -510,7 +514,7 @@ function report(logs: CareerLog[], secs: number): void {
       if (!ml.length) continue;
       const mf = ml.flatMap((l) => l.fights);
       const best = ml.map((l) => (l.reached.champion ? "CHAMP" : LEAGUE_ORDER[Math.max(...(Object.keys(l.reached) as League[]).filter((k) => k !== ("champion" as string)).map((k) => LEAGUE_ORDER.indexOf(k)))].toUpperCase()));
-      console.log(`    ${MAKERS[m].short.padEnd(10)} won ${pct(mf.filter((f) => f.place === 1).length, mf.length).padStart(4)} of ${String(mf.length).padStart(3)}  ended ${best.join(",")}  ${ml[0].endFrame} mk${ml[0].endMk} [${ml[0].endModules.join(" ")}]`);
+      console.log(`    ${MAKERS[m].short.padEnd(10)} won ${pct(mf.filter((f) => f.place === 1).length, mf.length).padStart(4)} of ${String(mf.length).padStart(3)}  ended ${best.join(",")}  ${ml[0].endFrame} +${ml[0].endMk} [${ml[0].endModules.join(" ")}]`);
     }
     console.log("");
   }

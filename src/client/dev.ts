@@ -8,6 +8,7 @@ import {
   frameOf,
   refreshBoard,
   startFight,
+  topUpDecks,
   finishFight,
   loadoutOf,
   addRep,
@@ -22,7 +23,7 @@ import {
 import { SCENES } from "../story/script";
 import { save as lsSave } from "./store";
 import { UNLOCKS_DEV_KEY } from "./careerui";
-import { BASIC_DECK, FRAMES, MODULES, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId, hypeValue } from "../engine";
+import { BASIC_DECK, FRAMES, MODULES, EXTRA_SLOTS, MAKER_ORDER, LEAGUE_ORDER, STANDING_REP, kitOf, kitStructure, type League, type MakerId, hypeValue } from "../engine";
 import type { Room } from "../net/room";
 import type { CareerUI } from "./careerui";
 
@@ -36,7 +37,7 @@ export interface DevHost {
 
 const HELP = [
   "CAREER: CR <N>  FAME <N>  LEAGUE <NAME/NEXT>  REP <MAKER/ALL> <N>  UNLOCK  SPONSOR <MAKER>",
-  "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
+  "        GIVE <PART/ALL> [MK]  FRAME <ID>  MK <1-2>  UP <E> <S>  HEAL  BOARD  FIGHTWIN [N]  FIGHTLOSE [N]",
   "STORY:  BOSS (CALL THE TITLE BOUT)  BOSSWIN  BOSSLOSE  SKIP [LEAGUES]  AUTO [FIGHTS] [WIN%]",
   "        FINALE (WIN SCREEN)  MECHS <ALL/NONE/EARNED> (CHAMPION MECHS IN MULTIPLAYER)",
   "        SCENE <ID> (PLAY ONE)  SCENES (LIST)  STORY [RESET]  TUTORIAL <FIGHT/WORKSHOP/DONE>",
@@ -85,6 +86,7 @@ export function runDev(host: DevHost, line: string): string[] {
         const want = args[0] === "next" ? LEAGUE_ORDER[Math.min(LEAGUE_ORDER.length - 1, LEAGUE_ORDER.indexOf(k.league) + 1)] : (LEAGUE_ORDER.find((l) => l.startsWith(args[0] ?? "")) as League | undefined);
         if (!want) return [`LEAGUES: ${LEAGUE_ORDER.join(" ").toUpperCase()}`];
         k.league = want;
+        topUpDecks(k);
         k.fame = Math.max(k.fame, LEAGUES[want].floor);
         refreshBoard(k);
         return done(`league: ${LEAGUES[want].name}`);
@@ -130,8 +132,18 @@ export function runDev(host: DevHost, line: string): string[] {
       case "mk": {
         const k = needCareer();
         const f = frameOf(k)!;
+        if (FRAMES[f.frame].unique) return ["THE REVENANT HAS NO MK. TRY: UP <ENERGY> <STRUCTURE>"];
         f.mk = Math.max(1, Math.min(2, num(0, f.mk + 1)));
         return done(`${f.name}: mk ${f.mk}`);
+      }
+      case "up": {
+        // the Revenant's upgrades, set outright, and every hardpoint
+        const k = needCareer();
+        const f = frameOf(k)!;
+        if (!FRAMES[f.frame].unique) return ["ONLY THE REVENANT TAKES UPGRADES. TRY: MK <1-2>"];
+        f.up = { energy: Math.max(0, num(0, (f.up?.energy ?? 0) + 1)), hp: Math.max(0, num(1, (f.up?.hp ?? 0) + 1)) };
+        for (const h of EXTRA_SLOTS) if (!f.extra?.includes(h)) (f.extra = [...(f.extra ?? []), h]), f.slots.push(null);
+        return done(`${f.name}: energy +${f.up.energy}, structure +${f.up.hp}, every hardpoint`);
       }
       case "heal": {
         const k = needCareer();

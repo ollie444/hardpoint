@@ -19,18 +19,25 @@ import {
   frameMkPrice,
   MAX_MK,
   MK_NAMES,
-  FRAME_ORDER,
+  EXTRA_SLOTS,
+  frameUpPrice,
+  slotPrice,
+  hardpointsOf,
+  energyCapOf,
+  type FrameUps,
+  type FrameStat,
+  type Hardpoint,
   STANDING_ORDER,
   STANDING_REP,
   LEAGUE_ORDER,
   BASIC_CARDS,
+  MIN_DECK,
   BASIC_DECK,
   MAX_COPIES,
   copiesAllowed,
   MAX_DECK,
   frameEnergy,
   frameStructure,
-  frameMinDeck,
   fits,
   moduleEnergy,
   modulePrice,
@@ -114,10 +121,16 @@ export const nextLeague = (l: League): League | null => LEAGUE_ORDER[LEAGUE_ORDE
 
 // ================================================================================================ the save
 
+/** The mech every career starts with, and the only one it needs: a one-off that takes upgrades and hardpoints without end. */
+export const STARTER = "revenant";
+
 export interface OwnedFrame {
   uid: number;
   frame: string;
   mk: number;
+  /** The Revenant's upgrades and the hardpoints added to it. */
+  up?: FrameUps;
+  extra?: Hardpoint[];
   /** Module uids, one per hardpoint. */
   slots: (number | null)[];
   deck: CardId[];
@@ -396,7 +409,7 @@ export function newCareer(slot: number, pilot: string, color: number, seed = Dat
     fame: 0,
     league: "pit",
     champion: false,
-    frames: [{ uid: 1, frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: "STOCK JOURNEYMAN" }],
+    frames: [{ uid: 1, frame: STARTER, mk: 1, up: { energy: 0, hp: 0 }, extra: [], slots: FRAMES[STARTER].hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: FRAMES[STARTER].name.toUpperCase() }],
     active: 1,
     modules: [],
     nextUid: 2,
@@ -510,6 +523,8 @@ export function loadoutOf(c: Career, uid = c.active): Loadout {
   return {
     frame: f.frame,
     mk: f.mk,
+    ...(f.up ? { up: { ...f.up } } : {}),
+    ...(f.extra?.length ? { extra: [...f.extra] } : {}),
     slots: f.slots.map((u) => {
       const m = moduleOf(c, u);
       return m ? { module: m.id, mk: m.mk } : null;
@@ -526,13 +541,26 @@ export function energyUsed(c: Career, f: OwnedFrame): number {
   }, 0);
 }
 
-export const energyOf = (f: OwnedFrame): number => frameEnergy(FRAMES[f.frame], f.mk);
+export const energyOf = (f: OwnedFrame): number => energyCapOf(f);
 
 /** Cards a frame's modules allow. */
 export const allowedFor = (c: Career, uid = c.active): Set<CardId> => allowedCards(kitOf(loadoutOf(c, uid)));
 
-/** The fewest cards a frame's deck may hold: 4 + 2 per energy at Mk I. */
-export const minDeckFor = (f: OwnedFrame): number => frameMinDeck(FRAMES[f.frame] ?? FRAMES.journeyman);
+/** The fewest cards a deck may hold in a league: 8 in the Pit, then 2 more in each league after it. */
+export const minDeckIn = (l: League): number => MIN_DECK + 2 * Math.max(0, LEAGUE_ORDER.indexOf(l));
+/** The fewest cards the career's decks may hold now. */
+export const minDeckFor = (c: Career): number => minDeckIn(c.league);
+
+/** Tops up any deck under the league's minimum with stock cards. Returns how many the active mech's deck gained. */
+export function topUpDecks(c: Career): number {
+  let added = 0;
+  for (const f of c.frames) {
+    const before = f.deck.length;
+    if (before < minDeckFor(c)) f.deck = fixDeck(f.deck, allowedFor(c, f.uid), minDeckFor(c));
+    if (f.uid === c.active) added = f.deck.length - before;
+  }
+  return added;
+}
 
 /**
  * Fit a module (or take one out, with null). A module fitted to another frame moves here. The deck loses cards the
@@ -545,14 +573,14 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
     const m = moduleOf(c, moduleUid);
     if (!m) return "no such module";
     const def = MODULES[m.id];
-    if (!fits(def, FRAMES[f.frame].hardpoints[slot])) return `${def.name} doesn't fit that slot`;
+    if (!fits(def, hardpointsOf(f)[slot])) return `${def.name} doesn't fit that slot`;
     if (f.slots.some((u, i) => i !== slot && u !== moduleUid && moduleOf(c, u)?.id === m.id)) return "each module can be fitted once";
     const before = f.slots[slot];
     const used = energyUsed(c, f) - (before !== null ? moduleEnergy(MODULES[moduleOf(c, before)!.id], moduleOf(c, before)!.mk) : 0) + (f.slots.includes(moduleUid) ? 0 : moduleEnergy(def, m.mk));
     if (used > energyOf(f)) return `not enough energy: ${used}/${energyOf(f)}`;
     const other = fittedIn(c, moduleUid);
     if (other) other.slots[other.slots.indexOf(moduleUid)] = null;
-    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid), minDeckFor(other));
+    if (other && other !== f) other.deck = fixDeck(other.deck, allowedFor(c, other.uid), minDeckFor(c));
   }
   const fresh = moduleUid !== null && !f.slots.includes(moduleUid);
   f.slots[slot] = moduleUid;
@@ -566,7 +594,7 @@ export function equip(c: Career, frameUid: number, slot: number, moduleUid: numb
       while (f.deck.filter((x) => x === card).length < want && f.deck.length < MAX_DECK) f.deck.push(card);
     }
   }
-  if (f.deck.length < minDeckFor(f)) f.deck = fixDeck(f.deck, allowed, minDeckFor(f));
+  if (f.deck.length < minDeckFor(c)) f.deck = fixDeck(f.deck, allowed, minDeckFor(c));
   return null;
 }
 
@@ -582,7 +610,7 @@ export function setCopies(c: Career, frameUid: number, card: CardId, n: number):
   return null;
 }
 
-export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid), minDeckFor(frameOf(c, uid)!));
+export const deckIssue = (c: Career, uid = c.active): string | null => deckProblem(frameOf(c, uid)!.deck, allowedFor(c, uid), minDeckFor(c));
 
 export function setActive(c: Career, uid: number): void {
   if (frameOf(c, uid)) c.active = uid;
@@ -590,7 +618,7 @@ export function setActive(c: Career, uid: number): void {
 
 /** Threat: Structure plus energy, the fight board's yardstick. */
 export const threatOf = (l: Loadout): number =>
-  kitStructure(kitOf(l), l.damaged ?? 0) + frameEnergy(FRAMES[l.frame], l.mk) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
+  kitStructure(kitOf(l), l.damaged ?? 0) + energyCapOf(l) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
 export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
 export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
 
@@ -704,7 +732,7 @@ export function cancelCart(c: Career): void {
     const now = f.slots.map((u) => (u !== null && gone.has(u) ? null : u));
     const was = snap.get(f.uid);
     // the old fit comes back only if it still holds up (a part may have been sold or upgraded meanwhile)
-    const hps = FRAMES[f.frame].hardpoints;
+    const hps = hardpointsOf(f);
     const ok =
       was &&
       was.slots.length === hps.length &&
@@ -713,7 +741,7 @@ export function cancelCart(c: Career): void {
     f.slots = ok ? [...was.slots] : now;
     for (const u of f.slots) if (u !== null) used.add(u);
     const allowed = allowedFor(c, f.uid);
-    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed, minDeckFor(f));
+    f.deck = fixDeck((ok ? was.deck : f.deck).filter((card) => allowed.has(card)), allowed, minDeckFor(c));
   }
   // a part the old fit put back can't also stay fitted to a frame we kept as it is
   for (const f of c.frames) {
@@ -770,28 +798,48 @@ export function sellModule(c: Career, uid: number): string | null {
   return null;
 }
 
-export function shopFrames(c: Career): ShopItem[] {
-  return FRAME_ORDER.map((id) => FRAMES[id])
-    .filter((f) => f.id !== "journeyman")
-    .map((f) => ({ id: f.id, price: priceFor(c, f.maker, f.price), locked: atLeast(standing(c, f.maker), f.standing) ? null : standingLock(c, f.standing) }));
-}
+/** The price of the Revenant's next upgrade, energy or Structure: it goes up with each one. Null for other frames. */
+export const statUpgradeCost = (f: OwnedFrame): number | null => (FRAMES[f.frame].unique ? frameUpPrice((f.up?.energy ?? 0) + (f.up?.hp ?? 0)) : null);
 
-export function buyFrame(c: Career, id: string): string | null {
-  const item = shopFrames(c).find((i) => i.id === id);
-  if (!item) return "not for sale";
-  if (item.locked) return item.locked;
-  if (c.credits < item.price) return "not enough credits";
-  c.credits -= item.price;
-  const f = FRAMES[id];
-  c.frames.push({ uid: c.nextUid++, frame: id, mk: 1, slots: f.hardpoints.map(() => null), deck: [...BASIC_DECK], bills: 0, owed: 0, name: f.name.toUpperCase() });
-  addRep(c, f.maker, REP_GAIN.buy);
-  note(c, `BOUGHT A ${f.name.toUpperCase()} FRAME.`);
+/** +1 energy or +1 Structure on the Revenant, as many times as you can pay for. */
+export function upgradeStat(c: Career, uid: number, stat: FrameStat): string | null {
+  const f = frameOf(c, uid);
+  if (!f) return "no such frame";
+  const cost = statUpgradeCost(f);
+  if (cost === null) return `the ${FRAMES[f.frame].name} can't be upgraded that way`;
+  if (c.credits < cost) return "not enough credits";
+  c.credits -= cost;
+  const up = f.up ?? { energy: 0, hp: 0 };
+  f.up = { ...up, [stat]: up[stat] + 1 };
+  note(c, `${FRAMES[f.frame].name.toUpperCase()}: +1 ${stat === "energy" ? "ENERGY" : "STRUCTURE"}.`);
   return null;
 }
 
-/** Mk II's price: frames go up one Mk, once. */
+/** The hardpoints the Revenant can still be given. */
+export const slotsLeft = (f: OwnedFrame): Hardpoint[] => (FRAMES[f.frame].unique ? EXTRA_SLOTS.filter((h) => !f.extra?.includes(h)) : []);
+
+/** The price of its next hardpoint, or null when it has them all. */
+export const slotCost = (f: OwnedFrame): number | null => (slotsLeft(f).length ? slotPrice(f.extra?.length ?? 0) : null);
+
+export function addSlot(c: Career, uid: number, hp: Hardpoint): string | null {
+  const f = frameOf(c, uid);
+  if (!f) return "no such frame";
+  if (!slotsLeft(f).includes(hp)) return "that hardpoint can't be added";
+  const cost = slotCost(f)!;
+  if (c.credits < cost) return "not enough credits";
+  c.credits -= cost;
+  f.extra = [...(f.extra ?? []), hp];
+  f.slots = [...f.slots, null];
+  // an open cart remembers the old fit: it has the new hardpoint too, or cancelling couldn't put it back
+  const was = c.cartRestore?.find((s) => s.uid === uid);
+  if (was) was.slots = [...was.slots, null];
+  note(c, `${FRAMES[f.frame].name.toUpperCase()}: NEW HARDPOINT.`);
+  return null;
+}
+
+/** Mk II's price: frames go up one Mk, once. Null for the Revenant, which has no Mk. */
 export function frameUpgradeCost(f: OwnedFrame): number | null {
-  if (f.mk >= MAX_MK) return null;
+  if (f.mk >= MAX_MK || FRAMES[f.frame].unique) return null;
   return frameMkPrice(FRAMES[f.frame]);
 }
 
@@ -799,7 +847,7 @@ export function upgradeFrame(c: Career, uid: number): string | null {
   const f = frameOf(c, uid);
   if (!f) return "no such frame";
   const cost = frameUpgradeCost(f);
-  if (cost === null) return "already Mk II";
+  if (cost === null) return FRAMES[f.frame].unique ? "it has no Mk II" : "already Mk II";
   if (c.credits < cost) return "not enough credits";
   c.credits -= cost;
   f.mk++;
@@ -895,8 +943,8 @@ export function makeBuild(rand: () => number, league: League, maker: Exclude<Mak
     deck.push(card);
     if (card === "step") steps++;
   }
-  const l: Loadout = { ...base, deck: fixDeck(deck, allowed, frameMinDeck(f)) };
-  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: [...BASIC_DECK] } : l;
+  const l: Loadout = { ...base, deck: fixDeck(deck, allowed, minDeckIn(league)) };
+  return loadoutProblems(l).length ? { frame: "journeyman", mk: 1, slots: FRAMES.journeyman.hardpoints.map(() => null), deck: fixDeck(BASIC_DECK, new Set(BASIC_CARDS), minDeckIn(league)) } : l;
 }
 
 function difficultyFor(league: League, rand: () => number): Difficulty {
@@ -1344,6 +1392,8 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       c.league = next;
       r.promoted = next;
       r.lines.push(`${L.champion} IS BEATEN. ON TO ${LEAGUES[next].name}.`);
+      const added = topUpDecks(c);
+      r.lines.push(`DECKS NEED ${minDeckFor(c)} CARDS HERE.${added ? ` ${added} STOCK CARD${added > 1 ? "S" : ""} ADDED TO YOURS.` : ""}`);
     } else if (!c.champion) {
       c.champion = true;
       c.champAt = c.stats.fights;
@@ -1472,6 +1522,15 @@ export function fightSetup(c: Career, p: PendingFight) {
 
 // ================================================================================================ saving
 
+/** Turns a career's old Journeyman into the Revenant: the same hardpoints, with a Mk II kept as an energy upgrade. */
+function toStarter(f: OwnedFrame): void {
+  f.frame = STARTER;
+  f.up ??= { energy: f.mk >= 2 ? 1 : 0, hp: 0 };
+  f.extra ??= [];
+  f.mk = 1;
+  if (f.name === "STOCK JOURNEYMAN" || f.name === "JOURNEYMAN") f.name = FRAMES[STARTER].name.toUpperCase();
+}
+
 /** Brings an older save up to date. Throws if it can't be read. */
 export function migrate(raw: unknown): Career {
   const x = raw as Partial<Career> | null;
@@ -1481,8 +1540,16 @@ export function migrate(raw: unknown): Career {
   // Parts the catalogue no longer has are dropped, so balance changes never break a save.
   c.modules = c.modules.filter((m) => MODULES[m.id]);
   for (const f of c.frames) {
+    // careers used to start in a Journeyman, and could buy others: the Journeyman is the Revenant now, the rest stay
     if (!FRAMES[f.frame]) f.frame = "journeyman";
-    const hp = FRAMES[f.frame].hardpoints;
+    if (f.frame === "journeyman") toStarter(f);
+    else if (!FRAMES[f.frame].unique) {
+      // a preview of the game had these upgrade step by step: its first energy step was the Mk II
+      f.mk ??= f.up?.energy ? 2 : 1;
+      delete f.up;
+      delete f.extra;
+    }
+    const hp = hardpointsOf(f);
     // parts go back in a hardpoint that fits them (frames' hardpoints change with balance passes): their own slot
     // first, then any that fits, then a GENERIC one; a part with nowhere to go comes off
     const had = (f.slots ?? []).filter((u): u is number => u !== null && u !== undefined && !!moduleOf(c, u));
@@ -1518,7 +1585,7 @@ export function migrate(raw: unknown): Career {
     c.credits += refund;
     note(c, `FRAMES NOW STOP AT MK II. REFUNDED ${refund} CR FOR THE MKS ABOVE.`);
   }
-  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid), minDeckFor(f));
+  for (const f of c.frames) f.deck = fixDeck(f.deck.filter((card) => CARDS[card]), allowedFor(c, f.uid), minDeckFor(c));
   // a cart left open when the game closed: hand the parts back
   if (c.modules.some((m) => m.unpaid !== undefined) || c.cartRestore) cancelCart(c);
   if (!frameOf(c)) c.active = c.frames[0].uid;
@@ -1573,6 +1640,7 @@ function migrateLeagues(c: Career): void {
   // a fresh board: the old one had fights from the league below, and title bouts against the old champions
   c.board = [];
   refreshBoard(c);
+  topUpDecks(c);
   note(c, `THE LEAGUES HAVE BEEN REORGANISED. YOU FIGHT IN ${L.name} WITH ${fameText(c.fame)} FAME.`);
 }
 
@@ -1595,7 +1663,7 @@ function migrateBasics(c: Career): void {
     }
     if (fittedIn(c, m.uid)) continue;
     const f = active;
-    const i = FRAMES[f.frame].hardpoints.findIndex((h, j) => f.slots[j] === null && fits(MODULES[id], h));
+    const i = hardpointsOf(f).findIndex((h, j) => f.slots[j] === null && fits(MODULES[id], h));
     if (i >= 0 && energyUsed(c, f) + moduleEnergy(MODULES[id], 1) <= energyOf(f)) f.slots[i] = m.uid;
   }
   for (const f of c.frames) {

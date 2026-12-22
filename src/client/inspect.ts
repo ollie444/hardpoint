@@ -2,7 +2,7 @@
 // frame and modules, passives, whole deck list, hand, draw and discard sizes, and every card it has played this
 // match. Nothing secret: hand contents and draw order stay hidden for rivals.
 
-import { CARDS, FRAMES, MODULES, MK_NAMES, HIDDEN, cardRules, frameLines, type CardId, type Mech, type MatchState } from "../engine";
+import { CARDS, FRAMES, MODULES, frameTitle, HIDDEN, cardRules, frameLines, type CardId, type Mech, type MatchState } from "../engine";
 import type { RoomView } from "../net/protocol";
 import { PILOT_COLORS, COLOR_NAMES } from "../net/protocol";
 import type { View, Rect } from "./view";
@@ -56,16 +56,24 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
   const tags = [seat.id === h.you ? "YOU" : "", seat.kind === "ai" ? "AI PILOT" : seat.autopilot ? "AUTOPILOT" : "", COLOR_NAMES[seat.color]].filter(Boolean).join("  ");
   drawText(ctx, tags, tx, y + 10, C.dim, { font: "mini" });
   const maxHp = mech.maxHp;
-  for (let k = 0; k < maxHp; k++) {
-    ctx.fillStyle = k < mech.hp ? (mech.hp <= 1 ? C.live : col) : "#2a2638";
-    ctx.fillRect(tx + k * 7, y + 19, 6, 4);
-  }
+  // ten pips at most; more Structure than that shares them out as one bar
+  const hpW = Math.min(maxHp, 10) * 7;
+  if (maxHp > 10) {
+    ctx.fillStyle = "#2a2638";
+    ctx.fillRect(tx, y + 19, hpW - 1, 4);
+    ctx.fillStyle = mech.hp <= 1 ? C.live : col;
+    ctx.fillRect(tx, y + 19, Math.round(((hpW - 1) * mech.hp) / maxHp), 4);
+  } else
+    for (let k = 0; k < maxHp; k++) {
+      ctx.fillStyle = k < mech.hp ? (mech.hp <= 1 ? C.live : col) : "#2a2638";
+      ctx.fillRect(tx + k * 7, y + 19, 6, 4);
+    }
   const plating = mech.st.plating.reduce((n, p) => n + p.n, 0);
   for (let k = 0; k < plating; k++) {
     ctx.fillStyle = "#9fe8ff";
-    ctx.fillRect(tx + maxHp * 7 + k * 5, y + 19, 4, 4);
+    ctx.fillRect(tx + hpW + k * 5, y + 19, 4, 4);
   }
-  drawText(ctx, mech.alive ? `STRUCTURE ${mech.hp}/${maxHp}` : "OUT", tx + maxHp * 7 + plating * 5 + 4, y + 18, mech.alive ? C.dim : C.live, { font: "mini" });
+  drawText(ctx, mech.alive ? `STRUCTURE ${mech.hp}/${maxHp}` : "OUT", tx + hpW + plating * 5 + 4, y + 18, mech.alive ? C.dim : C.live, { font: "mini" });
   // close, and step through the pilots
   const close = { x: P.x + P.w - 16, y: P.y + 4, w: 12, h: 11 };
   drawText(ctx, "X", close.x + 4, close.y + 3, ui.hover(close) ? C.live : C.dim, { font: "mini" });
@@ -126,9 +134,9 @@ export function drawInspect(h: InspectHost, id: string, justOpened = false): str
     row("FRAME", "STOCK FRAME");
     row("MODULES", "NONE FITTED", C.dim);
   } else {
-    hoverTip({ x: x0, y: y - 1, w: P.w - 16, h: 8 }, () => frameTip(frame.id));
-    row("FRAME", `${frame.name.toUpperCase()} ${MK_NAMES[kit.mk]}${seat.mechName ? `  "${seat.mechName}"` : ""}`);
-    drawLogo(ctx, frame.maker, P.x + P.w - 14, y - 8);
+    hoverTip({ x: x0, y: y - 1, w: P.w - 16, h: 8 }, () => frameTip(frame.id, { fit: kit }));
+    row("FRAME", `${frameTitle(kit)}${seat.mechName ? `  "${seat.mechName}"` : ""}`);
+    if (!frame.unique) drawLogo(ctx, frame.maker, P.x + P.w - 14, y - 8);
     const trait = frameLines(frame).flatMap((t) => wrap(t, P.w - 68, "mini"));
     trait.forEach((l, i) => drawText(ctx, l, x0 + 52, y + i * 7, C.dim, { font: "mini" }));
     drawText(ctx, "TRAIT", x0, y, C.faint, { font: "mini" });

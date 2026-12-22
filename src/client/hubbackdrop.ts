@@ -118,7 +118,7 @@ function textures(D: Design) {
 }
 
 // ------------------------------------------------------------------ sprites standing in the set
-const lookFor = (l: Loadout): Look => ({ frame: l.frame, fits: fitsOf(l.frame, l.slots.filter((e): e is NonNullable<typeof e> => !!e).map((e) => ({ id: e.module, mk: e.mk }))), scorch: 0 });
+const lookFor = (l: Loadout): Look => ({ frame: l.frame, fits: fitsOf(l.frame, l.slots.filter((e): e is NonNullable<typeof e> => !!e).map((e) => ({ id: e.module, mk: e.mk })), l.extra), scorch: 0 });
 const nearestTex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
 
 const blobMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0x000000, opacity: 0.55, alphaMap: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d")!; const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "#fff"); g.addColorStop(1, "#000"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })() });

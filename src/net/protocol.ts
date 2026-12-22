@@ -15,7 +15,7 @@ export interface Seat {
   /** A human seat that the AI is flying because its pilot dropped. */
   autopilot: boolean;
   avatar?: string;
-  /** What they fly in a card match: "basic" (a stock frame and the basic deck), a prebuilt id, "frame:<id>" (that frame in stock trim), or "garage". */
+  /** What they fly in a card match: "basic" (STOCK: a Journeyman with two cheap parts), a prebuilt id, "frame:<id>" (that frame in stock trim), or "garage". */
   build: string;
   /** Open Garage: the mech they brought (checked by the server against the lobby's caps). */
   loadout?: Loadout;

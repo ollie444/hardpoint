@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newCareer, finishFight, startFight, migrate, serialize, refreshBoard, LEAGUES, type Career, type Tally } from "../career/career";
+import { newCareer, finishFight, startFight, migrate, serialize, refreshBoard, topUpDecks, LEAGUES, type Career, type Tally } from "../career/career";
 import { newMatch } from "../engine";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars } from "./story";
 import { SCENES, CHARACTERS } from "./script";
@@ -109,6 +109,7 @@ describe("the story's scenes", () => {
     const c = newCareer(1, "ACE", 0, 7);
     for (const l of ["pit", "regional", "national", "crucible"] as const) c.bosses[l] = { tries: 1, beatenAt: 10 };
     c.league = "crucible";
+    topUpDecks(c);
     c.champion = true;
     expect(drain(c)).toEqual(["league:pit:end", "league:regional:end", "league:national:end"]);
     expect(finaleScenes(c)).toEqual(["league:crucible:end", "finale"]);
@@ -162,6 +163,7 @@ describe("the story's scenes", () => {
   it("a career from before the story skips the tutorials and what it has lived through", () => {
     const c = newCareer(1, "OLD", 0, 7);
     c.league = "national";
+    topUpDecks(c);
     c.bosses = { pit: { tries: 1, beatenAt: 3 }, regional: { tries: 2, beatenAt: 9 } };
     const raw = JSON.parse(serialize(c));
     raw.version = 3;
@@ -183,6 +185,7 @@ describe("league mechanics scenes", () => {
   it("Cassian is the first rival in Prime: his callout at the hub, then his lines in the grudge match, once a career", () => {
     const c = newCareer(1, "ACE", 0, 7);
     c.league = "national";
+    topUpDecks(c);
     c.fame = LEAGUES.national.floor;
     c.credits = 5000;
     c.story.seen.push("league:national:intro");
@@ -220,6 +223,7 @@ describe("league mechanics scenes", () => {
   it("the Crucible's intro is followed by the Hall of Champions' the first time a legend is on the board", () => {
     const c = newCareer(1, "ACE", 0, 7);
     c.league = "crucible";
+    topUpDecks(c);
     c.fame = LEAGUES.crucible.floor;
     c.story.seen.push("league:crucible:intro");
     refreshBoard(c);

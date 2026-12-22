@@ -31,11 +31,11 @@ import {
   MODULES,
   MAKER_MODULES,
   FRAMES,
+  FRAME_ORDER,
   BASIC_CARDS,
   BASIC_DECK,
   frameEnergy,
-  frameMinDeck,
-  minDeckOf,
+  MIN_DECK,
   moduleEnergy,
   modulePrice,
   fits,
@@ -161,18 +161,20 @@ describe("frames, modules and kits", () => {
     for (const p of [...PREBUILTS, ...EXAMPLE_BUILDS]) expect([p.id, loadoutProblems(p.loadout)]).toEqual([p.id, []]);
   });
 
-  it("prebuilt decks meet their frame's minimum, can move, and keep their price", () => {
-    const price: Record<string, number> = { standard: 400, skylark: 2400, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3200, duelist: 3000, clockwork: 2200 };
+  it("prebuilt decks can move, and keep their price", () => {
+    const price: Record<string, number> = { standard: 1700, skylark: 2400, ram: 2400, longwatch: 2400, gatehouse: 2000, snare: 2400, bonfire: 3200, duelist: 3000, clockwork: 2200 };
     for (const { id, loadout } of PREBUILTS) {
-      expect([id, loadout.deck.length >= frameMinDeck(FRAMES[loadout.frame])]).toEqual([id, true]);
       expect([id, loadout.deck.filter((c) => movesYou(mech(arena({ a: { at: H(0, 0) } }), "a"), A(c))).length >= 2]).toEqual([id, true]);
       expect([id, buildCost(loadout)]).toEqual([id, price[id]]);
     }
   });
 
-  it("the catalogue has 26 frames (stock, 9 entry, 8 line, 8 flagships), 56 modules, and every module card exists", () => {
-    expect(Object.keys(FRAMES).length).toBe(26);
-    expect([0, 1, 2, 3].map((t) => Object.values(FRAMES).filter((f) => f.tier === t).length)).toEqual([1, 9, 8, 8]);
+  it("the catalogue has 26 frames (stock, 9 entry, 8 line, 8 flagships) and the career's Revenant, 56 modules, and every module card exists", () => {
+    const common = Object.values(FRAMES).filter((f) => !f.unique);
+    expect(common.map((f) => f.id).sort()).toEqual([...FRAME_ORDER].sort());
+    expect(common.length).toBe(26);
+    expect(Object.values(FRAMES).filter((f) => f.unique).map((f) => f.id)).toEqual(["revenant"]);
+    expect([0, 1, 2, 3].map((t) => common.filter((f) => f.tier === t).length)).toEqual([1, 9, 8, 8]);
     for (const f of Object.values(FRAMES)) if (f.tier === 3) expect([f.id, f.structure >= 6, f.energy, f.price]).toEqual([f.id, true, 5, 3500]);
     expect(Object.keys(MODULES).length).toBe(56);
     for (const m of Object.values(MODULES)) for (const c of [...m.cards, ...(m.mk2Cards ?? [])]) expect(CARDS[c]).toBeDefined();
@@ -191,22 +193,23 @@ describe("frames, modules and kits", () => {
     expect(fits(MODULES.katana, "back")).toBe(false);
   });
 
-  it("every frame comes with its maker's module built in, for free", () => {
+  it("every frame but the Revenant comes with its maker's module built in, for free", () => {
     for (const f of Object.values(FRAMES)) {
       const kit = kitOf(bareLoadout(f.id));
-      expect([f.id, kit.passives[MAKER_MODULES[f.maker].passive]]).toEqual([f.id, 1]);
+      expect([f.id, kit.passives[MAKER_MODULES[f.maker].passive]]).toEqual([f.id, f.unique ? undefined : 1]);
       expect(kit.energyUsed).toBe(0);
     }
   });
 
-  it("a deck needs 4 + 2 cards per energy of the frame at Mk I", () => {
-    expect(["journeyman", "rampart", "swiftlet", "pyre"].map((f) => frameMinDeck(FRAMES[f]))).toEqual([8, 10, 12, 14]);
-    // Mk II adds energy, not deck size
-    expect(minDeckOf({ frame: "swiftlet" })).toBe(12);
-    for (const f of Object.values(FRAMES)) expect([f.id, bareLoadout(f.id).deck.length]).toEqual([f.id, frameMinDeck(f)]);
+  it("a deck needs 8 cards, whatever the frame's energy", () => {
+    expect(MIN_DECK).toBe(8);
+    for (const f of Object.values(FRAMES)) {
+      const l = bareLoadout(f.id);
+      expect([f.id, l.deck.length, loadoutProblems(l)]).toEqual([f.id, 8, []]);
+    }
     const short = bareLoadout("swiftlet");
-    short.deck = short.deck.slice(0, 11);
-    expect(loadoutProblems(short).join()).toMatch(/at least 12/);
+    short.deck = short.deck.slice(0, 7);
+    expect(loadoutProblems(short).join()).toMatch(/at least 8/);
   });
 
   it("frame Mk II adds 1 energy and no Structure; a module's Mk II costs 1 more energy", () => {

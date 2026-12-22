@@ -23,8 +23,10 @@ import {
   fits,
   fixDeck,
   frameLines,
-  minDeckOf,
   frameEnergy,
+  energyCapOf,
+  hardpointsOf,
+  frameTitle,
   garageProblems,
   kitOf,
   kitStructure,
@@ -47,7 +49,7 @@ import { C, type UI } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite, lookOf, drawInBay } from "./scene";
 import { cardMini, drawLogo, typeOf, TYPE_COLORS, MW, MH } from "./cardart";
-import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, tag, clip, makerColor, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, clip, makerColor, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
 import { drawDeckGrid, drawDeckMix, deckOrder } from "./deckgrid";
 import { sfx } from "./audio";
 
@@ -193,8 +195,8 @@ export class Hangar {
     if (tab === "prebuilts")
       return STANDARD_BUILDS.filter((b) => !b.startsWith("frame:") && !isBossBuild(b)).map((b) => {
         const pb = prebuilt(b);
-        const l = standardLoadout(b) ?? bareLoadout("journeyman");
-        return { key: `std:${b}`, name: buildName(b), sub: frameLine(l), loadout: l, build: b, blurb: pb?.blurb ?? "The league's stock Journeyman and the basic deck." };
+        const l = standardLoadout(b)!;
+        return { key: `std:${b}`, name: buildName(b), sub: frameLine(l), loadout: l, build: b, blurb: pb?.blurb ?? "A Journeyman with a missile pod and jump jets. Cheap enough for any lobby." };
       });
     if (tab === "frames")
       return STANDARD_BUILDS.filter((b) => b.startsWith("frame:")).map((b) => {
@@ -437,22 +439,20 @@ export class Hangar {
     const ctx = this.ctx;
     const f = FRAMES[l.frame];
     const k = kitOf(l);
-    const fl = `${f.name.toUpperCase()} ${MK_NAMES[l.mk]}`;
+    const fl = frameTitle(l);
     drawText(ctx, fl, x, y, C.dim, { font: "mini" });
-    drawLogo(ctx, f.maker, x + measure(fl, "mini") + 4, y - 1);
-    drawText(ctx, MAKERS[f.maker].short, x + measure(fl, "mini") + 14, y, makerColor(f.maker), { font: "mini" });
-    this.hint({ x, y: y - 1, w: tw, h: 8 }, () => frameTip(f.id));
+    if (!f.unique) {
+      drawLogo(ctx, f.maker, x + measure(fl, "mini") + 4, y - 1);
+      drawText(ctx, MAKERS[f.maker].short, x + measure(fl, "mini") + 14, y, makerColor(f.maker), { font: "mini" });
+    }
+    this.hint({ x, y: y - 1, w: tw, h: 8 }, () => frameTip(f.id, { fit: l }));
     y += 9;
     drawText(ctx, "STRUCTURE", x, y, C.faint, { font: "mini" });
     const hp = kitStructure(k);
-    for (let i = 0; i < hp; i++) {
-      ctx.fillStyle = GREEN;
-      ctx.fillRect(x + 42 + i * 4, y + 1, 3, 3);
-    }
-    const ex = x + 42 + Math.max(hp, 4) * 4 + 8;
+    const ex = x + 42 + Math.max(pips(ctx, x + 42, y + 1, hp, hp, GREEN), 16) + 8;
     drawText(ctx, "ENERGY", ex, y, C.faint, { font: "mini" });
-    bolts(ctx, ex + 28, y - 1, loadoutEnergy(l), frameEnergy(f, l.mk));
-    drawText(ctx, `HAND ${k.hand}`, ex + 32 + frameEnergy(f, l.mk) * 5, y, C.faint, { font: "mini" });
+    const bw = bolts(ctx, ex + 28, y - 1, loadoutEnergy(l), energyCapOf(l));
+    drawText(ctx, `HAND ${k.hand}`, ex + 32 + bw, y, C.faint, { font: "mini" });
     y += 9;
     for (const line of frameLines(f).flatMap((t) => wrap(t, tw, "mini")).slice(0, 3)) {
       drawText(ctx, line, x, y, "#e8b8ff", { font: "mini" });
@@ -467,10 +467,10 @@ export class Hangar {
     const f = FRAMES[l.frame];
     drawText(ctx, "PARTS", x, y, GOLD, { font: "mini" });
     const used = l.slots.filter(Boolean).length;
-    drawText(ctx, `${used}/${f.hardpoints.length} FITTED`, x + 26, y, C.dim, { font: "mini" });
+    drawText(ctx, `${used}/${hardpointsOf(l).length} FITTED`, x + 26, y, C.dim, { font: "mini" });
     y += 9;
     const cw = Math.floor((w - 4) / 2);
-    f.hardpoints.forEach((hp, i) => {
+    hardpointsOf(l).forEach((hp, i) => {
       const r = { x: x + (i % 2) * (cw + 4), y: y + Math.floor(i / 2) * 11, w: cw, h: 10 };
       ctx.fillStyle = "#151229";
       ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -489,7 +489,7 @@ export class Hangar {
         this.hint(r, () => moduleTip(m.id, e!.mk));
       } else drawText(ctx, "EMPTY", nx, r.y + 3, C.faint, { font: "mini" });
     });
-    return y + Math.ceil(f.hardpoints.length / 2) * 11;
+    return y + Math.ceil(hardpointsOf(l).length / 2) * 11;
   }
 
   private fly(it: Item): void {
@@ -519,7 +519,7 @@ export class Hangar {
   private refitDeck(before: Set<CardId>): void {
     const l = this.draft!.loadout;
     const allowed = allowedCards(kitOf(l));
-    let deck = fixDeck(l.deck, allowed, minDeckOf(l));
+    let deck = fixDeck(l.deck, allowed);
     const added: string[] = [];
     for (const id of deckOrder(allowed)) {
       if (before.has(id) || CARDS[id].maker === "basic" || deck.includes(id)) continue;
@@ -549,7 +549,7 @@ export class Hangar {
     }
     d.loadout = { frame: id, mk: d.loadout.mk, slots, deck: d.loadout.deck };
     // energy: drop parts from the end until they fit
-    for (let i = slots.length - 1; i >= 0 && loadoutEnergy(d.loadout) > frameEnergy(f, d.loadout.mk); i--) slots[i] = null;
+    for (let i = slots.length - 1; i >= 0 && loadoutEnergy(d.loadout) > energyCapOf(d.loadout); i--) slots[i] = null;
     this.slot = Math.min(this.slot, f.hardpoints.length - 1);
     this.refitDeck(before);
   }
@@ -566,7 +566,7 @@ export class Hangar {
     }
     slots[slot] = id ? { module: id, mk } : null;
     const next = { ...d.loadout, slots };
-    if (loadoutEnergy(next) > frameEnergy(f, next.mk)) return this.toast(`not enough energy: the ${f.name} has ${frameEnergy(f, next.mk)}`);
+    if (loadoutEnergy(next) > energyCapOf(next)) return this.toast(`not enough energy: the ${f.name} has ${energyCapOf(next)}`);
     d.loadout = next;
     this.refitDeck(before);
   }
@@ -605,13 +605,13 @@ export class Hangar {
     ctx.fillStyle = "#151229";
     ctx.fillRect(fr.x, fr.y, fr.w, fr.h);
     drawText(ctx, clip(f.name.toUpperCase(), fr.w - 14), fr.x + fr.w / 2 + 5, fr.y + 4, "#ffffff", { font: "mini", align: "center" });
-    drawLogo(ctx, f.maker, fr.x + fr.w / 2 - measure(clip(f.name.toUpperCase(), fr.w - 14), "mini") / 2 - 6, fr.y + 3);
-    this.hint(fr, () => frameTip(f.id));
+    if (!f.unique) drawLogo(ctx, f.maker, fr.x + fr.w / 2 - measure(clip(f.name.toUpperCase(), fr.w - 14), "mini") / 2 - 6, fr.y + 3);
+    this.hint(fr, () => frameTip(f.id, { fit: l }));
     if (ui.hover(fr) && this.h.view.pointer.wheel) step(Math.sign(this.h.view.pointer.wheel));
     y += 17;
     // Mk
     const half = Math.floor((cw - 3) / 2);
-    for (const mk of [1, 2]) {
+    for (const mk of f.unique ? [] : [1, 2]) {
       const r = { x: cx + (mk - 1) * (half + 3), y, w: half, h: 12 };
       if (ui.button(r, MK_NAMES[mk], { font: "mini", selected: l.mk === mk, color: ENERGY })) {
         const next = { ...l, mk };
@@ -620,19 +620,16 @@ export class Hangar {
       }
       if (mk === 2) this.hint(r, () => textTip("MK II", ["+1 ENERGY.", `COSTS ${fmt(buildCost({ ...l, mk: 2 }) - buildCost({ ...l, mk: 1 }))} CR MORE.`], ENERGY));
     }
-    y += 16;
+    if (!f.unique) y += 16;
     // stats
     const k = kitOf(l);
     drawText(ctx, "STRUCTURE", cx, y, C.faint, { font: "mini" });
-    for (let i = 0; i < kitStructure(k); i++) {
-      ctx.fillStyle = GREEN;
-      ctx.fillRect(cx + 42 + i * 4, y + 1, 3, 3);
-    }
+    pips(ctx, cx + 42, y + 1, kitStructure(k), kitStructure(k), GREEN);
     y += 9;
-    const used = loadoutEnergy(l), cap = frameEnergy(f, l.mk);
+    const used = loadoutEnergy(l), cap = energyCapOf(l);
     drawText(ctx, "ENERGY", cx, y, C.faint, { font: "mini" });
-    bolts(ctx, cx + 42, y - 1, used, cap);
-    drawText(ctx, `${used}/${cap}`, cx + 46 + cap * 5, y, ENERGY, { font: "mini" });
+    const bw = bolts(ctx, cx + 42, y - 1, used, cap);
+    if (cap <= MANY_PIPS) drawText(ctx, `${used}/${cap}`, cx + 46 + bw, y, ENERGY, { font: "mini" });
     y += 9;
     drawText(ctx, `HAND ${k.hand}`, cx, y, C.faint, { font: "mini" });
     y += 9;
@@ -647,7 +644,7 @@ export class Hangar {
     const tabsY = Rr.y;
     const deckBad = loadoutProblems(l).some((p) => /deck|card/i.test(p));
     const tabs: ["parts" | "deck", string, string][] = [
-      ["parts", `PARTS ${l.slots.filter(Boolean).length}/${f.hardpoints.length}`, GOLD],
+      ["parts", `PARTS ${l.slots.filter(Boolean).length}/${hardpointsOf(l).length}`, GOLD],
       ["deck", `DECK ${l.deck.length}/${MAX_DECK}`, deckBad ? C.hazard : GOLD],
     ];
     let tx = Rr.x;
@@ -670,7 +667,6 @@ export class Hangar {
           allowed: allowedCards(k),
           level: (id) => cardLevel(k, id),
           fresh: this.fresh,
-          min: minDeckOf(l),
           set: (id, n) => {
             const rest = l.deck.filter((c) => c !== id);
             l.deck = [...rest, ...Array<CardId>(Math.max(0, n)).fill(id)];
@@ -739,8 +735,9 @@ export class Hangar {
     const portrait = this.h.view.layout.portrait;
     const sw = portrait ? Math.floor(B.w * 0.42) : 150;
     drawText(ctx, "HARDPOINTS", B.x + 6, B.y + 5, C.dim, { font: "mini" });
-    f.hardpoints.forEach((hp, i) => {
-      const r = { x: B.x + 4, y: B.y + 14 + i * 22, w: sw, h: 20 };
+    const hps = hardpointsOf(l), pitch = Math.min(22, Math.floor((B.h - 16) / hps.length));
+    hps.forEach((hp, i) => {
+      const r = { x: B.x + 4, y: B.y + 14 + i * pitch, w: sw, h: pitch - 2 };
       const on = this.slot === i;
       const e = l.slots[i];
       const m = e && MODULES[e.module];
@@ -764,7 +761,7 @@ export class Hangar {
       }
     });
     // the chosen slot: its part's Mk and remove, then every part that fits
-    const hp = f.hardpoints[this.slot];
+    const hp = hps[this.slot];
     const cur = l.slots[this.slot];
     const X: Rect = { x: B.x + sw + 10, y: B.y + 4, w: B.w - sw - 14, h: B.h - 8 };
     drawText(ctx, `PARTS FOR THE ${SLOT_NAMES[hp]} SLOT`, X.x, X.y + 1, GOLD, { font: "mini" });
@@ -791,7 +788,7 @@ export class Hangar {
     const p = this.h.view.pointer;
     if (p.wheel && inRect(box, p.x, p.y)) this.scroll.parts += Math.sign(p.wheel);
     this.scroll.parts = Math.max(0, Math.min(max, this.scroll.parts));
-    const energyLeft = frameEnergy(f, l.mk) - loadoutEnergy(l) + (cur ? moduleEnergy(MODULES[cur.module], cur.mk) : 0);
+    const energyLeft = energyCapOf(l) - loadoutEnergy(l) + (cur ? moduleEnergy(MODULES[cur.module], cur.mk) : 0);
     rest.slice(this.scroll.parts, this.scroll.parts + n).forEach((m, i) => {
       const r = { x: box.x, y: box.y + i * rh, w: box.w - (max ? 6 : 0), h: rh - 2 };
       const fitted = cur?.module === m.id;
@@ -832,8 +829,7 @@ const TIER_PRICE_OF = (t: number) => TIER_PRICES[t] ?? 0;
 
 /** "SWIFTLET MK II" */
 function frameLine(l: Loadout): string {
-  const f = FRAMES[l.frame];
-  return `${(f?.name ?? "?").toUpperCase()} ${MK_NAMES[l.mk] ?? ""}`.trim();
+  return frameTitle(l);
 }
 
 /** "MY SKYLARK", cut to a template name's length. */

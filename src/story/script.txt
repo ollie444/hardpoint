@@ -70,7 +70,7 @@ backdrop: workshop alone
 cue: wait
 narrator [cue sputter]: Krrk... krrk... krrk...
 narrator [cue power on]: VRRRMMMMMMMM...
-tali: Ta-da! A fully functioning *Journeyman*. Guess I'm a miracle worker after all.
+tali: Ta-da! A fully functioning *Revenant*. Guess I'm a miracle worker after all.
 tali: Honestly, I'm amazed it moves at all with that much rust on it. Where did you even find it?
 - I inherited it.
     tali: From whom? Your great-great-grandparents? This thing is ancient.
@@ -132,7 +132,7 @@ tali: Leave it alone. Please.
 
 == ws:intro ==
 place: TALI'S WORKSHOP.
-tali: You've got purse money now. The Journeyman needs better parts than the ones I scavenged.
+tali: You've got purse money now. The Revenant needs better parts than the ones I scavenged.
 tali [point workshop]: Open the WORKSHOP.
 
 == ws:shop ==
@@ -184,14 +184,14 @@ tali: Whatever suits how you fight. If you like getting in close, buy something 
 == league:pit:midway ==
 place: THE PIT. AFTER THE FIGHT.
 narrator: A broad woman in an oil-stained jacket pushes through the crowd and walks straight up to you.
-mags: You're the new one in the old Journeyman. I'm Mags Vey.
+mags: You're the new one in the old Revenant. I'm Mags Vey.
 mags: I run the fights down here. Most new pilots quit after a couple of bad nights, but you keep coming back.
 mags: Keep it up and you'll get your title shot.
 
 == talk:pit:3 ==
 place: TALI'S WORKSHOP. LATE.
 backdrop: workshop
-mags: Tali Voss. I heard you were the one keeping that Journeyman alive.
+mags: Tali Voss. I heard you were the one keeping that Revenant alive.
 tali: Hi, Mags. It's been a while.
 you: You two know each other?
 tali: She lent me tools when I couldn't afford my own.
@@ -263,7 +263,7 @@ tali: Duels are all or nothing. Pick them when you're feeling good about the Fra
 == talk:regional:2 ==
 place: TALI'S WORKSHOP.
 backdrop: workshop
-tali: People are talking about you. A second-hand Journeyman beating factory Frames.
+tali: People are talking about you. A second-hand Revenant beating factory Frames.
 you: Is that good?
 tali: It means they'll start studying your fights. If you keep playing the same cards in the same order, they'll see it coming.
 
@@ -532,7 +532,7 @@ narrator: It takes a moment for the crowd to start cheering.
 == finale ==
 place: TALI'S WORKSHOP. A FEW WEEKS LATER.
 backdrop: workshop
-narrator: The Journeyman stands in the corner of the workshop, with the world title hanging beside it.
+narrator: The Revenant stands in the corner of the workshop, with the world title hanging beside it.
 you: How's Isa?
 tali: Recovering. Sera visits every day.
 tali: She wants to fly again one day. Something simple, built around the pilot instead of the other way round. I've started drawing up plans.

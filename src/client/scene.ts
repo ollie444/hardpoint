@@ -201,7 +201,7 @@ const mechCache = new Map<string, SpriteSet>();
 /** A mech's look from its kit: frame, fitted parts, and scorch from damage. */
 export function lookOf(kit: Kit | undefined, scorch = 0): Look {
   if (!kit) return { ...STOCK_LOOK, scorch };
-  return { frame: kit.frame, fits: fitsOf(kit.frame, kit.modules), scorch: Math.max(scorch, kit.faulty > 0 ? 1 : 0), ...(kit.skin ? { skin: kit.skin } : {}) };
+  return { frame: kit.frame, fits: fitsOf(kit.frame, kit.modules, kit.extra), scorch: Math.max(scorch, kit.faulty > 0 ? 1 : 0), ...(kit.skin ? { skin: kit.skin } : {}) };
 }
 
 /** A head-and-shoulders crop of a sprite in a w×h box: centred across, from the top of the sprite down. */
@@ -688,10 +688,21 @@ export class Scene {
       const at = place ? place(m) : { x: m.x, y: m.y - m.z, head: m.y - m.z - 40 };
       if (!at) continue;
       const maxHp = m.maxHp;
-      const w = maxHp * 4 + 1, x = Math.round(at.x - w / 2), y = Math.round(at.y + 4);
+      // past ten, the pips run together into one bar
+      const many = maxHp > 10;
+      const w = many ? 41 : maxHp * 4 + 1, x = Math.round(at.x - w / 2), y = Math.round(at.y + 4);
       ctx.fillStyle = "#07060d";
       ctx.fillRect(x - 1, y - 1, w + 2, 5);
-      for (let i = 0; i < maxHp; i++) {
+      if (many) {
+        ctx.fillStyle = "#2a2638";
+        ctx.fillRect(x + 1, y, 39, 3);
+        const lit = m.hp > 0 ? Math.max(1, Math.round((39 * m.hp) / maxHp)) : 0;
+        ctx.fillStyle = m.hp <= 1 ? "#ff3b30" : m.color;
+        ctx.fillRect(x + 1, y, lit, 3);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + 1, y, lit, 1);
+      }
+      for (let i = 0; i < maxHp && !many; i++) {
         const on = i < m.hp;
         ctx.fillStyle = on ? (m.hp <= 1 ? "#ff3b30" : m.color) : "#2a2638";
         ctx.fillRect(x + 1 + i * 4, y, 3, 3);

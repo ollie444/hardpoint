@@ -1,5 +1,6 @@
 import type { Hex } from "./hex";
 import type { Deck } from "./cards";
+import type { FrameUps, Hardpoint } from "./catalogue";
 
 /** A card names what it plays. The basic four are always available; modules add the rest. */
 export type CardId = string;
@@ -79,6 +80,9 @@ export interface PlayedCard {
 export interface Kit {
   frame: string;
   mk: number;
+  /** A one-of-a-kind frame's upgrades and added hardpoints. */
+  up?: FrameUps;
+  extra?: Hardpoint[];
   /** Card id to its level (1 or 2). Basic cards are level 1 and need no entry. */
   levels: Record<CardId, number>;
   /** Passive id to level. */
@@ -86,8 +90,6 @@ export interface Kit {
   trait: string | null;
   /** Hand limit: the opening hand, and what RECALIBRATE draws back up to. */
   hand: number;
-  /** The fewest cards its deck may hold. */
-  minDeck?: number;
   modules: { id: string; mk: number }[];
   energy: number;
   energyUsed: number;

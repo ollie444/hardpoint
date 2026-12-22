@@ -292,14 +292,14 @@ export class Room {
         connected: true,
         autopilot: false,
         avatar: msg.avatar ? String(msg.avatar).slice(0, 300) : undefined,
-        build: "standard",
+        build: this.fairPick(),
       });
       this.applySetupYou(playerId);
     } else if (this.phase === "lobby" && this.seats.some((s) => s.kind === "ai")) {
       // a full lobby with bots: a human bumps the last bot
       const bot = [...this.seats].reverse().find((s) => s.kind === "ai")!;
       this.seats = this.seats.filter((s) => s !== bot);
-      this.seats.push({ id: playerId, name: this.uniqueName(name), color: bot.color, kind: "human", connected: true, autopilot: false, build: "standard" });
+      this.seats.push({ id: playerId, name: this.uniqueName(name), color: bot.color, kind: "human", connected: true, autopilot: false, build: this.fairPick() });
     } else {
       this.spectators.set(c.conn.id, name);
     }
@@ -336,9 +336,14 @@ export class Room {
     return !l || cap <= 0 || buildCost(l) <= cap;
   }
 
-  /** Back to a fair pick within the caps: Standard Issue, or the stock Journeyman if even that's over. */
+  /** What a pilot flies until they pick: Standard Issue, or the cheap STOCK mech where the cost cap is under that. */
+  private fairPick(): string {
+    return this.affordable(standardLoadout("standard")) ? "standard" : "basic";
+  }
+
+  /** Back to a fair pick within the caps. */
   private refit(seat: Seat): void {
-    seat.build = this.affordable(standardLoadout("standard")) ? "standard" : "basic";
+    seat.build = this.fairPick();
     delete seat.loadout;
     delete seat.mechName;
   }
@@ -415,7 +420,7 @@ export class Room {
     for (const [connId, name] of this.spectators) {
       const c = this.conns.get(connId);
       if (!c?.playerId || this.seats.length >= MAX_PILOTS) continue;
-      this.seats.push({ id: c.playerId, name: this.uniqueName(name), color: this.freeColor(), kind: "human", connected: true, autopilot: false, build: "standard" });
+      this.seats.push({ id: c.playerId, name: this.uniqueName(name), color: this.freeColor(), kind: "human", connected: true, autopilot: false, build: this.fairPick() });
       this.spectators.delete(connId);
     }
   }
