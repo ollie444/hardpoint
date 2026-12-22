@@ -11,6 +11,8 @@ import type { ElementId } from "./heroes";
 import { still, type Coat, type Foe } from "./horde";
 import { REACT } from "./reactions";
 import type { World } from "./world";
+import { signedBy } from "./spells";
+
 
 const rand = rng(79);
 export const SOUL: RGB = hex("#a45cf0");
@@ -37,7 +39,9 @@ export class Combos {
   /** Told of every reaction, and whose it was. */
   told: (row: Row, by: ElementId, f: Foe | null, owner: number, link: boolean) => void = () => {};
   /** Area and damage of the reactions somebody sets off. */
-  tune: (owner: number) => { area: number; damage: number } = () => ({ area: 1, damage: 1 });
+  tune: (owner: number, skill?: string) => { area: number; damage: number } = () => ({ area: 1, damage: 1 });
+  /** How many times faster than at first somebody's spell primes. */
+  rate: (owner: number, spell: string) => number = () => 1;
   /** Whether a detonation leaves the condition where it was. */
   sticks: (owner: number) => boolean = () => false;
   /** How much harder a Link hits than the same combo alone. */
@@ -70,15 +74,18 @@ export class Combos {
   get area(): number { return this.now.area; }
   get damage(): number { return this.now.damage; }
   /** Do something as somebody: what it hurts is their doing, and as strong as they are. */
-  as(owner: number, link: boolean, run: () => void): void {
-    const { horde } = this.w, by = horde.by, { deep } = horde, was = this.now, t = this.tune(owner);
+  as(owner: number, link: boolean, run: () => void, skill?: string): void {
+    const { horde } = this.w, by = horde.by, { deep } = horde, was = this.now, t = this.tune(owner, skill);
+    const linked = horde.link;
     horde.by = owner;
     horde.deep = true;
+    horde.link = link;
     this.now = link ? { area: t.area * 1.15, damage: t.damage * this.linked(owner) } : t;
     run();
     this.now = was;
     horde.by = by;
     horde.deep = deep;
+    horde.link = linked;
   }
   /** How much of its show each reaction can afford when many go off together. */
   get rich(): number { return this.queue.length > 60 ? 0.3 : this.queue.length > 25 ? 0.55 : 1; }
@@ -95,7 +102,7 @@ export class Combos {
       if (!still(f)) f.slow = Math.max(f.slow, what === "wet" ? 1.5 : what === "grounded" ? seconds : 0);
       return;
     }
-    if (now && f.set > 0) return;
+    if ((now && f.set > 0) || !this.soaks(f, skill, f.big ? 0.6 : 1)) return;
     if (now === "frozen") {
       if (what !== "aflame") return;
       what = "wet";
@@ -108,6 +115,18 @@ export class Combos {
     } else if (what === "aflame" && now === "wet") this.w.cards.add(VAPOUR, f.p.x, f.p.y + 1.4, f.p.z, 0, 3, 0, 0.4, 0.5, { grow: 1, tint: PALE, see: 1 });
     this.put(f, what, seconds, skill);
     if (what === "wet" || what === "grounded") f.slow = Math.max(f.slow, what === "wet" ? 1.5 : seconds);
+  }
+
+  /** A spell primes by building up: each touch adds to it, and the readier the spell, the more. Everything else primes at once. */
+  private soaks(on: { soak: number; soaked: number; seed: number }, skill: string, k: number): boolean {
+    const s = signedBy(skill);
+    if (!s?.rate) return true;
+    const { clock } = this.w.stage.motion, gap = clock - on.soaked;
+    on.soaked = clock;
+    on.soak = (gap > 3 ? 0 : on.soak) + s.rate * k * this.rate(this.w.horde.by, s.id) * (s.kind === "held" ? Math.min(gap, 0.15) * 2.6 : Math.min(1, gap * 1.6));
+    if (on.soak < 0.06 + 0.94 * ((on.seed * 7.3) % 1)) return false;
+    on.soak = 0;
+    return true;
   }
 
   /** Put it on, whatever was there. */
@@ -158,7 +177,7 @@ export class Combos {
     }
     if (f.gone) return;
     this.told(on, by, f, h.owner, h.link);
-    this.as(h.owner, h.link, () => REACT[on][by](this, h));
+    this.as(h.owner, h.link, () => REACT[on][by](this, h), h.skill);
   }
 
   /** Do something a little later. */
@@ -226,7 +245,7 @@ export class Combos {
     const { boss } = this.w, now = boss.prime;
     if (!boss.open || what === "airborne") return;
     if (now !== what) {
-      if (boss.set > 0 || (now === "frozen" && what !== "aflame") || (now === "baked" && what !== "wet") || (now === "grounded" && what === "charged")) return;
+      if (boss.set > 0 || (now === "frozen" && what !== "aflame") || (now === "baked" && what !== "wet") || (now === "grounded" && what === "charged") || !this.soaks(boss, skill, 0.55)) return;
       if (now === "frozen") what = "wet";
       else if (now === "baked") what = "grounded";
       else if (now === "grounded" && what === "aflame") (what = "baked"), this.told("grounded", "fire", null, this.w.horde.by, false);
@@ -248,7 +267,7 @@ export class Combos {
     if (cell.bad) return 0.35;
     const deep = horde.deep;
     horde.deep = true;
-    boss.hurt((then ? 160 : 400) * this.tune(owner).damage * (link ? this.linked(owner) : 1));
+    boss.hurt((then ? 160 : 400) * this.tune(owner, skill).damage * (link ? this.linked(owner) : 1));
     horde.deep = deep;
     this.w.shake(0.4);
     if (!then) boss.rock();

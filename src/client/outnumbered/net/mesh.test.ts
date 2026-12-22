@@ -34,7 +34,9 @@ function net(apart: [string, string][] = []) {
     reconnect(): void {}
     destroy(): void { this.destroyed = true; if (here.get(this.id) === this) here.delete(this.id); for (const l of this.lines) l.close(); }
   }
-  return { here, make: (id: string): End => new FakeEnd(id) as unknown as End };
+  /** Gone without a word: its lines stay up, and nothing comes along them. */
+  const vanish = (name: string) => { for (const [id, e] of [...here]) if (id.endsWith(name)) { here.delete(id); if (id !== DOOR) here.delete(DOOR); for (const l of e.lines) l.open = false; } };
+  return { here, vanish, make: (id: string): End => new FakeEnd(id) as unknown as End };
 }
 const DOOR = "party-ABCD";
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -63,6 +65,15 @@ describe("a party of browsers", () => {
     a.close();
     for (let i = 0; i < 6; i++) await round({ b, c }), await wait(700);
     expect(await round({ b, c }, "z")).toEqual({ b: "z:c", c: "z:b" });
+    expect(here.has(DOOR)).toBe(true);
+    const d = await settle(mesh(DOOR, false, make, "dddd"));
+    expect(await round({ b, c, d }, "w")).toEqual({ b: "w:c w:d", c: "w:b w:d", d: "w:b w:c" });
+  });
+  it("does not wait for the lines of one who vanished", async () => {
+    const { make, here, vanish } = net(), a = await settle(mesh(DOOR, true, make, "aaaa")), b = await settle(mesh(DOOR, false, make, "bbbb")), c = await settle(mesh(DOOR, false, make, "cccc"));
+    await round({ a, b, c });
+    vanish("aaaa");
+    for (let i = 0; i < 7; i++) await round({ b, c }), await wait(700);
     expect(here.has(DOOR)).toBe(true);
     const d = await settle(mesh(DOOR, false, make, "dddd"));
     expect(await round({ b, c, d }, "w")).toEqual({ b: "w:c w:d", c: "w:b w:d", d: "w:b w:c" });

@@ -1,11 +1,11 @@
 // What waits where nobody fights: shrines, which want something for what they give, the market, and the camp.
 
-import { BOONS, Build, boonOf, relicOf } from "./build";
+import { BOONS, Build, boonOf, GAINS, relicOf } from "./build";
 import type { Fighter } from "./fighter";
-import { ELEMENTS, ELEMENT_NAMES, type ElementId } from "./heroes";
+import { findSpells, spellOf, type SpellId } from "./spells";
 
 /** Something a player has to choose. `from` are ids; the rest is made up as it is dealt. */
-export type Pick = "boon" | "rare" | "relic" | "attune";
+export type Pick = "boon" | "rare" | "relic" | "spell" | "up";
 export interface Choice {
   name: string; say: string; can: boolean;
   /** A price in gold, for the market. */
@@ -14,8 +14,8 @@ export interface Choice {
   id?: string;
   /** Done with once taken, so that a market keeps its other goods. */
   sold?: boolean;
-  /** Take it. What comes of it, in words, and what is then to be chosen. */
-  take: () => { text: string; then?: Pick } | null;
+  /** Take it. What comes of it, in words, and what is then to be chosen, or which spell to find a place for. */
+  take: () => { text: string; then?: Pick; twice?: boolean; spell?: SpellId } | null;
 }
 export interface Shrine { name: string; say: string; art: "stone" | "well" | "smith" | "post" | "cards" | "giant" | "idol"; deals: (f: Fighter, rand: () => number) => Choice[] }
 
@@ -25,7 +25,7 @@ const pay = (f: Fighter, n: number) => { f.gold = Math.max(0, f.gold - n); };
 const scar = (f: Fighter, n: number) => { for (let i = 0; i < n; i++) f.hero.build.add("scar"); f.hero.hp = Math.min(f.hero.hp, f.hero.most); };
 const sturdy = (f: Fighter, n: number) => f.hero.most > n + 90;
 const give = (f: Fighter, rand: () => number, kind: "any" | "rare" | "epic"): string => {
-  const { build, attuned } = f.hero, got = kind === "epic" ? one(BOONS.filter((b) => b.rarity === "epic" && (!b.of || attuned.includes(b.of)) && build.n(b.id) < b.most), rand) : Build.offer(rand, build, attuned, 1, kind)[0];
+  const { build } = f.hero, got = kind === "epic" ? one(BOONS.filter((b) => b.rarity === "epic" && build.suits(b)), rand) : Build.offer(rand, build, 1, kind)[0];
   if (!got) return "Nothing happens.";
   build.add(got.id);
   return `${got.name}: ${got.say}.`;
@@ -48,10 +48,10 @@ export const SHRINES: Shrine[] = [
     ];
   } },
   { name: "The Signpost", say: "None of the arms point anywhere you have heard of.", art: "post", deals: (f, rand) => {
-    const e = one(ELEMENTS.filter((x) => !f.hero.attuned.includes(x)), rand);
+    const s = spellOf(findSpells(rand, f.hero.build.own, f.hero.build.spells, 1)[0])!;
     return [
-      deal(e ? `Follow ${ELEMENT_NAMES[e]}` : "Follow it", e ? `Learn ${ELEMENT_NAMES[e]}. It costs 35 health, for good` : "You know every road there is", () => (scar(f, 1), f.hero.attuned.push(e as ElementId), { text: `You are attuned to ${ELEMENT_NAMES[e!]}.` }), !!e && sturdy(f, 35) && f.hero.attuned.length < 5),
-      deal("Sit under it", "Rest until your wounds close", () => (f.hero.heal(9999), { text: "Nobody comes by." })),
+      deal(`Follow the one marked ${s.name}`, `Learn ${s.name}. It costs 35 health, for good`, () => (scar(f, 1), { text: `You know ${s.name} now.`, spell: s.id }), sturdy(f, 35)),
+      deal("Read it again", "Improve a spell you have", () => ({ text: "One arm says: practice.", then: "up" })),
     ];
   } },
   { name: "The Card Players", say: "Three ghosts and an empty chair.", art: "cards", deals: (f, rand) => {
@@ -73,10 +73,13 @@ export const SHRINES: Shrine[] = [
 
 /** Prices rise along the road, as purses do. */
 export function market(f: Fighter, rand: () => number, depth: number, lives: { can: boolean; buy: () => void }): Choice[] {
-  const { build, attuned } = f.hero, dear = 1 + depth * 0.11, out: Choice[] = [], price = (n: number) => Math.round((n * dear * (0.9 + rand() * 0.2)) / 5) * 5;
-  const goods = (id: string, name: string, say: string, gold: number, take: () => string): void => { const c: Choice = { id, name, say, gold, can: true, take: () => { if (f.gold < gold) return null; pay(f, gold); c.sold = true; return { text: take() }; } }; out.push(c); };
-  for (const b of [...Build.offer(rand, build, attuned, 3), ...Build.offer(rand, build, attuned, 1, "rare")].filter((b, i, all) => all.indexOf(b) === i)) goods(b.id, b.name, b.say, price({ common: 80, rare: 155, epic: 260, bargain: 0 }[b.rarity]), () => (build.add(b.id), b.name));
-  for (const r of Build.offerRelics(rand, build, 2)) goods(r.id, r.name, r.say, price(r.price), () => (build.add(r.id), relicOf(r.id)!.name));
+  const { build } = f.hero, dear = 1 + depth * 0.11, out: Choice[] = [], price = (n: number) => Math.round((n * dear * (0.9 + rand() * 0.2)) / 5) * 5;
+  const goods = (id: string, name: string, say: string, gold: number, take: () => string, spell?: SpellId): void => { const c: Choice = { id, name, say, gold, can: true, take: () => { if (f.gold < gold) return null; pay(f, gold); c.sold = true; return { text: take(), spell }; } }; out.push(c); };
+  for (const id of findSpells(rand, build.own, build.spells, 1)) goods(id, spellOf(id)!.name, "A spell. Choose where to put it", price(120), () => spellOf(id)!.name, id);
+  for (const b of Build.offer(rand, build, 2, "up")) goods(b.id, `${b.name}: ${GAINS[b.gain!].name.toLowerCase()}`, b.say, price(65), () => (build.add(b.id), b.name));
+  for (const b of [...Build.offer(rand, build, 2), ...Build.offer(rand, build, 1, "rare")].filter((b, i, all) => all.indexOf(b) === i && b.id !== "feet")) goods(b.id, b.name, b.say, price({ common: 80, rare: 155, epic: 260, bargain: 0 }[b.rarity]), () => (build.add(b.id), b.name));
+  for (const r of Build.offerRelics(rand, build, 1)) goods(r.id, r.name, r.say, price(r.price), () => (build.add(r.id), relicOf(r.id)!.name));
+  if (build.n("feet") < boonOf("feet")!.most) goods("feet", "New soles", boonOf("feet")!.say, price(60), () => (build.add("feet"), "Lighter already"));
   goods("stew", "Hot stew", "Heals you fully", price(35), () => (f.hero.heal(9999), "Better"));
   if (lives.can) goods("chance", "A second chance", "Once, when all of you are down, get up again", price(170), () => (lives.buy(), "For later"));
   return out;
@@ -86,6 +89,7 @@ export function camp(f: Fighter): Choice[] {
   return [
     deal("Rest", "Heal fully, and 60 more health", () => (f.hero.build.add("hide"), f.hero.heal(9999), { text: "Rested" })),
     deal("Train", "Choose a rare boon", () => ({ text: "Trained", then: "rare" })),
+    deal("Practise", "Improve two of your spells", () => ({ text: "Practised", then: "up", twice: true })),
     deal("Dig", "Something is buried here: 120 gold", () => ((f.gold += 120), { text: "120 gold, and a boot" })),
   ];
 }

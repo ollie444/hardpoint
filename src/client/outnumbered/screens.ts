@@ -3,7 +3,7 @@
 
 import { icon as art } from "./art";
 import { BOOK, ROWS, ROW_IDS } from "./book";
-import { boonOf, relicOf } from "./build";
+import { boonOf, GAINS, relicOf } from "./build";
 import { RANKS } from "./fury";
 import { ELEMENTS, ELEMENT_NAMES, HEROES, HERO_IDS, type ElementId, type HeroId } from "./heroes";
 import { esc, kit, type Hud } from "./hud";
@@ -12,6 +12,7 @@ import { KEEPSAKES, THREATS, type Meta } from "./meta";
 import { cleanCode, type Open } from "./net/wires";
 import { GOALS, STOPS, TWISTS, type Stop } from "./run";
 import type { Session, Task } from "./session";
+import { PLACES, spellOf, type Spell } from "./spells";
 import type { Cast, Held } from "./world";
 
 export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "";
@@ -31,8 +32,13 @@ export interface Hooks {
 const $ = (id: string) => document.getElementById(id)!;
 const KEEP_INK: Record<string, string> = { purse: "#b9763f", ear: "#7fae4a", boots: "#a8693a", whistle: "#a9b6cc", pages: "#e6d9b4", coal: "#ff8a3d", knot: "#e26a8d", stone: "#8d93a8", ring: "#ffc54d" };
 const btn = (act: string, text: string, cls = "", more = "") => `<button type="button" data-act="${act}" class="${cls}" ${more}>${text}</button>`;
+/** What each of the spells that are held down is like. */
+const HOLDS: Record<ElementId, string> = {
+  earth: "A stream of stones, straight ahead and a long way", fire: "A wide tongue of flame, close by", water: "One long hard jet that soaks whoever it hits", lightning: "Leaps from one to the next by itself",
+  air: "A gale that bowls them over and away", steel: "Great swings at whoever is close", light: "A thin beam that goes through all of them", shadow: "Draws the life out of several at once, into you",
+};
 const role = (s: Held | Cast) => { const l = s.leaves && ROWS[s.leaves].name; return `<em class="${s.part}">${s.part === "detonate" ? "Detonates" : s.part === "prime" ? `Primes: ${l}` : `Both: ${l}`}</em>`; };
-const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Skills and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 3</b>Change element</span></p>`;
+const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Spells and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 4</b>Autocast on or off</span></p>`;
 /** Said to phones and tablets, which have neither. */
 const TOUCH = matchMedia("(hover: none) and (pointer: coarse)").matches ? `<p class="sh">This one needs a keyboard and mouse, or a gamepad.</p>` : "";
 
@@ -81,6 +87,8 @@ export class Screens {
     else if (act === "leave") { s.leave(); this.go("party"); }
     else if (act === "copy") { const link = hooks.invite(), no = () => this.hud.toast(link ? "Copy this page's address and send that" : "Read the code out instead"); navigator.clipboard ? void navigator.clipboard.writeText(link || s.code).then(() => this.hud.toast(link ? "Link copied. Send it to a friend" : "Copied"), no) : no(); }
     else if (act === "pick") { hooks.sound("choose"); s.pick(v); }
+    else if (act === "place") { hooks.sound("open"); s.place(Number(v)); }
+    else if (act === "unplace") { hooks.sound("tick"); s.unplace(); }
     else if (act === "again") { if (s.again()) hooks.sound("coin"); }
     else if (act === "deal") { const t = s.tasks[0]?.kind; s.choose(Number(v)); hooks.sound(t === "market" ? "coin" : "choose"); }
     else if (act === "next") { hooks.sound("tick"); s.next(); }
@@ -97,6 +105,7 @@ export class Screens {
     if (i.id === "name") { meta.s.name = i.value.replace(/[^\w '.-]/g, "").slice(0, 14); this.s.locals[0].name = meta.s.name || "You"; }
     if (i.id === "volume" || i.id === "music" || i.id === "shake") meta.s[i.id] = Number(i.value);
     if (i.id === "pixels") meta.s.pixels = Number(i.value);
+    if (i.id === "calm") meta.s.calm = Number(i.value);
     meta.save();
     hooks.settle();
   }
@@ -152,7 +161,7 @@ export class Screens {
     const keep = KEEPSAKES.find((k) => k.id === meta.s.keep && meta.s.feats.includes(k.id));
     return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
       <div class="lobby"><div class="heroes">${cards}</div>
-      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Mouse", e.held, art(e.held.art)) + row("Q", e.first, art(e.first.art)) + row("E", e.second, art(e.second.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
+      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Mouse", e.held, art(e.held.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>Born to ${ELEMENT_NAMES[who.element]}</b>: its spells do a quarter more, prime faster, and turn up far more often${e ? `. Look out for ${e.first.name} and ${e.second.name}` : ""}</p><p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
       <div class="seats">${seats}</div>
       <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div>
       ${s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first")}</div>`);
@@ -181,13 +190,15 @@ export class Screens {
   private options(): string {
     const { s } = this.meta, slide = (id: string, name: string, v: number, most = 1) => `<label for="${id}">${name}<input type="range" id="${id}" min="0" max="${most}" step="0.05" value="${v}"></label>`;
     return this.wrap("page mid", `<div class="options"><h1 class="sh">Settings</h1>${slide("volume", "Sounds", s.volume)}${slide("music", "Music", s.music)}${slide("shake", "Screen shake", s.shake, 1.5)}
+      <label for="calm">Effects<select id="calm">${[["0", "All of them"], ["1", "Clear"], ["2", "Few"]].map(([v, t]) => `<option value="${v}" ${String(s.calm) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label for="pixels">Pixels<select id="pixels" oninput="">${[["0", "Medium"], ["270", "Large"], ["540", "Small"]].map(([v, t]) => `<option value="${v}" ${String(s.pixels) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div class="row">${btn("back", "Done", "go", "data-first")}</div></div>`);
   }
   private how(): string {
     return this.wrap("page mid", `<div class="top"><h1 class="sh">How to play</h1>${btn("back", "Back", "quiet", "data-first")}</div>
-      <div class="how"><div><b>Prime, then detonate</b>Skills that <em class="prime">prime</em> leave enemies Wet, Aflame, Airborne and so on. Skills that <em class="detonate">detonate</em> set that off, and every pair does something else.</div>
-      <div><b>Mix elements</b>You start with one and are attuned to more on the way. Prime with one, change with 1 to 3, detonate with another.</div>
+      <div class="how"><div><b>Prime, then detonate</b>Spells that <em class="prime">prime</em> leave enemies Wet, Aflame, Airborne and so on. Spells that <em class="detonate">detonate</em> set that off, and every pair does something else.</div>
+      <div><b>Three spells</b>You start with one, on the left mouse button. When you find another you choose which button it goes on, up to three. Your own element turns up most, and hits harder.</div>
+      <div><b>Autocast</b>Press 1 to 4, or click a spell, and it casts itself at whoever it suits best. Press its own button to aim it yourself.</div>
       <div><b>Link</b>Detonate what a friend has primed and it hits half as hard again.</div>
       <div><b>Red on the ground</b>It is about to land. Roll through it at the last moment for a perfect dodge: three seconds of double damage.</div>
       <div><b>Fury</b>Different combos, big throws and perfect dodges build it. It raises your damage and your gold. Getting hit costs it.</div>
@@ -225,14 +236,23 @@ export class Screens {
     const f = this.s.g.fighters[t.slot]!, many = this.s.locals.length > 1;
     return `<div class="head" style="--c:${inkOf(f.hero.who.element)}">${pic ? `<img class="pic" src="${pic}" alt="">` : `<img src="${this.face(f.hero.id)}" alt="">`}<div><h1 class="sh">${title}</h1><p>${many ? `${esc(f.hero.label)}: ` : ""}${say}</p></div></div>`;
   }
+  /** What a spell does, in a few words. */
+  private does(s: Spell): string { const x = this.elementOf(s.of)![s.kind]; return `${role(x)}<br>${"say" in x ? x.say : HOLDS[s.of]}`; }
+  /** Where a new spell goes. */
+  private placing(t: Task): string {
+    const f = this.s.g.fighters[t.slot]!, s = spellOf(t.placing)!, { spells } = f.hero.build, room = spells.includes(null), pads = this.s.locals.length > 1 || this.hud.pad, keys = pads ? ["RT", "X", "Y"] : ["Left mouse", "Q", "E"];
+    const cards = Array.from({ length: PLACES }, (_, i) => { const was = spellOf(spells[i]), to = was && room ? keys[spells.indexOf(null)] : ""; return `<button type="button" class="card" data-act="place" data-v="${i}" ${f.hero.build.may(s.id, i) ? "" : "disabled"} ${i === (room ? spells.indexOf(null) : 0) ? "data-first" : ""} style="--c:${was ? inkOf(was.of) : "#5a5070"}"><b>${keys[i]}</b>${was ? `<img src="${iconOf(was.id)}" alt="">` : `<div class="hole"></div>`}<small>${was ? was.name : "Free"}</small><span>${!was ? `Put ${s.name} here` : room ? `${was.name} moves to ${to}` : `${f.hero.build.may(s.id, i) ? `Replaces ${was.name}, and keeps its upgrades` : "Your only spell that is always ready"}`}</span><kbd>${i + 1}</kbd></button>`; }).join("");
+    return this.wrap("page mid", `${this.head(t, s.name, "Which button should cast it?", iconOf(s.id))}<div class="cards" style="--n:${PLACES}">${cards}</div>${t.from.length > 1 ? `<div class="row" style="justify-content:center">${btn("unplace", "Back to the others", "quiet")}</div>` : ""}<div class="kit">${kit(f)}</div>`);
+  }
   private prizes(t: Task): string {
-    const { s } = this, f = s.g.fighters[t.slot]!, titles = { attune: ["A second element", "Attune yourself to one more. Its skills are yours for the rest of the run"], relic: ["A relic", "Relics change the rules. Take one"], rare: ["Something rare", "Take one"], boon: ["Take a boon", "One of these goes with you"] } as Record<string, [string, string]>;
-    const [title, say] = t.kind === "attune" && f.hero.attuned.length > 1 ? ["Another element", titles.attune[1]] : titles[t.kind];
+    if (t.placing) return this.placing(t);
+    const { s } = this, f = s.g.fighters[t.slot]!, titles = { spell: ["A new spell", "Take one, then choose its button"], up: ["Sharpen a spell", "Make one of yours better"], relic: ["A relic", "Relics change the rules. Take one"], rare: ["Something rare", "Take one"], boon: ["Take a boon", "One of these goes with you"] } as Record<string, [string, string]>;
+    const [title, say] = titles[t.kind];
     const cards = t.from.map((id, i) => {
-      if (t.kind === "attune") {
-        const e = this.elementOf(id as ElementId)!;
-        return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${inkOf(id as ElementId)}"><img src="${iconOf(id)}" alt=""><b>${ELEMENT_NAMES[id as ElementId]}</b><span>${[e.held, e.first, e.second].map((x) => `${x.name}: ${role(x)}`).join("<br>")}</span><kbd>${i + 1}</kbd></button>`;
-      }
+      const spell = spellOf(id);
+      if (spell) return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${inkOf(spell.of)}"><img src="${iconOf(id)}" alt=""><b>${spell.name}</b><small>${ELEMENT_NAMES[spell.of]}${spell.of === f.hero.build.own ? ", your own" : ""}</small><span>${this.does(spell)}</span><kbd>${i + 1}</kbd></button>`;
+      const up = boonOf(id);
+      if (up?.gain) { const n = f.hero.build.n(id); return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${inkOf(up.of!)}"><img src="${iconOf(id)}" alt=""><b>${up.name}</b><small>${GAINS[up.gain].name}</small><span>${up.say}</span><span class="pips">${Array.from({ length: up.most }, (_, k) => `<i class="${k < n ? "had" : k === n ? "next" : ""}"></i>`).join("")}</span><kbd>${i + 1}</kbd></button>`; }
       const b = boonOf(id), r = relicOf(id), of = b?.of;
       return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${of ? inkOf(of) : RARE[b?.rarity ?? "relic"]}"><img src="${t.kind === "relic" ? iconOf(id) : iconOf(id)}" alt=""><b>${(b ?? r)!.name}</b><small style="color:${RARE[b?.rarity ?? "relic"]}">${b ? `${of ? `${ELEMENT_NAMES[of]}, ` : ""}${b.rarity}` : "Relic"}${b && f.hero.build.n(id) ? `, you have ${f.hero.build.n(id)}` : ""}</small><span>${(b ?? r)!.say}</span><kbd>${i + 1}</kbd></button>`;
     }).join("");

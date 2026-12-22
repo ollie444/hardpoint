@@ -2,7 +2,7 @@
 // who arrives and when it is over; the rest follows from what everyone can see.
 
 import type { BossId } from "./boss";
-import { hostOf, type Affix, type KindId, AFFIX_IDS, KINDS } from "./foes/kinds";
+import { hostOf, type Affix, type KindId, AFFIX_IDS, GREATS, KINDS } from "./foes/kinds";
 import type { Game } from "./game";
 import { FLAME, ORB, SPARK } from "./gl";
 import type { Foe } from "./horde";
@@ -12,7 +12,7 @@ import { ranks, type Goal, type LandId, type Ranks, type Twist } from "./run";
 
 export interface Plan { land: LandId; act: number; row: number; stop: number; host: number; goal: Goal; boss: BossId; twist: Twist | null; seed: number; threat: number }
 /** Some of them arriving. `h`: how much tougher than usual, or for one with a name, its health. */
-export interface Bring { id: number; t: KindId; n: number; x: number; z: number; yaw: number; f?: number; r?: number; h: number; a?: Affix; nm?: string }
+export interface Bring { id: number; t: KindId; n: number; x: number; z: number; yaw: number; f?: number; r?: number; h: number; a?: Affix; nm?: string; /** The battle turns on it. */ m?: 1 }
 /** Something worth pointing at when it is off the screen. */
 export interface Pin { x: number; z: number; ink: string; art: "skull" | "crown" | "coin" | "sun" | "heart" }
 
@@ -51,7 +51,12 @@ export class Battle {
   private gilded = -1;
   private bolts = 0;
   private wards = 0;
-  private started = false;
+  /** The first of them have come. A page that saw that can take the battle over as it stands, if the host leaves. */
+  started = false;
+  /** Seconds to the next salvo from behind their lines, and to the next of the great ones, and how many of those are to come. */
+  private salvo = 0;
+  private stride = 0;
+  private great = 0;
   /** Told when it is over. */
   ended: (won: boolean) => void = () => {};
 
@@ -67,27 +72,33 @@ export class Battle {
     this.rand = rng(plan.seed * 31 + act * 97 + plan.stop * 7 + 5);
     Object.assign(this, { phase: "on", t: 0, after: 0, fill: 0, marks: [], got: 0, lull: 0, calls: 5, gilded: -1, bolts: 6, wards: 0, started: false, nextId: 1 });
     this.ranks = ranks(plan.host, row, act);
-    this.tough = (2.1 + 0.18 * depth) * [1, 1.22, 1.5][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
+    this.tough = (2.7 + 0.24 * depth) * [1, 1.22, 1.5][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
     const swarm = plan.twist === "swarm" ? 1.5 : 1, size = (1050 + depth * 85) * (0.6 + 0.4 * n) * (1 + 0.05 * threat) * swarm * (depth ? 1 : 0.6);
     this.crowd = Math.round(Math.min(560, (310 + depth * 13) * (0.75 + 0.25 * n) * swarm));
     this.all = this.pool = goal === "rout" ? Math.round(size) : goal === "elite" ? Math.round(size * 0.5) : Infinity;
     if (goal !== "rout") this.crowd = Math.round(this.crowd * (goal === "boss" ? 0.55 : goal === "elite" ? 0.6 : 0.8));
     this.some = [];
     for (const [type, count] of this.ranks.some) for (let i = 0; i < Math.round(count * (1.7 + 0.03 * depth) * (0.75 + 0.25 * n)); i++) this.some.push(type);
+    const late = goal === "boss" ? 0 : depth < 3 ? 0 : 1 + Math.floor((depth - 3) / 6);
+    this.great = late && late + (n > 2 ? 1 : 0);
+    this.stride = 11 + this.rand() * 7;
+    this.salvo = 6;
     const { horde } = g;
-    horde.harm = (2.5 + 0.12 * depth) * (1 + 0.13 * threat) * [1, 1.08, 1.18][act];
+    horde.lone = n < 2;
+    horde.harm = (3 + 0.13 * depth) * (1 + 0.14 * (n - 1)) * (1 + 0.16 * threat) * [1, 1.08, 1.18][act];
     horde.pull = plan.twist === "thin" ? 0.6 : 1;
     if (goal === "caravan") { const a = this.rand() * 6.283, side = (this.rand() - 0.5) * 22, r = FIELD + 2; this.path = { x: -Math.sin(a) * r + Math.cos(a) * side, z: -Math.cos(a) * r - Math.sin(a) * side, dx: Math.sin(a), dz: Math.cos(a) }; }
-    horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead]);
+    horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead, "gilded",
+      ...(goal === "caravan" ? ["wagon" as const] : []), ...(plan.twist === "powder" ? ["keg" as const] : []),
+      // From the second land on any of them may turn up, and none may hold a frame up as it walks on.
+      ...(this.great > 0 ? GREATS.filter((_, i) => i === plan.host || act > 0).flatMap((o) => (o.id === "ironhide" ? [o.id, "barehide" as const] : [o.id])) : [])]);
     g.glow.set(0, 0, goal === "stand" ? BEACON : 0, 0);
   }
 
   // ---- who arrives (the host only) ----
 
-  private bring(t: KindId, n: number, x: number, z: number, yaw: number, more: Partial<Bring> = {}): number {
-    const id = this.nextId;
-    this.g.bring({ id, t, n, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, yaw: Math.round(yaw * 100) / 100, h: Math.round(this.tough * 100) / 100, ...more });
-    return id;
+  private bring(t: KindId, n: number, x: number, z: number, yaw: number, more: Partial<Bring> = {}): void {
+    this.g.bring({ id: this.nextId, t, n, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, yaw: Math.round(yaw * 100) / 100, h: Math.round(this.tough * 100) / 100, ...more });
   }
   private kind(): KindId {
     let k = this.rand() * this.ranks.crowd.reduce((n, c) => n + c[1], 0);
@@ -131,9 +142,9 @@ export class Battle {
     }
   }
   /** One with a name. */
-  private champion(t: KindId, health: number, x: number, z: number, yaw: number): number {
+  private champion(t: KindId, health: number, x: number, z: number, yaw: number, marked = false): void {
     const { rand } = this, a = AFFIX_IDS[Math.floor(rand() * AFFIX_IDS.length)], names = NAMES[hostOf(t)];
-    return this.bring(t, 1, x, z, yaw, { h: Math.round(health), a, nm: names[Math.floor(rand() * names.length)] });
+    this.bring(t, 1, x, z, yaw, { h: Math.round(health), a, nm: names[Math.floor(rand() * names.length)], ...(marked && { m: 1 as const }) });
   }
   /** What a boss, a gravecaller or a totem brings on. */
   call(who: Partial<Record<KindId, number>>, x: number, z: number, how: "rise" | "ring" | "edge"): void {
@@ -157,11 +168,11 @@ export class Battle {
     }
     const big = this.some.findIndex((t) => KINDS[t].poise > 60);
     if (big >= 0 && plan!.row > 1) { const t = this.pool === Infinity ? this.some[big] : this.some.splice(big, 1)[0], at = ahead(0, 24); this.bring(t, 1, at.x, at.z, start + Math.PI); }
-    const each = 0.55 + 0.45 * this.players;
-    if (goal === "totems") for (let i = 0; i < 3; i++) { const a = start + i * 2.094 + 0.5, r = 31; this.marks.push(this.bring(this.ranks.caller, 1, Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, { h: this.tough * each * 1.3 })); }
-    if (goal === "warlord") { const at = ahead(0, 27); this.marks.push(this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI)); }
-    if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.marks.push(this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI)); });
-    if (goal === "caravan") for (let i = 0; i < 4; i++) this.marks.push(this.bring("wagon", 1, this.path.x - this.path.dx * i * 9, this.path.z - this.path.dz * i * 9, Math.atan2(this.path.dx, this.path.dz), { h: this.tough * each * 0.85 }));
+    const each = 0.68 + 0.32 * this.players;
+    if (goal === "totems") for (let i = 0; i < 3; i++) { const a = start + i * 2.094 + 0.5, r = 31; this.bring(this.ranks.caller, 1, Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, { h: this.tough * each * 0.9, m: 1 }); }
+    if (goal === "warlord") { const at = ahead(0, 27); this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI, true); }
+    if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI, true); });
+    if (goal === "caravan") for (let i = 0; i < 4; i++) this.bring("wagon", 1, this.path.x - this.path.dx * i * 9, this.path.z - this.path.dz * i * 9, Math.atan2(this.path.dx, this.path.dz), { h: this.tough * each * 0.85, m: 1 });
     if (goal === "boss") { const at = ahead(0, 27); g.lead(boss, at.x, at.z, start + Math.PI, Math.round(HEALTH[boss] * (0.4 + 0.6 * this.players) * (1 + 0.22 * plan!.threat) * [1, 1, 1.05][plan!.act])); }
     if (twist === "powder") for (let i = 0; i < 16; i++) { const a = rand() * 6.283, r = 9 + Math.sqrt(rand()) * 36; this.bring("keg", 1, Math.sin(a) * r, Math.cos(a) * r, rand() * 6.283, { h: 1 }); }
     if (twist === "gilded" || (goal !== "boss" && goal !== "elite" && plan!.row > 0 && rand() < 0.2)) this.gilded = 7 + rand() * 12;
@@ -186,6 +197,7 @@ export class Battle {
     const { goal, g } = this, out: Pin[] = this.targets.map((f) => ({ x: f.p.x, z: f.p.z, ink: goal === "caravan" ? "#ffd257" : "#ff8a6a", art: goal === "caravan" ? "coin" : goal === "totems" ? "skull" : "crown" }));
     if (goal === "stand") out.push({ x: 0, z: 0, ink: "#ffe27a", art: "sun" });
     for (const f of g.horde.foes) if (f.type === "gilded" && f.hp > 0) out.push({ x: f.p.x, z: f.p.z, ink: "#ffd257", art: "coin" });
+    for (const f of this.greats) out.push({ x: f.p.x, z: f.p.z, ink: "#ffb35c", art: "skull" });
     if (g.world.boss.there) out.push({ x: g.world.boss.at.x, z: g.world.boss.at.y, ink: "#ff8a6a", art: "crown" });
     for (const h of g.world.heroes) if (!h.alive) out.push({ x: h.p.x, z: h.p.z, ink: "#ff9ad0", art: "heart" });
     return out;
@@ -213,14 +225,41 @@ export class Battle {
   private over(): boolean {
     const { goal } = this;
     if (this.t < 2) return false;
-    if (goal === "rout") return this.left <= Math.max(3, this.all * 0.02);
+    if (goal === "rout") return this.left <= Math.max(3, this.all * 0.02) && !this.greats.length && !(this.great > 0 && this.t < 40);
     if (goal === "totems" || goal === "warlord" || goal === "elite") return !this.targets.length;
     if (goal === "caravan") return !this.targets.length;
     if (goal === "stand") return this.fill >= 1;
     return !this.g.world.boss.there;
   }
 
+  /** The great ones on the field. */
+  get greats(): Foe[] { return this.g.horde.foes.filter((f) => f.great && f.hp > 0); }
+  /** One of the great ones comes on, with its fellow if it has one. */
+  loose(host = this.plan!.host): void {
+    const { id, n } = GREATS[host], e = this.edge(), late = this.plan!.act * 7 + this.plan!.row, h = this.tough * (0.72 + 0.28 * this.players) * (1 + 0.02 * late);
+    this.bring(id, n, e.x * 0.94, e.z * 0.94, e.yaw, { f: 2, h: Math.round(h * 100) / 100 });
+  }
+  /** Stones, arrows, bones or fire, where a hero is or is about to be. */
+  private volley(dt: number): void {
+    const { g, plan, rand } = this, depth = plan!.act * 7 + plan!.row;
+    if ((this.salvo -= dt) > 0) return;
+    const up = g.world.heroes.filter((h) => h.alive), h = up[Math.floor(rand() * up.length)];
+    // Closer together the deeper in, the longer the fight and the more there are to send them at.
+    this.salvo = (Math.max(3.1, 6.6 - depth * 0.22) * (this.goal === "boss" ? 1.9 : 1) * (1 - Math.min(0.25, this.t / 400)) * (0.8 + rand() * 0.4)) / (0.68 + 0.32 * up.length) / (1 + 0.06 * plan!.threat);
+    if (!h) return;
+    const lead = rand() < 0.5 ? 0.9 : 0, x = Math.round((h.p.x + h.going.x * lead) * 10) / 10, z = Math.round((h.p.z + h.going.y * lead) * 10) / 10;
+    const level = Math.min(3, Math.floor((depth + (rand() - 0.3) * 5 + plan!.threat) / 5.5)), host = plan!.act > 0 && rand() < 0.2 ? Math.floor(rand() * 4) : plan!.host, s: [number, number, number, number, number] = [host, x, z, Math.floor(rand() * 1e6), Math.max(0, level)];
+    g.barrage.send(s);
+    g.tell(["v", s]);
+  }
+
   private direct(dt: number): void {
+    this.volley(dt);
+    if (this.great > 0 && (this.stride -= dt) <= 0) {
+      const now = this.greats.length, late = this.plan!.act;
+      if (now > (late > 1 ? 2 : 0)) this.stride = 3;
+      else { this.great--; this.stride = 21 - late * 4; this.loose(late > 0 && this.rand() < 0.3 ? Math.floor(this.rand() * 4) : undefined); }
+    }
     const { g, goal } = this, { horde } = g, standing = horde.standing;
     if (this.gilded > 0 && (this.gilded -= dt) <= 0) { const e = this.edge(); this.bring("gilded", 1, e.x * 0.86, e.z * 0.86, e.yaw); if (this.plan!.twist === "gilded" && this.t < 45) this.gilded = 9; }
     if (goal === "totems" && (this.calls -= dt) <= 0) {

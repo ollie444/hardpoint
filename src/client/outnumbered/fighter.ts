@@ -14,19 +14,20 @@ import { Water } from "./elements/water";
 import { Fury } from "./fury";
 import { ACTS, type Hero } from "./hero";
 import type { ElementId } from "./heroes";
-import type { Cast, Element, World } from "./world";
+import { PLACES, spellOf, type Kind, type SpellId } from "./spells";
+import { condition } from "./combos";
+import { crowd, type Cast, type Element, type World } from "./world";
 
 const MAKE: Record<ElementId, new (w: World) => Element> = { earth: Earth, fire: Fire, water: Water, lightning: Lightning, air: Air, steel: Steel, light: Light, shadow: Shadow };
-export type Slot = "first" | "second" | "ult";
-export const SLOTS: Slot[] = ["first", "second", "ult"];
-/** What somebody wants a hero to do this step. The asks are answered once, and kept a moment if they can't be yet. */
-export interface Pad {
-  mx: number; mz: number; hold: boolean;
-  first: boolean; second: boolean; ult: boolean; dodge: boolean;
-  /** Which of their elements to change to: a place in the list, or -1. */
-  swap: number;
-}
-export const still = (): Pad => ({ mx: 0, mz: 0, hold: false, first: false, second: false, ult: false, dodge: false, swap: -1 });
+/** A skill by its place in its element. */
+export type Skill = "first" | "second" | "ult";
+export const SKILLS: Skill[] = ["first", "second", "ult"];
+/** Where the ultimate comes after the three places for spells, for waits and for casting by itself. */
+export const ULT = PLACES;
+/** What somebody wants a hero to do this step. `on`: which places are held down; `hit`: which were pressed, answered once, and kept a moment if they can't be yet. */
+export interface Pad { mx: number; mz: number; on: boolean[]; hit: boolean[]; ult: boolean; dodge: boolean }
+export const still = (): Pad => ({ mx: 0, mz: 0, on: [false, false, false], hit: [false, false, false], ult: false, dodge: false });
+type Spot = { x: number; z: number };
 /** Swings a second of a weapon in hands that have not killed yet. */
 const SWINGS = 1.45;
 
@@ -36,7 +37,17 @@ export class Fighter {
   readonly fury = new Fury();
   readonly pad = still();
   readonly elements = new Map<ElementId, Element>();
-  wait = new Map<ElementId, { first: number; second: number }>();
+  /** Seconds to wait for each place. */
+  wait = [0, 0, 0];
+  /** Which places cast by themselves, the ultimate's last. */
+  auto = [false, false, false, false];
+  /** Which held spells are going, by place. */
+  runs = [false, false, false];
+  /** Where to look when it is not where the player points. */
+  private eyes: Spot | null = null;
+  private prey: Spot | null = null;
+  private look = 0;
+  private cast = 0;
   /** The ultimate, from 0 to 1. */
   charge = 0;
   gold = 0;
@@ -53,17 +64,17 @@ export class Fighter {
   near = 0;
   /** Whether the player here looks through this one's eyes, so that what it does shakes the picture. */
   seen = true;
-  private asked: { slot: Slot; left: number } | null = null;
+  private asked: { at: number; left: number } | null = null;
   private dodging = 0;
-  private casting: { slot: Slot; of: ElementId } | null = null;
+  private casting: { at: number; part: Skill; of: ElementId } | null = null;
   private readonly mark = { x: 0, z: 0 };
   /** Told of a skill begun here. */
-  told: (slot: Slot, of: ElementId, at: { x: number; z: number }) => void = () => {};
+  told: (part: Skill, of: ElementId, at: Spot) => void = () => {};
   puff: (n: number, speed: number) => void = () => {};
 
   constructor(base: Omit<World, "hero" | "build" | "aim" | "ready">, readonly hero: Hero) {
     this.world = Object.assign(Object.create(base) as World, {
-      hero, build: hero.build, aim: this.aim, ready: (slot: "first" | "second") => { for (const w of this.wait.values()) w[slot] = 0; },
+      hero, build: hero.build, aim: this.aim, ready: (id?: SpellId) => { this.wait = this.wait.map((w, i) => (!id || hero.build.spells[i] === id ? 0 : w)); },
     });
     if (base.shake) this.world.shake = (n) => base.shake(this.seen ? n : n * 0.35);
     this.world.caught = (n, how) => { this.best = Math.max(this.best, n); if (this.seen) base.caught(n, how); };
@@ -75,18 +86,16 @@ export class Fighter {
     if (!e) this.elements.set(id, (e = new MAKE[id](this.world)));
     return e;
   }
-  waits(id: ElementId): { first: number; second: number } {
-    let w = this.wait.get(id);
-    if (!w) this.wait.set(id, (w = { first: 0, second: 0 }));
-    return w;
-  }
-  get now(): Element { return this.element(this.hero.element); }
+  /** The skill in a place, if there is one, and what it is called. */
+  in(i: number): { id: SpellId; of: ElementId; kind: Kind } | null { const s = spellOf(this.hero.build.spells[i]); return s ? { id: s.id, of: s.of, kind: s.kind } : null; }
   get ult(): Cast { return this.element(this.hero.who.element).ult; }
 
   /** At the start of a fight. */
   reset(): void {
     for (const e of this.elements.values()) e.reset();
-    for (const w of this.wait.values()) w.first = w.second = 0;
+    this.wait = [0, 0, 0];
+    this.runs = [false, false, false];
+    this.eyes = this.prey = null;
     this.asked = this.casting = null;
     this.dodging = 0;
     this.rage = this.paid = 0;
@@ -94,47 +103,40 @@ export class Fighter {
     this.fury.floor = this.hero.build.relic("drum") ? 2 : 0;
     this.fury.rate = 1 + this.hero.build.stat.fury;
     this.fury.reset();
-    this.hero.pose = this.now.held.pose;
     if (this.hero.build.has("encore")) this.charge = Math.max(this.charge, 0.5);
   }
 
-  choose(i: number): boolean {
-    const { hero } = this, id = hero.attuned[i];
-    if (!id || id === hero.element) return false;
-    hero.element = id;
-    hero.pose = this.now.held.pose;
-    this.puff(14, 6);
-    return true;
-  }
-
   gain(n: number): void { this.charge = Math.min(1, this.charge + n * (1 + this.hero.build.stat.ult)); }
-  hurry(seconds: number): void { for (const w of this.wait.values()) (w.first = Math.max(0, w.first - seconds)), (w.second = Math.max(0, w.second - seconds)); }
+  hurry(seconds: number): void { this.wait = this.wait.map((w) => Math.max(0, w - seconds)); }
 
-  /** Begin a skill, if it can be begun. */
-  use(slot: Slot): boolean {
-    const { hero } = this, of = slot === "ult" ? hero.who.element : hero.element, skill = this.element(of)[slot];
-    if (!hero.alive || hero.act || hero.roll || (slot === "ult" ? this.charge < 1 : this.waits(of)[slot] > 0)) return false;
+  /** Begin what is in a place, if it can be begun. Without a spot it goes where the player points. */
+  use(i: number, spot?: Spot): boolean {
+    const { hero } = this, s = i === ULT ? null : this.in(i);
+    if (!hero.alive || hero.act || hero.roll || (i === ULT ? this.charge < 1 : !s || s.kind === "held" || this.wait[i] > 0)) return false;
+    const of = s?.of ?? hero.who.element, part = (s?.kind ?? "ult") as Skill, skill = this.element(of)[part];
     this.asked = null;
-    const at = this.reach(skill.spot?.far ?? (skill.act === "rush" ? 15 : 20));
-    this.answer(slot, of, at);
-    this.told(slot, of, at);
-    if (slot === "ult") this.charge = 0;
-    else this.waits(of)[slot] = skill.wait / (1 + hero.build.stat.haste);
+    this.eyes = spot ?? null;
+    const at = this.reach(skill.spot?.far ?? (skill.act === "rush" ? 15 : 20), spot);
+    this.answer(part, of, at, !!spot);
+    this.casting!.at = i;
+    this.told(part, of, at);
+    if (s) this.wait[i] = skill.wait / hero.build.haste(s.id);
+    else this.charge = 0;
     return true;
   }
   /** Play a skill, wherever it was begun. */
-  answer(slot: Slot, of: ElementId, at: { x: number; z: number }): void {
-    const { hero } = this, skill = this.element(of)[slot];
-    this.casting = { slot, of };
+  answer(part: Skill, of: ElementId, at: Spot, light = false): void {
+    const { hero } = this, skill = this.element(of)[part];
+    this.casting = { at: -1, part, of };
     Object.assign(this.mark, at);
-    hero.begin(skill.act, at);
-    if (slot === "ult") hero.grace = Math.max(hero.grace, 1.3);
+    hero.begin(skill.act, at, light);
+    if (part === "ult") hero.grace = Math.max(hero.grace, 1.3);
     if (!hero.mine) hero.yaw = Math.atan2(at.x - hero.p.x, at.z - hero.p.z) || hero.yaw;
   }
 
   /** The pointer's spot, or as near to it as a skill can reach. */
-  reach(far: number): { x: number; z: number } {
-    const { hero, aim, world } = this, x = aim.x - hero.p.x, z = aim.z - hero.p.z, k = Math.min(1, far / (Math.hypot(x, z) || 1)), at = { x: hero.p.x + x * k, z: hero.p.z + z * k }, { boss } = world;
+  reach(far: number, aim: Spot = this.aim): Spot {
+    const { hero, world } = this, x = aim.x - hero.p.x, z = aim.z - hero.p.z, k = Math.min(1, far / (Math.hypot(x, z) || 1)), at = { x: hero.p.x + x * k, z: hero.p.z + z * k }, { boss } = world;
     if (!boss.there) return at;
     // Not underneath the boss, where nobody would see it, but against the side of it that faces the camera.
     const a = world.stage.look.angle, s = Math.sin(a), c = Math.cos(a), g = boss.girth, tx = at.x - boss.at.x, tz = at.z - boss.at.y;
@@ -147,11 +149,47 @@ export class Fighter {
     if (!hero.dodge(mx, mz)) return false;
     this.dodging = 0;
     // It never went off, so it is not spent.
-    if (cut) { if (cut.slot === "ult") this.charge = 1; else this.waits(cut.of)[cut.slot] = 0; }
+    if (cut) { if (cut.at === ULT) this.charge = 1; else if (cut.at >= 0) this.wait[cut.at] = 0; }
     this.asked = null;
     this.puff(7, 4);
     this.world.sound("roll", hero.p.x, hero.p.z, 0.6);
     return true;
+  }
+
+  /** The way to look: at whatever a spell has found for itself, or where the player points. */
+  get face(): number { const { p } = this.hero, to = this.eyes ?? this.aim; return Math.atan2(to.x - p.x, to.z - p.z); }
+
+  /** Whom a spell that casts itself would go for: the thickest crowd in its reach, those with something to set off first, or those without anything on them. */
+  private find(far: number, part: "prime" | "detonate" | "both", r = 4): (Spot & { n: number }) | null {
+    const { p } = this.hero;
+    return crowd(this.world, p.x, p.z, far, r, (f) => { const on = condition(f) !== null; return (f.big ? 5 : 1) * (part === "detonate" ? (on ? 2 : 0.8) : part === "prime" ? (on ? 0.4 : 1) : 1); });
+  }
+  /** Cast whatever is set to cast itself and has somebody to go for. */
+  private itself(dt: number, manual: boolean): void {
+    const { hero, auto, world, pad } = this, { boss } = world, free = !hero.act && !hero.roll && hero.alive;
+    const big = (f: Spot & { n: number }) => f.n >= 4 || (boss.open && Math.hypot(boss.at.x - f.x, boss.at.y - f.z) < 1);
+    if ((this.look -= dt) <= 0) {
+      this.look = 0.12;
+      // The held ones all go one way, so they share a target: the nearest thing worth the while.
+      const far = Math.max(0, ...[0, 1, 2].map((i) => { const s = this.in(i); return auto[i] && s?.kind === "held" ? spellOf(s.id)!.far : 0; }));
+      this.prey = far ? this.find(far, "both", 2.5) : null;
+      if (free && !this.asked) for (const i of [ULT, 2, 1, 0]) {
+        if (!auto[i]) continue;
+        if (i === ULT) {
+          if (this.charge < 1) continue;
+          const c = this.find(20, "both", 8);
+          if (c && (c.n >= 14 || boss.open) && this.use(ULT, c)) break;
+          continue;
+        }
+        const s = this.in(i);
+        if (!s || s.kind === "held" || this.wait[i] > 0) continue;
+        const { far, part } = spellOf(s.id)!, c = this.find(far * 0.95, part, 4.5);
+        if (c && big(c) && this.use(i, c)) break;
+        // Nothing thick enough: whoever is near will do, after a while.
+        if (c && Math.hypot(c.x - hero.p.x, c.z - hero.p.z) < 9 && Math.random() < 0.12 && this.use(i, c)) break;
+      }
+    }
+    if (!hero.act) this.eyes = !manual && this.prey && !pad.on.some(Boolean) ? this.prey : null;
   }
 
   /** Everything this hero does in a step but walking. Call with the horde's `by` set to their slot. */
@@ -159,39 +197,51 @@ export class Fighter {
     const { hero, pad, world } = this, { build } = hero;
     if (hero.mine) {
       if (live) {
-        for (const slot of SLOTS) if (pad[slot]) this.asked = { slot, left: 0.65 };
-        if (pad.dodge) this.dodging = 0.3;
-        if (pad.swap >= 0) this.choose(pad.swap);
+        for (let i = 0; i < PLACES; i++) if ((pad.hit[i] || (pad.on[i] && this.wait[i] <= 0)) && this.in(i) && this.in(i)!.kind !== "held") this.asked = { at: i, left: 0.65 };
+        if (pad.ult) this.asked = { at: ULT, left: 0.65 };
+        if (pad.dodge && hero.bound) hero.bound.left -= 0.75, this.puff(5, 5), world.sound("nick", hero.p.x, hero.p.z, 0.7);
+        else if (pad.dodge) this.dodging = 0.3;
       }
-      pad.first = pad.second = pad.ult = pad.dodge = false;
-      pad.swap = -1;
+      pad.hit.fill(false);
+      pad.ult = pad.dodge = false;
       if (this.dodging > 0) this.dodge(pad.mx, pad.mz), (this.dodging -= dt);
-      hero.spraying = live && hero.alive && !hero.act && !hero.roll && pad.hold;
-      if (this.asked) this.use(this.asked.slot);
+      if (this.asked) this.use(this.asked.at);
       if (this.asked && (this.asked.left -= dt) <= 0) this.asked = null;
-    }
-    for (const w of this.wait.values()) (w.first = Math.max(0, w.first - dt)), (w.second = Math.max(0, w.second - dt));
+      const by = [0, 1, 2].map((i) => pad.on[i] && this.in(i)?.kind === "held"), manual = by.some(Boolean);
+      if (live) this.itself(dt, manual);
+      const free = live && hero.alive && !hero.act && !hero.roll;
+      this.runs = by.map((on, i) => free && this.in(i)?.kind === "held" && (on || (this.auto[i] && !!this.prey)));
+      hero.spraying = this.runs.some(Boolean);
+    } else if (!hero.spraying) this.runs.fill(false);
+    this.wait = this.wait.map((w) => Math.max(0, w - dt));
     this.rage = Math.max(0, this.rage - dt * 0.12);
     hero.swift = SWINGS * (1 + this.rage * 0.9) * (1 + build.stat.haste * 0.4);
 
     const { act } = hero;
     if (act && !act.done && act.t >= ACTS[act.move].at && this.casting) {
       act.done = true;
-      const { slot, of } = this.casting, skill = this.element(of)[slot], { area, damage } = build.skill(of, slot), at = { ...this.mark }, { yaw } = hero;
+      const { part, of } = this.casting, skill = this.element(of)[part], { area, damage } = build.skill(of, part), at = { ...this.mark }, { yaw } = hero;
       skill.cast(at, yaw, area, damage);
-      if (slot !== "ult" && build.has("ward")) hero.shield = Math.max(hero.shield, Math.min(70, hero.shield + 14));
-      if (slot === "first" && build.has("echo")) world.combos.after(0.42, () => skill.cast(at, yaw, area, damage * 0.6));
+      if (part !== "ult" && build.has("ward")) hero.shield = Math.max(hero.shield, Math.min(70, hero.shield + 14));
+      if (part !== "ult" && build.has("echo") && ++this.cast % 2 === 0) {
+        // What carries the hero with it can't be done twice from where they were, so it is ready sooner instead.
+        if (skill.act === "rush" || skill.act === "leap") { if (this.casting.at >= 0) this.wait[this.casting.at] *= 0.5; }
+        else world.combos.after(0.42, () => skill.cast(at, yaw, area, damage * 0.6));
+      }
     }
-    const { area, damage } = build.skill(hero.element, "held");
-    this.now.held.hold(dt, hero.spraying, area, damage);
+    const going = new Set<ElementId>();
+    this.runs.forEach((on, i) => { const s = this.in(i); if (on && s) going.add(s.of); });
+    // A blade is swung in time; everything else can be poured out meanwhile.
+    if (going.size) hero.pose = going.has("steel") ? "cleave" : this.element([...going][0]).held.pose;
     for (const [id, e] of this.elements) {
-      if (id !== hero.element) e.held.hold(dt, false, 1, 1);
+      const { area, damage } = build.skill(id, "held");
+      e.held.hold(dt, going.has(id), area, damage);
       e.step(dt);
     }
     if (hero.mine) this.fury.step(dt);
   }
 
-  rolled(from: { x: number; z: number }): void {
-    for (const id of this.hero.attuned) this.elements.get(id)?.rolled?.(from);
+  rolled(from: Spot): void {
+    for (const id of this.hero.build.elements) this.element(id).rolled?.(from);
   }
 }

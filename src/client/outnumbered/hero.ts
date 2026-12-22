@@ -10,7 +10,7 @@ import type { Stage } from "../pixel3d/stage";
 import { Build } from "./build";
 import { Danger, type Prey, type Zone } from "./danger";
 import { HEROES, type ElementId, type HeroId, type Who } from "./heroes";
-import type { Target } from "./horde";
+import type { Foe, Target } from "./horde";
 
 
 const STONE = cloth("#9a97a0"), SLATE = cloth("#6b6876"), BEAD = cloth("#6d2f1c"), HAIR = cloth("#2a2028"), GOLD = cloth("#eabb52");
@@ -362,10 +362,9 @@ export interface Tales { hurt(h: Hero, n: number, big: boolean): void; dodged(h:
 
 export class Hero implements Target, Prey {
   who: Who;
-  /** Which of their elements is in hand, and all they are attuned to. */
+  /** What they were born to. */
   element: ElementId;
-  attuned: ElementId[];
-  readonly build = new Build();
+  readonly build: Build;
   readonly p = new THREE.Vector3();
   readonly going = new THREE.Vector2();
   private was = new THREE.Vector2();
@@ -385,7 +384,7 @@ export class Hero implements Target, Prey {
   /** Using the skill that is held down, and how. */
   spraying = false;
   pose: "punch" | "pour" | "cleave" = "punch";
-  act: { move: Act; t: number; done: boolean; from: THREE.Vector3; to: { x: number; z: number } } | null = null;
+  act: { move: Act; t: number; done: boolean; light: boolean; from: THREE.Vector3; to: { x: number; z: number } } | null = null;
   roll: { t: number; dx: number; dz: number; x: number; z: number } | null = null;
   private tired = 0;
   private rolls = 1;
@@ -396,6 +395,11 @@ export class Hero implements Target, Prey {
   calm = 9;
   /** After a perfect dodge: seconds left of hitting twice as hard. */
   focus = 0;
+  /** Extra pace from kills, a share, and seconds left of the burst of it that can follow a roll. */
+  chase = 0;
+  fleet = 0;
+  /** On the end of a chain: whose, for how much longer, and its health when it began. */
+  bound: { by: Foe; left: number; from: number } | null = null;
   /** Seconds left of being a giant, and how big that has made them so far. */
   giant = 0;
   big = 1;
@@ -418,7 +422,7 @@ export class Hero implements Target, Prey {
   constructor(readonly slot: number, public id: HeroId, private tales: Tales) {
     this.who = HEROES[id];
     this.element = this.who.element;
-    this.attuned = [this.element];
+    this.build = new Build(this.element);
     this.hp = this.most;
   }
 
@@ -427,8 +431,7 @@ export class Hero implements Target, Prey {
     this.id = id;
     this.who = HEROES[id];
     this.element = this.who.element;
-    this.attuned = [this.element];
-    this.build.clear();
+    this.build.clear(this.element);
     this.hp = this.most;
   }
 
@@ -436,14 +439,14 @@ export class Hero implements Target, Prey {
     return Math.round((this.who.hp + this.build.stat.hp) * (this.build.relic("glass") ? 0.6 : 1));
   }
   get pace(): number {
-    return this.who.pace * (1 + this.build.stat.pace) * (this.giant > 0 ? 1.12 : 1);
+    return this.who.pace * (1 + this.build.stat.pace + this.chase + (this.fleet > 0 ? 0.5 : 0)) * (this.giant > 0 ? 1.12 : 1);
   }
 
   /** Ready for the next fight, at a spot. */
   reset(x: number, z: number): void {
     this.p.set(x, 0, z);
     if (!this.alive) this.hp = this.most * 0.4;
-    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
+    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, chase: 0, fleet: 0, bound: null, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
     this.hp = Math.min(this.hp, this.most);
   }
   get most_rolls(): number { return this.who.rolls + this.build.stat.rolls; }
@@ -473,7 +476,7 @@ export class Hero implements Target, Prey {
   }
   fall(): void {
     this.hp = 0;
-    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, help: 0, high: 0, giant: 0 });
+    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, help: 0, high: 0, giant: 0, bound: null });
     this.tales.fell(this);
   }
   rise(share: number): void {
@@ -495,7 +498,7 @@ export class Hero implements Target, Prey {
 
   /** Dive the way of (dx, dz), or straight ahead. Returns whether there was the breath for it. */
   dodge(dx: number, dz: number): boolean {
-    if (!this.alive || this.roll || this.rolls <= 0 || (this.act && (this.act.move === "leap" || this.act.move === "raise"))) return false;
+    if (!this.alive || this.roll || this.bound || this.rolls <= 0 || (this.act && (this.act.move === "leap" || this.act.move === "raise"))) return false;
     const l = Math.hypot(dx, dz), { x, z } = this.p;
     this.roll = l > 0.05 ? { t: 0, dx: dx / l, dz: dz / l, x, z } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), x, z };
     this.rolls--;
@@ -515,8 +518,9 @@ export class Hero implements Target, Prey {
     this.spraying = false;
   }
 
-  begin(move: Act, to: { x: number; z: number }): void {
-    this.act = { move, t: 0, done: false, from: this.p.clone(), to: { ...to } };
+  /** `light`: a spell that casts itself hardly slows them. */
+  begin(move: Act, to: { x: number; z: number }, light = false): void {
+    this.act = { move, t: 0, done: false, light, from: this.p.clone(), to: { ...to } };
     if (move === "leap" || move === "rush") this.yaw = Math.atan2(to.x - this.p.x, to.z - this.p.z);
   }
 
@@ -530,6 +534,8 @@ export class Hero implements Target, Prey {
     this.grace = Math.max(0, this.grace - dt);
     this.focus = Math.max(0, this.focus - dt);
     this.giant = Math.max(0, this.giant - dt);
+    this.fleet = Math.max(0, this.fleet - dt);
+    this.chase = Math.max(0, this.chase - dt * 0.035);
     this.big += ((this.giant > 0 ? 2.1 : 1) - this.big) * Math.min(1, dt * 7);
     if (!this.alive) return void (this.far && this.drift(dt));
     if (this.mine) {
@@ -544,7 +550,7 @@ export class Hero implements Target, Prey {
       this.p.z += r.dz * go;
       this.yaw = Math.atan2(r.dx, r.dz);
       this.walk = 1;
-      if (now >= 1) (this.roll = null), this.tales.rolled(this, r);
+      if (now >= 1) (this.roll = null), (this.fleet = this.build.has("fleet") ? 3 : 0), this.tales.rolled(this, r);
       return;
     }
     const { act } = this;
@@ -566,7 +572,7 @@ export class Hero implements Target, Prey {
       if (act.move === "leap" || act.move === "rush") return;
     }
     if (this.far) return this.drift(dt);
-    const pace = this.pace * (act ? (act.move === "raise" ? 0 : 0.3) : this.spraying ? (this.pose === "cleave" ? 0.86 : 0.78) : 1), going = Math.hypot(mx, mz) > 0.05;
+    const free = this.build.has("runner"), pace = this.pace * (this.bound ? 0 : 1) * (act ? (act.move === "raise" ? 0 : free ? 1 : act.light ? 0.85 : 0.55) : this.spraying && !free ? (this.pose === "cleave" ? 0.9 : 0.82) : 1), going = Math.hypot(mx, mz) > 0.05;
     this.p.x += mx * pace * dt;
     this.p.z += mz * pace * dt;
     this.look(dt, this.spraying || act || !going ? face : Math.atan2(mx, mz));

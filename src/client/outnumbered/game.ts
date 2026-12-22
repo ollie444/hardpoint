@@ -5,22 +5,24 @@ import * as THREE from "three";
 import { hex, rng, type RGB } from "../pixel3d/models";
 import * as GL from "../pixel3d/shaders";
 import { calm, createStage, u } from "../pixel3d/stage";
+import { Barrage, type Salvo } from "./barrage";
 import { Battle, type Bring } from "./battle";
 import { BOOK, type Row } from "./book";
 import { nobody, type Boss, type BossId, type Lair, type Moved } from "./boss";
 import { Combos } from "./combos";
 import { Danger } from "./danger";
-import { Arcs, Cards, Debris, Pools, Ribbons, Spikes } from "./effects";
-import { Fighter } from "./fighter";
+import { Arcs, Cards, Debris, Pools, Ribbons, Spikes, view } from "./effects";
+import { Fighter, SKILLS } from "./fighter";
 import { FLAME, ORB, SPARK, SPLASH, VAPOUR } from "./gl";
 import { Hero, HeroArt, type Tales } from "./hero";
 import type { ElementId, HeroId } from "./heroes";
-import { Horde, still, type Foe } from "./horde";
+import { Horde, plates, still, type Foe } from "./horde";
 import { FIELD, Land } from "./land";
 import { Perks } from "./perks";
 import { Titan } from "./titan";
 import { Lich, Prince, Warchief } from "./warlords";
 import { INKS, type World } from "./world";
+import { signedBy } from "./spells";
 
 /** Who sits where: a hero, played on some page by a person or by the computer. */
 export interface Seat { slot: number; id: HeroId; label: string; page: string; bot: boolean }
@@ -29,7 +31,7 @@ interface Drop { kind: "heart"; x: number; z: number; t: number; vx: number; vz:
 /** Things that have happened which the other pages must hear of. */
 export type Tidings =
   | ["s", Bring] | ["w", 0 | 1] | ["m", Moved] | ["b", BossId, number, number, number, number] | ["r"]
-  | ["c", number, number, ElementId, number, number] | ["k", number, ...number[]];
+  | ["c", number, number, ElementId, number, number] | ["k", number, ...number[]] | ["v", Salvo];
 /** What the screens show as it happens. */
 export interface Show {
   combo(row: Row, by: ElementId, at: { x: number; y: number; z: number } | null, owner: number, link: boolean): void;
@@ -47,6 +49,7 @@ const vec4s = (n: number) => Array.from({ length: n }, () => new THREE.Vector4()
 /** Gold for each kill, times what the kill is worth. */
 const COIN = 0.3;
 const SPOTS: [number, number][] = [[0, 0], [-3.4, 1.6], [3.4, 1.6], [0, 4]];
+const COLD: RGB = hex("#5ff5d8"), IRON: RGB = hex("#9aa2b8");
 const HEAL: RGB = hex("#7dffa0"), LEAF: RGB = hex("#d8ffe0");
 
 export class Game {
@@ -65,6 +68,7 @@ export class Game {
   readonly combos: Combos;
   readonly perks: Perks;
   readonly battle: Battle;
+  readonly barrage: Barrage;
   readonly glow: THREE.Vector4;
   /** By slot, with gaps. */
   fighters: (Fighter | undefined)[] = [];
@@ -101,12 +105,12 @@ export class Game {
     this.world = {
       stage, horde, heroes: [], danger, debris, cards, ribbons, pools, arcs: new Arcs(), spikes: new Spikes(stage), combos: null!, rand,
       get boss() { return me.lead_; },
-      shake: (n) => { motion.shake = Math.max(motion.shake, n); },
+      shake: (n) => { motion.shake = Math.max(motion.shake, n * (view.others ? 0.4 : 1) * [1, 0.75, 0.4][view.calm]); },
       ring: (x, z, r) => { stage.ground.uRing.value.set(x, z, r, 1); this.ring = 0; },
       crater: (x, z, r) => { stage.ground.uDecal.value[this.scar++ % GL.MAX_DECALS].set(x, z, r, 1); },
       shade: (x, z, r, dark) => { if (this.shades < GL.MAX_STORMS) this.marks.uStorm.value[this.shades++].set(x, z, r, dark); },
       caught: (n, how) => { if (n > 4) this.show.caught(n, how); },
-      flash: () => { if (!calm) this.show.flash(); },
+      flash: () => { if (!calm && view.calm < 2 && !view.others) this.show.flash(); },
       sound: (name, x, z, loud) => this.sound(name, x, z, loud),
     };
     this.lair = {
@@ -117,6 +121,7 @@ export class Game {
     this.combos = this.world.combos = new Combos(this.world);
     this.perks = new Perks(this);
     this.battle = new Battle(this);
+    this.barrage = new Barrage(this.world);
     this.join();
   }
 
@@ -142,13 +147,29 @@ export class Game {
       },
       parted: (f) => perks.parted(f),
       harmed: () => {},
+      knelt: (f) => {
+        world.cards.burst(FLAME, f.p.x, 1.6, f.p.z, 30, 14, 1, 0.8, { tint: COLD, fall: -5, drag: 2 }, 1.2);
+        world.sound("fall", f.p.x, f.p.z, 0.8);
+        this.show.word("Down. Now the other", { x: f.p.x, y: 6, z: f.p.z }, "#7ff5e0");
+      },
+      risen: (f) => { world.cards.burst(FLAME, f.p.x, 1, f.p.z, 40, 20, 1.2, 0.8, { tint: COLD, fall: -8, drag: 2 }, 1.2); world.sound("rise", f.p.x, f.p.z, 1.1); this.show.word("It rises again", { x: f.p.x, y: 6, z: f.p.z }, "#7ff5e0"); },
+      shed: (f) => { world.debris.burst(f.p.x, 3.4, f.p.z, 34, 16, "rubble", 1.6, 1.8); world.shake(0.45); world.sound("shatter", f.p.x, f.p.z, 1.2); this.show.word(plates(f) > 1 ? "A plate breaks" : "Its hide is bare", { x: f.p.x, y: 6, z: f.p.z }, "#ffd98a"); },
+    };
+    horde.where = (by) => this.fighters[by]?.hero.p ?? null;
+    horde.hook = (f, p) => {
+      const h = p as Hero;
+      if (h.bound || h.high > 0.5) return;
+      h.bound = { by: f, left: 5, from: f.hp };
+      world.sound("wound", h.p.x, h.p.z, 1);
+      this.show.word(this.alone ? "Chained! Hurt the Warden, or roll again and again" : "Chained! Hurt the Warden to break it", { x: h.p.x, y: 3.6, z: h.p.z }, "#ff9a5c");
     };
     combos.told = (row, by, f, owner, link) => {
       const who = this.fighters[owner];
       perks.combo(`${row}.${by}`, !!BOOK[row][by].bad, f, owner, link);
       if (who?.hero.mine && !who.hero.bot) this.show.combo(row, by, f ? { x: f.p.x, y: f.p.y + 2.6, z: f.p.z } : null, owner, link);
     };
-    combos.tune = (owner) => { const s = this.fighters[owner]?.hero.build.stat; return s ? { area: 1 + s.area, damage: (1 + s.power * 0.6) * (1 + s.combo) } : { area: 1, damage: 1 }; };
+    combos.tune = (owner, skill) => { const b = this.fighters[owner]?.hero.build, id = skill && signedBy(skill)?.id; return b ? { area: 0.85 + b.stat.area, damage: (1 + b.stat.power * 0.6) * (1 + b.stat.combo) * (id ? b.burst(id) : 0.85) } : { area: 1, damage: 1 }; };
+    combos.rate = (owner, spell) => this.fighters[owner]?.hero.build.rate(spell) ?? 1;
     combos.linked = (owner) => (this.fighters[owner]?.hero.build.relic("bracelet") ? 3 : 1.5);
     combos.sticks = (owner) => !!this.fighters[owner]?.hero.build.has("stubborn") && Math.random() < 0.34;
   }
@@ -173,11 +194,11 @@ export class Game {
       if (!f) {
         f = this.pool[s.slot] = new Fighter(this.world, new Hero(s.slot, s.id, this.tales));
         f.puff = (n, speed) => this.puff(this.pool[s.slot], n, speed);
-        f.told = (slot, of, at) => this.tell(["c", s.slot, slot === "first" ? 0 : slot === "second" ? 1 : 2, of, Math.round(at.x * 10) / 10, Math.round(at.z * 10) / 10]);
+        f.told = (skill, of, at) => this.tell(["c", s.slot, SKILLS.indexOf(skill), of, Math.round(at.x * 10) / 10, Math.round(at.z * 10) / 10]);
       }
       const { hero } = f;
       hero.become(s.id);
-      Object.assign(f, { charge: 0, gold: 0, kills: 0, combos: 0, links: 0, best: 0 });
+      Object.assign(f, { auto: [false, false, false, false], charge: 0, gold: 0, kills: 0, combos: 0, links: 0, best: 0 });
       hero.feathers = 0;
       this.fighters[s.slot] = f;
       this.claim(s, me);
@@ -206,6 +227,7 @@ export class Game {
     this.lead_.reset();
     this.lead_ = nobody(this.lair);
     this.danger.clear();
+    this.barrage.clear();
     this.world.pools.clear();
     this.world.spikes.clear();
     this.world.cards.clear();
@@ -233,9 +255,13 @@ export class Game {
     const { horde, battle, world } = this;
     if (!world || !(b.n > 0 && b.n <= 60)) return;
     battle.nextId = Math.max(battle.nextId, b.id + b.n);
+    if (b.id === 1) battle.started = true;
+    if (b.m) battle.marks.push(b.id);
     const some = horde.spawn(b.id, b.t, b.n, b.x, b.z, b.yaw, b.f ?? 5, b.r ?? 0);
     for (const f of some) if (b.a) horde.crown(f, b.a, b.nm ?? "", b.h);
       else if (f.type !== "keg") f.hp = f.most = f.most * b.h;
+    if (some[0]?.great === "twin" && some.length > 1) (some[0].pair = some[1].id), (some[1].pair = some[0].id);
+    if (some[0]?.great) this.show.shot(some[0].kind.name), world.sound("horn", b.x, b.z, 1.2);
     if (b.r && !f0(some)?.kind.thing) world.debris.burst(b.x, 0.4, b.z, 20, 8, "dust", 3), world.sound("rise", b.x, b.z, 0.5);
     if (b.t === "gilded") this.show.shot("A gilded goblin! Don't let it get away"), world.sound("coin", b.x, b.z, 1.2);
     if (told && this.host) this.tell(["s", b]);
@@ -268,7 +294,7 @@ export class Game {
   /** Everyone gets paid for everything. */
   private purse(f: Foe): void {
     if (f.type === "keg") return;
-    const base = f.type === "gilded" ? 40 : f.type === "wagon" ? 24 : f.affix ? 14 : f.kind.worth * COIN, big = base > 13 && !!(f.affix || f.kind.thing);
+    const base = f.type === "gilded" ? 40 : f.great ? 34 : f.type === "wagon" ? 24 : f.affix ? 14 : f.kind.worth * COIN, big = base > 13 && !!(f.affix || f.great || f.kind.thing);
     // The first few hundred carry most of it, so that waiting about for more of them to come does not pay.
     for (const w of this.fighters) if (w?.hero.mine) {
       const n = big ? base : base / (1 + w.paid / 80) ** 2, got = n * (1 + w.hero.build.stat.gold) * w.fury.gold * (this.battle.plan?.twist === "swarm" ? 1.25 : 1);
@@ -350,13 +376,15 @@ export class Game {
     cards.begin(dt);
     ribbons.begin(this.look.angle);
     this.shades = 0;
-    for (const f of this.fighters) if (f) { f.hero.step(dt, live ? f.pad.mx : 0, live ? f.pad.mz : 0, Math.atan2(f.aim.x - f.hero.p.x, f.aim.z - f.hero.p.z)); this.keepIn(f.hero); }
+    for (const f of this.fighters) if (f) { f.hero.step(dt, live ? f.pad.mx : 0, live ? f.pad.mz : 0, f.face); this.keepIn(f.hero); }
     for (const f of this.fighters) if (f) {
       horde.by = f.hero.slot;
+      view.others = !f.hero.mine || f.hero.bot;
       f.step(dt, live);
       if (f.hero.roll) this.tumble(f, dt);
     }
     horde.by = -1;
+    view.others = false;
     combos.step(dt);
     pools.step(dt);
     const mine = heroes.filter((h) => h.mine);
@@ -365,6 +393,8 @@ export class Game {
     horde.block = boss.there ? { x: boss.at.x, z: boss.at.y, r: boss.girth + 0.4 } : null;
     horde.step(dt, heroes);
     boss.step(dt, heroes);
+    this.barrage.step(dt);
+    this.chain(dt);
     this.perks.step(dt, live && this.battle.phase === "on");
     this.battle.step(dt, live);
     this.lie(dt, mine);
@@ -382,6 +412,31 @@ export class Game {
     stage.ground.uRing.value.z += dt * 24;
     stage.ground.uRing.value.w = Math.max(0, 1 - this.ring / 0.45);
     motion.shake = Math.max(0, motion.shake - real * 2.6);
+  }
+
+  /** Whoever is on a chain is dragged along it, until it breaks. */
+  private chain(dt: number): void {
+    const { debris, rand } = this.world;
+    for (const h of this.world.heroes) {
+      const b = h.bound;
+      if (!b) continue;
+      const { by } = b, x = by.p.x - h.p.x, z = by.p.z - h.p.z, l = Math.hypot(x, z) || 1;
+      if (h.mine) {
+        const free = by.hp < b.from - by.most * (this.alone ? 0.025 : 0.035);
+        if ((b.left -= dt) <= 0 || by.hp <= 0 || by.state !== "up" || !h.alive || free) {
+          h.bound = null;
+          h.grace = Math.max(h.grace, 0.6);
+          debris.burst(h.p.x, 1.4, h.p.z, 14, 11, "spark", 0.6);
+          this.world.sound("shatter", h.p.x, h.p.z, 0.8);
+          if (free && !this.alone) this.show.word("Free!", { x: h.p.x, y: 3.6, z: h.p.z }, "#aef7c4");
+          continue;
+        }
+        if (l > 5) (h.p.x += (x / l) * 3.4 * dt), (h.p.z += (z / l) * 3.4 * dt);
+        h.hurt(this.horde.harm * 2.4 * dt);
+      }
+      // The chain, sagging in the middle.
+      for (let i = 1; i < l / 0.8; i++) { const k = (i * 0.8) / l; debris.chunks.put({ x: h.p.x + x * k, y: 1.4 + k * 2.2 - Math.sin(k * Math.PI) * Math.min(1.1, l * 0.08) + (rand() - 0.5) * 0.12, z: h.p.z + z * k }, i % 2 ? 0.44 : 0.32, FLAT, IRON, 0); }
+    }
   }
 
   /** Those who are down get up again if a friend stays by them. */
@@ -445,6 +500,13 @@ export class Game {
   }
 
   draw(): void {
+    view.left.value = view.calm;
+    view.see.value.forEach((v, i) => { const h = this.fighters[i]?.hero; 
+      if (!h) return void v.set(0, -9, 0, 1);
+      // Wider while something is about to land on whoever plays here, so that the way out can be seen.
+      const marked = view.calm && h.mine && !h.bot && this.danger.list.some((z) => z.harm && Danger.inside(z, h.p.x, h.p.z, 2.5));
+      v.set(h.p.x, 1.1 + h.high, h.p.z, v.w + ((marked ? 2.6 : 1) - v.w) * 0.22);
+    });
     this.stage.render(() => {
       this.art.begin();
       for (const h of this.world.heroes) h.draw(this.art);
@@ -454,4 +516,5 @@ export class Game {
     });
   }
 }
+const FLAT = new THREE.Quaternion();
 const f0 = <T,>(list: T[]): T | undefined => list[0];

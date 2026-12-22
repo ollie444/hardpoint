@@ -79,7 +79,7 @@ export class Steel implements Element {
       this.w.shake(0.75);
       this.w.sound("slam", at.x, at.z);
       this.w.caught(caught.length, "sent flying");
-      if (slain >= 5 && build.has("bounding")) this.w.ready("first");
+      if (slain >= 5 && build.has("bounding")) this.w.ready("steel.first");
     },
   };
 

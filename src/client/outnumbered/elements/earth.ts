@@ -104,6 +104,7 @@ export class Earth implements Element {
   private mudHarm = 0;
   private colossus: Colossus;
   private might = 1;
+  private spraying = false;
 
   constructor(private w: World) {
     this.lifts = new Lifts(w.stage);
@@ -115,6 +116,7 @@ export class Earth implements Element {
   held: Held = {
     id: "spray", name: "Pellet Spray", art: SPRAY_ART, part: "detonate", pose: "punch",
     hold: (dt, on, area, damage) => {
+      this.spraying = on;
       if (on && rand() < dt * 9) this.w.sound("pebble", this.w.hero.p.x, this.w.hero.p.z, 0.5);
       if (on) for (this.loading += dt * SPRAY.rate; this.loading >= 1; this.loading--) this.shoot(area, damage);
     },
@@ -257,7 +259,7 @@ export class Earth implements Element {
       pebbles.put(s.p, s.size, s.turn, STONES[i % 3]);
     }
     // Stones torn from the ground, circling the hero until they are thrown.
-    if (hero.spraying && hero.element === "earth") for (let i = 0; i < 6; i++) {
+    if (this.spraying) for (let i = 0; i < 6; i++) {
       const a = stage.motion.clock * 5 + (i / 6) * 6.283, k = (stage.motion.clock * 1.7 + i / 6) % 1;
       pebbles.put({ x: hero.p.x + Math.sin(a) * (1.7 - k * 0.5), y: 0.2 + k * 2, z: hero.p.z + Math.cos(a) * (1.7 - k * 0.5) }, 0.3 + 0.22 * k, STILL, STONES[i % 3]);
     }
