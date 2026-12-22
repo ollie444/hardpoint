@@ -16,7 +16,7 @@ export const SUN = new THREE.Vector3(-0.62, 0.86, 0.36).normalize();
 const SHADOW_SIZE = 2048;
 export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-interface Biome {
+export interface Biome {
   ground: string[];
   dirt: string[];
   speck: string[];
@@ -123,8 +123,8 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
   }
 
   /** Paint the land. Returns the biome, for the scene's own scenery. */
-  function paint(name: string): Biome {
-    const b = BIOMES[name] ?? BIOMES.Grass;
+  function paint(land: string | Biome): Biome {
+    const b = typeof land === "string" ? BIOMES[land] ?? BIOMES.Grass : land;
     b.ground.forEach((h, i) => ground.uGround.value[i].set(...hex(h)));
     b.dirt.forEach((h, i) => ground.uDirt.value[i].set(...hex(h)));
     b.speck.forEach((h, i) => ground.uSpeck.value[i].set(...hex(h)));

@@ -261,17 +261,21 @@ export const groundFrag = groundWith("vW.xz");
 
 // ---- the elementalists' ground: it rises, is left muddy, wet or burnt, and shows where a blow will land ----
 
-export const MAX_POOLS = 10;
+export const MAX_POOLS = 16, MAX_ZONES = 20, MAX_HEROES = 4, MAX_STORMS = 5;
 
 /** The ground for the game. `vG` is where a point lies when the ground is at rest, so grass keeps its pattern as it rises. */
 export const earthFrag = groundWith("vG", /* glsl */ `
 in vec3 vN; in vec2 vG; in float vDeep; // how far under the turf
 uniform vec4 uPoolLine[${MAX_POOLS}];   // from x, z, to x, z
 uniform vec4 uPoolLook[${MAX_POOLS}];   // half width; how fresh; 0 mud, 1 water, 2 burnt, 3 ice; 1 if its ends are round
-uniform vec4 uStorm;  // rain cloud: x, z, radius, how dark
+uniform vec4 uStorm[${MAX_STORMS}];  // rain clouds and other shade: x, z, radius, how dark
 uniform vec4 uAim;    // x, z, radius, how clear
 uniform vec3 uInk;    // colour of the hero's own marks
-uniform vec3 uHero;   // x, z, radius
+uniform vec3 uHero[${MAX_HEROES}];  // x, z, radius
+uniform vec3 uInks[${MAX_HEROES}];  // each hero's own colour
+uniform vec4 uZone[${MAX_ZONES}];   // danger: x, z, reach, how soon it lands from 0 to 1
+uniform vec4 uZoneLook[${MAX_ZONES}]; // 0 disc, 1 lane, 2 fan, 3 ring; which way; half its width
+uniform vec4 uGlobe;  // a beacon's circle: x, z, radius, how full
 uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius, middle angle, half the arc, progress to the right or, below 0, left`, /* glsl */ `
   if (vDeep > 0.02) {
     // A cut through the earth: a lip of turf, then soil with stones in it.
@@ -305,11 +309,31 @@ uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius,
       if (fleck > 0.80 && pool < -0.6) c = vec3(0.72, 0.60, 0.46); // where it catches the light
     }
   }
-  if (uStorm.w > 0.0 && length(p - uStorm.xy) + wob * 2.4 < uStorm.z) c *= mix(vec3(1.0), vec3(0.56, 0.64, 0.80), uStorm.w);`, /* glsl */ `
+  for (int i = 0; i < ${MAX_STORMS}; i++) if (uStorm[i].w > 0.0 && length(p - uStorm[i].xy) + wob * 2.4 < uStorm[i].z) { c *= mix(vec3(1.0), vec3(0.56, 0.64, 0.80), uStorm[i].w); break; }`, /* glsl */ `
   float ring = abs(length(p - uAim.xy) - uAim.z);
   if (uAim.w > 0.0 && ring < uPx * 0.62) c = mix(c, uInk, uAim.w);
-  float mine = length(p - uHero.xy) - uHero.z;
-  if (abs(mine) < uPx * 0.62) c = uInk; else if (mine < 0.0) c = mix(c, uInk * vec3(1.0, 0.98, 0.9), 0.24);
+  if (uGlobe.z > 0.0) {
+    vec2 q = p - uGlobe.xy; float d = length(q) - uGlobe.z, turn = atan(q.x, q.y) / 6.28319 + 0.5;
+    if (abs(d) < uPx * 1.6) c = turn < uGlobe.w ? vec3(1.0, 0.95, 0.62) : mix(c, vec3(1.0, 0.95, 0.62), 0.35);
+    else if (d < 0.0) c = mix(c, vec3(1.0, 0.92, 0.55), turn < uGlobe.w ? 0.2 : 0.07);
+  }
+  for (int i = 0; i < ${MAX_HEROES}; i++) {
+    float mine = length(p - uHero[i].xy) - uHero[i].z;
+    if (abs(mine) < uPx * 0.62) c = uInks[i]; else if (mine < 0.0) c = mix(c, uInks[i] * vec3(1.0, 0.98, 0.9), 0.24);
+  }
+  float near = 9.0, full = 0.0;
+  for (int i = 0; i < ${MAX_ZONES}; i++) if (uZone[i].w > 0.0) {
+    vec4 z = uZone[i], k = uZoneLook[i]; vec2 q = p - z.xy; float l = length(q), d, f;
+    float ahead = q.x * sin(k.y) + q.y * cos(k.y), side = abs(q.x * cos(k.y) - q.y * sin(k.y));
+    if (k.x < 0.5) { d = l - z.z; f = l - z.z * z.w; }
+    else if (k.x < 1.5) { d = max(side - k.z, max(-ahead, ahead - z.z)); f = ahead - z.z * z.w; }
+    else if (k.x < 2.5) { d = max(l - z.z, (abs(atan(side, ahead)) - k.z) * max(l, 0.5)); f = l - z.z * z.w; }
+    else { d = abs(l - z.z) - k.z; f = abs(l - z.z) - k.z * z.w; }
+    if (d < 0.0) full = max(full, f < 0.0 ? 0.80 : 0.46);
+    near = min(near, min(abs(d), d < 0.0 ? abs(f) * 1.6 : 9.0));
+  }
+  if (full > 0.0) c = mix(c, red, full);
+  if (near < uPx * 0.95) c = orange;
   if (uSweep.w != 0.0) {
     vec2 v = p - uSweepAt; float a = mod(atan(v.x, v.y) - uSweep.y + 9.42478, 6.28319) - 3.14159, d = abs(length(v) - uSweep.x) - 2.0;
     if (abs(a) < uSweep.z) {

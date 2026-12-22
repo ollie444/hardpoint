@@ -16,11 +16,11 @@ export const UNIT_TYPES: UnitType[] = ["sword", "pike", "archer", "mage"];
 type Mat = 0 | 1 | 2 | 3;
 export interface Paint { col: RGB; mat: Mat }
 export const cloth = (h: string): Paint => ({ col: hex(h), mat: 0 });
-const metal = (h: string): Paint => ({ col: hex(h), mat: 1 });
+export const metal = (h: string): Paint => ({ col: hex(h), mat: 1 });
 
-const STEEL = metal("#c3cddb"), IRON = metal("#8792a6"), GOLD = metal("#eabb52");
+export const STEEL = metal("#c3cddb"), IRON = metal("#8792a6"), GOLD = metal("#eabb52");
 export const SKIN: Paint = { col: hex("#e9b086"), mat: 2 };
-const LEATHER = cloth("#7d4c2c"), HIDE = cloth("#4b2f28"), INK = cloth("#241c2e"), CREAM = cloth("#f3e6c6"), WOOD = cloth("#94602f");
+export const LEATHER = cloth("#7d4c2c"), HIDE = cloth("#4b2f28"), INK = cloth("#241c2e"), CREAM = cloth("#f3e6c6"), WOOD = cloth("#94602f");
 
 const AMBER = cloth("#f0a322"), AMBER_DEEP = cloth("#b9651d");
 const CRIMSON = cloth("#d6322f"), CRIMSON_DEEP = cloth("#a0263a"), HOSE = cloth("#4d3644");
@@ -236,7 +236,7 @@ export function arms(f: Figure, upper: Paint, fore: Paint, hand: Paint, r = 0.06
 const TORSO: [number, number][] = [[0.122, 1.0], [0.12, 1.08], [0.142, 1.24], [0.166, 1.37], [0.158, 1.46], [0.11, 1.53], [0.055, 1.57]];
 export const torso = (f: Figure, paint: Paint, grow = 1) => f.turned(TORSO.map(([r, y]) => [r * grow, y]), B.chest, paint, { flat: 0.72 });
 export const skirt = (f: Figure, paint: Paint, hem: number, wide: number) => f.turned([[0.122, 1.1], [0.142, 1.0], [wide * 0.9, (hem + 1) / 2], [wide, hem], [wide - 0.02, hem + 0.01]], B.skirt, paint, { flat: 0.84 });
-const belt = (f: Figure, paint: Paint) => {
+export const belt = (f: Figure, paint: Paint) => {
   f.turned([[0.126, 1.045], [0.139, 1.06], [0.139, 1.09], [0.126, 1.105]], B.pelvis, paint, { flat: 0.78 });
   if (f.near) f.fine(0.036).block([0, 1.075, 0.11], [0.06, 0.055, 0.03], B.pelvis, GOLD).fine();
 };
@@ -483,13 +483,13 @@ export const breathe = (p: Pose, amount = 1) => (t: number): Pose => {
   return { ...p, hip: [p.hip[0] + 0.008 * Math.cos(a) * amount, p.hip[1] - 0.004 + 0.004 * s, p.hip[2]], chest: [p.chest[0] - 1.6 * s, p.chest[1], p.chest[2]], handR: up(p.handR), handL: up(p.handL), cape: [p.cape[0] + 1.5 * s, 3 * Math.cos(a) * amount, Math.cos(a) * amount], head: [p.head[0] + s, p.head[1], p.head[2]] };
 };
 
-interface Drill { parade: Pose; guard: Pose; run: Partial<Pose>; stride?: number; attack: (guard: Pose) => (t: number) => Pose }
+export interface Drill { parade: Pose; guard: Pose; run: Partial<Pose>; stride?: number; attack: (guard: Pose) => (t: number) => Pose }
 
 /** A mage's robe allows a shorter step. */
 const MAGE_STRIDE = 0.7;
 export const strideOf = (type: UnitType) => STRIDE * (type === "mage" ? MAGE_STRIDE : 1);
 
-const DRILL: Record<UnitType, Drill> = {
+export const DRILL: Record<UnitType, Drill> = {
   sword: {
     parade: { ...STAND, handR: [-0.3, 1.1, 0.17], aimR: [-0.05, 0.96, -0.2], faceR: [1, 0, 0], handL: [0.26, 1.17, 0.24], aimL: [0, 1, 0], faceL: [0.25, 0.05, 1] },
     guard: { ...STAND, ...wide, hip: [0, 0.9, 0], hipRot: [4, -14, 0], chest: [6, -10, 0], head: [-4, 22, 0], handR: [-0.4, 1.36, -0.02], aimR: [-0.12, 0.86, -0.42], faceR: [1, 0, 0], handL: [0.15, 1.27, 0.37], aimL: [0.05, 1, -0.05], faceL: [0.1, 0.05, 1], cape: [10, 0, 0] },
@@ -564,8 +564,10 @@ export interface SoldierKit { cuts: THREE.BufferGeometry[]; bones: THREE.DataTex
 
 const BODY: Record<UnitType, (f: Figure) => THREE.BufferGeometry> = { sword: swordsman, pike: pikeman, archer, mage };
 
-export function soldierKit(type: UnitType): SoldierKit {
-  const d = DRILL[type];
+export const soldierKit = (type: UnitType): SoldierKit => kitOf(BODY[type], DRILL[type]);
+
+/** A body and its drill, ready to draw. */
+export function kitOf(body: (f: Figure) => THREE.BufferGeometry, d: Drill): SoldierKit {
   const { texture, clips } = bake<Move>({
     parade: [8, true, breathe(d.parade)],
     guard: [8, true, breathe(d.guard, 1.6)],
@@ -574,7 +576,7 @@ export function soldierKit(type: UnitType): SoldierKit {
     flail: [8, true, flailing],
     fallen: [2, false, (t) => FALLEN[Math.round(t)]],
   });
-  return { cuts: [...CUTS.map((finest) => new Figure(finest)), new Figure(CUTS[2], true)].map(BODY[type]), bones: texture, clips };
+  return { cuts: [...CUTS.map((finest) => new Figure(finest)), new Figure(CUTS[2], true)].map(body), bones: texture, clips };
 }
 
 /** An arrow in flight, along +z: drawn like a soldier's gear, so it too stays a pixel wide from far off. */
