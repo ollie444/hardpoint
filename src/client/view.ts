@@ -26,7 +26,7 @@ export interface Layout {
 }
 
 /** Height of the hand strip in card mode. */
-export const HAND_STRIP = { land: 68, port: 118 };
+export const HAND_STRIP = { land: 68, port: 128 };
 
 const LAND_MIN = { w: 576, h: 312 };
 /** Low enough that a phone's screen (360 to 430 points wide, at 3 pixels a point) shows the art four times life size:
@@ -215,7 +215,7 @@ function computeLayout(W: number, H: number, portrait: boolean, cardMode: boolea
     const arena: Rect = { x: side, y: 16, w: W - side * 2, h: H - 16 };
     return { W, H, portrait, top, arena, pilots, panel, hand: none, cardMode };
   }
-  const pilots: Rect = { x: 4, y: 19, w: W - 8, h: 46 };
+  const pilots: Rect = { x: 4, y: 19, w: W - 8, h: 56 };
   const panelH = cardMode ? HAND_STRIP.port : 118;
   const panel: Rect = { x: 4, y: H - panelH - 4, w: W - 8, h: panelH };
   const hand: Rect = cardMode ? { x: 0, y: H - HAND_STRIP.port, w: W, h: HAND_STRIP.port } : none;

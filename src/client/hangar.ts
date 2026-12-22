@@ -49,7 +49,7 @@ import { C, type UI } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { mechSprite, lookOf, drawInBay } from "./scene";
 import { cardMini, drawLogo, typeOf, TYPE_COLORS, MW, MH } from "./cardart";
-import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, clip, makerColor, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, clip, makerColor, scrollBar, scrollBarW, ENERGY, SLOT_NAMES, TIER_COLOR } from "./careerwidgets";
 import { drawDeckGrid, drawDeckMix, deckOrder } from "./deckgrid";
 import { sfx } from "./audio";
 
@@ -156,6 +156,12 @@ export class Hangar {
     if (bad) sfx.clank();
   }
 
+  /** Back to the build list, dropping the draft and whatever the editor was saying. */
+  private leaveEditor(): void {
+    this.draft = null;
+    this.toastText = "";
+  }
+
   private hint(r: Rect, tip: () => Tip): void {
     if (this.h.ui.hover(r)) this.tip = tip();
   }
@@ -230,7 +236,7 @@ export class Hangar {
     const age = this.h.time() - this.toastAt;
     if (age < 2.6 && this.toastText) {
       const tw = Math.min(W - 20, measure(this.toastText, "mini") + 16);
-      const tr = { x: Math.round(W / 2 - tw / 2), y: P.y + P.h - 30, w: tw, h: 14 };
+      const tr = { x: Math.round(W / 2 - tw / 2), y: P.y + 20, w: tw, h: 14 };
       ctx.globalAlpha = Math.min(1, (2.6 - age) * 3);
       ctx.fillStyle = C.ink;
       ctx.fillRect(tr.x - 1, tr.y - 1, tr.w + 2, tr.h + 2);
@@ -242,7 +248,7 @@ export class Hangar {
     if (this.tip) drawTip(ctx, this.tip, this.h.view.pointer.x, this.h.view.pointer.y, W, H);
     if (this.closeAfterDraw) this.close();
     else if (this.h.view.keys.includes("Escape") && !this.h.typing()) {
-      if (this.draft) this.draft = null;
+      if (this.draft) this.leaveEditor();
       else this.close();
     }
   }
@@ -332,10 +338,10 @@ export class Hangar {
     const max = Math.max(0, items.length - n);
     const p = this.h.view.pointer;
     if (p.wheel && inRect(L, p.x, p.y)) this.scroll.list += Math.sign(p.wheel);
-    this.scroll.list = Math.max(0, Math.min(max, this.scroll.list));
+    this.scroll.list = scrollBar(ctx, this.h.view, ui, { x: L.x + 2, y: L.y + 2, w: L.w - 4, h: L.h - 4 }, Math.max(0, Math.min(max, this.scroll.list)), n, items.length);
     const R = this.rules();
     items.slice(this.scroll.list, this.scroll.list + n).forEach((it, i) => {
-      const r = { x: L.x + 2, y: L.y + 2 + i * rh, w: L.w - (max ? 8 : 4), h: rh - 2 };
+      const r = { x: L.x + 2, y: L.y + 2 + i * rh, w: L.w - 4 - (max ? scrollBarW(this.h.view) : 0), h: rh - 2 };
       const on = it.key === this.sel;
       const hover = ui.hover(r);
       ctx.fillStyle = on ? "#2a2450" : hover ? "#1c1834" : "#151229";
@@ -358,14 +364,6 @@ export class Hangar {
         sfx.select();
       }
     });
-    if (max) {
-      const bar = { x: L.x + L.w - 5, y: L.y + 2, w: 3, h: L.h - 4 };
-      ctx.fillStyle = "#221e33";
-      ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
-      const th = Math.max(8, Math.round((bar.h * n) / items.length));
-      ctx.fillStyle = C.edgeLit;
-      ctx.fillRect(bar.x, bar.y + Math.round(((bar.h - th) * this.scroll.list) / max), bar.w, th);
-    }
   }
 
   /** A build in full: the mech in its bay, frame and stats, parts, the deck as cards, cost, and what you can do. */
@@ -629,7 +627,7 @@ export class Hangar {
     const used = loadoutEnergy(l), cap = energyCapOf(l);
     drawText(ctx, "ENERGY", cx, y, C.faint, { font: "mini" });
     const bw = bolts(ctx, cx + 42, y - 1, used, cap);
-    if (cap <= MANY_PIPS) drawText(ctx, `${used}/${cap}`, cx + 46 + bw, y, ENERGY, { font: "mini" });
+    drawText(ctx, used < cap ? `${cap - used} FREE` : "FULL", cx + 46 + bw, y, used < cap ? ENERGY : C.dim, { font: "mini" });
     y += 9;
     drawText(ctx, `HAND ${k.hand}`, cx, y, C.faint, { font: "mini" });
     y += 9;
@@ -688,7 +686,7 @@ export class Hangar {
     const me = this.seat === this.h.you();
     const why = problems[0]?.toUpperCase() ?? this.flyProblem({ loadout: l });
     const btns: [string, { color?: string; selected?: boolean; disabled?: boolean }, () => void][] = [
-      ["BACK", { quiet: true } as { color?: string }, () => (this.draft = null)],
+      ["BACK", { quiet: true } as { color?: string }, () => this.leaveEditor()],
       ["SAVE", { color: GREEN, disabled: problems.length > 0 }, () => this.saveDraft()],
       [me ? "SAVE AND FLY" : "SAVE, GIVE TO BOT", { color: GOLD, selected: !why, disabled: !!why }, () => {
         if (this.saveDraft()) this.fly({ key: "", name: d.name, sub: "", loadout: l });
@@ -787,10 +785,10 @@ export class Hangar {
     const max = Math.max(0, rest.length - n);
     const p = this.h.view.pointer;
     if (p.wheel && inRect(box, p.x, p.y)) this.scroll.parts += Math.sign(p.wheel);
-    this.scroll.parts = Math.max(0, Math.min(max, this.scroll.parts));
+    this.scroll.parts = scrollBar(ctx, this.h.view, ui, { ...box, h: n * rh - 2 }, Math.max(0, Math.min(max, this.scroll.parts)), n, rest.length);
     const energyLeft = energyCapOf(l) - loadoutEnergy(l) + (cur ? moduleEnergy(MODULES[cur.module], cur.mk) : 0);
     rest.slice(this.scroll.parts, this.scroll.parts + n).forEach((m, i) => {
-      const r = { x: box.x, y: box.y + i * rh, w: box.w - (max ? 6 : 0), h: rh - 2 };
+      const r = { x: box.x, y: box.y + i * rh, w: box.w - (max ? scrollBarW(this.h.view) : 0), h: rh - 2 };
       const fitted = cur?.module === m.id;
       const elsewhere = !fitted && l.slots.some((e) => e?.module === m.id);
       const noEnergy = m.energy > energyLeft;
@@ -808,7 +806,8 @@ export class Hangar {
       tag(ctx, bx - 18, r.y + 2, `T${m.tier}`, TIER_COLOR[m.tier]);
       const name = m.name.toUpperCase() + (fitted ? "  FITTED" : elsewhere ? "  (IN ANOTHER SLOT)" : "");
       drawText(ctx, clip(name, bx - 22 - (r.x + 16)), r.x + 16, r.y + 4, noEnergy ? C.faint : fitted ? GREEN : "#ffffff", { font: "mini" });
-      this.hint(r, () => moduleTip(m.id, 1, { price: TIER_PRICE_OF(m.tier) }));
+      // (a greyed row says why first)
+      this.hint(r, () => moduleTip(m.id, 1, { price: TIER_PRICE_OF(m.tier), locked: noEnergy && !fitted ? `needs ${m.energy} energy: ${energyLeft} free` : undefined }));
       if (hover) ui.hot = true;
       if (ui.clicked(r) && !fitted) {
         if (noEnergy) this.toast(`${m.name} needs ${m.energy} energy: ${energyLeft} free`);
@@ -818,7 +817,7 @@ export class Hangar {
         }
       }
     });
-    if (max && this.scroll.parts < max) drawText(ctx, `SCROLL FOR ${max - this.scroll.parts} MORE`, box.x + box.w - 2, box.y + box.h - 6, C.faint, { font: "mini", align: "right" });
+    if (max && this.scroll.parts < max) drawText(ctx, `${max - this.scroll.parts} MORE`, box.x + box.w - 2 - scrollBarW(this.h.view), box.y + box.h - 6, C.faint, { font: "mini", align: "right" });
   }
 }
 

@@ -653,7 +653,7 @@ export const ROLE_NAMES: Record<Role, string> = { attack: "ATTACK", move: "MOVEM
 // passive parts, by what they help with (a card part goes by its card's type)
 const ROLE_OVERRIDES: Record<string, Role> = {
   reinforced: "block", retaliation: "block", counterweight: "block", martyr: "block", magboots: "block",
-  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack", firecontrol: "attack", hydraulics: "attack", mempo: "attack", riposte: "block",
+  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack", firecontrol: "attack", hydraulics: "attack", mempo: "utility", riposte: "block",
   afterburner: "move",
 };
 

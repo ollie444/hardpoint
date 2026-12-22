@@ -90,7 +90,7 @@ import {
 import { tutorialMatch, TUTORIAL_ON, TUTORIAL_RIVAL } from "../story/tutorial";
 import { hubScene, fightScene, finaleScenes, markSeen, markBeat, sceneVars, seen } from "../story/story";
 import { botSeatId } from "../net/room";
-import { drawCoach, drawPointer } from "./cutscene";
+import { drawCoach, drawPointer, forTouch } from "./cutscene";
 import { faceOf } from "./portraits";
 import { PILOT_LOOKS, setPilotLook } from "../story/script";
 import {
@@ -147,7 +147,7 @@ import { PARAMS } from "./gfx/sprites";
 import { drawLogo, iconOf, TYPE_COLORS, typeOf, gem, cardMini, MW, MH } from "./cardart";
 import { drawDeckGrid, deckOrder } from "./deckgrid";
 import { type CareerStore, LocalCareerStore } from "./careerstore";
-import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor } from "./careerwidgets";
+import { type Tip, drawTip, moduleTip, upgradeTip, cardTip, frameTip, textTip, bolts, pips, MANY_PIPS, tag, roleIcon, ENERGY, TIER_COLOR, ROLE_COLOR, ROLE_ICON, SLOT_NAMES, clip, makerColor, scrollBar, scrollBarW } from "./careerwidgets";
 import { sfx } from "./audio";
 import { load as lsLoad, save as lsSave } from "./store";
 import { BOSSES, bossOf, frameTag, LEAGUE_ORDER, type League } from "../engine";
@@ -559,6 +559,12 @@ export class CareerUI {
     return null;
   }
 
+  /** What the tutorial is about to ask for on the career screens: a scene's text box keeps off it. */
+  nextTarget(): Rect | null {
+    const c = this.career;
+    return c && this.page === "hub" ? (this.coachNow(c)?.at ?? null) : null;
+  }
+
   /** Every frame on the career screens: play the scene that's due, or coach the tutorial step. */
   private storyTick(): void {
     const c = this.career;
@@ -578,10 +584,11 @@ export class CareerUI {
     const t = this.h.time();
     if (coach.at) drawPointer(this.ctx, coach.at, t);
     const { W, H, portrait } = this.h.view.layout;
-    // along the bottom (centred, else to one side of what it points at), else up top
-    drawCoach(this.ctx, this.ui, W, coach.text, t, (w, h) => {
+    // along the bottom (centred, else to one side of what it points at), else just above that, else up top
+    drawCoach(this.ctx, this.ui, W, this.h.view.touch ? forTouch(coach.text) : coach.text, t, (w, h) => {
       const y = H - h - (portrait ? 14 : 4);
-      return [[W / 2 - w / 2, y], [W - w - 6, y], [6, y], [W / 2 - w / 2, 40]];
+      const above: [number, number][] = coach.at && coach.at.y > H * 0.6 ? [[W / 2 - w / 2, coach.at.y - h - 20]] : [];
+      return [[W / 2 - w / 2, y], [W - w - 6, y], [6, y], ...above, [W / 2 - w / 2, 40]];
     }, coach.at);
   }
 
@@ -722,20 +729,18 @@ export class CareerUI {
     const p = this.h.view.pointer;
     let off = Math.min(this.scroll[key] ?? 0, max);
     if (p.wheel && inRect(P, p.x, p.y)) off += Math.sign(p.wheel) * Math.max(1, Math.round(Math.abs(p.wheel) / 60));
-    const bar = { x: P.x + P.w - 5, y: P.y, w: 5, h: n * rh - 2 };
-    if (max && p.down && inRect({ x: bar.x - 4, y: bar.y, w: bar.w + 8, h: bar.h }, p.x, p.y)) off = Math.round(((p.y - bar.y) / bar.h) * (max + 1) - 0.5);
     off = Math.max(0, Math.min(max, off));
+    off = scrollBar(this.ctx, this.h.view, this.ui, { ...P, h: n * rh - 2 }, off, n, items.length);
     this.scroll[key] = off;
-    const w = max ? P.w - 8 : P.w;
+    const w = max ? P.w - scrollBarW(this.h.view) : P.w;
     items.slice(off, off + n).forEach((it, i) => drawRow(it, { x: P.x, y: P.y + i * rh, w, h: rh - 2 }));
-    if (max) {
-      const ctx = this.ctx;
-      ctx.fillStyle = "#221e33";
-      ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
-      const th = Math.max(10, Math.round((bar.h * n) / items.length));
-      ctx.fillStyle = inRect({ x: bar.x - 4, y: bar.y, w: bar.w + 8, h: bar.h }, p.x, p.y) ? C.gold : C.edgeLit;
-      ctx.fillRect(bar.x, bar.y + Math.round(((bar.h - th) * off) / max), bar.w, th);
-      if (off < max) drawText(ctx, `${items.length - off - n} MORE`, bar.x - 3, P.y + n * rh - 1, C.faint, { font: "mini", align: "right" });
+    if (off < max) {
+      // (pressing it pages on)
+      const more = `${items.length - off - n} MORE`, mw = measure(more, "mini");
+      const mr = { x: P.x + w - mw - 6, y: P.y + n * rh - 3, w: mw + 6, h: 9 };
+      drawText(this.ctx, more, mr.x + 3, P.y + n * rh - 1, this.ui.hover(mr) ? C.gold : C.faint, { font: "mini" });
+      if (this.ui.hover(mr)) this.ui.hot = true;
+      if (this.ui.clicked(mr)) this.scroll[key] = Math.min(max, off + n - 1);
     }
   }
 

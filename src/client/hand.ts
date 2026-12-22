@@ -214,7 +214,7 @@ export class HandUI {
 
   lockRect(): Rect {
     const S = this.strip, L = this.host.view.layout;
-    if (this.portrait) return { x: L.W - 78, y: S.y + 22, w: 72, h: 22 };
+    if (this.portrait) return { x: L.W - 88, y: S.y + 29, w: 82, h: 28 };
     const s0 = this.slotRect(0);
     return { x: s0.x, y: S.y - 24, w: this.discardPile().x + PW - s0.x, h: 18 };
   }
@@ -222,18 +222,24 @@ export class HandUI {
   /** RECALIBRATE, with room on its right for the Self Destruct switch. */
   recalRect(): Rect {
     const r = this.recalRow();
-    return { ...r, w: r.w - SD_W - 3 };
+    return { ...r, w: r.w - this.sdSize() - 3 };
   }
 
   /** The Self Destruct switch (drawn by the host): small, right of RECALIBRATE, behind its guard. */
   sdRect(): Rect {
     const r = this.recalRow();
-    return { x: r.x + r.w - SD_W, y: r.y, w: SD_W, h: SD_W };
+    const s = this.sdSize();
+    return { x: r.x + r.w - s, y: r.y + Math.floor((r.h - s) / 2), w: s, h: s };
+  }
+
+  /** Its size: bigger on a phone, for a thumb. */
+  private sdSize(): number {
+    return this.portrait ? 21 : SD_W;
   }
 
   private recalRow(): Rect {
     const S = this.strip, L = this.host.view.layout;
-    if (this.portrait) return { x: L.W - 78, y: S.y + 4, w: 72, h: 14 };
+    if (this.portrait) return { x: L.W - 88, y: S.y + 4, w: 82, h: 22 };
     const lr = this.lockRect();
     return { x: lr.x, y: lr.y - 17, w: lr.w, h: 13 };
   }
@@ -1224,7 +1230,7 @@ export class HandUI {
         // RECALIBRATE in both slots: slot 1 says what it does to the hand, slot 2 the repair (both at the round's end).
         // In one slot, it says what it does to the hand; made at once, what it did.
         const preview = ghost || (rule === "slot" && planning && !rep);
-        const handLabel = preview ? `${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}` : a!.toss?.length ? `-${a!.toss.length}` : "DRAW";
+        const handLabel = preview ? `${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}` : a!.toss?.length ? `-${a!.toss.length}` : `+${h.recalDraws(0)}`;
         const label = a!.now ? `${a!.toss?.length ? `-${a!.toss.length} ` : ""}+${a!.drew ?? 0}` : rule !== "both" ? handLabel : s === 0 ? handLabel : `+${RECAL_REPAIR} HP`;
         ctx.drawImage(cardMini("recal", 1, label), r.x, r.y);
       } else if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);

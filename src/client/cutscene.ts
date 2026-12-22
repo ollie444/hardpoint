@@ -24,6 +24,8 @@ export interface CutsceneHost {
   layer: ArtLayer;
   /** The screen rect a line points at (by name), or null when it isn't showing. */
   pointAt(name: string): Rect | null;
+  /** What the text box shouldn't sit on while no line points at anything (a tutorial's next button, a phone's hand). */
+  keepClear?(): Rect | null;
   /** The scene's backdrop is up behind the game's canvas (so clearing that canvas shows it). */
   backdropShowing(): boolean;
 }
@@ -234,7 +236,7 @@ export class Cutscene {
       if (!p.scene.backdrop || this.h.backdropShowing() || p.t > 5) p.cueT += dt;
       this.sides = { left: null, right: null };
       const px = this.h.layer.pixels();
-      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), W / 2, H - 78, C.dim, { font: "mini", align: "center", outline: C.ink });
       // say at once that a click moves it on
       if (p.age > 0.4) this.prompt(px, W - 12, H - 14, "CLICK", p.age);
       this.h.layer.flush();
@@ -265,6 +267,9 @@ export class Cutscene {
     const bh = Math.max(portrait ? 62 : 52, optRows ? 16 + optRows * 11 + 8 : 0);
     let by = H - bh - 8;
     if (target && target.y + target.h / 2 >= H * 0.55 && target.y - 18 - bh >= H * 0.3) by = target.y - 18 - bh;
+    // nor over the thing it's about to ask for: above it, or up top if there's no room
+    const clear = target ? null : (this.h.keepClear?.() ?? null);
+    if (clear && clear.y < by + bh && clear.y + clear.h > by - 4) by = clear.y - 6 - bh >= H * 0.3 ? clear.y - 6 - bh : Math.round(H * 0.3);
     const box: Rect = { x: Math.round(W / 2 - bw / 2), y: Math.round(by), w: bw, h: bh };
 
     // who's on stage: you on the left if you speak in this scene, the latest other speaker on the right
@@ -320,8 +325,8 @@ export class Cutscene {
     if (right) stand(right, "right");
     else this.sides.right = null;
 
-    // the place, while the scene's first line is up
-    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+    // the place, while the scene's first line is up: between the two pilots, clear of the screen's own corners
+    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), W / 2, box.y - 18, C.dim, { font: "mini", align: "center", outline: C.ink });
 
     // the box and the rest are pixel art, painted over the portraits (the interface draws on the game's canvas,
     // so it borrows the pixel layer for a moment)
@@ -560,13 +565,25 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
 }
 
-/** Point at something: a pulsing frame round it and an arrow bobbing over it (under it, at the top of the screen). */
+/** Point at something: a pulsing frame round it and an arrow bobbing beside it. A wide thing (a button, a row) is pointed
+ *  at from its left, where there's room, since what's above it is usually its label or the next button; anything else
+ *  from above (from under it, at the top of the screen). */
 export function drawPointer(ctx: CanvasRenderingContext2D, r: Rect, t: number, color = C.gold): void {
   const on = Math.floor(t * 4) % 2 === 0;
   ctx.strokeStyle = on ? color : "#ffffff";
   ctx.lineWidth = 1;
   ctx.strokeRect(Math.round(r.x) - 1.5, Math.round(r.y) - 1.5, Math.round(r.w) + 3, Math.round(r.h) + 3);
   const bob = Math.round(Math.abs(Math.sin(t * 5)) * 3);
+  if (r.w > r.h * 1.5 && r.x >= 18) {
+    const tip = Math.round(r.x) - 4 - bob, ay = Math.round(r.y + r.h / 2);
+    ctx.fillStyle = C.ink;
+    for (let k = -1; k <= 4; k++) ctx.fillRect(tip - k, ay - Math.min(k, 3) - 1, 1, 2 * Math.min(k, 3) + 3);
+    ctx.fillRect(tip - 8, ay - 2, 5, 5);
+    ctx.fillStyle = color;
+    for (let k = 0; k <= 3; k++) ctx.fillRect(tip - k, ay - k, 1, 2 * k + 1);
+    ctx.fillRect(tip - 7, ay - 1, 4, 3);
+    return;
+  }
   const ax = Math.round(r.x + r.w / 2);
   // below a target near the top of the screen, pointing up; else above it, pointing down. The tip is nearest the
   // target, and each row k steps `away` from it: the head widens over k = 0..3, then a 3-wide shaft.
@@ -580,6 +597,9 @@ export function drawPointer(ctx: CanvasRenderingContext2D, r: Rect, t: number, c
   for (let k = 0; k <= 3; k++) ctx.fillRect(ax - k, tip + away * k, 2 * k + 1, 1);
   ctx.fillRect(ax - 1, Math.min(tip + away * 4, tip + away * 7), 3, 4);
 }
+
+/** The coach's words for a touch screen: fingers tap, and hold where a mouse right-clicks. */
+export const forTouch = (text: string): string => text.replace(/\bRIGHT-CLICK\b/g, "HOLD").replace(/\bCLICK\b/g, "TAP");
 
 /**
  * The coach: a small box with the mechanic's face and what to do next, while you play. Not modal. `spots` gives
@@ -601,7 +621,7 @@ export function drawCoach(
   const h = Math.max(26, rows.length * 7 + 12);
   const all = spots(w, h).map(([x, y]) => ({ x: Math.round(x), y: Math.round(y), w, h }));
   const keep = avoid.filter((a): a is Rect => !!a).map((a) => ({ x: a.x - 2, y: a.y - 2, w: a.w + 4, h: a.h + 4 }));
-  if (at) keep.push({ x: at.x - 6, y: at.y - 16, w: at.w + 12, h: at.h + 32 });
+  if (at) keep.push({ x: at.x - 16, y: at.y - 16, w: at.w + 22, h: at.h + 32 });
   const hits = (r: Rect, a: Rect) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h;
   const r = all.find((s) => !keep.some((a) => hits(s, a))) ?? all[0];
   ui.panel(r, CHARACTERS.mechanic.color, "#0f0d1c");
