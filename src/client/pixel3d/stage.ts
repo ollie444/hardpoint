@@ -219,7 +219,7 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
 
   const post = {
     uColor: u(sceneRT.textures[0]), uNormal: u(sceneRT.textures[1]), uDepth: u(sceneRT.depthTexture), uGlow: u(glowA.texture),
-    uPx: u(0.1), uRange: u(RANGE), uOutlines: u(1), uSize: u(new THREE.Vector2()), uSunView: u(new THREE.Vector3()),
+    uPx: u(0.1), uRange: u(RANGE), uOutlines: u(1), uSize: u(new THREE.Vector2()), uSunView: u(new THREE.Vector3()), uFoe: u(new THREE.Vector3(1, 0.2, 0.17)),
   };
   const blur = { uTex: u<THREE.Texture>(sceneRT.textures[0]), uDir: u(new THREE.Vector2()), uSize: u(new THREE.Vector2()), uFirst: u(1) };
   const blit = { uTex: u(composedRT.texture), uScale: u(2), uShift: u(shift), uMiddle: u(new THREE.Vector4()) };
@@ -283,5 +283,5 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
     pass(blitMat, null);
   }
 
-  return { renderer, camera, scene, light, ground, eye, motion, look, casters, uncast, troops, addModel, addSoldiers, paint, span, sight, render };
+  return { foeInk: post.uFoe.value, renderer, camera, scene, light, ground, eye, motion, look, casters, uncast, troops, addModel, addSoldiers, paint, span, sight, render };
 }

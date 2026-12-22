@@ -832,7 +832,9 @@ export class Horde {
       if (f.knelt > 0) at.y -= 0.62 * f.size * Math.min(1, (KNEEL - f.knelt) * 2.5, f.knelt * 1.6);
       const charge = move === "attack" && kind.strike !== "blade" && hit < kind.at + 0.06 ? hit / kind.at : f.big ? 0.12 : 0.06;
       const tint = f.knelt > 0 ? COATS.shade : f.coat ? COATS[f.coat] : f.burn > 0 ? AFLAME : f.ward > 0 ? WARDED : f.affix === "raging" && f.hp < f.most / 2 ? ANGRY : CLEAN;
-      this.draws.get(skin(f))!.put(at, (0.97 + 0.06 * f.seed) * f.size, f.q, tint, f.flash > 0 ? (f.big ? 0.4 : 0.75) : still(f) || f.coat === "shade" ? -1 : 0, f.seed, frame, f.golem > 0 ? 1 : charge);
+      this.draws.get(skin(f))!.put(at, (0.97 + 0.06 * f.seed) * f.size, f.q, tint, f.flash > 0 ? (f.big ? 0.4 : 0.75) : still(f) || f.coat === "shade" ? -1 : 0, f.seed, frame, f.golem > 0 ? 1 : charge,
+        // Red about whoever is on their feet and can hurt a hero: not the fallen, those in the air, or things.
+        f.hp > 0 && f.state === "up" && !f.kind.thing && f.knelt <= 0 ? 1 : 0);
     };
     for (const f of this.foes) {
       if (f.veil > 0) continue;

@@ -93,13 +93,14 @@ export class Instances {
     this.anim = add("iAnim");
   }
 
-  put(p: { x: number; y: number; z: number }, scale: number, q: { x: number; y: number; z: number; w: number }, tint: RGB, glow = 0, seed = 0, frame = 0, charge = 0): void {
+  /** `foe`: 1 for a soldier whose contour is to be drawn in red. */
+  put(p: { x: number; y: number; z: number }, scale: number, q: { x: number; y: number; z: number; w: number }, tint: RGB, glow = 0, seed = 0, frame = 0, charge = 0, foe = 0): void {
     if (this.count >= this.capacity) return;
     const i = this.count++ * 4, { pos, rot, tint: t, anim } = this;
     pos[i] = p.x; pos[i + 1] = p.y; pos[i + 2] = p.z; pos[i + 3] = scale;
     rot[i] = q.x; rot[i + 1] = q.y; rot[i + 2] = q.z; rot[i + 3] = q.w;
     t[i] = tint[0]; t[i + 1] = tint[1]; t[i + 2] = tint[2]; t[i + 3] = glow;
-    anim[i] = frame; anim[i + 1] = charge; anim[i + 2] = 0; anim[i + 3] = seed;
+    anim[i] = frame; anim[i + 1] = charge; anim[i + 2] = foe; anim[i + 3] = seed;
   }
 
   /** Send this frame's instances, and no more of the buffers than they fill. */

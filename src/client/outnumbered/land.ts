@@ -88,6 +88,8 @@ export class Land {
     this.now = id;
     this.seed = seed;
     const { props, stage } = this, rand = rng(seed * 7 + 13), biome = stage.paint(BIOMES[id]), plants = PLANTS[id], spun = () => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
+    // The edge drawn round enemies: lighter where the ground, and whoever comes across it, is red already.
+    stage.foeInk.set(...(id === "gate" ? [1, 0.5, 0.42] : [1, 0.2, 0.17]) as [number, number, number]);
     for (const p of Object.values(props)) p.count = 0;
     const ox = rand() * 90, oz = rand() * 90;
     for (let i = 0; i < 1500; i++) {
