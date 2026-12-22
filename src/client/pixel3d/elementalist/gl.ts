@@ -1,0 +1,109 @@
+// GLSL for the elements: soft things drawn as small cards, ribbons, and columns of fire and wind. All of it is cut out
+// with hard edges and a few flat tones, like the rest of the picture; nothing is ever half see-through.
+
+import { HEAD, LIGHT, NOISE, OUT, PLACE } from "../shaders";
+
+/** Tones for fire by how hot it is, 0 to 1 and a little over. */
+const FIRE = /* glsl */ `
+vec4 fire(float heat){
+  return heat > 0.80 ? vec4(1.0, 0.98, 0.80, 1.0) : heat > 0.58 ? vec4(1.0, 0.86, 0.30, 1.0) : heat > 0.36 ? vec4(1.0, 0.55, 0.13, 1.0)
+    : heat > 0.17 ? vec4(0.88, 0.24, 0.10, 1.0) : heat > 0.07 ? vec4(0.52, 0.14, 0.14, 0.0) : vec4(0.25, 0.18, 0.21, 0.0);
+}
+vec3 water(float k){ return k > 0.74 ? vec3(0.95, 1.0, 1.0) : k > 0.52 ? vec3(0.62, 0.90, 0.98) : k > 0.30 ? vec3(0.28, 0.66, 0.92) : vec3(0.15, 0.45, 0.80); }`;
+
+// ---- cards ----
+
+export const FLAME = 0, SPLASH = 1, VAPOUR = 2, SPARK = 3, STREAK = 4, ORB = 5;
+
+// iRot is the way it flies and how far that stretches it; iAnim is kind, age from 0 to 1, -, seed.
+export const cardVert = HEAD + PLACE + /* glsl */ `
+in vec3 position; out vec2 vP; out vec3 vW; flat out vec4 vA; flat out vec4 vT;
+void main(){
+  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), eye = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+  vec2 d = vec2(dot(iRot.xyz, right), dot(iRot.xyz, up)); float l = length(d);
+  vec2 y = l > 0.001 && iRot.w > 0.0 ? d / l : vec2(0.0, 1.0), x = vec2(y.y, -y.x), q = position.x * x + position.y * y * (1.0 + iRot.w * min(l, 1.0));
+  vP = position.xy; vA = iAnim; vT = iTint;
+  vW = iPos.xyz + (right * q.x + up * q.y + eye * 0.5) * iPos.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+}`;
+export const cardFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
+in vec2 vP; in vec3 vW; flat in vec4 vA; flat in vec4 vT; uniform float uTime;
+void main(){
+  float age = vA.y, seed = vA.w * 40.0, r = length(vP), glow = 0.0; vec3 c = vT.rgb;
+  if (vA.x < 0.5) {
+    float n = noise2(vP * 1.9 + vec2(seed, seed * 1.7 - uTime * 3.0)) * 0.72 + noise2(vP * 4.3 + vec2(seed * 2.0, -uTime * 5.0)) * 0.24, d = r + (n - 0.5) * 1.05;
+    if (d > 0.92 - age * 0.25 || n < age * 1.15 - 0.42) discard;
+    vec4 f = fire(1.02 - age * 1.0 - d * 0.20 + (n - 0.5) * 0.78 - vP.y * 0.12); c = f.rgb; glow = f.a;
+  } else if (vA.x < 1.5) {
+    float n = noise2(vP * 2.4 + seed); if (r + (n - 0.5) * 0.8 > 0.9 - age * 0.45) discard;
+    c = water(0.95 - r * 0.55 - age * 0.25 + (n - 0.5) * 0.9 + vP.y * 0.15);
+  } else if (vA.x < 2.5) {
+    // Every other pixel is left out, so what is behind still shows.
+    float n = noise2(vP * 1.8 + vec2(seed, uTime * 0.4)); if (r + (n - 0.5) * 0.7 > 0.92 - age * 0.3) discard;
+    if (vT.a > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;
+    float lit = vP.y * 0.7 - vP.x * 0.35 + (n - 0.5) * 1.2; c *= lit > 0.42 ? 1.14 : lit > -0.1 ? 1.0 : lit > -0.5 ? 0.84 : 0.70;
+  } else if (vA.x < 3.5) {
+    if (abs(vP.x) + abs(vP.y) > 1.0 - age * 0.7) discard; glow = 1.0;
+  } else if (vA.x < 4.5) {
+    if (r > 1.0) discard;
+  } else {
+    float n = noise2(vP * 2.2 + vec2(uTime * 9.0, seed)), m = noise2(vP * 3.1 - vec2(seed, uTime * 11.0)); if (r + (n - 0.5) * 0.16 > 0.94) discard;
+    c = r < 0.46 + 0.2 * n || abs(m - 0.5) < 0.05 ? vec3(1.0, 1.0, 0.92) : r < 0.74 ? vec3(1.0, 0.90, 0.38) : vT.rgb; glow = 1.0;
+  }
+  put(c, glow, vec3(0, 1, 0), 1.0, 0.0);
+}`;
+
+// ---- ribbons ----
+
+export const BOLT = 0, JET = 1, WIND = 2;
+
+export const stripVert = HEAD + /* glsl */ `
+in vec3 position; in vec4 aTint; in vec3 aFlow; uniform mat4 viewMatrix, projectionMatrix; out vec4 vT; out vec2 vF; flat out float vKind;
+void main(){ vT = aTint; vF = aFlow.xy; vKind = aFlow.z; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+export const stripFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
+in vec4 vT; in vec2 vF; flat in float vKind; uniform float uTime;
+void main(){
+  vec3 c = vT.rgb; float a = abs(vF.x);
+  if (vKind < 0.5) { if (a < 0.52) c = vec3(1.0, 1.0, 0.93); }
+  else if (vKind < 1.5) {
+    float n = noise2(vec2(vF.y * 0.8, vF.x * 1.6 + 5.0)), m = noise2(vec2(vF.y * 0.35 + 30.0, vF.x * 3.0));
+    if (a > 0.72 + 0.28 * n) discard;
+    c = water(a > 0.62 ? 0.8 : 0.1 + n * 0.55 + m * 0.35 - vF.x * 0.22);
+  }
+  put(c, vT.a, vec3(0, 1, 0), 1.0, 0.0);
+}`;
+
+// ---- columns ----
+
+export const columnVert = HEAD + /* glsl */ `
+in vec3 position; in float aShell; uniform mat4 viewMatrix, projectionMatrix;
+uniform vec4 uAt;   // x, z, radius, age
+uniform vec3 uForm; // height, strength from 0 to 1, 0 fire or 1 wind
+out vec3 vL; out float vShell;
+void main(){
+  float v = position.y, t = uAt.w, a = atan(position.x, position.z);
+  float wide = uForm.z < 0.5 ? (1.0 - 0.30 * v) * (1.0 + 0.10 * sin(v * 9.0 - t * 15.0 + a * 2.0)) : 0.20 + 0.80 * pow(v, 1.35) + 0.05 * sin(a * 3.0 + t * 10.0 + v * 8.0);
+  vec2 sway = uForm.z < 0.5 ? vec2(0.0) : vec2(sin(v * 3.2 + t * 3.4), cos(v * 2.7 + t * 2.9)) * v * uAt.z * 0.28;
+  vec3 w = vec3(uAt.x + position.x * wide * uAt.z * aShell + sway.x, v * uForm.x * mix(uForm.y, 1.0, 0.4), uAt.y + position.z * wide * uAt.z * aShell + sway.y);
+  vL = vec3(position.x, v, position.z); vShell = aShell;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}`;
+export const columnFrag = HEAD + NOISE + FIRE + OUT + /* glsl */ `
+in vec3 vL; in float vShell; uniform vec4 uAt; uniform vec3 uForm;
+void main(){
+  float v = vL.y, t = uAt.w, a = atan(vL.x, vL.z), k = max(uAt.z * vShell, 0.5);
+  if (uForm.z < 0.5) {
+    vec3 q = vec3(sin(a), cos(a), 0.0) * k * 0.42 + vec3(0.0, 0.0, v * uForm.x * 0.20 - t * 3.6 + vShell * 7.0);
+    float n = noise3(q) * 0.62 + noise3(q * 2.4) * 0.38, left = n - v * 0.50 - (1.0 - uForm.y) * 0.75 + 0.02;
+    if (left < 0.0) discard;
+    vec4 f = fire(left * 1.9 + (1.0 - v) * 0.10 + (1.0 - vShell) * 0.35 + 0.08);
+    put(f.rgb, f.a, vec3(0, 1, 0), 1.0, 0.0); return;
+  }
+  float turn = a + t * 8.0 + v * 4.5;
+  vec3 q = vec3(sin(turn), cos(turn), 0.0) * 1.5 + vec3(0.0, 0.0, v * 8.5 + vShell * 5.0 - a * 0.0);
+  float n = noise3(q) * 0.7 + noise3(q * vec3(1.6, 1.6, 2.6)) * 0.3;
+  if (n < 0.46 + (1.0 - uForm.y) * 0.5 + (v > 0.94 ? 0.12 : 0.0)) discard;
+  vec3 c = n > 0.68 ? vec3(1.0) : n > 0.58 ? vec3(0.86, 0.94, 1.0) : v < 0.22 ? vec3(0.74, 0.62, 0.48) : vec3(0.66, 0.78, 0.92);
+  if (vL.x < -0.3) c *= vec3(0.86, 0.88, 0.94);
+  put(c, 0.0, vec3(0, 1, 0), 1.0, 0.0);
+}`;

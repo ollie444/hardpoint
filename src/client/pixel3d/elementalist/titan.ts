@@ -1,11 +1,11 @@
-// The last wave's master: the stone giant, let off its spot. It climbs out of the ground, walks after the monk, and
+// The last wave's master: the stone giant, let off its spot. It climbs out of the ground, walks after the hero, and
 // slams or burns whatever is there, its own soldiers included.
 
 import * as THREE from "three";
 import { Giant } from "../giant";
 import * as GL from "../shaders";
 import { calm, raw, u, type Stage } from "../stage";
-import type { Debris } from "./earth";
+import type { Debris } from "./effects";
 import type { Horde, Target } from "./horde";
 
 const HEALTH = 15000;
@@ -27,8 +27,8 @@ export class Titan {
   doing: Doing = "gone";
   readonly at = new THREE.Vector2();
   yaw = 0;
-  /** Slowed by mud for this long. */
-  mud = 0;
+  /** Slowed for this long, by mud, water or a shock. */
+  slow = 0;
   private t = 0;
   private time = 0;
   private stride = 0;
@@ -64,7 +64,7 @@ export class Titan {
     scene.remove(this.giant.root);
     this.giant = this.build();
     this.pieces = [];
-    Object.assign(this, { hp: HEALTH, doing: "gone", mud: 0, stones: 7, flinch: 0, rest: 2, slamNext: true });
+    Object.assign(this, { hp: HEALTH, doing: "gone", slow: 0, stones: 7, flinch: 0, rest: 2, slamNext: true });
     this.stage.ground.uTele.value.w = 0;
     this.sweep(0);
   }
@@ -80,7 +80,7 @@ export class Titan {
     this.go("rising");
   }
 
-  /** Somewhere on its body to throw a stone at. */
+  /** Somewhere on its body to aim at. */
   body(rand: () => number): THREE.Vector3 {
     return V((rand() - 0.5) * 11, 4 + rand() * 15, 3.6).applyAxisAngle(V(0, 1, 0), this.yaw).add(V(this.at.x, 0, this.at.y));
   }
@@ -139,7 +139,7 @@ export class Titan {
     this.time += dt;
     this.t += dt;
     if (this.doing === "dead") return this.crumble(dt);
-    this.mud = Math.max(0, this.mud - dt);
+    this.slow = Math.max(0, this.slow - dt);
     this.flinch = Math.max(0, this.flinch - dt * 1.6);
     const { t } = this, sway = Math.sin(this.time * 0.9), shake = (n: number) => (stage.motion.shake = Math.max(stage.motion.shake, n));
     const dx = hero.p.x - this.at.x, dz = hero.p.z - this.at.y, d = Math.hypot(dx, dz) || 1, bearing = Math.atan2(dx, dz);
@@ -160,12 +160,12 @@ export class Titan {
       if (t < 0.6) horde.blast(this.at.x, this.at.y, 11, 13, 25);
       if (t > RISING) this.go("walk"), (this.rest = 1.2);
     } else if (this.doing === "walk") {
-      this.rest -= dt * (this.mud > 0 ? 0.6 : 1);
-      const slow = this.mud > 0 ? 0.4 : 1;
-      this.yaw += Math.max(-1, Math.min(1, off * 3)) * 0.85 * slow * dt;
+      this.rest -= dt * (this.slow > 0 ? 0.6 : 1);
+      const drag = this.slow > 0 ? 0.4 : 1;
+      this.yaw += Math.max(-1, Math.min(1, off * 3)) * 0.85 * drag * dt;
       if (d > NEAR + 2 && Math.abs(off) < 0.9) {
         walking = true;
-        const v = 5.4 * slow;
+        const v = 5.4 * drag;
         this.at.x += Math.sin(this.yaw) * v * dt;
         this.at.y += Math.cos(this.yaw) * v * dt;
         const was = Math.floor(this.stride * 2);

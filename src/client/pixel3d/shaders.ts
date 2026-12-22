@@ -5,7 +5,7 @@
 
 export const MAX_DECALS = 24;
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float hash1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float hash3(vec3 p){ p = fract(p * vec3(127.1, 311.7, 74.7)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 vec2 hash2(vec2 p){ return vec2(hash1(p), hash1(p + 17.17)); }
@@ -21,7 +21,7 @@ float noise3(vec3 p){
 }`;
 
 // Hard sun shadow, then light in flat steps. Shade is a tint towards the sky's colour, never plain black.
-const LIGHT = /* glsl */ `
+export const LIGHT = /* glsl */ `
 uniform vec3 uSun;
 uniform vec3 uShadeTint;
 uniform sampler2D uShadowMap;
@@ -40,7 +40,7 @@ vec3 stepped(vec3 base, vec3 n, float sun, out float level){
   return base * uShadeTint * (n.y > 0.6 ? 1.12 : 0.92);
 }`;
 
-const OUT = /* glsl */ `
+export const OUT = /* glsl */ `
 layout(location = 0) out vec4 oColor;  // rgb, a = glow
 layout(location = 1) out vec4 oNormal; // view normal xy, light level, a = takes outlines
 uniform mat4 viewMatrix;
@@ -50,11 +50,11 @@ void put(vec3 c, float glow, vec3 worldN, float level, float outlined){
   oNormal = vec4(v.xy * 0.5 + 0.5, level, outlined);
 }`;
 
-const HEAD = "precision highp float;\nprecision highp int;\n";
+export const HEAD = "precision highp float;\nprecision highp int;\n";
 
 // ---- instanced models: trees, rocks, tufts, debris ----
 
-const PLACE = /* glsl */ `
+export const PLACE = /* glsl */ `
 in vec4 iPos; in vec4 iRot; in vec4 iTint; in vec4 iAnim; // iPos.w scale, iTint.a glow, iAnim: frame, charge, -, seed
 uniform mat4 viewMatrix, projectionMatrix;
 vec3 qrot(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }`;
@@ -257,16 +257,18 @@ void main(){
 }`;
 export const groundFrag = groundWith("vW.xz");
 
-// ---- earthbending: ground that rises, runs with mud, and shows where a blow will land ----
+// ---- the elementalists' ground: it rises, is left muddy, wet or burnt, and shows where a blow will land ----
 
-export const MAX_MUD = 4;
+export const MAX_POOLS = 10;
 
 /** The ground for the game. `vG` is where a point lies when the ground is at rest, so grass keeps its pattern as it rises. */
 export const earthFrag = groundWith("vG", /* glsl */ `
 in vec3 vN; in vec2 vG; in float vDeep; // how far under the turf
-uniform vec4 uMudLine[${MAX_MUD}];   // from x, z, to x, z
-uniform vec2 uMudLook[${MAX_MUD}];   // half width, how wet
+uniform vec4 uPoolLine[${MAX_POOLS}];   // from x, z, to x, z
+uniform vec4 uPoolLook[${MAX_POOLS}];   // half width; how fresh; 0 mud, 1 water, 2 burnt; 1 if its ends are round
+uniform vec4 uStorm;  // rain cloud: x, z, radius, how dark
 uniform vec4 uAim;    // x, z, radius, how clear
+uniform vec3 uInk;    // colour of the hero's own marks
 uniform vec3 uHero;   // x, z, radius
 uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius, middle angle, half the arc, progress to the right or, below 0, left`, /* glsl */ `
   if (vDeep > 0.02) {
@@ -277,22 +279,32 @@ uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius,
     soil = stepped(soil, n, sunlit(vW, n), level);
     put(soil, 0.0, n, level, 1.0); return;
   }`, /* glsl */ `
-  float mud = 9.0, wetness = 0.0;
-  for (int i = 0; i < ${MAX_MUD}; i++) if (uMudLook[i].y > 0.0) {
-    vec2 a = uMudLine[i].xy, b = uMudLine[i].zw - a; float l = max(length(b), 0.01); b /= l;
-    vec2 q = p - a; float f = dot(q, b), d = max(abs(dot(q, vec2(-b.y, b.x))) - uMudLook[i].x, max(-f, f - l)) + (1.0 - uMudLook[i].y) * 5.0;
-    if (d < mud) mud = d;
+  float pool = 9.0, kind = 0.0, fresh = 0.0;
+  for (int i = 0; i < ${MAX_POOLS}; i++) if (uPoolLook[i].y > 0.0) {
+    vec4 k = uPoolLook[i]; vec2 a = uPoolLine[i].xy, b = uPoolLine[i].zw - a; float l = max(length(b), 0.01); b /= l;
+    vec2 q = p - a; float f = dot(q, b), d = k.w > 0.5 ? length(q - b * clamp(f, 0.0, l)) - k.x : max(abs(dot(q, vec2(-b.y, b.x))) - k.x, max(-f, f - l));
+    d += (1.0 - k.y) * 5.0;
+    if (d < pool) { pool = d; kind = k.z; fresh = k.y; }
   }
-  mud += wob * 1.9 + fine * 0.9;
-  if (mud < 0.0) {
-    float run = noise2(p * vec2(0.9, 0.9) + 60.0);
-    c = mud > -0.22 ? vec3(0.23, 0.14, 0.11) : run > 0.66 ? vec3(0.52, 0.35, 0.22) : run > 0.40 ? vec3(0.40, 0.26, 0.17) : vec3(0.31, 0.19, 0.14);
-    if (noise2(p * 1.9 + 11.0) > 0.80 && mud < -0.6) c = vec3(0.72, 0.60, 0.46); // where it catches the light
-  }`, /* glsl */ `
+  pool += wob * 1.9 + fine * 0.9;
+  if (pool < 0.0) {
+    float run = noise2(p * 0.9 + 60.0), fleck = noise2(p * 1.9 + 11.0);
+    if (kind > 1.5) {
+      c = pool > -0.3 ? vec3(0.34, 0.25, 0.18) : run > 0.55 ? vec3(0.21, 0.17, 0.18) : vec3(0.14, 0.12, 0.14);
+      if (fleck > 0.84 && pool < -0.5) c = vec3(0.93, 0.36, 0.12); // embers
+    } else if (kind > 0.5) {
+      c = pool > -0.22 ? vec3(0.76, 0.93, 0.97) : run > 0.64 ? vec3(0.42, 0.74, 0.92) : run > 0.38 ? vec3(0.27, 0.59, 0.86) : vec3(0.19, 0.46, 0.76);
+      if (fleck > 0.82 && pool < -0.6) c = vec3(0.88, 0.98, 1.0);
+    } else {
+      c = pool > -0.22 ? vec3(0.23, 0.14, 0.11) : run > 0.66 ? vec3(0.52, 0.35, 0.22) : run > 0.40 ? vec3(0.40, 0.26, 0.17) : vec3(0.31, 0.19, 0.14);
+      if (fleck > 0.80 && pool < -0.6) c = vec3(0.72, 0.60, 0.46); // where it catches the light
+    }
+  }
+  if (uStorm.w > 0.0 && length(p - uStorm.xy) + wob * 2.4 < uStorm.z) c *= mix(vec3(1.0), vec3(0.56, 0.64, 0.80), uStorm.w);`, /* glsl */ `
   float ring = abs(length(p - uAim.xy) - uAim.z);
-  if (uAim.w > 0.0 && ring < uPx * 0.62) c = mix(c, vec3(1.0, 0.95, 0.78), uAim.w);
+  if (uAim.w > 0.0 && ring < uPx * 0.62) c = mix(c, uInk, uAim.w);
   float mine = length(p - uHero.xy) - uHero.z;
-  if (abs(mine) < uPx * 0.62) c = vec3(1.0, 0.95, 0.78); else if (mine < 0.0) c = mix(c, vec3(1.0, 0.93, 0.70), 0.24);
+  if (abs(mine) < uPx * 0.62) c = uInk; else if (mine < 0.0) c = mix(c, uInk * vec3(1.0, 0.98, 0.9), 0.24);
   if (uSweep.w != 0.0) {
     vec2 v = p - uSweepAt; float a = mod(atan(v.x, v.y) - uSweep.y + 9.42478, 6.28319) - 3.14159, d = abs(length(v) - uSweep.x) - 2.0;
     if (abs(a) < uSweep.z) {
@@ -332,18 +344,18 @@ void main(){ lift(vW, vN, vG); vDeep = max(0.0, -position.y) + (normal.y < 0.5 ?
 export const liftDepthVert = LIFT + /* glsl */ `
 void main(){ vec3 w, n; vec2 g; lift(w, n, g); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`;
 
-/** The mud wave: its shape is worked out as it rolls, and this only paints it. */
-export const mudVert = HEAD + /* glsl */ `
+/** A rolling wave of mud or water: its shape is worked out as it rolls, and this only paints it. */
+export const waveVert = HEAD + /* glsl */ `
 in vec3 position; in vec3 normal; in vec2 aFlow; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec3 vN, vW; out vec2 vF;
 void main(){ vN = normal; vW = position; vF = aFlow; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
-export const mudFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
-in vec3 vN, vW; in vec2 vF; uniform float uTime;
+export const waveFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
+in vec3 vN, vW; in vec2 vF; uniform float uTime, uWater;
 void main(){
   vec3 n = normalize(gl_FrontFacing ? vN : -vN); float level;
   float s = noise2(vec2(vF.x * 1.1, vF.y * 9.0 + uTime * 6.0)), t = noise2(vec2(vF.x * 0.6 + 9.0, vF.y * 4.0 + uTime * 3.5));
-  vec3 c = s > 0.66 ? vec3(0.62, 0.43, 0.27) : t > 0.5 ? vec3(0.47, 0.31, 0.20) : vec3(0.36, 0.23, 0.16);
+  vec3 c = uWater > 0.5 ? (s > 0.66 ? vec3(0.55, 0.86, 0.96) : t > 0.5 ? vec3(0.22, 0.60, 0.88) : vec3(0.14, 0.43, 0.76)) : s > 0.66 ? vec3(0.62, 0.43, 0.27) : t > 0.5 ? vec3(0.47, 0.31, 0.20) : vec3(0.36, 0.23, 0.16);
   c = stepped(c, n, sunlit(vW, n), level);
-  if (vF.y > 0.40 - 0.12 * s && vF.y < 0.58 + 0.12 * t) c = s > 0.45 ? vec3(0.90, 0.80, 0.64) : vec3(0.74, 0.58, 0.41); // the breaking lip
+  if (vF.y > 0.40 - 0.12 * s && vF.y < 0.58 + 0.12 * t) c = uWater > 0.5 ? (s > 0.40 ? vec3(0.97, 1.0, 1.0) : vec3(0.74, 0.93, 0.98)) : s > 0.45 ? vec3(0.90, 0.80, 0.64) : vec3(0.74, 0.58, 0.41); // the breaking lip
   put(c, 0.0, n, level, 1.0);
 }`;
 
