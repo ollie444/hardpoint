@@ -44,6 +44,7 @@ import {
   finishFight,
   takeSalvage,
   placeOf,
+  wasDraw,
   myThreat,
   threatOf,
   allowedFor,
@@ -188,7 +189,7 @@ function runCareer(persona: PersonaId, maker: Maker, seed: number, cap: number):
     };
     if (fight.kind === "title") log.titleTries[fight.league] = (log.titleTries[fight.league] ?? 0) + 1;
     const place = placeOf(p);
-    const r = finishFight(c, place, tally);
+    const r = finishFight(c, place, tally, wasDraw(p));
     if (r) salvage(c, r, persona, maker, rand);
     log.maxStreak = Math.max(log.maxStreak, c.streak);
     stall = c.fame > before.fame || c.league !== before.league ? 0 : stall + 1;

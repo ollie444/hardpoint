@@ -327,6 +327,8 @@ export interface MatchState {
   peek?: boolean;
   /** Experimental: any card can be flipped and played as LURCH (move 1, SLOW). Off unless set. */
   lurch?: boolean;
+  /** Nobody can be pushed out of the arena in round 1 (rooms turn this on). */
+  rails?: boolean;
   /** What an empty hand does (an experimental lobby option); default "refill". */
   empty?: EmptyRule;
   /** Old matches: false meant no refill ("none"). */

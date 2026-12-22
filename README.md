@@ -122,13 +122,13 @@ you can stand on joins up, the last 7 plates keep at most 2 walls or holes, and 
 A random venue rolls again until it passes. The career's fight board draws the fixed venues of its league and every
 earlier one.
 
-The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Guard ×1:
+The stock deck every pilot starts with is Step ×3, Jab ×2, Potshot ×2 and Defend ×1:
 
 | Card | Effect |
 | --- | --- |
 | STEP | Move 1 tile. Moves resolve before attacks, so it dodges. |
 | JAB | Hit a tile: 2 damage, PUSH 1. |
-| POTSHOT | Hit 2 tiles at range 2: 1 damage each. |
+| POTSHOT | Hit up to 2 tiles, each exactly 2 away: 1 damage. |
 | DEFEND | Take 1 less damage from each hit this action (you can still be pushed). |
 
 The first parts you buy are cheap Circuit modules (1 energy each): **Jump Jets** (DASH, 1–2 tiles in a line),
@@ -140,11 +140,14 @@ until the round ends (unless damage gets through, you move or you play another).
 reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line while you're untouched this round.
 
 - Running into another mech deals 1 damage to both and neither moves.
-- A shove off the edge or into a hole is an instant **ring-out**.
+- A shove off the edge or into a hole is an instant **ring-out**. In round 1 the rails are up: a shove stops at the
+  edge, so nobody goes out before they've had a round to move.
+- Pilots start in one of several evenly spaced seatings, drawn afresh each match. The career's scouting map shows
+  the one that fight will use.
 - The arena is radius 2 (19 plates) for a duel, radius 3 (37 plates) for 3 or 4 pilots and radius 4 (61 plates)
   for 5 or 6. In a radius 5 arena the outer ring would glow red at the end of round 1 and drop at the end of round 2,
-  then one more ring each round; each ring short of 5 starts the cull a round later. The last ring to go drops in two halves over two rounds, and the arena
-  never shrinks below 7 plates.
+  then one more ring each round; each ring short of 5 starts the cull a round later. The last ring to go drops in two halves over two rounds (its corners, then its sides), and the arena
+  never shrinks below 7 plates. The line under the round number counts down to the next drop.
 - If nobody is left standing alone by the end of round 15, the most Structure wins.
 - **Self Destruct** is always on offer, card or no card: the small skull right of RECALIBRATE, under a guard you flip
   up first (click it again to flip it back down), and behind a warning.
@@ -155,14 +158,16 @@ reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line w
   ring-out, to everyone who last got to that rival. The results screen adds it up and names the crowd's favourite.
   The HYPE meter up top is the crowd's mood: it climbs with the hits and knockouts of each round as it plays and
   settles a notch at the start of the next, not with the clock.
-- The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag (or Q/E, or the arrow buttons) to
+- The board is 3D by default: drag to pan, wheel or pinch to zoom, right-drag or two fingers (or Q/E, or the arrow buttons) to
   turn up to 15 degrees, after which the camera springs back. R recentres; V (or the 3D button) switches to the
   flat pixel board.
 - Every knockout gets a quick slow-motion action replay of just the action that did it (the shot, the shove, the
   crash), called in by the announcer, with the interface cleared away. The match ends with a highlights reel of
-  its knockouts and biggest hits. LAST TURN plays the round before again. Hold the left mouse button anywhere (or
-  Space) to play any replay at double speed; hold the right button to skip it. Once only AIs are left fighting, the
-  right-button hold plays the replays at 5x with the effects muted instead.
+  its knockouts and biggest hits. LAST TURN plays the round before again, and LOG lists who did what to whom. SKIP
+  (or `Esc`) ends any replay, and a hold anywhere (or Space) plays it at double speed. Once only AIs are left
+  fighting, SKIP TO THE RESULT ends the match. The settings panel (the speaker, top right) sets how fast rounds play
+  out and which action replays run.
+- While you aim, the board shows where a push would send its target: a plate, a crash, or a ring-out.
 - Leave the game alone for 20 seconds and the broadcast switches to its roaming cameras; the interface stays up,
   and any tap or key brings the camera back (and still does what it says). The camera button by the board turns
   this off (saved per browser). H, or the eye button, hides the interface for a clean view of the board.
@@ -170,8 +175,10 @@ reduced; PARRY turns melee aside and hits back for 2; ISSEN hits 4 down a line w
   prebuilts each time, and a new match when one ends.
 
 **Career.** Sign with the Crucible Circuit in the Revenant and work up four leagues. Each league has a
-fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Fights pay
-credits and fame, and the crowd adds up to 60% of the winning purse and fame for your hype (1% for every 5 points,
+fight board of duels, brawls, maker contracts, grudge matches with named rivals and a title bout. Each fight is
+marked SOFT, EVEN or TOUGH against your mech, and pays more the tougher it is and the more rivals it has. The board
+always has a soft one and a tough one when it can. Fights pay
+credits and fame, and the crowd adds up to 60% of what you were paid for your hype (1% for every 5 points,
 win or lose; a flawless win or a comeback with a knockout of your own adds 50 points). The board also keeps one fight from the league below: its pay, half its fame, and it never
 takes you to the title bout. A fight in a damaged mech asks first: repair and fight, or fight damaged. The hub opens on the fight board, the workshop, the makers and your record. The workshop is
 the hangar and the shop on one screen: drag a part from the shop (or your spares) onto the mech to try it on,
@@ -188,15 +195,15 @@ live in the browser; in the Discord Activity they live on the game server, tied 
 and your two order slots beside it. Hover a card to lift it and read its full rules.
 
 - Drag a card onto a glowing plate, or click the card and then the plate. A curved arrow shows where it will go.
-- Guard and Brace need no plate: drag one up out of your hand, or click it and then click above your hand.
+- Defend and Brace need no plate: drag one up out of your hand, or click it and then click above your hand.
 - Right-click or `Esc` puts a held card back. Click a card in a slot to take it back.
-- With LURCH on (an experimental lobby option), right-click a card in your hand (or press `F` over it, or hold it on a
+- With LURCH on (the default), right-click a card in your hand (or press `F` over it, or hold it on a
   touch screen) to flip it to LURCH; again to flip it back. Play it like any move card.
 - RECALIBRATE (the button or `C`) fills both slots: your planned cards go back to your hand and each card gets an X
   tab. Click cards (or press their number) to mark them to discard. Nothing happens until the round ends: at the next
   deal the marked cards go to the discard pile, then the new ones fly in edged in blue. `C`, `Esc`, CANCEL RECAL or a
   click on either slot takes it back with your plan intact.
-- `1`–`4` pick up a card (Guard and Brace play at once), `F` flips a card, `C` orders RECALIBRATE, `Backspace` takes back the last card, `Enter` locks in.
+- `1`–`4` pick up a card (Defend and Brace play at once), `F` flips a card, `C` orders RECALIBRATE, `Backspace` takes back the last card, `Enter` locks in.
 
 **Classic.** Pick a move in the right-hand panel (`1`–`4`), tap a glowing plate, then `Enter` to lock in. `Tab`
 switches slot and `Backspace` clears it.

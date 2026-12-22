@@ -93,13 +93,13 @@ export const CARDS: Record<CardId, CardDef> = {
   potshot: C({
     id: "potshot", name: "POTSHOT", maker: "basic", ap: [1, 1], phase: "strike", cat: "ranged", tags: ["ranged"], fx: "shell",
     aim: same({ type: "tiles", n: 2, min: 2, max: 2 }),
-    rules: same("Hit 2 tiles at range 2: 1 damage each."),
+    rules: same("Hit up to 2 tiles, each 2 away: 1 damage."),
     face: ["2 TILES", "RANGE 2"], flavour: "Stock sidearm. It reaches, just.",
   }),
   guard: C({
     id: "guard", name: "DEFEND", maker: "basic", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: same("Take 1 less damage from each hit."),
+    rules: same("Take 1 less damage from each hit this action."),
     face: ["-1 DMG", "PER HIT"], flavour: "Arms up. It softens the blow, not the shove.",
   }),
 
@@ -317,7 +317,7 @@ export const CARDS: Record<CardId, CardDef> = {
   fortify: C({
     id: "fortify", name: "FORTIFY", maker: "circuit", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: up("Take 2 less damage from each hit. You can't be moved.", "Take 3 less."),
+    rules: up("This action, take 2 less damage from each hit and you can't be moved.", "Take 3 less."),
     face: ["-2 DMG", "NO MOVING"], face2: ["-3 DMG", "NO MOVING"], flavour: "Bracing struts lock the legs. Nobody moves you.",
   }),
   endure: C({
@@ -335,7 +335,7 @@ export const CARDS: Record<CardId, CardDef> = {
   stance: C({
     id: "stance", name: "IRON STANCE", maker: "hagane", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: up("The first melee hit on you deals no damage. You can't be PUSHed.", "Your next melee attack this round deals +1."),
+    rules: up("This action, the first melee hit on you deals no damage. You can't be PUSHed.", "Your next melee attack this round deals +1."),
     face: ["BLOCK 1", "NO PUSH"], face2: ["BLOCK 1", "NEXT +1"], flavour: "Feet planted, blade low. Come, then.",
   }),
   anchor: C({
@@ -347,19 +347,19 @@ export const CARDS: Record<CardId, CardDef> = {
   barrier: C({
     id: "barrier", name: "FORCEFIELD", maker: "bastion", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "zap",
     aim: same(none),
-    rules: up("Ranged attacks deal you no damage.", "Melee hits also deal you 1 less."),
+    rules: up("This action, ranged attacks deal you no damage.", "Melee hits also deal you 1 less."),
     face: ["BLOCK", "RANGED"], face2: ["BLOCK RNGD", "MELEE -1"], flavour: "Emitter hum, then a hard-light shell.",
   }),
   parry: C({
     id: "parry", name: "PARRY", maker: "hagane", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: up("Melee attacks deal you no damage, and each mech that hits you with one takes 2.", "Ranged attacks deal you no damage too (no damage back)."),
+    rules: up("This action, melee attacks deal you no damage, and each mech that hits you with one takes 2.", "Ranged attacks deal you no damage too (no damage back)."),
     face: ["MELEE 0", "RIPOSTE 2"], face2: ["ALL 0", "RIPOSTE 2"], flavour: "Steel meets steel, and only one of them was ready.",
   }),
   shieldwall: C({
     id: "shieldwall", name: "SHIELD WALL", maker: "bastion", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(dir),
-    rules: up("Pick a facing. Attacks from mechs in front of you (the 3 directions you face) deal you no damage.", "Melee attackers you block are PUSHed 1."),
+    rules: up("Pick a facing. This action, attacks from mechs in front of you (the 3 directions you face) deal you no damage.", "Melee attackers you block are PUSHed 1."),
     face: ["BLOCK THE", "FRONT"], face2: ["BLOCK THE", "FRONT PUSH"], flavour: "Tower shield up. Hit it.",
   }),
   lockdown: C({
@@ -373,7 +373,7 @@ export const CARDS: Record<CardId, CardDef> = {
   brace: C({
     id: "brace", name: "BRACE", maker: "circuit", ap: [1, 1], phase: "guard", cat: "defend", tags: [], fx: "none",
     aim: same(none),
-    rules: same("Take 1 less damage from each hit. You can't be moved."),
+    rules: same("This action, take 1 less damage from each hit and you can't be moved."),
     face: ["-1 DMG", "NO MOVING"], flavour: "Bracing struts lock the legs. Nobody moves you.",
   }),
 

@@ -1,4 +1,4 @@
-import { ring, ringOf, eq, key, type Hex } from "./hex";
+import { distance, ring, ringOf, eq, key, type Hex } from "./hex";
 import { MAX_HP } from "./moves";
 import type { CardId, EmptyRule, GameMode, MatchState, Mech, RecalRule } from "./types";
 import { newDeck } from "./cards";
@@ -27,6 +27,32 @@ export function spawnPoints(count: number, radius: number, blocked: (h: Hex) => 
   return Array.from({ length: count }, (_, i) => r[(offset + Math.round((i * r.length) / count)) % r.length]);
 }
 
+/**
+ * Every fair way to seat this many pilots here: the usual spots (first), and the same spacing turned round the arena.
+ * A turn only counts if nobody starts closer to a rival than usual, everyone has two free plates beside them, and all
+ * of them stand next to the edge as much as each other. `turn` picks one, and who gets which of its spots.
+ */
+export function startingSpots(count: number, radius: number, blocked: (h: Hex) => boolean, turn = 0): Hex[] {
+  const usual = spawnPoints(count, radius, blocked);
+  if (!turn) return usual;
+  const r = ring(radius <= 2 ? radius : radius - 1).filter((h) => !blocked(h));
+  const base = Math.floor(r.length / (count * 2));
+  const gap = (hs: Hex[]) => Math.min(...hs.flatMap((a, i) => hs.slice(i + 1).map((b) => distance(a, b))));
+  const open = (h: Hex) => ring(1, h).filter((n) => ringOf(n) <= radius && !blocked(n)).length;
+  const rim = (h: Hex) => ring(1, h).filter((n) => ringOf(n) > radius).length;
+  const least = gap(usual), room = Math.min(2, ...usual.map(open)), exposed = Math.max(...usual.map(rim));
+  const all = [usual];
+  for (let k = 1; k < Math.ceil(r.length / count); k++) {
+    const hs = Array.from({ length: count }, (_, i) => r[(base + k + Math.round((i * r.length) / count)) % r.length]);
+    if (new Set(hs.map(key)).size < count || gap(hs) < least) continue;
+    if (hs.some((h) => open(h) < room || rim(h) > exposed)) continue;
+    if (new Set(hs.map(rim)).size > new Set(usual.map(rim)).size) continue;
+    all.push(hs);
+  }
+  const spots = all[turn % all.length], first = Math.floor(turn / all.length) % count;
+  return spots.map((_, i) => spots[(i + first) % count]);
+}
+
 export interface MatchExtras {
   /** Frame, modules and deck per pilot. Pilots without one fly a stock Journeyman. */
   loadouts?: Record<string, Loadout>;
@@ -34,6 +60,10 @@ export interface MatchExtras {
   venue?: string;
   /** Arena radius; default by head count (radiusFor). */
   radius?: number;
+  /** Which of the fair starting spots, and who gets which (see startingSpots). Default 0: the usual ones. */
+  turn?: number;
+  /** The rails are up in round 1: nobody can be pushed out of the arena before they've had a round to move. Default off. */
+  rails?: boolean;
   /** Each pilot sees the top card of their own draw pile. Off by default, here and in rooms (Settings.peek). */
   peek?: boolean;
   /** Experimental: LURCH is allowed. Default off. */
@@ -65,7 +95,7 @@ export function newMatch(
   const terrain = layout.terrain.map((t) => ({ at: t.at, kind: t.kind, hp: t.kind === "pillar" ? PILLAR_HP : 0 }));
   const voids = layout.voids;
   const blockedKeys = new Set([...terrain.map((t) => key(t.at)), ...voids.map(key)]);
-  const spawns = spawnPoints(ids.length, radius, (h) => blockedKeys.has(key(h)));
+  const spawns = startingSpots(ids.length, radius, (h) => blockedKeys.has(key(h)), extras.turn);
   let rng = seed >>> 0;
   const mechs = ids.map((id, i): Mech => {
     const pos = spawns[i];
@@ -115,6 +145,7 @@ export function newMatch(
     mechs,
     ...(extras.peek ? { peek: true } : {}),
     ...(extras.lurch ? { lurch: true } : {}),
+    ...(extras.rails ? { rails: true } : {}),
     ...(extras.empty && extras.empty !== "refill" ? { empty: extras.empty } : {}),
     ...(extras.roundDraw === 0 ? { roundDraw: 0 } : {}),
     ...(extras.recalRule && extras.recalRule !== "both" ? { recalRule: extras.recalRule } : {}),

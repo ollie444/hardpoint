@@ -102,13 +102,14 @@ export function plateBuf(kind: PlateKind, seed = 0): Buf {
     }
     if (s === 1 || s === 3) for (let x = 11; x <= 20; x++) b.set(x, 9, mix(b.get(x, 9), INK, 0.3));
     if (kind === "core") {
-      // the centre plate wears the circuit's mark: a hollow diamond
+      // the centre plate wears the circuit's mark: a hollow diamond, in worn paint (it's a badge, not a target)
       const c = fromHex("#ffcf4d");
       for (let i = 0; i <= 5; i++) {
-        b.set(16 - i, 9 - Math.round(i * 0.6), c);
-        b.set(16 + i, 9 - Math.round(i * 0.6), c);
-        b.set(16 - i, 9 + Math.round(i * 0.6), mix(c, INK, 0.4));
-        b.set(16 + i, 9 + Math.round(i * 0.6), mix(c, INK, 0.4));
+        const dy = Math.round((5 - i) * 0.6);
+        for (const x of [16 - i, 16 + i]) {
+          b.set(x, 9 - dy, mix(c, INK, 0.45));
+          b.set(x, 9 + dy, mix(c, INK, 0.6));
+        }
       }
     }
   }

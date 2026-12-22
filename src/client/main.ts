@@ -40,6 +40,14 @@ import {
   extraAllows,
   cardLevel,
   aimOf,
+  pushPaths,
+  dropsNow,
+  dropCountdown,
+  railsUp,
+  plannedEnd,
+  MAX_ROUNDS,
+  BUMP_DAMAGE,
+  RECAL_REPAIR,
   type PlanningMove,
   type Resolution,
   PREBUILTS,
@@ -69,7 +77,7 @@ import { Juice } from "./juice";
 import { UI, C, drawIcon, shade } from "./ui";
 import { drawText, measure, wrap } from "./gfx/font";
 import { ResolutionPlayer } from "./player";
-import { markPlan, drawPlan, badge, ghostPlate, type PlanView } from "./telegraph";
+import { markPlan, drawPlan, drawPushes, pushWord, badge, ghostPlate, type PlanView } from "./telegraph";
 import { aimChoices, needsAim, type Choice } from "./aim";
 import { sfx, unlockAudio, isMuted, setMuted, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume, setHushed } from "./audio";
 import { setMusic, unlockMusic, type Track } from "./music";
@@ -83,15 +91,18 @@ import { DemoMatch } from "./demo";
 import { clip } from "./careerwidgets";
 import { drawVenueMap, venueMapSize } from "./venuemap";
 import { MECH_OX, MECH_OY } from "./gfx/sprites";
-import { DIFFICULTIES } from "../ai/ai";
+import { DIFFICULTIES, type Difficulty } from "../ai/ai";
 import { Cinematic, IDLE_SECONDS } from "./cinematic";
 import { Stage } from "./stage/stage";
 import { type Cam3, regularCam, lerpCam3, pickGround, projectTo, toWorld } from "./stage/camera";
 import { ViewCam } from "./viewcam";
 import { type Clip, knockouts, highlights } from "./replays";
+import { roundLog, hurtsOf, howOut, type LogLine } from "./combatlog";
 import { load, save } from "./store";
+import { prefs, setSpeed, setReplays, SPEEDS, REPLAY_MODES } from "./prefs";
 import { HandUI, SD_W } from "./hand";
-import { Cutscene, drawCoach, drawPointer } from "./cutscene";
+import { icon as cardIcon, iconOf } from "./cardart";
+import { Cutscene, drawCoach, drawPointer, forTouch } from "./cutscene";
 import { ArtLayer, preloadPortraits } from "./portraits";
 import { portraitOf, CHARACTERS, scriptProblems } from "../story/script";
 import { CALL_KINDS } from "./commentary";
@@ -162,6 +173,12 @@ const EXPERIMENTS: Experiment[] = [
 ];
 
 /** An experiment's current choice. */
+/** What each AI level plays like, for the lobby. */
+const AI_NOTE: Record<Difficulty, string> = {
+  rookie: "ROOKIE: SWINGS AT WHERE YOU STAND. KEEP MOVING.",
+  veteran: "VETERAN: READS YOUR HAND AND PLANS AROUND WHAT YOU MIGHT DO.",
+  ace: "ACE: LOOKS FURTHER AHEAD AND COUNTS YOUR CARDS.",
+};
 const expPick = (e: Experiment, s: Settings) => e.options.find((o) => o.v === e.get(s)) ?? e.options[0];
 
 /** The experimental rules a room has changed from the standard ones, as short labels. */
@@ -252,6 +269,13 @@ class App {
   discord = inDiscord();
   roomCode = "";
   showHelp = false;
+  /** The combat log is open, on this round of the match (an index into the history), scrolled this far. */
+  logAt: number | null = null;
+  private logScroll = 0;
+  /** How you went out in the match whose history this is, for the results. */
+  private outNote: { of: unknown; text: string | null } | null = null;
+  /** The last round's log, worked out once, and when planning after it began. */
+  private lastLog: { seq: number; lines: LogLine[]; at: number } | null = null;
   /** The lobby's EXPERIMENTAL SETTINGS panel is open. */
   expOpen = false;
   /** Where the lobby's EXPERIMENTAL button and the panel's toggles were last drawn (for the browser test). */
@@ -259,7 +283,7 @@ class App {
   /** The lobby's venue picker is open, on this league's page (or the random venues'). */
   venueOpen = false;
   venueTab: League | "random" = "pit";
-  /** The audio settings panel (music and effects volume) is open over the screen. */
+  /** The settings panel (sound, round speed, action replays) is open over the screen. */
   audioPanel = false;
   copied = 0;
   /** The AI match playing behind the menus. */
@@ -282,6 +306,8 @@ class App {
   cineOn = load("hp.cine") !== "0";
   /** The player hid the interface (H, or the eye button): just the board. Action replays always hide it. */
   uiHidden = false;
+  /** The lobby control last tapped, whose tip shows for a few seconds on a touch screen. */
+  lobbyTip = { key: "", until: 0 };
   /** When the pointer last moved, for the "show UI" button that fades out while the interface is hidden. */
   private stirred = 0;
   /** 0 = flat, 1 = 3D: eases across when the view is switched. */
@@ -319,6 +345,8 @@ class App {
   /** Otherwise a right-button hold skips the replay: how far the hold has got (0-1), and held on since one skipped. */
   skipHold = 0;
   private skipLatch = false;
+  /** SKIP TO THE RESULT: you're out and only AIs are left, so every round of theirs goes by unseen. */
+  rushing = false;
   swallowPointer = false;
   swallowKeys = false;
   handUI: HandUI;
@@ -361,6 +389,12 @@ class App {
       ui: this.ui,
       layer: this.art,
       pointAt: (name) => this.pointAt(name),
+      keepClear: () => {
+        if (this.screen === "career") return this.career.nextTarget();
+        // on a phone the board leaves plenty of room above the hand the scene is talking about
+        const L = this.view.layout;
+        return this.screen === "room" && this.handActive() && L.portrait ? L.hand : null;
+      },
       backdropShowing: () => !!this.hub && this.hub.canvas.style.display === "block",
     });
     this.tutor = this.makeTutor();
@@ -660,6 +694,9 @@ class App {
       this.history = [];
       this.stopClips();
       this.replayKind = "live";
+      this.rushing = false;
+      this.logAt = null;
+      this.lastLog = null;
       this.uiHidden = false;
       this.hype = this.hypeBase = 0;
       this.vcam.reset();
@@ -687,6 +724,7 @@ class App {
       // whatever was playing (a rewatch, action replays) gives way to the new round
       this.stopClips();
       this.replayKind = "live";
+      this.logAt = null;
       this.player?.skip();
       this.scene.sync(r.resolution.before, (id) => this.colorOf(id));
       this.player = new ResolutionPlayer(r.resolution, this.scene, this.juice, r.seats);
@@ -744,7 +782,22 @@ class App {
     if (this.clips) return this.endClips();
     if (!this.player || this.player.done) return;
     this.player.skip();
+    // the title cards and the announcer's call belong to what was skipped
+    this.juice.slams = [];
+    this.juice.hush();
     this.onReplayDone();
+  }
+
+  /** You're out and the AIs are settling it: their rounds can be skipped all the way to the result. */
+  canRush(): boolean {
+    const r = this.room;
+    return this.screen === "room" && !!r?.match && (r.phase === "planning" || r.phase === "resolving") && !this.rushing && this.aiOnly();
+  }
+
+  rush(): void {
+    this.rushing = true;
+    sfx.click();
+    if (this.replaying()) this.skipReplay();
   }
 
   // ------------------------------------------------------------------------------------------ loop
@@ -770,6 +823,8 @@ class App {
     // a story scene owns them too (the audio panel, opened over it, comes first)
     const vn = !held && this.story.active ? this.holdInput() : null;
     setMusic(this.musicTrack());
+    // the public room list only matters on the menus that show it, and to a room hosted here
+    lobby.quiet = this.screen === "career" || (this.screen === "room" && !!this.conn?.local);
     // left the room mid-replay (out of a career fight, back to the title): the cameras come home
     if (this.clips && (this.screen !== "room" || !this.room)) {
       this.stopClips();
@@ -799,10 +854,18 @@ class App {
         this.skipReplay();
       }
       setHushed(this.ff5);
+      // Esc skips too, unless something it would close first is up
+      if (playing && !this.input && !this.inspect && !this.showHelp && !this.sdAsk && this.view.keys.includes("Escape")) {
+        this.view.keys.length = 0;
+        sfx.click();
+        this.skipReplay();
+      }
+      if (this.rushing && this.replaying()) this.skipReplay();
     }
-    const fdt = dt * (this.ff5 ? 5 : this.ff ? 2 : 1);
+    const fdt = dt * (this.ff5 ? 5 : this.ff ? 2 : 1) * (this.replaying() ? prefs.speed : 1);
     this.ui.begin();
     const gdt = this.juice.step(fdt);
+    this.juice.speak(dt);
     this.updateCinematic(fdt);
     const cine = this.cine.blend > 0;
     // no interface: the player hid it, or an action replay is on
@@ -828,18 +891,28 @@ class App {
 
     if (this.handActive()) {
       this.autoCommit();
-      this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk);
+      this.handUI.update(dt, !bare && !this.inspect && !this.showHelp && !this.sdAsk && this.logAt === null);
     }
     const L = this.view.layout, ctx = this.view.ctx;
     this.scene.marks.clear();
+    this.scene.inTheWay.clear();
+    this.boardWords = [];
+    this.scene.you = null;
     const ov: Overlays = { flat: [], ground: [], air: [] };
+    this.fitFlat(dt);
     if (!bare) this.boardMarks(ov);
     if (!hub && glA < 1) {
       this.scene.drawBackground(this.sctx, L.W, L.H);
+      const { cx, cy } = this.scene, z = this.flatZoom;
+      this.sctx.save();
+      this.sctx.imageSmoothingEnabled = false;
+      this.sctx.setTransform(z, 0, 0, z, cx * (1 - z), cy * (1 - z));
       this.scene.draw(this.sctx, (c) => {
         for (const o of ov.flat) o(c);
-        if (!bare) this.scene.drawHud(c);
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        if (!bare) this.scene.drawHud(c, glA > 0 ? undefined : (m) => this.hudAt(m));
       });
+      this.sctx.restore();
     }
     if (hub) {
       // the hangar canvas lies under the game canvas: clear this one through to it
@@ -898,7 +971,7 @@ class App {
     this.juice.drawSlams(ctx, L.W, L.H);
     // (under the audio panel a scene just waits: its art would cover the panel)
     if (vn) this.story.draw(vn, dt);
-    if (this.story.active) this.juice.call = null;
+    if (this.story.active) this.juice.hush();
     else this.drawCall();
     if (held) this.drawAudioPanel(held);
     this.drawDevLog(ctx, L.W);
@@ -964,7 +1037,8 @@ class App {
   /** The camera the player sees when nothing cinematic is happening: the flat view, or the 3D play camera. */
   baseCam(): Cam3 {
     const W = this.view.W, H = this.view.H;
-    const flat = regularCam(W, H);
+    const { cx, cy } = this.scene;
+    const flat = { ...regularCam(W, H), ...(this.flatZoom > 1 ? { tx: cx, ty: cy, sx: cx, sy: cy, zoom: this.flatZoom } : {}) };
     if (this.m3 <= 0) return flat;
     const k = this.m3 * this.m3 * (3 - 2 * this.m3);
     return lerpCam3(flat, this.vcam.cam(this.scene.cx, this.scene.cy, this.fitZoom), k);
@@ -982,6 +1056,19 @@ class App {
     return radius;
   }
 
+  /** The flat view is drawn this many times life size about the arena's centre: a whole number (its pixels stay
+   *  square), as big as the deck fits. It grows as the rings fall, easing over a moment. */
+  flatZoom = 1;
+
+  private fitFlat(dt: number): void {
+    const r = this.room, A = this.view.layout.arena, R = this.deckRadius();
+    const inMatch = this.screen === "room" && !!r?.match && r.phase !== "lobby";
+    // (tall enough for a mech standing on the back row, and clear of the hint line under the deck)
+    const want = inMatch ? Math.max(1, Math.min(3, Math.floor(Math.min(A.w / (2 * R - 14), (A.h - 24) / (2 * R * 0.62 + 26))))) : 1;
+    const step = dt * 4;
+    this.flatZoom = Math.abs(want - this.flatZoom) <= step || !inMatch ? want : this.flatZoom + Math.sign(want - this.flatZoom) * step;
+  }
+
   /** Is the 3D view on screen (for picking and the camera)? */
   get in3d(): boolean {
     return this.m3 >= 0.5 && !!this.stage?.lastCam;
@@ -994,7 +1081,7 @@ class App {
     const R = this.deckRadius(), A = L.arena;
     const fit = Math.max(1, Math.min(2.2, (A.w * 0.9) / (2 * R), (A.h * 0.9) / (2 * R * 0.62 + 56)));
     this.fitZoom += (fit - this.fitZoom) * (1 - Math.exp(-dt * 1.5));
-    const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && !this.input && !this.cine.directing && !(this.cine.blend > 0);
+    const live = this.in3d && this.screen === "room" && !!r?.match && r.phase !== "lobby" && !this.inspect && !this.showHelp && this.logAt === null && !this.input && !this.cine.directing && !(this.cine.blend > 0);
     // V switches the view any time the board is up; H hides the interface in a match
     if (!this.input && (this.screen === "room" || this.screen === "title") && this.view.keys.some((k) => k === "v" || k === "V")) this.toggle3d();
     if (!this.input && this.screen === "room" && r?.match && this.view.keys.some((k) => k === "h" || k === "H")) this.toggleUi();
@@ -1008,40 +1095,37 @@ class App {
     if (this.vcam.touched) this.cine.poke();
   }
 
-  /** The view switch and, in 3D, the camera buttons: top right of the board. */
+  /** The view switch and, in 3D, the camera buttons: top right of the board. (On a touch screen fingers zoom and turn,
+   *  so there are fewer buttons, and they're big enough for a thumb.) */
   drawCamBar(): void {
-    const r = this.room, L = this.view.layout, ctx = this.view.ctx;
+    const r = this.room, L = this.view.layout, ctx = this.view.ctx, touch = this.view.touch;
     if (!r?.match || r.phase === "lobby" || this.inspect || this.showHelp || (r.phase === "over" && !this.replaying())) return;
     const A = L.arena;
-    const right = this.view.cardMode || L.portrait ? A.x + A.w - 4 : A.x + A.w - 4;
-    const x = right - 18;
-    let y = A.y + 6;
-    if (this.ui.button({ x, y, w: 18, h: 12 }, this.view3d ? "3D" : "2D", { font: "mini", selected: this.view3d, color: C.gold })) this.toggle3d();
-    if (this.ui.hover({ x, y, w: 18, h: 12 })) drawText(ctx, this.view3d ? "SWITCH TO THE FLAT VIEW (V)" : "SWITCH TO THE 3D VIEW (V)", x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
-    y += 15;
-    const ur = { x, y, w: 18, h: 12 };
-    if (this.ui.button(ur, "", { font: "mini", quiet: true, icon: "eye" })) this.toggleUi();
-    if (this.ui.hover(ur)) drawText(ctx, "HIDE THE INTERFACE (H)", x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
-    y += 15;
-    const cr = { x, y, w: 18, h: 12 };
-    if (this.ui.button(cr, "", { font: "mini", quiet: !this.cineOn, selected: this.cineOn, color: C.gold, icon: "cine" })) this.toggleCine();
-    if (this.ui.hover(cr))
-      drawText(ctx, `CINEMATIC CAMERAS AFTER ${IDLE_SECONDS}S IDLE: ${this.cineOn ? "ON" : "OFF"}`, x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
-    if (!this.in3d) return;
-    y += 18;
-    const btn = (label: string, tip: string, icon?: string) => {
-      const rr = { x, y, w: 18, h: 12 };
-      const hit = this.ui.button(rr, label, { font: "mini", quiet: true, icon });
-      if (this.ui.hover(rr)) drawText(ctx, tip, x - 4, y + 4, "#ffffff", { font: "mini", align: "right", outline: C.ink });
-      y += 15;
+    const w = touch ? 30 : 18, h = touch ? 26 : 12;
+    const x = A.x + A.w - 4 - w;
+    // (clear of the round and the countdown, which run across the top on a phone)
+    let y = A.y + (L.portrait ? 12 : 6);
+    const btn = (label: string, tip: string, o: { icon?: string; selected?: boolean; loud?: boolean } = {}) => {
+      const rr = { x, y, w, h };
+      const hit = this.ui.button(rr, label, { font: "mini", quiet: !o.loud, selected: o.selected, color: C.gold, icon: o.icon });
+      if (this.ui.hover(rr)) drawText(ctx, tip, x - 4, y + Math.round((h - 5) / 2), "#ffffff", { font: "mini", align: "right", outline: C.ink });
+      y += h + 3;
       return { hit, held: this.ui.held(rr) };
     };
-    if (btn("+", "ZOOM IN (WHEEL, +)").hit) this.vcam.zoomBy(1.25);
-    if (btn("-", "ZOOM OUT (WHEEL, -)").hit) this.vcam.zoomBy(0.8);
-    if (btn("<", "TURN (HOLD, Q, RIGHT-DRAG)").held) this.vcam.hold = -1;
-    if (btn(">", "TURN (HOLD, E, RIGHT-DRAG)").held) this.vcam.hold = 1;
+    // (the button wears the view you're in, so the tip says that first)
+    if (btn(this.view3d ? "3D" : "2D", this.view3d ? "3D VIEW. V SWITCHES TO 2D" : "2D VIEW. V SWITCHES TO 3D", { selected: this.view3d, loud: true }).hit) this.toggle3d();
+    if (btn("", "HIDE THE INTERFACE (H)", { icon: "eye" }).hit) this.toggleUi();
+    if (btn("", `CINEMATIC CAMERAS AFTER ${IDLE_SECONDS}S IDLE: ${this.cineOn ? "ON" : "OFF"}`, { icon: "cine", selected: this.cineOn, loud: this.cineOn }).hit) this.toggleCine();
+    if (!this.in3d) return;
+    y += 3;
+    if (!touch) {
+      if (btn("+", "ZOOM IN (WHEEL, +)").hit) this.vcam.zoomBy(1.25);
+      if (btn("-", "ZOOM OUT (WHEEL, -)").hit) this.vcam.zoomBy(0.8);
+      if (btn("<", "TURN (HOLD, Q, RIGHT-DRAG)").held) this.vcam.hold = -1;
+      if (btn(">", "TURN (HOLD, E, RIGHT-DRAG)").held) this.vcam.hold = 1;
+    }
     if (this.vcam.panX || this.vcam.panY || this.vcam.zoom !== 1) {
-      if (btn("", "RECENTRE (R). DRAG THE BOARD TO PAN", "recenter").hit) this.vcam.reset();
+      if (btn("", "RECENTRE (R). DRAG THE BOARD TO PAN", { icon: "recenter" }).hit) this.vcam.reset();
     }
   }
 
@@ -1073,8 +1157,9 @@ class App {
   drawShowUi(): void {
     const L = this.view.layout, ctx = this.view.ctx;
     const quiet = (performance.now() - this.stirred) / 1000;
-    const a = this.cine.blend > 0 ? 0 : Math.max(0, Math.min(1, 3 - quiet));
-    const r = { x: L.W - 80, y: 6, w: 74, h: 13 };
+    // it fades once you've been still a while, but never quite away: it's the way back
+    const a = this.cine.blend > 0 ? 0 : Math.max(this.uiHidden ? 0.4 : 0, Math.min(1, 3 - quiet));
+    const h = this.tapH(), r = { x: L.W - 80, y: 6, w: 74, h };
     if (a <= 0) return;
     ctx.globalAlpha = a;
     if (this.ui.button(r, "SHOW UI", { font: "mini", quiet: true, icon: "eye", hotkey: L.portrait ? undefined : "H" })) this.toggleUi();
@@ -1091,12 +1176,19 @@ class App {
 
   /** The deck point under a screen point (scene pixels): through the 3D camera when it's up. */
   boardXY(x: number, y: number): { x: number; y: number } | null {
-    if (!this.in3d) return { x, y };
+    if (!this.in3d) {
+      const { cx, cy } = this.scene, z = this.flatZoom;
+      return { x: cx + (x - cx) / z, y: cy + (y - cy) / z };
+    }
     return pickGround(this.stage!.lastCam!, x, y, this.view.W, this.view.H, this.scene.cx, this.scene.cy);
   }
 
-  /** Where a mech's health bar and status line go on screen in the 3D view. */
+  /** Where a mech's health bar and status line go on screen. */
   hudAt(m: { x: number; y: number; z: number }): { x: number; y: number; head: number } | null {
+    if (!this.in3d) {
+      const { cx, cy } = this.scene, z = this.flatZoom, y = cy + (m.y - m.z - cy) * z;
+      return { x: cx + (m.x - cx) * z, y, head: y - 40 * z };
+    }
     const rc = this.stage?.lastCam;
     if (!rc) return null;
     const { W, H } = this.view, ox = this.scene.cx, oy = this.scene.cy;
@@ -1113,7 +1205,6 @@ class App {
     const o = this.frames()[s].origin;
     const there = !eq(o, me.pos) || !v;
     const at = there ? { ...this.scene.feet(o), z: 0 } : { x: v.x, y: v.y, z: v.z };
-    if (!this.in3d) return { x: at.x, y: at.y - at.z - (there ? 4 : 12) };
     const p = this.hudAt(at);
     return p ? { x: p.x, y: Math.round(p.y + (p.head - p.y) * (there ? 0.1 : 0.45)) } : null;
   }
@@ -1135,7 +1226,8 @@ class App {
     this.elims.push(...pl.eliminated);
     // knockouts get an action replay before the next round; the round that ends the match plays the highlights
     const over = pl.res.after.over;
-    const clips = over ? highlights(this.history) : knockouts(pl.res);
+    const wanted = !this.rushing && (over ? prefs.replays !== "off" : prefs.replays === "all");
+    const clips = !wanted ? [] : over ? highlights(this.history) : knockouts(pl.res);
     if (clips.length) {
       this.startClips(clips, over, pl.res.seq);
       return;
@@ -1147,6 +1239,8 @@ class App {
    *  it stands now. */
   finishRound(seq: number): void {
     this.conn?.send({ type: "animDone", seq });
+    // the result has the stage now: "X WINS" doesn't hang over it
+    if (this.room?.match?.over) this.juice.slams = [];
     if (this.room?.match) this.scene.sync(this.room.match, (id) => this.colorOf(id));
   }
 
@@ -1198,9 +1292,10 @@ class App {
       };
     };
     const name = (id: string) => this.seat(id)?.name ?? "PILOT";
-    const what = clip.kind === "hit" ? "BIG HIT" : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
-    const by = clip.attacker ? ` BY ${name(clip.attacker)}` : "";
-    const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${name(clip.victim)}${by}`;
+    const both = clip.victims.length > 1;
+    const what = clip.kind === "hit" ? "BIG HIT" : both ? (clip.victims.length > 2 ? "MULTI KO" : "DOUBLE KO") : clip.cause === "ringout" ? "RING OUT" : "KNOCKOUT";
+    const by = clip.attacker && !both ? ` BY ${name(clip.attacker)}` : "";
+    const label = `${c.reel ? `HIGHLIGHT ${c.at + 1}/${c.list.length}: ` : ""}${what}: ${clip.victims.map(name).join(" + ")}${by}`;
     // the announcer calls the first one; the rest just cut in
     c.lineT = 0;
     if (c.at === 0) {
@@ -1208,7 +1303,7 @@ class App {
       c.line = c.reel ? "THE HIGHLIGHTS" : what;
       c.sub = "";
       c.intro = 1.5;
-      this.juice.call = null;
+      this.juice.hush();
       this.juice.say(c.reel ? "highlights" : clip.cause === "ringout" ? "ringoutReplay" : "replay");
       sfx.announce();
       sfx.crowd(1);
@@ -1232,20 +1327,26 @@ class App {
     const { W, H, portrait } = this.view.layout;
     const ease = (k: number) => 1 - Math.pow(1 - k, 3);
     const inK = ease(Math.min(1, c.t / 0.2)), out = c.t > c.dur - 0.3 ? ease(Math.min(1, (c.t - (c.dur - 0.3)) / 0.3)) : 0;
-    const k = Math.min(H / 1500, W / 2100);
+    const L = this.view.layout, A = L.arena;
+    const film = !!this.clips, results = this.room?.phase === "over" && !this.replaying();
+    const k = Math.min(H / 1500, W / 2100) * (film ? 0.85 : portrait ? 0.8 : 0.62);
     const slide = (1 - inK + out) * 360 * k;
-    // in from the right, eyes high enough that his chest runs off the bottom of the screen
-    const ex = W - 360 * k + slide;
-    this.art.stand(p, { x: ex, y: H - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) });
+    // he stands on the edge of the hand, clear of the orders and LOCK IN (over a replay's letterbox, on the bottom of
+    // the screen; beside the results, not over them). A last word that runs into planning is said above the buttons.
+    const planning = this.room?.phase === "planning" && !this.replaying() && this.view.cardMode && !portrait;
+    const foot = film ? H : results ? (portrait ? L.panel.y : H) : planning ? this.handUI.recalRect().y - 3 : A.y + A.h + (portrait || !this.view.cardMode ? 0 : 14);
+    const edge = results && !portrait ? L.panel.x : W;
+    const ex = edge - 330 * k + slide;
+    this.art.stand(p, { x: ex, y: foot - (800 - p.eyes[1]) * k + 30 * k, k, look: "left", lit: true, alpha: Math.min(1, inK * 1.5) * (1 - out * 0.6) }, { x: 0, y: 0, w: edge, h: foot });
     // his speech box, to his left, low on the screen: it slides in with him and fades with him
     const px = this.art.pixels();
     const right = Math.round(ex - 110 * k + slide * 0.2);
-    const bw = Math.min(portrait ? W - 16 : 300, right - 8);
+    const bw = Math.min(portrait ? W - 16 : 300, right - 8, Math.max(measure(CHARACTERS.announcer.name) + 30, measure(c.text) + 18));
     const rows = wrap(c.text, bw - 16, "big");
     const bh = rows.length * 10 + 10;
-    // just above the hand, clear of the cards
-    const A = this.view.layout.arena;
-    const box: Rect = { x: right - bw, y: Math.round(Math.min(A.y + A.h, H - 40) - bh - 8), w: bw, h: bh };
+    // just above the hand, clear of the cards and of the line that says what's resolving
+    const low = film ? H - 40 : results && !portrait ? H - 24 : planning ? foot : this.view.cardMode && !portrait ? this.handUI.hintTop() : foot;
+    const box: Rect = { x: right - bw, y: Math.round(low - bh - 6), w: bw, h: bh };
     px.globalAlpha = Math.min(1, inK * 2) * (1 - out);
     const ctx = this.view.ctx;
     this.view.ctx = px;
@@ -1346,11 +1447,21 @@ class App {
     this.scene.transients = [];
   }
 
+  /** How tall the small buttons over the board are: thumb-sized on a touch screen. */
+  tapH(): number {
+    return this.view.touch ? 24 : 13;
+  }
+
+  /** Where the buttons over the board's top left start: under the countdown line. */
+  barY(): number {
+    return this.view.layout.arena.y + (this.view.layout.portrait ? 12 : 14);
+  }
+
   /** The LAST TURN button, while it shows (planning, with a round behind you). */
   lastTurnRect(): Rect | null {
     const r = this.room, A = this.view.layout.arena;
     if (!r || r.phase !== "planning" || !this.history.length || this.bare || this.replaying()) return null;
-    return { x: A.x + 6, y: A.y + 6, w: 70, h: 13 };
+    return { x: A.x + 6, y: this.barY(), w: 70, h: this.tapH() };
   }
 
   /**
@@ -1363,34 +1474,131 @@ class App {
     const playing = this.replaying();
     if (!playing) {
       const rr = this.lastTurnRect();
+      if (this.canRush() && !this.bare) this.drawRush(rr ? rr.y + rr.h + 5 : this.barY());
+      else if (this.rushing && (r.phase === "planning" || r.phase === "resolving")) drawText(ctx, "SKIPPING TO THE RESULT...", A.x + 6, this.barY() + 4, C.gold, { font: "mini", outline: C.ink });
       if (!rr) return;
-      if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) this.startRewatch();
+      if (this.logAt !== null) return;
+      if (this.ui.button(rr, "LAST TURN", { font: "mini", quiet: true, icon: "replay" })) return this.startRewatch();
+      const lr = { x: rr.x + rr.w + 4, y: rr.y, w: this.view.touch ? 36 : 30, h: rr.h };
+      if (this.ui.button(lr, "LOG", { font: "mini", quiet: true }) || (!this.input && this.view.keys.some((k) => k === "l" || k === "L"))) this.openLog();
       if (this.ui.hover(rr)) drawText(ctx, "WATCH LAST ROUND'S ORDERS PLAY OUT AGAIN", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
+      else if (this.ui.hover(lr)) drawText(ctx, "WHO DID WHAT TO WHOM (L)", rr.x, rr.y + rr.h + 4, "#ffffff", { font: "mini", outline: C.ink });
+      else if (!this.canRush()) this.drawHurts(rr.x, rr.y + rr.h + 4);
       return;
     }
-    let rr: Rect;
+    // SKIP, and beside it the hold that plays it faster (anywhere on screen). A right-button hold still skips too.
+    const ai = this.aiOnly(), fast = this.ff5 || this.ff, touch = this.view.touch;
+    const h = this.tapH();
+    const word = this.clips ? (this.clips.reel ? "SKIP HIGHLIGHTS" : "SKIP REPLAY") : "SKIP";
+    const label = touch ? word : `${word} (ESC)`;
+    const sw = measure(label, "mini") + (touch ? 28 : 14);
+    const hint = this.ff5 ? "5X (MUTED)" : this.skipHold > 0 ? "SKIPPING..." : this.ff ? "2X" : ai && !touch ? "HOLD: 2X. RIGHT-HOLD: 5X" : "HOLD: 2X";
+    const hw = measure(hint, "mini");
+    let sr: Rect;
     if (this.clips) {
       // in the letterbox, under the replay
       const bar = Math.round(Math.min(L.H * 0.11, 44) * Math.min(1, this.cine.blend * 1.5));
-      rr = { x: Math.round(L.W / 2 - 62), y: Math.round(L.H - bar / 2 - 7), w: 124, h: 13 };
-    } else rr = { x: A.x + 6, y: A.y + 6, w: 96, h: 13 };
-    // a label, not a button: the holds work anywhere. The right-button hold fills it on its way to a skip.
-    const ai = this.aiOnly(), fast = this.ff5 || this.ff;
-    const idle = ai ? "HOLD: 2X / RIGHT-HOLD: 5X" : "HOLD: 2X / RIGHT-HOLD: SKIP";
-    rr.w = Math.max(rr.w, measure(idle, "mini") + 12);
-    if (this.clips) rr.x = Math.round(L.W / 2 - rr.w / 2);
-    ctx.globalAlpha = fast || this.skipHold > 0 ? 0.95 : 0.7;
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(rr.x - 1, rr.y - 1, rr.w + 2, rr.h + 2);
-    ctx.fillStyle = fast ? C.gold : C.panel;
-    ctx.fillRect(rr.x, rr.y, rr.w, rr.h);
+      sr = { x: Math.round(L.W / 2 - (sw + 6 + hw) / 2), y: Math.round(L.H - bar / 2 - h / 2), w: sw, h };
+    } else sr = { x: A.x + 6 + (L.portrait ? 0 : this.ordersWidth()), y: this.barY(), w: sw, h };
+    if (this.ui.button(sr, label, { font: "mini", color: C.gold })) return this.skipReplay();
     if (this.skipHold > 0) {
       ctx.fillStyle = C.gold;
-      ctx.fillRect(rr.x, rr.y, Math.round(rr.w * this.skipHold), rr.h);
+      ctx.fillRect(sr.x, sr.y + sr.h - 2, Math.round(sr.w * this.skipHold), 2);
     }
+    drawText(ctx, hint, sr.x + sr.w + 6, sr.y + Math.round((h - 5) / 2), fast ? C.gold : "#ffffff", { font: "mini", outline: C.ink });
+    if (this.canRush() && !this.clips) this.drawRush(sr.y + sr.h + 5, sr.x);
+  }
+
+  /** SKIP TO THE RESULT: out of the match, with only AIs left in it. */
+  drawRush(y: number, x = this.view.layout.arena.x + 6): void {
+    if (this.ui.button({ x, y, w: 92, h: this.tapH() }, "SKIP TO THE RESULT", { font: "mini", color: C.gold })) this.rush();
+  }
+
+  /** A pilot's name in the combat log: you're "YOU". */
+  logName = (id: string): string => (id === this.you ? "YOU" : this.seat(id)?.name ?? "PILOT");
+
+  openLog(): void {
+    this.logAt = this.history.length - 1;
+    this.logScroll = 0;
+    this.plan.move = null;
+    this.plan.partial = null;
+    this.handUI.cancel();
+    sfx.click();
+  }
+
+  /** The last round's log (worked out once a round). */
+  latestLog(): { lines: LogLine[]; at: number } | null {
+    const res = this.history[this.history.length - 1];
+    if (!res) return null;
+    if (this.lastLog?.seq !== res.seq) this.lastLog = { seq: res.seq, lines: roundLog(res, this.logName), at: this.scene.time };
+    return this.lastLog;
+  }
+
+  /** As a new round opens: what cost you Structure in the last one, for a few seconds. */
+  drawHurts(x: number, y: number): void {
+    const log = this.latestLog();
+    if (!log || !this.myMech()?.alive) return;
+    const age = this.scene.time - log.at;
+    if (age > 9) return;
+    const ctx = this.view.ctx;
+    ctx.globalAlpha = Math.min(1, 9 - age);
+    hurtsOf(log.lines, this.you).slice(0, 4).forEach((l, i) => drawText(ctx, l.text, x, y + i * 8, "#ff9a8a", { font: "mini", outline: C.ink }));
     ctx.globalAlpha = 1;
-    const label = this.ff5 ? "FAST-FORWARD 5X (MUTED)" : this.skipHold > 0 ? "SKIPPING..." : this.ff ? "FAST-FORWARD 2X" : idle;
-    drawText(ctx, label, rr.x + rr.w / 2, rr.y + 4, fast || this.skipHold > 0.5 ? C.ink : "#ffffff", { font: "mini", align: "center" });
+  }
+
+  /** The combat log: a round of the match in words, with the rounds before it a click away. */
+  drawLog(): void {
+    const at = this.logAt;
+    const res = at === null ? null : this.history[at];
+    if (at === null || !res) return;
+    const { W, H } = this.view.layout, ctx = this.view.ctx, ui = this.ui, touch = this.view.touch;
+    const w = Math.min(280, W - 12), h = Math.min(230, H - 60), bh = touch ? 24 : 13;
+    const r: Rect = { x: Math.round(W / 2 - w / 2), y: Math.round((H - h) / 2), w, h };
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    ui.panel(r, C.gold, "#100e1e");
+    drawText(ctx, `ROUND ${res.before.round}`, r.x + 8, r.y + 7, C.gold);
+    const bw = touch ? 26 : 18;
+    const go = (d: number) => {
+      this.logAt = Math.max(0, Math.min(this.history.length - 1, at + d));
+      this.logScroll = 0;
+    };
+    if (ui.button({ x: r.x + r.w - 2 * bw - 60, y: r.y + 4, w: bw, h: bh }, "<", { font: "mini", disabled: at <= 0 })) go(-1);
+    if (ui.button({ x: r.x + r.w - bw - 56, y: r.y + 4, w: bw, h: bh }, ">", { font: "mini", disabled: at >= this.history.length - 1 })) go(1);
+    const shut = ui.button({ x: r.x + r.w - 50, y: r.y + 4, w: 44, h: bh }, "CLOSE", { font: "mini", color: C.gold });
+    // the lines, in the order things happened, under a heading for each action
+    const lines = roundLog(res, this.logName);
+    const color = (l: LogLine) => (l.kind === "ko" ? C.gold : l.kind === "hurt" ? (l.who[0] === this.you ? "#ff9a8a" : "#ffffff") : l.kind === "order" ? "#9fd8ff" : C.dim);
+    const rows: { text: string; color: string; head?: boolean }[] = [];
+    let slot: number | null = null;
+    for (const l of lines) {
+      if (l.slot !== slot) {
+        slot = l.slot;
+        rows.push({ text: slot < 0 ? "END OF ROUND" : slot === 2 ? "EXTRA ACTION" : `ACTION ${slot + 1}`, color: C.gold, head: true });
+      }
+      wrap(l.text, w - 26, "mini").forEach((t, i) => rows.push({ text: i ? `  ${t}` : t, color: color(l) }));
+    }
+    const top = r.y + bh + 12, room = Math.floor((r.y + r.h - 6 - top) / 8);
+    const most = Math.max(0, rows.length - room);
+    const p = this.view.pointer;
+    this.logScroll = Math.max(0, Math.min(most, this.logScroll + Math.sign(p.wheel) * 2));
+    rows.slice(this.logScroll, this.logScroll + room).forEach((row, i) => drawText(ctx, row.text, r.x + (row.head ? 8 : 14), top + i * 8, row.color, { font: "mini" }));
+    if (most > 0) {
+      if (ui.button({ x: r.x + r.w - bw - 4, y: r.y + r.h - 2 * bh - 8, w: bw, h: bh }, "^", { font: "mini", disabled: this.logScroll <= 0 })) this.logScroll -= Math.min(room - 2, this.logScroll);
+      if (ui.button({ x: r.x + r.w - bw - 4, y: r.y + r.h - bh - 5, w: bw, h: bh }, "V", { font: "mini", disabled: this.logScroll >= most })) this.logScroll = Math.min(most, this.logScroll + room - 2);
+    }
+    for (const k of this.view.keys) {
+      if (k === "ArrowLeft") go(-1);
+      if (k === "ArrowRight") go(1);
+    }
+    const away = p.pressed && !inRect(r, p.x, p.y);
+    if (shut || away || this.view.keys.some((k) => k === "Escape" || k === "l" || k === "L")) {
+      this.logAt = null;
+      this.swallowPointer = away;
+      this.view.keys.length = 0;
+    }
   }
 
   idleAnim(): void {
@@ -1446,6 +1654,29 @@ class App {
     const pv = { state: m, mech: me, plan: this.draft(), color, colorIndex: ci, flip: vis?.flip ?? false };
     markPlan(this.scene, pv);
     show(pv);
+    // where the planned attacks would push whoever stands there now
+    const pushes = (a: Action, from: Hex, aim: SlotFrame["aim"]) => {
+      const paths = pushPaths(m, me, a, from, aim);
+      if (!paths.length) return;
+      ov.flat.push((c) => drawPushes(c, this.scene, paths));
+      ov.ground.push((c) => drawPushes(c, this.scene, paths, "ground"));
+      ov.air.push((c) => drawPushes(c, this.scene, paths, "air"));
+      for (const p of paths) {
+        const w = pushWord(p, m);
+        if (w && !this.boardWords.some((o) => o.text === w.text && eq(o.at, w.at))) this.boardWords.push(w);
+      }
+    };
+    const planned = this.draft(), fr = this.frames();
+    let end = me.pos;
+    for (const k of extraKind(m, me) === "pre" ? [2, 0, 1] : [0, 1, 2]) {
+      const a = planned[k];
+      if (!a || !fr[k]?.open || a.kind === "idle" || a.kind === "wind") continue;
+      pushes(a, fr[k].origin, fr[k].aim);
+      if (movesYou(me, a)) end = plannedEnd(boardOf(m), me, a, fr[k].origin);
+    }
+    // the plan is set and you'd still be standing on a plate that drops
+    if (this.targetSlot() < 0 || this.locked()) this.dropWarning(end);
+    this.scene.you = me.id;
     if (this.locked()) return;
 
     // plates to pick for the card being aimed
@@ -1453,11 +1684,18 @@ class App {
     if (slot < 0 || !this.plan.move) return;
     const f = this.frames()[slot];
     const opts = this.choices(this.plan.move, slot);
-    const hoverHex = this.view.pointer.inside && !this.vcam.dragging ? this.hexAt(this.view.pointer.x, this.view.pointer.y) : null;
+    const ptr = this.view.pointer;
+    const hov = ptr.inside && !this.vcam.dragging ? this.pickChoice(opts, ptr.x, ptr.y) : null;
     const b = boardOf(m);
+    // a mech standing in front of a plate you could pick turns see-through
+    for (const ch of opts)
+      for (const mech of m.mechs) {
+        const n = mech.pos.r - ch.at.r;
+        if (mech.alive && mech.pos.q === ch.at.q && (n === 1 || (n === 2 && this.in3d))) this.scene.inTheWay.add(mech.id);
+      }
     for (const ch of opts) {
       const k = key(ch.at);
-      const hot = !!hoverHex && eq(hoverHex, ch.at);
+      const hot = !!hov && eq(hov.at, ch.at);
       if (ch.ghost) {
         const g = (c: CanvasRenderingContext2D) => ghostPlate(c, this.scene, ch.at, hot ? "#ffffff" : color, hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6), hot);
         ov.flat.push(g);
@@ -1468,9 +1706,11 @@ class App {
       this.scene.marks.set(k, { ...this.scene.marks.get(k), fill: color, fillAlpha: hot ? 0.5 : 0.16, ring: hot ? "#ffffff" : color, ringAlpha: hot ? 1 : 0.55 + 0.3 * Math.sin(this.scene.time * 6) });
     }
     // what the hovered choice would cover
-    const hov = hoverHex ? opts.find((c) => eq(c.at, hoverHex)) : undefined;
-    if (hov?.done)
+    if (hov?.done) {
       for (const ar of footprint(b, me, hov.action, f.origin, f.aim)) this.scene.marks.set(key(ar.at), { fill: "#ffffff", fillAlpha: ar.dmg > 0 ? 0.35 : 0.2, ring: "#ffffff", ringAlpha: 1 });
+      pushes(hov.action, f.origin, f.aim);
+      if (movesYou(me, hov.action)) this.dropWarning(plannedEnd(b, me, hov.action, f.origin));
+    }
     // what's been picked so far
     const part = this.plan.partial;
     if (part) {
@@ -1488,6 +1728,29 @@ class App {
     const p = this.view.pointer;
     if (!this.view.cardMode && !this.inspect && !this.sdAsk && p.released && inRect(this.view.layout.arena, p.x, p.y) && !this.ui.hot) {
       if (this.aimAt(this.plan.move, p.x, p.y)) this.tapUsed = true;
+    }
+  }
+
+  /** Standing here when the round ends means going down with the plate: say so over it. */
+  dropWarning(at: Hex): void {
+    if (dropsNow(this.room!.match!, at)) this.boardWords.push({ at, text: "DROPS THIS ROUND", color: Math.floor(this.scene.time * 4) % 2 ? "#ffffff" : C.hazard });
+  }
+
+  /** Short warnings floating over plates this frame (a ring-out, a crash, a plate about to drop). */
+  private boardWords: { at: Hex; text: string; color: string }[] = [];
+
+  /** Drawn on the interface rather than the board, so they stay crisp and clear of the hint line under the board. */
+  drawBoardWords(): void {
+    const A = this.view.layout.arena, floor = Math.min(A.y + A.h, this.view.cardMode ? this.handUI.hintTop() : Infinity) - 8;
+    const done: Rect[] = [];
+    for (const o of this.boardWords) {
+      const p = this.plateRect(o.at);
+      if (!p) continue;
+      const w = measure(o.text, "mini");
+      const r = { x: Math.max(A.x + 3, Math.min(A.x + A.w - w - 3, Math.round(p.x + p.w / 2 - w / 2))), y: Math.max(A.y + 12, Math.min(floor, Math.round(p.y + p.h) - 3)), w, h: 7 }; // (clear of the cursor and the mech there)
+      for (let n = 0; n < 6 && done.some((d) => d.x < r.x + r.w && r.x < d.x + d.w && d.y < r.y + r.h && r.y < d.y + d.h); n++) r.y -= 8;
+      done.push(r);
+      drawText(this.view.ctx, o.text, r.x, r.y, o.color, { font: "mini", outline: C.ink });
     }
   }
 
@@ -1709,9 +1972,17 @@ class App {
 
   choiceAt(card: CardId, x: number, y: number): Choice | null {
     if (!inRect(this.view.layout.arena, x, y) || (this.view.cardMode && inRect(this.view.layout.hand, x, y))) return null;
+    return this.pickChoice(this.choices(card, this.targetSlotFor(card)), x, y);
+  }
+
+  /** The choice under a screen point. A mech's body counts as the plate it stands on; past that, the plate itself. */
+  pickChoice(opts: Choice[], x: number, y: number): Choice | null {
+    const id = this.mechAt(x, y);
+    const on = id ? this.room?.match?.mechs.find((m) => m.id === id)?.pos : null;
+    const mech = on ? opts.find((c) => eq(c.at, on)) : undefined;
+    if (mech) return mech;
     const h = this.hexAt(x, y);
-    if (!h) return null;
-    return this.choices(card, this.targetSlotFor(card)).find((c) => eq(c.at, h)) ?? null;
+    return (h && opts.find((c) => eq(c.at, h))) || null;
   }
 
   /** Pick the plate under the pointer for the card being aimed. */
@@ -1828,6 +2099,7 @@ class App {
   mechAt(x: number, y: number): string | null {
     let best: string | null = null, by = -Infinity;
     const rc = this.in3d ? this.stage!.lastCam! : null;
+    if (!rc) ({ x, y } = this.boardXY(x, y)!);
     for (const v of this.scene.mechs.values()) {
       if (!v.alive || !v.visible) continue;
       if (rc) {
@@ -2040,7 +2312,6 @@ class App {
   plateOutline(h: Hex): { x: number; y: number }[] | null {
     const c = this.scene.hexToScreen(h);
     const corners = [[-HEX_W / 2, 0], [-HEX_W / 4, -HEX_H / 2], [HEX_W / 4, -HEX_H / 2], [HEX_W / 2, 0], [HEX_W / 4, HEX_H / 2], [-HEX_W / 4, HEX_H / 2]];
-    if (!this.in3d) return corners.map(([dx, dy]) => ({ x: c.x + dx, y: c.y + dy + 2 }));
     const pts = corners.map(([dx, dy]) => this.hudAt({ x: c.x + dx, y: c.y + dy - 2, z: 0 }));
     return pts.every((p) => !!p) ? pts.map((p) => ({ x: p!.x, y: p!.y + 2 })) : null;
   }
@@ -2094,9 +2365,10 @@ class App {
       ctx.stroke();
     }
     if (now.at) drawPointer(ctx, now.at, t);
-    // up top, below LAST TURN if it's in the way, else just above the hand
-    const A = L.arena, x = (w: number) => L.W / 2 - w / 2;
-    drawCoach(ctx, this.ui, L.W, now.text, t, (w, h) => [[x(w), A.y + (L.portrait ? 2 : 4)], [x(w), A.y + 23], [x(w), A.y + A.h - h - 4]], now.at, [now.mark ? this.plateRect(now.mark) : null, this.lastTurnRect()]);
+    // up top under the countdown, below LAST TURN if it's in the way, else just above the hand. On a phone the camera
+    // buttons have the right edge, so it's narrower and keeps left.
+    const A = L.arena, port = L.portrait, x = (w: number) => (port ? 6 : L.W / 2 - w / 2);
+    drawCoach(ctx, this.ui, port ? L.W - 36 : L.W, this.view.touch ? forTouch(now.text) : now.text, t, (w, h) => [[x(w), A.y + 12], [x(w), this.barY() + this.tapH() + 4], [x(w), A.y + A.h - h - 4]], now.at, [now.mark ? this.plateRect(now.mark) : null, this.lastTurnRect()]);
   }
 
   // ------------------------------------------------------------------------------------------ screens
@@ -2125,7 +2397,8 @@ class App {
     }
     // the Self Destruct warning owns the pointer while it's up
     if (this.sdAsk && !this.canSelfDestruct()) this.sdAsk = false;
-    this.ui.muted = this.sdAsk;
+    this.ui.muted = this.sdAsk || this.logAt !== null;
+    this.drawBoardWords();
     this.drawPilots();
     if (r.phase === "over" && !this.replaying()) this.drawResults();
     else if (this.view.cardMode) this.handUI.draw();
@@ -2136,13 +2409,14 @@ class App {
     if (this.sdAsk) this.drawSelfDestructAsk();
     this.storyBeats();
     if (this.tutorOn && !this.story.active && !this.showHelp && !this.inspect) this.drawTutor();
-    this.inspectClicks();
+    if (this.logAt === null) this.inspectClicks();
     if (this.inspect) {
       const opened = this.inspect !== this.inspectWas;
       this.inspect = drawInspect({ view: this.view, ui: this.ui, room: this.room, you: this.you, time: this.scene.time }, this.inspect, opened);
     }
     this.inspectWas = this.inspect;
     if (this.showHelp) this.drawHelp();
+    else if (this.logAt !== null) this.drawLog();
     this.drawNotice();
     this.tapUsed = false;
   }
@@ -2318,7 +2592,7 @@ class App {
   inspectClicks(): void {
     const p = this.view.pointer;
     if (this.inspect || this.showHelp || !this.room?.match || this.bare) return;
-    const aiming = this.view.cardMode ? this.handUI.consumed || this.plan.move !== null : this.plan.move !== null;
+    const aiming = this.view.cardMode ? this.handUI.consumed || this.handUI.holding || this.plan.move !== null : this.plan.move !== null;
     if (aiming || !inRect(this.view.layout.arena, p.x, p.y) || inRect(this.view.layout.hand, p.x, p.y)) return;
     const id = this.mechAt(p.x, p.y);
     if (!id) return;
@@ -2455,8 +2729,13 @@ class App {
     const pw = Math.min(340, W - 16), px = Math.round(W / 2 - pw / 2);
     let y = 14 + 7 * scale + 22;
     drawText(ctx, "ONLINE ROOMS", px, y, "#ffffff");
-    drawText(ctx, `UP TO ${ROOM_CAPACITY} PEOPLE A ROOM. EMPTY SEATS CAN BE AI PILOTS.`, px + pw, y + 1, C.dim, { font: "mini", align: "right" });
-    y += 14;
+    // (small print goes on as many rows as the screen needs)
+    const print = (text: string, color: string) => {
+      for (const l of wrap(text, pw, "mini")) (drawText(ctx, l, px, y, color, { font: "mini" }), (y += 7));
+    };
+    y += 12;
+    print(`UP TO ${ROOM_CAPACITY} PEOPLE A ROOM. EMPTY SEATS CAN BE AI PILOTS.`, C.dim);
+    y += 5;
     const third = Math.floor((pw - 8) / 3);
     if (this.ui.button({ x: px, y, w: third, h: 20 }, "PUBLIC ROOM", { font: "mini", color: "#33c4ff", icon: "swipe" })) this.hostRoom(true);
     if (this.ui.button({ x: px + third + 4, y, w: third, h: 20 }, "PRIVATE ROOM", { font: "mini", color: C.gold, icon: "plate" })) this.hostRoom(false);
@@ -2464,8 +2743,8 @@ class App {
     if (this.ui.button(joinRect, "JOIN BY CODE", { font: "mini", color: "#5bff8a", icon: "missile" }))
       this.editText(joinRect, "", 8, (v) => v && this.joinRoom(v), "ROOM CODE");
     y += 24;
-    drawText(ctx, "PUBLIC ROOMS SHOW HERE FOR ANYONE TO JOIN. PRIVATE ROOMS ARE JOINED WITH THEIR CODE OR INVITE LINK.", W / 2, y, C.faint, { font: "mini", align: "center" });
-    y += 12;
+    print("PUBLIC ROOMS SHOW HERE FOR ANYONE TO JOIN. PRIVATE ROOMS NEED THEIR CODE OR INVITE LINK.", C.faint);
+    y += 6;
     // the list
     const rooms = lobby.rooms;
     const status =
@@ -2476,8 +2755,9 @@ class App {
           : rooms.length
             ? `${rooms.length} PUBLIC ROOM${rooms.length === 1 ? "" : "S"}`
             : "NO PUBLIC ROOMS RIGHT NOW. OPEN ONE AND IT SHOWS UP HERE FOR EVERYONE.";
-    drawText(ctx, status, px, y, lobby.status === "down" ? C.hazard : C.dim, { font: "mini" });
-    y += 10;
+    print(status, lobby.status === "down" ? C.hazard : C.dim);
+    y += 3;
+    const foot = wrap("ROOMS RUN IN THE HOST'S BROWSER: IF THE HOST LEAVES, THE ROOM CLOSES.", pw - 70, "mini");
     const rowH = 20, bottom = H - 30;
     const fit = Math.max(1, Math.floor((bottom - y) / (rowH + 2)));
     const shown = rooms.slice(0, fit);
@@ -2496,7 +2776,7 @@ class App {
     });
     if (rooms.length > shown.length) drawText(ctx, `+${rooms.length - shown.length} MORE`, W / 2, y + shown.length * (rowH + 2) + 2, C.dim, { font: "mini", align: "center" });
     if (this.ui.button({ x: px, y: H - 22, w: 60, h: 14 }, "BACK", { font: "mini", quiet: true }) || (!this.input && this.view.keys.includes("Escape"))) this.screen = "title";
-    drawText(ctx, "ROOMS RUN IN THE HOST'S BROWSER: IF THE HOST LEAVES, THE ROOM CLOSES.", px + pw, H - 18, C.faint, { font: "mini", align: "right" });
+    foot.forEach((l, i) => drawText(ctx, l, px + pw, H - 15 - (foot.length * 7) / 2 + i * 7, C.faint, { font: "mini", align: "right" }));
     this.muteButton();
   }
 
@@ -2594,7 +2874,10 @@ class App {
     const { W } = this.view.layout;
     const r = { x: W - 14, y: 3, w: 11, h: 11 };
     drawIcon(this.view.ctx, isMuted() ? "mute" : "sound", r.x + 1, r.y + 1, this.ui.hover(r) || this.audioPanel ? "#ffffff" : C.dim);
-    if (this.ui.hover(r)) this.ui.hot = true;
+    if (this.ui.hover(r)) {
+      this.ui.hot = true;
+      drawText(this.view.ctx, "SETTINGS: SOUND, SPEED, REPLAYS", W - 4, 20, "#ffffff", { font: "mini", align: "right", outline: C.ink });
+    }
     if (this.ui.clicked(r)) {
       this.audioPanel = true;
       this.ui.consume();
@@ -2622,21 +2905,21 @@ class App {
     return held;
   }
 
-  /** The audio settings: music and effects volume, and mute. Drawn last, over everything. */
+  /** The settings: music and effects volume, mute, and how replays play. Drawn last, over everything. */
   drawAudioPanel(held: { pointer: View["pointer"]; keys: string[] }): void {
     Object.assign(this.view.pointer, held.pointer);
     this.view.keys.push(...held.keys);
     this.ui.begin();
     this.ui.muted = false;
     const { W, H } = this.view.layout, ctx = this.view.ctx, p = this.view.pointer;
-    const pw = Math.min(220, W - 12), ph = 92;
+    const pw = Math.min(230, W - 12), ph = 136;
     const r = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2), w: pw, h: ph };
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = C.ink;
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
     this.ui.panel(r, C.gold, "#100e1e");
-    drawText(ctx, "AUDIO", r.x + 8, r.y + 7, C.gold);
+    drawText(ctx, "SETTINGS", r.x + 8, r.y + 7, C.gold);
     const row = (label: string, y: number, value: number, set: (v: number) => void) => {
       drawText(ctx, label, r.x + 8, y + 4, C.text, { font: "mini" });
       const bx = r.x + 56, bw = r.w - 56 - 34;
@@ -2664,6 +2947,17 @@ class App {
       setSfxVolume(v);
       sfx.click();
     });
+    // how rounds play out, and which action replays run
+    const pick = <T extends string | number>(label: string, y: number, opts: readonly { v: T; label: string }[], now: T, set: (v: T) => void) => {
+      drawText(ctx, label, r.x + 8, y + 4, C.text, { font: "mini" });
+      const x0 = r.x + 74, w = Math.floor((r.x + r.w - 8 - x0 - 2 * (opts.length - 1)) / opts.length);
+      opts.forEach((o, i) => {
+        if (this.ui.button({ x: x0 + i * (w + 2), y, w, h: 12 }, o.label, { font: "mini", color: C.gold, selected: o.v === now })) set(o.v);
+      });
+    };
+    pick("ROUND SPEED", r.y + 64, SPEEDS.map((v) => ({ v, label: `${v}X` })), prefs.speed, setSpeed);
+    const MODE = { all: "ALL", end: "END ONLY", off: "OFF" };
+    pick("ACTION REPLAYS", r.y + 82, REPLAY_MODES.map((v) => ({ v, label: MODE[v] })), prefs.replays, setReplays);
     const bw = Math.round((r.w - 24) / 2), by = r.y + r.h - 28;
     const m = isMuted();
     if (this.ui.button({ x: r.x + 8, y: by, w: bw, h: 18 }, m ? "SOUND ON" : "MUTE ALL", { font: "mini", icon: m ? "sound" : "mute" })) setMuted(!m);
@@ -2701,11 +2995,14 @@ class App {
         ctx.fillStyle = i < Math.round(this.hype * 8) ? (i > 5 ? C.live : C.gold) : "#221e33";
         ctx.fillRect(hx + 18 + i * 3, 5, 2, 5);
       }
+      if (this.ui.hover({ x: hx, y: 2, w: 42, h: 11 })) drawText(ctx, "HOW LOUD THE CROWD IS: BIG HITS, GOOD READS AND RING-OUTS", hx, 20, "#ffffff", { font: "mini", outline: C.ink });
     }
     let center = "";
     if (r.phase === "lobby") center = r.roomId === "solo" ? "SOLO EXHIBITION" : r.roomId === "career" ? "CAREER FIGHT" : "PRE-SHOW LOBBY";
-    else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.round}`;
+    // (once it's over the match has already counted on to a round nobody plays)
+    else if (r.match) center = `ROUND ${this.replaying() ? this.player!.res.before.round : r.match.over ? r.match.round - 1 : r.match.round}`;
     if (!this.view.layout.portrait || r.phase === "lobby") drawText(ctx, center, W / 2, 4, "#ffffff", { align: "center" });
+    if (r.match && (r.phase === "planning" || this.replaying()) && !this.player?.banner) this.drawCountdown(center);
     // a rewatch doesn't stop the clock: keep it in view
     if (r.phase === "planning" && r.settings.planSeconds > 0 && (!this.replaying() || this.replayKind !== "live")) {
       const left = Math.max(0, this.planDeadline - performance.now());
@@ -2742,6 +3039,19 @@ class App {
     }
   }
 
+  /** Under the top bar: which plates drop next, and when. (On a narrow screen, with the round in front.) */
+  drawCountdown(round: string): void {
+    const m = this.replaying() ? this.player!.res.before : this.room!.match!;
+    const L = this.view.layout, ctx = this.view.ctx;
+    const drop = dropCountdown(m);
+    const text = drop ? drop.text : `DECISION AFTER ROUND ${MAX_ROUNDS}`;
+    if (!drop && m.round < MAX_ROUNDS - 4 && !L.portrait) return;
+    // (round 1 says why nobody can be shoved off yet)
+    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : "RAILS UP: NO RING-OUTS THIS ROUND") : L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
+    const hot = !!drop?.now;
+    drawText(ctx, line, L.portrait ? L.W / 2 : L.W / 2, L.portrait ? L.arena.y + 2 : 20, hot ? (Math.floor(this.scene.time * 2) % 2 ? "#ffffff" : C.hazard) : C.dim, { font: "mini", align: "center", outline: C.ink });
+  }
+
   /** A pilot's hype points: what the replay has counted so far, or the match's total. */
   hypeOf(id: string): number {
     if (this.replaying()) return this.player!.points.get(id) ?? 0;
@@ -2754,7 +3064,7 @@ class App {
     const portrait = L.portrait;
     const cols = portrait ? 3 : 1;
     const cw = portrait ? Math.floor((L.pilots.w - 4) / 3) : L.pilots.w;
-    const ch = portrait ? 21 : 30;
+    const ch = portrait ? 26 : 30;
     seats.forEach((s, i) => {
       const x = L.pilots.x + (i % cols) * (cw + 2), y = L.pilots.y + Math.floor(i / cols) * (ch + 3);
       const vis = this.scene.mechs.get(s.id);
@@ -2797,8 +3107,13 @@ class App {
       if (me && !tag && portrait) tag = "YOU";
       if (tag) drawText(ctx, tag, portrait ? x + cw - 3 : x + cw - 4, portrait ? y + 11 : y + 21, tagColor, { font: "mini", align: "right" });
       if (me && !portrait) drawText(ctx, "YOU", tx, y + 21, C.faint, { font: "mini" });
+      // during a replay: what they ordered, the action playing now lit
+      if (this.replaying()) this.drawOrders(s.id, { x, y, w: cw, h: ch });
       const pts = mech ? this.hypeOf(s.id) : 0;
-      if (pts > 0 && !portrait) drawText(ctx, `${pts}`, tx + (me ? 16 : 0), y + 21, C.gold, { font: "mini" });
+      if (pts > 0 && !portrait) {
+        const at = tx + (me ? 16 : 0), long = `HYPE ${pts}`;
+        drawText(ctx, at + measure(long, "mini") + 4 <= x + cw - 4 - measure(tag, "mini") ? long : `${pts}`, at, y + 21, C.gold, { font: "mini" });
+      }
       else if (pts > 0 && measure(s.name, "mini") + measure(`${pts}`, "mini") + 12 < cw) drawText(ctx, `${pts}`, x + cw - 3, y + 3, C.gold, { font: "mini", align: "right" });
       // click a pilot for their info panel
       const row = { x, y, w: cw, h: ch };
@@ -2818,6 +3133,45 @@ class App {
       const y = L.pilots.y + seats.length * 33 + 4;
       drawText(ctx, `WATCHING: ${r.spectators.length}`, L.pilots.x + 2, y, C.faint, { font: "mini" });
     }
+  }
+
+  /** What a pilot ordered in the round being replayed, action by action. */
+  ordersOf(id: string): { k: number; text: string }[] {
+    const { plans, before } = this.player!.res;
+    const plan = plans[id], mech = before.mechs.find((m) => m.id === id);
+    if (!plan || !mech?.alive) return [];
+    const word = (a: Action | undefined) => (!a || (a.kind === "idle" && !a.recal) ? "HOLD" : a.recal ? "RECAL" : a.kind === "wind" ? "..." : a.kind === LURCH ? "LURCH" : (CARDS[a.kind]?.name ?? a.kind.toUpperCase()));
+    // a frame's extra action goes where it falls: before the two, or after them
+    const order = plan[2] && plan[2].kind !== "idle" ? (extraKind(before, mech) === "pre" ? [2, 0, 1] : [0, 1, 2]) : [0, 1];
+    return order.map((k) => ({ k, text: word(plan[k]) }));
+  }
+
+  /** The room the lists beside the pilots' cards take: the same all through a replay, so nothing beside them jumps. */
+  ordersWidth(): number {
+    const all = Object.keys(this.player?.res.plans ?? {}).flatMap((id) => this.ordersOf(id));
+    return all.length ? Math.max(...all.map((o) => measure(o.text, "mini"))) + 10 : 0;
+  }
+
+  /** A pilot's orders for the round being replayed: beside their card, or on its last line on a narrow screen. */
+  drawOrders(id: string, r: Rect): void {
+    const pl = this.player!, ctx = this.view.ctx;
+    const list = this.ordersOf(id);
+    if (!list.length) return;
+    const ink = (k: number) => (pl.reveal ? "#ffffff" : pl.slot === k ? C.gold : C.faint);
+    if (this.view.layout.portrait) {
+      const t = list.map((o) => o.text).join(">");
+      drawText(ctx, clip(t, r.w - 8, "mini"), r.x + 5, r.y + r.h - 6, "#ffffff", { font: "mini", outline: C.ink });
+      return;
+    }
+    const w = Math.max(...list.map((o) => measure(o.text, "mini"))) + 8, h = list.length * 8 + 4;
+    const x = r.x + r.w + 3, y = r.y + Math.round((r.h - h) / 2);
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = C.ink;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = PILOT_COLORS[this.colorOf(id)];
+    ctx.fillRect(x, y, 1, h);
+    list.forEach((o, i) => drawText(ctx, o.text, x + 4, y + 3 + i * 8, ink(o.k), { font: "mini" }));
   }
 
   drawPanel(): void {
@@ -2953,9 +3307,15 @@ class App {
     ctx.fillRect(0, 17, W, H);
     ctx.globalAlpha = 1;
     const pw = Math.min(300, W - 16), px = Math.round(W / 2 - pw / 2);
-    const scale = L.portrait ? 4 : 4;
-    this.logo(W / 2, 26, scale);
-    let y = 26 + 7 * scale + 20;
+    const scale = H < 350 ? 3 : 4, logoY = H < 350 ? 22 : 26;
+    this.logo(W / 2, logoY, scale);
+    let y = logoY + 7 * scale + 20;
+    // what the control under the pointer does (on a touch screen, the last one tapped), said in one place
+    let tip = "";
+    const explain = (key: string, rect: Rect, text: string) => {
+      if (this.view.pointer.pressed && inRect(rect, this.view.pointer.x, this.view.pointer.y)) this.lobbyTip = { key, until: this.scene.time + 5 };
+      if (this.view.touch ? this.lobbyTip.key === key && this.scene.time < this.lobbyTip.until : this.ui.hover(rect)) tip = text;
+    };
     const isHost = r.hostId === this.you;
     const solo = r.roomId === "solo";
     // an open hangar owns the pointer
@@ -2970,7 +3330,7 @@ class App {
       if (isHost) {
         if (this.ui.button({ x: vx, y: y - 4, w: 56, h: 14 }, listed ? "PUBLIC" : "PRIVATE", { font: "mini", color: listed ? "#33c4ff" : C.gold }))
           this.conn?.send({ type: "settings", settings: { listed: !listed } });
-        if (this.ui.hover({ x: vx, y: y - 4, w: 56, h: 14 })) drawText(ctx, listed ? "IN THE PUBLIC ROOM LIST. TAP TO HIDE IT." : "CODE ONLY. TAP TO LIST IT PUBLICLY.", W / 2, y + 11, C.text, { font: "mini", align: "center" });
+        explain("listed", { x: vx, y: y - 4, w: 56, h: 14 }, listed ? "IN THE PUBLIC ROOM LIST. PRESS TO HIDE IT." : "CODE ONLY. PRESS TO LIST IT PUBLICLY.");
       } else drawText(ctx, listed ? "PUBLIC" : "PRIVATE", vx, y + 1, C.dim, { font: "mini" });
       if (this.ui.button({ x: px + pw - 92, y: y - 4, w: 92, h: 14 }, this.copied > this.scene.time ? "LINK COPIED" : "COPY INVITE", { font: "mini", color: C.gold })) {
         void navigator.clipboard?.writeText(link);
@@ -3022,7 +3382,7 @@ class App {
         if (can) drawText(ctx, ">", br.x + br.w - 6, br.y + 4, hot ? C.gold : C.faint, { font: "mini" });
         if (hot) {
           this.ui.hot = true;
-          drawText(ctx, me ? "OPEN THE HANGAR: INSPECT BUILDS OR MAKE YOUR OWN" : `PICK WHAT ${s.name} FLIES`, W / 2, rect.y + rowH + 1, C.text, { font: "mini", align: "center" });
+          tip = me ? "OPEN THE HANGAR: INSPECT BUILDS OR MAKE YOUR OWN." : `PICK WHAT ${s.name} FLIES.`;
         }
         if (can && this.ui.clicked(br)) {
           // building a mech: not ready until you say so again
@@ -3068,18 +3428,23 @@ class App {
     const quarter = Math.floor((pw - 12) / 4);
     const modeName = r.settings.mode === "cards" ? "CARDS" : "CLASSIC";
     if (isHost) {
-      if (this.ui.button({ x: px, y, w: quarter, h: 18 }, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
+      const ab = { x: px, y, w: quarter, h: 18 };
+      if (this.ui.button(ab, "+ AI PILOT", { font: "mini", disabled: r.seats.length >= 6 })) this.conn?.send({ type: "addBot" });
+      explain("bot", ab, r.seats.length >= 6 ? "ALL SIX SEATS ARE TAKEN." : "FILL A SEAT WITH AN AI PILOT. MORE PILOTS, BIGGER ARENA.");
       // 15, 30, 45, 60, off; single player has no timer at all
       const ps = r.settings.planSeconds;
       const nextTimer = ps <= 0 ? 15 : ps >= 60 ? 0 : ps + 15;
       const tb = { x: px + quarter + 4, y, w: quarter, h: 18 };
       if (this.conn?.local) this.ui.button(tb, "NO TIMER", { font: "mini", disabled: true });
       else if (this.ui.button(tb, ps > 0 ? `TIMER ${ps}S` : "NO TIMER", { font: "mini" })) this.conn?.send({ type: "settings", settings: { planSeconds: nextTimer } });
-      if (this.ui.hover(tb)) drawText(ctx, this.conn?.local ? "SINGLE PLAYER HAS NO TURN TIMER" : "SECONDS TO PLAN EACH ROUND. NO TIMER WAITS FOR EVERY PILOT TO LOCK IN.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+      explain("timer", tb, this.conn?.local ? "SINGLE PLAYER HAS NO TURN TIMER." : "SECONDS TO PLAN EACH ROUND. NO TIMER WAITS FOR EVERY PILOT TO LOCK IN.");
       const di = DIFFICULTIES.indexOf(r.settings.difficulty);
-      if (this.ui.button({ x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
+      const db = { x: px + 2 * (quarter + 4), y, w: quarter, h: 18 }, mb = { x: px + 3 * (quarter + 4), y, w: quarter, h: 18 };
+      explain("ai", db, AI_NOTE[r.settings.difficulty]);
+      explain("mode", mb, r.settings.mode === "cards" ? "CARDS: PLAY FROM THE DECK YOUR MECH'S PARTS GIVE YOU." : "CLASSIC: NO CARDS. EVERY PILOT HAS THE SAME FOUR MOVES EVERY ROUND.");
+      if (this.ui.button(db, `AI ${r.settings.difficulty.toUpperCase()}`, { font: "mini" }))
         this.conn?.send({ type: "settings", settings: { difficulty: DIFFICULTIES[(di + 1) % DIFFICULTIES.length] } });
-      if (this.ui.button({ x: px + 3 * (quarter + 4), y, w: quarter, h: 18 }, `MODE ${modeName}`, { font: "mini", color: C.gold }))
+      if (this.ui.button(mb, `MODE ${modeName}`, { font: "mini", color: C.gold }))
         this.conn?.send({ type: "settings", settings: { mode: r.settings.mode === "cards" ? "classic" : "cards" } });
       y += 22;
       const vName = r.settings.venue === "random" ? "RANDOM" : VENUES[r.settings.venue]?.name ?? "THE PIT";
@@ -3094,7 +3459,7 @@ class App {
         this.ui.consume();
         sfx.select();
       }
-      if (this.ui.hover(vb)) drawText(ctx, `${VENUE_ORDER.length} VENUES. TAP TO PICK ONE.`, W / 2, y + 20, C.text, { font: "mini", align: "center" });
+      explain("venue", vb, `${VENUE_ORDER.length} VENUES TO PICK FROM.`);
       if (cards) {
         // the card rules a host may bend for this match (the next card, auto-refill, Lurch): a panel of their own
         const nb = { x: px + quarter + 4, y, w: quarter, h: 18 };
@@ -3104,23 +3469,26 @@ class App {
           this.expOpen = true;
           sfx.select();
         }
-        if (this.ui.hover(nb))
-          drawText(ctx, changed.length ? `CHANGED: ${changed.join(", ")}. TAP TO SEE THE CARD RULES.` : "EXPERIMENTAL SETTINGS: CHANGE THE CARD RULES FOR THIS MATCH.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+        explain("exp", nb, changed.length ? `CHANGED: ${changed.join(", ")}.` : "CHANGE THE CARD RULES FOR THIS MATCH.");
       }
       if (r.settings.mode === "cards") {
         const open = r.settings.garage === "open";
         const gb = { x: px + 2 * (quarter + 4), y, w: quarter, h: 18 };
         if (this.ui.button(gb, open ? "OPEN HANGAR" : "PREBUILTS", { font: "mini", color: open ? "#5bff8a" : undefined }))
           this.conn?.send({ type: "settings", settings: { garage: open ? "standard" : "open" } });
-        if (this.ui.hover(gb)) drawText(ctx, open ? "PILOTS MAY FLY THEIR OWN BUILDS. TAP FOR PREBUILTS ONLY." : "PREBUILTS AND STOCK FRAMES ONLY. TAP TO ALLOW OWN BUILDS.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+        explain("garage", gb, open ? "PILOTS MAY FLY THEIR OWN BUILDS. PRESS FOR PREBUILTS ONLY." : "PREBUILTS AND STOCK FRAMES ONLY. PRESS TO ALLOW OWN BUILDS.");
         // the cost cap: what a build may cost, frame and parts at shop prices
         const cap = r.settings.costCap ?? 0;
         const cb = { x: px + 3 * (quarter + 4), y, w: quarter, h: 18 };
         if (this.ui.button(cb, cap ? `CAP ${cap.toLocaleString("en-US")}` : "NO COST CAP", { font: "mini", color: C.gold, selected: cap > 0 }))
           this.conn?.send({ type: "settings", settings: { costCap: COST_CAPS[(COST_CAPS.indexOf(cap) + 1) % COST_CAPS.length] } });
-        if (this.ui.hover(cb)) drawText(ctx, "THE MOST A BUILD MAY COST: FRAME AND PARTS AT SHOP PRICES. TAP TO CHANGE.", W / 2, y + 20, C.text, { font: "mini", align: "center" });
+        explain("cap", cb, "THE MOST A BUILD MAY COST: FRAME AND PARTS AT SHOP PRICES.");
       }
       y += 24;
+      // the tip: a strip of its own, so nothing is drawn over it
+      const tips = wrap(tip, pw, "mini");
+      tips.slice(0, 2).forEach((l, i) => drawText(ctx, l, W / 2, y + i * 7, C.text, { font: "mini", align: "center" }));
+      y += L.portrait ? 18 : 11;
       // every other pilot readies up first
       const waiting = r.seats.filter((s) => s.kind === "human" && s.connected && s.id !== r.hostId && !s.ready);
       const can = r.seats.length >= 2 && !waiting.length;
@@ -3155,7 +3523,9 @@ class App {
         y += 10;
       } else drawText(ctx, "WAITING FOR THE HOST TO START", W / 2, y + 6, C.gold, { align: "center" });
     }
-    y += 30;
+    y += 28;
+    if (!isHost && tip) drawText(ctx, tip, W / 2, y - 3, C.text, { font: "mini", align: "center" });
+    if (!isHost) y += 8;
     if (!this.discord && this.ui.button({ x: px, y, w: 60, h: 14 }, "LEAVE", { font: "mini", quiet: true })) this.leave();
     if (!this.discord && isHost && this.conn instanceof PeerHostConnection && r.seats.some((s) => s.kind === "human" && s.id !== this.you))
       drawText(ctx, "YOU HOST: LEAVING CLOSES THE ROOM", px + 66, y + 4, C.faint, { font: "mini" });
@@ -3293,74 +3663,86 @@ class App {
   }
 
   drawHelp(): void {
-    const { W, H } = this.view.layout, ctx = this.view.ctx;
-    const pw = Math.min(330, W - 12), ph = Math.min(H - 30, 250);
-    const r = { x: Math.round(W / 2 - pw / 2), y: Math.round(H / 2 - ph / 2) + 6, w: pw, h: ph };
+    const { W, H } = this.view.layout, ctx = this.view.ctx, touch = this.view.touch;
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = C.ink;
     ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = 1;
+    const match = this.room?.match;
+    const classic = (match?.mode ?? this.room?.settings.mode) === "classic";
+    const lurch = match ? !!match.lurch : !!this.room?.settings.lurch;
+    // the card rules: the match's, or in the lobby the room's settings
+    const st: Settings = match
+      ? { ...(this.room!.settings ?? {}), empty: emptyRule(match), roundDraw: roundDraw(match), recalRule: recalRule(match) }
+      : (this.room?.settings ?? ({} as Settings));
+    const [empty, perRound, recal] = EXPERIMENTS.slice(0, 3).map((e) => expPick(e, st).v);
+    const tap = touch ? "TAP" : "CLICK";
+    const draw = `${perRound === "0" ? "NO DRAW AT ROUND END" : "DRAW 1 AT ROUND END"}${empty === "refill" ? ", OR UP TO FULL IF YOU PLAYED THEM ALL" : empty === "draw" ? ". AN EMPTY HAND DRAWS ITS TOP CARD AT ONCE" : ""}`;
+    const recalText =
+      recal === "now"
+        ? "ONE ACTION. DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL AT ONCE"
+        : recal === "slot"
+          ? "ONE ACTION. AT ROUND END, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL"
+          : `BOTH ACTIONS. AT ROUND END, REPAIR ${RECAL_REPAIR}, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL`;
+    // each rule: the word it explains, then what it does
+    const rules: [string, string][] = [
+      ["PLAN", classic ? "PICK A MOVE FOR EACH OF YOUR TWO ACTIONS. EVERYONE PLANS IN SECRET." : `${tap} A CARD, THEN A GLOWING PLATE. YOU HAVE TWO ACTIONS. EVERYONE PLANS IN SECRET.`],
+      ["ORDER", `ACTION 1 PLAYS FOR EVERYONE, THEN ACTION 2. IN EACH: ${classic ? "BRACES, DASHES, STRIKES, PUSHES." : "DEFENDS, FAST ATTACKS, MOVES, ATTACKS, SLOW CARDS, PUSHES."}`],
+      ["AIM", "YOU HIT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE."],
+      ["RING-OUT", "OFF THE EDGE, DOWN A HOLE OR ON A RED PLATE WHEN IT DROPS: YOU'RE OUT. THE RAILS SAVE YOU IN ROUND 1."],
+      ["CRASH", `MOVE OR GET PUSHED INTO A MECH AND YOU BOTH TAKE ${BUMP_DAMAGE}. INTO A WALL, JUST YOU.`],
+      ["TIME", `LAST MECH STANDING WINS. AFTER ROUND ${MAX_ROUNDS}, THE MOST STRUCTURE WINS.`],
+    ];
+    if (!classic) {
+      rules.push(["AP", "HOW MANY ACTIONS A CARD TAKES. A 2 AP CARD FILLS THE ROUND."]);
+      rules.push(["HAND", `UNPLAYED CARDS STAY. ${draw}.`]);
+      rules.push(["RECALIBRATE", `${recalText}.`]);
+      if (lurch) rules.push(["LURCH", `${touch ? "HOLD" : "RIGHT-CLICK"} A CARD TO FLIP IT: MOVE 1, AFTER ATTACKS.`]);
+    }
+    rules.push(["HYPE", "THE CROWD'S SCORE FOR YOUR SHOW. IN CAREER IT PAYS."]);
+    rules.push([
+      "VIEW",
+      touch
+        ? "THE 3D BUTTON SWITCHES VIEW, THE EYE HIDES THE INTERFACE (TAP THE BOARD FOR IT BACK). DRAG TO PAN, PINCH TO ZOOM."
+        : `V SWITCHES 2D/3D, H HIDES THE INTERFACE.${this.in3d ? " DRAG TO PAN, WHEEL TO ZOOM, RIGHT-DRAG TO TURN, R TO RECENTRE." : ""} ESC SKIPS A REPLAY.`,
+    ]);
+    const cards: CardId[] = classic ? MOVE_ORDER : ["step", "jab", "potshot", "guard"];
+
+    const pw = Math.min(W > 500 ? 420 : 330, W - 12), tw = pw - 16;
+    // the word sits on the first row of its rule, and the rows run on under it
+    const rows = rules.flatMap(([word, text]) => wrap(`${word}: ${text}`, tw, "mini").map((t, i) => ({ word: i ? "" : `${word}:`, t, first: !i })));
+    const cols = pw > 380 ? 2 : 1, cw = Math.floor((tw - (cols - 1) * 8) / cols);
+    const legend = cards.map((id) => ({ id, lines: wrap(cardRules(id, 1, classic ? "classic" : "cards").toUpperCase(), cw - 14, "mini") }));
+    const legendH = (i: number) => 9 + 7 * Math.max(...legend.slice(i, i + cols).map((l) => l.lines.length)) + 2;
+    let lh = 0;
+    for (let i = 0; i < legend.length; i += cols) lh += legendH(i);
+    const fixed = 22 + rows.length * 7 + 5 + lh + (touch ? 32 : 22);
+    // the space between rules is what's left over, up to 3
+    const gap = Math.max(0, Math.min(3, Math.floor((H - 24 - fixed) / rules.length)));
+    const ph = Math.min(H - 20, fixed + gap * rules.length);
+    const r = { x: Math.round(W / 2 - pw / 2), y: Math.max(18, Math.round(H / 2 - ph / 2)), w: pw, h: ph };
     this.ui.panel(r, C.gold, "#100e1e");
     let y = r.y + 7;
     drawText(ctx, "HOW A ROUND WORKS", r.x + 8, y, C.gold);
-    y += 12;
-    const classic = (this.room?.match?.mode ?? this.room?.settings.mode) === "classic";
-    const lurch = this.room?.match ? !!this.room.match.lurch : !!this.room?.settings.lurch;
-    // the card rules: the match's, or in the lobby the room's settings
-    const st: Settings = this.room?.match
-      ? { ...(this.room.settings ?? {}), empty: emptyRule(this.room.match), roundDraw: roundDraw(this.room.match), recalRule: recalRule(this.room.match) }
-      : (this.room?.settings ?? ({} as Settings));
-    const rules = EXPERIMENTS.slice(0, 3).map((e) => expPick(e, st).v);
-    const [empty, perRound, recal] = rules;
-    const steps = classic
-      ? [
-          "1 CLASSIC MODE: EVERY MOVE IS YOURS EVERY ROUND. PICK ONE FOR EACH OF YOUR TWO SLOTS. EVERYONE PLANS IN SECRET.",
-          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT.",
-          "3 IN EACH SLOT: BRACES GO UP, ALL DASHES MOVE, THEN ALL STRIKES LAND AT ONCE.",
-          "4 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
-          "5 END OF ROUND: THE GLOWING RED RING DROPS. ANYONE ON IT IS RUNG OUT.",
-          "6 CRASHING INTO A MECH DEALS 1 TO BOTH. SHOVE RIVALS OFF THE EDGE TO WIN OUTRIGHT.",
-        ]
-      : [
-          "1 YOU START WITH 4 CARDS. DRAG ONE ONTO A GLOWING PLATE (OR CLICK IT, THEN THE PLATE) FOR EACH SLOT.",
-          "2 ORDERS ARE REVEALED, THEN SLOT 1 AND SLOT 2 PLAY OUT. IN EACH: DEFENDS, FAST ATTACKS, MOVES, ATTACKS, SLOW CARDS, THEN PUSHES.",
-          "3 AIM AT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE.",
-          "4 END OF ROUND: THE RED RING DROPS. ANYONE ON IT IS RUNG OUT. CRASHES DEAL 1 TO BOTH.",
-          `5 UNPLAYED CARDS STAY IN HAND. ${perRound === "0" ? "THERE'S NO DRAW AT ROUND END" : "YOU DRAW 1 A ROUND"}${
-            empty === "refill" ? ", OR BACK UP TO FULL IF YOU PLAYED THEM ALL" : empty === "draw" ? ". AN EMPTY HAND DRAWS ITS TOP CARD AT ONCE" : ""
-          }. RECALIBRATE (C) ${
-            recal === "now"
-              ? "TAKES YOUR FIRST FREE ACTION: DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL AT ONCE."
-              : recal === "slot"
-                ? "TAKES ONE ACTION: AT ROUND END, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL."
-                : "TAKES BOTH ACTIONS: AT ROUND END, REPAIR 1, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL."
-          }`,
-          `6 ${lurch ? "RIGHT-CLICK A CARD TO FLIP IT: LURCH, MOVE 1, SLOW (AFTER STRIKES). " : ""}CLICK A PLAYED CARD TO TAKE IT BACK. ENTER LOCKS IN.`,
-        ];
-    steps.push(
-      this.in3d
-        ? "VIEW: V SWITCHES 2D/3D. DRAG THE BOARD (OR WASD) TO PAN, WHEEL OR PINCH TO ZOOM, RIGHT-DRAG OR Q/E TO TURN. R RECENTRES. LAST TURN REPLAYS THE ROUND."
-        : "VIEW: V (OR THE 3D BUTTON) SWITCHES TO 3D. LAST TURN REPLAYS THE ROUND. HOLD THE LEFT BUTTON (OR SPACE) TO PLAY A REPLAY AT 2X; HOLD THE RIGHT BUTTON TO SKIP IT (OR, ONCE ONLY AIS ARE LEFT, PLAY IT AT 5X).",
-      `H (OR THE EYE BUTTON) HIDES THE INTERFACE. THE CAMERA BUTTON TURNS THE CINEMATIC CAMERAS (AFTER ${IDLE_SECONDS}S IDLE) ON OR OFF.`,
-    );
-    for (const s of steps)
-      for (const l of wrap(s, pw - 18, "mini")) {
-        drawText(ctx, l, r.x + 8, y, C.text, { font: "mini" });
-        y += 7;
-      }
-    y += 4;
-    for (const id of MOVE_ORDER) {
-      const d = CARDS[id];
-      drawIcon(ctx, id, r.x + 8, y, C.gold);
-      drawText(ctx, d.name, r.x + 22, y + 1, "#ffffff", { font: "mini" });
-      y += 9;
-      for (const l of wrap(cardRules(id, 1, classic ? "classic" : "cards").toUpperCase(), pw - 30, "mini")) {
-        drawText(ctx, l, r.x + 22, y, C.dim, { font: "mini" });
-        y += 7;
-      }
-      y += 2;
+    y += 13;
+    for (const row of rows) {
+      if (row.first) y += gap;
+      drawText(ctx, row.t, r.x + 8, y, C.text, { font: "mini" });
+      if (row.word) drawText(ctx, row.word, r.x + 8, y, C.gold, { font: "mini" });
+      y += 7;
     }
-    if (this.ui.button({ x: r.x + r.w - 56, y: r.y + r.h - 20, w: 50, h: 14 }, "CLOSE", { font: "mini" }) || this.view.keys.includes("Escape")) this.showHelp = false;
+    y += 5;
+    for (let i = 0; i < legend.length; i += cols) {
+      legend.slice(i, i + cols).forEach((l, k) => {
+        const x = r.x + 8 + k * (cw + 8);
+        cardIcon(ctx, iconOf(l.id), x, y, C.gold, 1);
+        drawText(ctx, CARDS[l.id].name, x + 14, y + 1, "#ffffff", { font: "mini" });
+        l.lines.forEach((t, n) => drawText(ctx, t, x + 14, y + 9 + n * 7, C.dim, { font: "mini" }));
+      });
+      y += legendH(i);
+    }
+    const ch = touch ? 24 : 14;
+    if (this.ui.button({ x: r.x + r.w - 56, y: r.y + r.h - ch - 4, w: 50, h: ch }, "CLOSE", { font: "mini" }) || this.view.keys.includes("Escape")) this.showHelp = false;
   }
 
   drawResults(): void {
@@ -3381,9 +3763,7 @@ class App {
       if (!L.portrait) y += spr.buf.h * s + 2;
       else left += spr.buf.w + 8;
       drawText(ctx, winner.name, P.x + P.w / 2, y, PILOT_COLORS[winner.color], { align: "center" });
-      y += 10;
-      if (!this.careerFight) drawText(ctx, `+${100 + this.hypeOf(winner.id)} RENOWN`, P.x + P.w / 2, y, C.dim, { font: "mini", align: "center" });
-      y += 12;
+      y += L.portrait ? 11 : 16;
     }
     // standings: winner, then the last to fall first
     const order = [...(m.winner ? [m.winner] : []), ...[...this.elims].reverse().filter((id) => id !== m.winner)];
@@ -3405,6 +3785,9 @@ class App {
     const stars = best > 0 ? order.filter((id) => this.hypeOf(id) === best).flatMap((id) => this.seat(id)?.name ?? []) : [];
     const mine = m.mechs.find((x) => x.id === this.you)?.hype;
     const notes: [string, string][] = [];
+    // how you went out: the blow, and who gets the credit
+    if (this.outNote?.of !== this.history) this.outNote = { of: this.history, text: m.winner !== this.you ? howOut(this.history, this.you, this.logName) : null };
+    if (this.outNote.text) notes.push([this.outNote.text, "#ff9a8a"]);
     if (stars.length) notes.push([`CROWD FAVOURITE: ${stars.join(", ")}`, C.gold]);
     if (mine) notes.push([mine.points ? `YOUR HYPE ${mine.points}: ${hypeLines(mine).map((l) => `${l.n} ${l.label} +${l.points}`).join(", ")}` : "YOUR HYPE 0: LAND A CARD TO SCORE", C.text]);
     y += L.portrait ? 0 : 4;
@@ -3415,6 +3798,7 @@ class App {
         drawText(ctx, l, left, y, col, { font: "mini" });
         y += 8;
       }
+    if (this.history.length && this.logAt === null && this.ui.button({ x: P.x + P.w - 33, y: P.y + 4, w: 28, h: this.view.touch ? 20 : 11 }, "LOG", { font: "mini", quiet: true })) this.openLog();
     const by = P.y + P.h - 24;
     if (this.careerFight) {
       if (this.ui.button({ x: P.x + 5, y: by - 22, w: P.w - 10, h: 18 }, "REWARDS", { color: C.gold, selected: true })) this.leaveCareerFight();

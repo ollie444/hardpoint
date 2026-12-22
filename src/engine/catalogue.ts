@@ -204,10 +204,11 @@ export function frameTitle(l: FrameFit): string {
 }
 
 /** A frame's passives, as "NAME: TEXT" lines: its maker's built-in module, then its own passive, if it has one. */
-export function frameLines(f: Frame): string[] {
+export function frameLines(f: Frame, inFight = false): string[] {
   const mm = MAKER_MODULES[f.maker as keyof typeof MAKER_MODULES];
-  const out = mm && !f.unique ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
-  if (f.trait !== "none") out.push(`${f.traitName}: ${f.traitText.toUpperCase()}`);
+  const out = mm && !f.unique && !(inFight && f.maker === "circuit") ? [`${mm.name.toUpperCase()} (BUILT IN): ${mm.text.toUpperCase()}`] : [];
+  // (extra hardpoints and cheap upgrades are no business of whoever has to fight it)
+  if (f.trait !== "none" && !(inFight && (f.trait === "workhorse" || f.trait === "limitless"))) out.push(`${f.traitName}: ${f.traitText.toUpperCase()}`);
   return out;
 }
 

@@ -55,6 +55,10 @@ import {
   LEGENDS,
   REP_GAIN,
   fightPay,
+  fameStakes,
+  gradeOf,
+  threatRatio,
+  BRAWL_PAY,
   fitsMaker,
   PAY_RANGE,
   WATCHED_REP,
@@ -411,7 +415,9 @@ describe("fights and rewards", () => {
     // a loss: the crowd still pays, and softens the fame you lose without ever turning it into a gain
     const flat = fight({ minHp: 0 }, 2), show = fight({ minHp: 0, hype: hype(100) }, 2), epic = fight({ minHp: 0, hype: hype(5000) }, 2);
     expect(flat.lost).toBe(true);
-    expect(show.hype.credits).toBe(loud.hype.credits);
+    // (its share is of what you were paid, so the same show earns more when you win)
+    expect(show.hype.credits).toBe(Math.round(show.credits * 0.2));
+    expect(show.credits + show.hype.credits).toBeLessThan((loud.credits + loud.hype.credits) * 0.5);
     expect(show.fame).toBeGreaterThan(flat.fame);
     expect(show.fame - flat.fame).toBe(show.hype.fame);
     expect(epic.fame).toBeLessThanOrEqual(0);
@@ -462,7 +468,8 @@ describe("fights and rewards", () => {
         expect(f.pay! % 5).toBe(0);
         expect(f.pay).toBeGreaterThanOrEqual(PAY_RANGE[0]);
         expect(f.pay).toBeLessThanOrEqual(PAY_RANGE[1]);
-        expect(fightPay(f)).toBe(Math.round((LEAGUES.pit.pay[0] * f.pay!) / 100));
+        // a brawl pays a quarter of the purse more for each rival past the first
+        expect(fightPay(f)).toBe(Math.round(((LEAGUES.pit.pay[0] * f.pay!) / 100) * (1 + BRAWL_PAY * (f.rivals.length - 1))));
         // nobody watches the Pit
         expect(f.watcher).toBeUndefined();
         pays.add(f.pay!);
@@ -470,7 +477,7 @@ describe("fights and rewards", () => {
     }
     expect(pays.size).toBeGreaterThan(3);
     // an older save's fight has no scale: the usual purse
-    expect(fightPay({ ...c.board[0], pay: undefined })).toBe(LEAGUES.pit.pay[0]);
+    expect(fightPay({ ...c.board.find((f) => f.kind === "duel")!, pay: undefined })).toBe(LEAGUES.pit.pay[0]);
     c.league = "regional";
     topUpDecks(c);
     c.fame = 500;
@@ -598,15 +605,22 @@ describe("fights and rewards", () => {
     c.fame = 300;
     const L = LEAGUES.pit;
     const duel = () => {
-      refreshBoard(c);
+      do {
+        c.board = [];
+        refreshBoard(c);
+      } while (!c.board.some((x) => x.kind === "duel"));
       const f = c.board.find((x) => x.kind === "duel")!;
+      const stakes = fameStakes(c, f);
       startFight(c, f.id);
+      return stakes;
     };
-    duel();
+    expect(duel()).toEqual({ win: L.fame, lose: L.fameLoss });
     const first = finishFight(c, 2, tally({ minHp: 0 }))!;
     expect(first.fame).toBe(-L.fameLoss);
     expect(first.lines.join(" ")).toMatch(/EVERY PILOT LOSES SOME/);
-    duel();
+    expect([first.fameWas, first.fameNow]).toEqual([300, 300 - L.fameLoss]);
+    // the board says what's at stake before you take the fight: a streak doubles the loss, a comeback adds half a win
+    expect(duel()).toEqual({ win: L.fame * 1.5, lose: 2 * L.fameLoss });
     expect(finishFight(c, 2, tally({ minHp: 0 }))!.fame).toBe(-2 * L.fameLoss);
     duel();
     expect(finishFight(c, 2, tally({ minHp: 0 }))!.fame).toBe(-2 * L.fameLoss);
@@ -615,6 +629,39 @@ describe("fights and rewards", () => {
     expect(back.fame).toBe(L.fame * 1.5);
     duel();
     expect(finishFight(c, 1, tally())!.fame).toBe(L.fame);
+  });
+  it("going down together in a duel is a draw: no fame lost, no win, and the streak stands", () => {
+    const c = newCareer(1, "T", 0, 5);
+    c.fame = 300;
+    c.streak = 1;
+    const f = c.board.find((x) => x.kind === "duel")!;
+    startFight(c, f.id);
+    const r = finishFight(c, 2, tally({ minHp: 0 }), true)!;
+    expect([r.won, r.lost, r.drawn, r.fame]).toEqual([false, false, true, 0]);
+    expect(r.credits).toBe(fightPay(f, 2));
+    expect([c.fame, c.streak, c.stats.wins, c.stats.losses, c.stats.fights]).toEqual([300, 1, 0, 0, 1]);
+    // the last two of a brawl going down together are second: ahead of whoever fell before them
+    const b = c.board.find((x) => x.kind === "brawl")!;
+    startFight(c, b.id);
+    const two = finishFight(c, 2, tally({ minHp: 0 }), true)!;
+    expect([two.drawn, two.lost, two.place]).toEqual([undefined, false, 2]);
+    // a title bout nobody won leaves the champion waiting
+    c.fame = LEAGUES.pit.mark;
+    refreshBoard(c);
+    startFight(c, c.board.find((x) => x.kind === "title")!.id);
+    expect(finishFight(c, 2, tally({ minHp: 0 }), true)!.lost).toBe(false);
+    expect(c.league).toBe("pit");
+    expect(c.board.some((x) => x.kind === "title")).toBe(true);
+  });
+  it("the board always offers a choice of odds, and the purse follows them", () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const c = newCareer(1, "T", 0, seed);
+      const grades = new Set(c.board.map((f) => gradeOf(threatRatio(c, f))));
+      expect(grades.has("SOFT"), `seed ${seed}: ${[...grades]}`).toBe(true);
+      expect(grades.has("TOUGH"), `seed ${seed}: ${[...grades]}`).toBe(true);
+      const pay = (g: string) => c.board.filter((f) => gradeOf(threatRatio(c, f)) === g).map((f) => f.pay!);
+      expect(Math.min(...pay("TOUGH"))).toBeGreaterThan(Math.max(...pay("SOFT")));
+    }
   });
   it("losing the title bout costs a win, and the champion waits until you earn the shot again", () => {
     const c = newCareer(1, "T", 0, 5);

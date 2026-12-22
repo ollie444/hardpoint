@@ -37,6 +37,7 @@ files are its output.
 
 ```bash
 npx tsx tools/ailab/aimcheck.ts veteran new 30    # or rookie / ace; "old" plays the pre-round-43 aiming
+npx tsx tools/ailab/habits.ts veteran 40       # openings, how dry its hand runs, when it recalibrates and Lurches (add "prebuilt")
 ```
 
 Plays mirror duels and counts the AI's attacks whose footprint touches no plate the rival could reach with its

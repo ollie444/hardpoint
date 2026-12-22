@@ -24,6 +24,8 @@ export interface CutsceneHost {
   layer: ArtLayer;
   /** The screen rect a line points at (by name), or null when it isn't showing. */
   pointAt(name: string): Rect | null;
+  /** What the text box shouldn't sit on while no line points at anything (a tutorial's next button, a phone's hand). */
+  keepClear?(): Rect | null;
   /** The scene's backdrop is up behind the game's canvas (so clearing that canvas shows it). */
   backdropShowing(): boolean;
 }
@@ -46,6 +48,8 @@ interface Playing {
   cues: Record<string, number>;
   /** Seconds the cue line that's up has been running (it waits for the backdrop to show first). */
   cueT: number;
+  /** The last press of the pointer started on the choice that's up, once it could be picked. */
+  chose: boolean;
 }
 
 /** A cue line: the beat before the cue, and from it to the next line, by cue. */
@@ -54,7 +58,9 @@ const CUE_DEFAULT: [number, number] = [1.2, 2.2];
 /** What each cue sounds like (script.ts lists the cues). */
 const CUE_SOUND: Record<string, () => void> = { clunk: () => sfx.clunkOn(), sputter: () => sfx.sputter(), "power on": () => sfx.powerOn() };
 
-const CPS = 70; // characters a second
+const CPS = 130; // characters a second
+/** Seconds a choice must be up before it can be picked, so clicking through the talk never answers it by accident. */
+const CHOICE_GUARD = 0.4;
 const NARRATOR = "#b8b0d8";
 
 /** Fill in a line's {words}, in capitals (the pixel fonts have no lower case). */
@@ -119,7 +125,7 @@ export class Cutscene {
 
   private next(): void {
     const q = this.queue.shift();
-    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0 } : null;
+    this.cur = q ? { ...q, scene: SCENES[q.id], line: 0, shown: 0, t: 0, age: 0, cues: {}, cueT: 0, chose: false } : null;
     this.armed = false;
     this.sides = { left: null, right: null };
   }
@@ -146,6 +152,7 @@ export class Cutscene {
     p.line++;
     p.shown = 0;
     p.t = 0;
+    p.chose = false;
     sfx.select();
   }
 
@@ -162,6 +169,17 @@ export class Cutscene {
     p.line++;
     p.shown = 0;
     p.t = 0;
+    p.chose = false;
+  }
+
+  /** The blinking arrow that says a click moves on, with an optional word before it, ending at x. */
+  private prompt(px: CanvasRenderingContext2D, x: number, y: number, word: string, t: number): void {
+    if (word) drawText(px, this.h.view.touch ? "TAP" : word, x - 9, y, C.dim, { font: "mini", align: "right", outline: C.ink });
+    if (Math.floor(t * 3) % 2) return;
+    px.fillStyle = C.gold;
+    px.fillRect(x - 6, y, 5, 1);
+    px.fillRect(x - 5, y + 1, 3, 1);
+    px.fillRect(x - 4, y + 2, 1, 1);
   }
 
   /** A line's text as shown: filled in, capitals, without the stars that mark emphasis. */
@@ -218,7 +236,9 @@ export class Cutscene {
       if (!p.scene.backdrop || this.h.backdropShowing() || p.t > 5) p.cueT += dt;
       this.sides = { left: null, right: null };
       const px = this.h.layer.pixels();
-      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+      if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), W / 2, H - 78, C.dim, { font: "mini", align: "center", outline: C.ink });
+      // say at once that a click moves it on
+      if (p.age > 0.4) this.prompt(px, W - 12, H - 14, "CLICK", p.age);
       this.h.layer.flush();
       if (!ptr.down) this.armed = true;
       const hurry = (this.armed && ptr.released && p.age > 0.15) || held.keys.some((k) => k === " " || k === "Enter" || k === "ArrowRight");
@@ -247,6 +267,9 @@ export class Cutscene {
     const bh = Math.max(portrait ? 62 : 52, optRows ? 16 + optRows * 11 + 8 : 0);
     let by = H - bh - 8;
     if (target && target.y + target.h / 2 >= H * 0.55 && target.y - 18 - bh >= H * 0.3) by = target.y - 18 - bh;
+    // nor over the thing it's about to ask for: above it, or up top if there's no room
+    const clear = target ? null : (this.h.keepClear?.() ?? null);
+    if (clear && clear.y < by + bh && clear.y + clear.h > by - 4) by = clear.y - 6 - bh >= H * 0.3 ? clear.y - 6 - bh : Math.round(H * 0.3);
     const box: Rect = { x: Math.round(W / 2 - bw / 2), y: Math.round(by), w: bw, h: bh };
 
     // who's on stage: you on the left if you speak in this scene, the latest other speaker on the right
@@ -302,8 +325,8 @@ export class Cutscene {
     if (right) stand(right, "right");
     else this.sides.right = null;
 
-    // the place, while the scene's first line is up
-    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), 8, 22, C.dim, { font: "mini", outline: C.ink });
+    // the place, while the scene's first line is up: between the two pilots, clear of the screen's own corners
+    if (p.scene.place && p.scene.lines.slice(0, p.line).every((l) => l[2]?.cue)) drawText(px, fillIn(p.scene.place, p.vars), W / 2, box.y - 18, C.dim, { font: "mini", align: "center", outline: C.ink });
 
     // the box and the rest are pixel art, painted over the portraits (the interface draws on the game's canvas,
     // so it borrows the pixel layer for a moment)
@@ -352,8 +375,10 @@ export class Cutscene {
       rest -= r.length + 1;
       y += 10;
     }
-    // the options
+    // the options: a press counts once they've been up a moment
     let picked = -1;
+    const open = p.t >= CHOICE_GUARD;
+    if (ptr.pressed) p.chose = open;
     if (options.length) {
       let oy = box.y + 8;
       options.forEach((o, i) => {
@@ -363,27 +388,21 @@ export class Cutscene {
           ui.hot = true;
           px.fillStyle = shade(who.color, -0.7);
           px.fillRect(r.x, r.y, r.w, r.h);
-          if (this.armed && ptr.released && p.age > 0.15) picked = i;
+          if (this.armed && ptr.released && p.chose) picked = i;
         }
         for (const row of o) {
-          drawText(px, row, box.x + 10, oy, over ? C.gold : "#ffffff");
+          drawText(px, row, box.x + 10, oy, !open ? C.dim : over ? C.gold : "#ffffff");
           oy += 11;
         }
       });
-      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && p.age > 0.15) picked = Number(k) - 1;
+      for (const k of held.keys) if (/^[1-9]$/.test(k) && Number(k) <= options.length && open) picked = Number(k) - 1;
     }
 
     // SKIP, and the blinking arrow once the line is out
-    const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 38, h: 10 };
+    const skip: Rect = { x: box.x + box.w - 42, y: box.y + box.h - 12, w: 40, h: 12 };
     const overSkip = ptr.inside && ptr.x >= skip.x && ptr.x < skip.x + skip.w && ptr.y >= skip.y && ptr.y < skip.y + skip.h;
     drawText(px, "SKIP >>", skip.x + skip.w - 2, skip.y + 3, overSkip ? C.gold : C.faint, { font: "mini", align: "right" });
-    if (!talking && !options.length && Math.floor(p.t * 3) % 2 === 0) {
-      px.fillStyle = C.gold;
-      const ax = skip.x - 10, ay = skip.y + 3;
-      px.fillRect(ax, ay, 5, 1);
-      px.fillRect(ax + 1, ay + 1, 3, 1);
-      px.fillRect(ax + 2, ay + 2, 1, 1);
-    }
+    if (!talking && !options.length) this.prompt(px, skip.x - 4, skip.y + 3, "", p.t);
     if (overSkip) ui.hot = true;
     layer.flush();
 
@@ -546,13 +565,25 @@ export function silhouette(ctx: CanvasRenderingContext2D, r: Rect, who: Speaker,
   ctx.fillRect(r.x, r.y + r.h - 1, r.w, 1);
 }
 
-/** Point at something: a pulsing frame round it and an arrow bobbing over it (under it, at the top of the screen). */
+/** Point at something: a pulsing frame round it and an arrow bobbing beside it. A wide thing (a button, a row) is pointed
+ *  at from its left, where there's room, since what's above it is usually its label or the next button; anything else
+ *  from above (from under it, at the top of the screen). */
 export function drawPointer(ctx: CanvasRenderingContext2D, r: Rect, t: number, color = C.gold): void {
   const on = Math.floor(t * 4) % 2 === 0;
   ctx.strokeStyle = on ? color : "#ffffff";
   ctx.lineWidth = 1;
   ctx.strokeRect(Math.round(r.x) - 1.5, Math.round(r.y) - 1.5, Math.round(r.w) + 3, Math.round(r.h) + 3);
   const bob = Math.round(Math.abs(Math.sin(t * 5)) * 3);
+  if (r.w > r.h * 1.5 && r.x >= 18) {
+    const tip = Math.round(r.x) - 4 - bob, ay = Math.round(r.y + r.h / 2);
+    ctx.fillStyle = C.ink;
+    for (let k = -1; k <= 4; k++) ctx.fillRect(tip - k, ay - Math.min(k, 3) - 1, 1, 2 * Math.min(k, 3) + 3);
+    ctx.fillRect(tip - 8, ay - 2, 5, 5);
+    ctx.fillStyle = color;
+    for (let k = 0; k <= 3; k++) ctx.fillRect(tip - k, ay - k, 1, 2 * k + 1);
+    ctx.fillRect(tip - 7, ay - 1, 4, 3);
+    return;
+  }
   const ax = Math.round(r.x + r.w / 2);
   // below a target near the top of the screen, pointing up; else above it, pointing down. The tip is nearest the
   // target, and each row k steps `away` from it: the head widens over k = 0..3, then a 3-wide shaft.
@@ -566,6 +597,9 @@ export function drawPointer(ctx: CanvasRenderingContext2D, r: Rect, t: number, c
   for (let k = 0; k <= 3; k++) ctx.fillRect(ax - k, tip + away * k, 2 * k + 1, 1);
   ctx.fillRect(ax - 1, Math.min(tip + away * 4, tip + away * 7), 3, 4);
 }
+
+/** The coach's words for a touch screen: fingers tap, and hold where a mouse right-clicks. */
+export const forTouch = (text: string): string => text.replace(/\bRIGHT-CLICK\b/g, "HOLD").replace(/\bCLICK\b/g, "TAP");
 
 /**
  * The coach: a small box with the mechanic's face and what to do next, while you play. Not modal. `spots` gives
@@ -587,7 +621,7 @@ export function drawCoach(
   const h = Math.max(26, rows.length * 7 + 12);
   const all = spots(w, h).map(([x, y]) => ({ x: Math.round(x), y: Math.round(y), w, h }));
   const keep = avoid.filter((a): a is Rect => !!a).map((a) => ({ x: a.x - 2, y: a.y - 2, w: a.w + 4, h: a.h + 4 }));
-  if (at) keep.push({ x: at.x - 6, y: at.y - 16, w: at.w + 12, h: at.h + 32 });
+  if (at) keep.push({ x: at.x - 16, y: at.y - 16, w: at.w + 22, h: at.h + 32 });
   const hits = (r: Rect, a: Rect) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h;
   const r = all.find((s) => !keep.some((a) => hits(s, a))) ?? all[0];
   ui.panel(r, CHARACTERS.mechanic.color, "#0f0d1c");

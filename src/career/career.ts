@@ -105,7 +105,7 @@ const league = (id: League, name: string, chapter: number, entry: number, pay: [
 });
 
 export const LEAGUES: Record<League, LeagueInfo> = {
-  pit: league("pit", "THE PIT", 1, 0, [120, 60, 30], 100, 30, 0, 400),
+  pit: league("pit", "THE PIT", 1, 0, [150, 60, 30], 100, 30, 0, 400),
   regional: league("regional", "REGIONAL DIVISION", 2, 50, [300, 140, 60], 1_000, 80, 400, 5_000),
   national: league("national", "PRIME DIVISION", 3, 100, [650, 300, 110], 10_000, 150, 5_000, 55_000),
   crucible: league("crucible", "THE CRUCIBLE", 4, 200, [1200, 560, 220], 100_000, 250, 55_000, 500_000),
@@ -274,6 +274,8 @@ export interface HistoryEntry {
   place: number;
   won: boolean;
   hype: number;
+  /** A duel both pilots went out of together. */
+  drawn?: boolean;
 }
 
 /** A league's title bouts: how many you fought, and the fight that won it. */
@@ -616,11 +618,21 @@ export function setActive(c: Career, uid: number): void {
   if (frameOf(c, uid)) c.active = uid;
 }
 
-/** Threat: Structure plus energy, the fight board's yardstick. */
+/** Threat: Structure plus energy plus the tiers of the parts, the fight board's yardstick. */
 export const threatOf = (l: Loadout): number =>
   kitStructure(kitOf(l), l.damaged ?? 0) + energyCapOf(l) + l.slots.reduce((n, e) => n + (e && MODULES[e.module] ? MODULES[e.module].tier : 0), 0);
 export const myThreat = (c: Career): number => threatOf(loadoutOf(c));
 export const fightThreat = (f: Fight): number => f.rivals.reduce((n, r) => n + threatOf(r.loadout), 0);
+
+/** How good the pilot is counts too: a rookie flies a mech below its worth, an ace above it. */
+const PILOT_THREAT: Record<Difficulty, number> = { rookie: -1, veteran: 0, ace: 1 };
+
+/** How this fight's average rival compares with you: 1 is an even match. */
+export const threatRatio = (c: Career, f: Fight): number =>
+  f.rivals.reduce((n, r) => n + threatOf(r.loadout) + PILOT_THREAT[r.difficulty], 0) / Math.max(1, f.rivals.length) / Math.max(1, myThreat(c));
+
+export type Grade = "SOFT" | "EVEN" | "TOUGH";
+export const gradeOf = (k: number): Grade => (k > 1.12 ? "TOUGH" : k < 0.9 ? "SOFT" : "EVEN");
 
 // ================================================================================================ the shop
 
@@ -641,7 +653,7 @@ export const ROLE_NAMES: Record<Role, string> = { attack: "ATTACK", move: "MOVEM
 // passive parts, by what they help with (a card part goes by its card's type)
 const ROLE_OVERRIDES: Record<string, Role> = {
   reinforced: "block", retaliation: "block", counterweight: "block", martyr: "block", magboots: "block",
-  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack", firecontrol: "attack", hydraulics: "attack", mempo: "attack", riposte: "block",
+  visor: "attack", momentum: "attack", stabiliser: "attack", redlinegov: "attack", firecontrol: "attack", hydraulics: "attack", mempo: "utility", riposte: "block",
   afterburner: "move",
 };
 
@@ -989,14 +1001,26 @@ function namedSpec(c: Career, r: NamedRival, rand: () => number, color: number):
 
 // ================================================================================================ the fight board
 
-/** Each fight's purse is the league's usual one scaled by a random step in this range (percent, steps of 5). */
+/** Each fight's purse is the league's usual one scaled by a step in this range (percent, steps of 5): tougher rivals pay
+ *  more, softer ones less, give or take a step. */
 export const PAY_RANGE = [80, 120] as const;
 /** Bonus reputation for winning, with their parts fitted, a fight a maker is watching. */
 export const WATCHED_REP = 30;
 
-/** The credits a fight pays for a place (1 = a win), before the crowd: the league's purse, this fight's scale, half for a scrap bout. */
+/** A brawl is harder to win than a duel, so it pays this much of the purse again for every rival past the first. */
+export const BRAWL_PAY = 0.25;
+
+/** The credits a fight pays for a place (1 = a win), before the crowd: the league's purse, this fight's scale, more for a brawl, half for a scrap bout. */
 export function fightPay(f: Fight, place = 1): number {
-  return Math.round((LEAGUES[f.league].pay[Math.min(2, Math.max(1, place) - 1)] * (f.pay ?? 100)) / 100 * (f.scrap ? 0.5 : 1));
+  const crowd = 1 + BRAWL_PAY * Math.max(0, f.rivals.length - 1);
+  return Math.round((LEAGUES[f.league].pay[Math.min(2, Math.max(1, place) - 1)] * (f.pay ?? 100)) / 100 * crowd * (f.scrap ? 0.5 : 1));
+}
+
+/** What a fight does to your fame before the crowd has its say: for a win, and for coming last (never below your league's floor). */
+export function fameStakes(c: Career, f: Fight): { win: number; lose: number } {
+  const L = LEAGUES[f.league];
+  const loss = f.kind === "title" ? L.bossLoss : L.fameLoss * Math.min(2, c.streak + 1);
+  return { win: L.fame + (c.streak > 0 ? Math.round(L.fame * COMEBACK_BONUS) : 0), lose: Math.min(loss, Math.max(0, c.fame - LEAGUES[c.league].floor)) };
 }
 
 /** Makers that can watch a fight: every one but the league's own stock parts. */
@@ -1042,8 +1066,9 @@ function makeFight(c: Career, kind: FightKind, rand: () => number, league: Leagu
     const goal = pick<ContractGoal>(["ringout", "makercard", "flawless", "quick", "destroy"], rand);
     f.contract = { maker, goal, rep: 60 + Math.floor(rand() * 10) * 10, credits: Math.round(L.pay[0] * 0.4) };
   }
-  // no two purses quite the same
-  f.pay = PAY_RANGE[0] + 5 * Math.floor(rand() * ((PAY_RANGE[1] - PAY_RANGE[0]) / 5 + 1));
+  // the purse follows the odds, and no two are quite the same
+  const odds = Math.round(((threatRatio(c, f) - 1) * 100) / 5) + Math.floor(rand() * 3) - 1;
+  f.pay = Math.min(PAY_RANGE[1], Math.max(PAY_RANGE[0], 100 + 5 * odds));
   // a maker in the stands, once the makers are watching (a contract's maker watches their own contract)
   if (league !== "pit") f.watcher = f.contract?.maker ?? pick(watchers(), rand);
   return f;
@@ -1097,7 +1122,12 @@ export function refreshBoard(c: Career): void {
     const contracts = c.board.filter((f) => f.kind === "contract").length;
     const roll = rand();
     const kind: FightKind = canContract && contracts < 2 && roll < 0.25 ? "contract" : roll < 0.55 ? "brawl" : "duel";
-    c.board.push(makeFight(c, kind, rand));
+    // a real choice on the board: something soft and something tough among them, when the league has any to offer
+    const have = new Set(c.board.map((f) => gradeOf(threatRatio(c, f))));
+    const want = (["SOFT", "TOUGH"] as const).find((g) => !have.has(g));
+    let f = makeFight(c, kind, rand);
+    for (let k = 0; k < 8 && want && gradeOf(threatRatio(c, f)) !== want; k++) f = makeFight(c, kind, rand);
+    c.board.push(f);
   }
   ensureScrapBout(c, rand);
 }
@@ -1196,8 +1226,13 @@ export interface Rewards {
   pilots: number;
   won: boolean;
   lost: boolean;
+  /** A duel you both went out of together: nobody's win, nobody's loss. */
+  drawn?: boolean;
   credits: number;
+  /** The change in fame, crowd included, and what it was before and after. */
   fame: number;
+  fameWas: number;
+  fameNow: number;
   hype: HypePay;
   rep: Record<string, number>;
   bill: number;
@@ -1271,18 +1306,21 @@ function contractDone(k: Contract, t: Tally, won: boolean, pilots: number): bool
  * pays a share of the league's winning purse and fame for your hype, wherever you placed; on a loss it makes up some
  * of the fame you lose. A win also offers three salvage picks; take one with takeSalvage.
  */
-export function finishFight(c: Career, place: number, tally: Tally): Rewards | null {
+export function finishFight(c: Career, place: number, tally: Tally, draw = false): Rewards | null {
   const p = c.pending;
   if (!p) return null;
   const f = p.fight;
   const L = LEAGUES[f.league];
   const pilots = f.rivals.length + 1;
   const won = place === 1;
-  const lost = !won && (pilots === 2 || place === pilots || f.kind === "title");
-  const r: Rewards = { fight: f, place, pilots, won, lost, credits: 0, fame: 0, hype: hypeOf(tally, won), rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
+  // both down at once in a duel: a draw costs no fame and keeps your streak as it was (and a champion still owes you a bout)
+  const drawn = draw && !won && pilots === 2;
+  const lost = !won && !drawn && (pilots === 2 || place === pilots || f.kind === "title");
+  const r: Rewards = { fight: f, place, pilots, won, lost, ...(drawn ? { drawn } : {}), credits: 0, fame: 0, fameWas: c.fame, fameNow: c.fame, hype: hypeOf(tally, won), rep: {}, bill: 0, stipend: 0, contract: null, promoted: null, champion: false, salvage: [], lines: [] };
   const rand = rng(c);
   r.credits = fightPay(f, place);
-  r.hype.credits = Math.round(fightPay(f) * r.hype.bonus);
+  // the crowd adds its share of what you were paid: a show is worth more when you win it
+  r.hype.credits = Math.round(r.credits * r.hype.bonus);
   c.credits += r.credits + r.hype.credits;
   c.stats.earned += r.credits + r.hype.credits;
   const cheers = Math.round(L.fame * r.hype.fameBonus);
@@ -1311,7 +1349,8 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     // the crowd loves a comeback: the first win after a loss
     const comeback = won && c.streak > 0 ? Math.round(L.fame * COMEBACK_BONUS) : 0;
     if (won) c.streak = 0;
-    const share = place === 1 ? 1 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
+    const share = place === 1 ? 1 : drawn ? 0 : place === 2 ? 0.5 : place === 3 ? 0.25 : 0;
+    if (drawn) r.lines.push(boss ? `NO DECISION. ${L.champion} STILL OWES YOU A BOUT.` : "YOU BOTH WENT DOWN AT ONCE. NO WIN, NO LOSS, NO FAME LOST.");
     const base = Math.round(L.fame * share) + comeback;
     if (comeback) r.lines.push(`A COMEBACK! THE CROWD ADDS ${fameText(comeback)} FAME.`);
     // the crowd pays for style in proportion to where you placed
@@ -1371,8 +1410,9 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       const fav = favouriteMaker(c);
       nr.counter = fav ? COUNTER[fav] : null;
       r.lines.push(`${nr.name} WILL BE BACK${nr.counter ? `, BUILT ON ${MAKERS[nr.counter].short} PARTS` : ""}.`);
-    } else nr.wins++;
+    } else if (!drawn) nr.wins++;
   }
+  r.fameNow = c.fame;
   c.stats.fights++;
   if (won) c.stats.wins++;
   if (lost) c.stats.losses++;
@@ -1407,7 +1447,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
       r.lines.push(`MAGS VEY GAVE YOU HER ${MODULES[MAGS_GIFT].name.toUpperCase()}. IT'S IN YOUR PARTS.`);
     }
   }
-  c.history.push({ fame: c.fame, league: f.league, kind: f.kind, place, won, hype: r.hype.points });
+  c.history.push({ fame: c.fame, league: f.league, kind: f.kind, place, won, hype: r.hype.points, ...(drawn ? { drawn } : {}) });
   if (c.history.length > HISTORY_MAX) c.history.splice(0, c.history.length - HISTORY_MAX);
   if (won) {
     // salvage: credits, a part off a beaten rival, or reputation with a maker you fought
@@ -1420,7 +1460,7 @@ export function finishFight(c: Career, place: number, tally: Tally): Rewards | n
     if (part) r.salvage.push({ kind: "module", module: part });
     if (makers.length && repOpen(c)) r.salvage.push({ kind: "rep", maker: pick(makers, rand), rep: REP_GAIN.salvage });
   }
-  note(c, `${won ? "WON" : lost ? "LOST" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
+  note(c, `${won ? "WON" : lost ? "LOST" : drawn ? "DREW" : `PLACED ${place}${["", "ST", "ND", "RD"][place] ?? "TH"}`} ${f.kind === "title" ? "THE TITLE BOUT" : `A ${f.kind.toUpperCase()}`} AT ${(VENUES[f.venue]?.name ?? f.venue).toUpperCase()}. ${r.credits + r.hype.credits} CR, ${r.fame >= 0 ? "+" : ""}${fameText(r.fame)} FAME, ${r.hype.points} HYPE.`);
   c.board = c.board.filter((x) => x.id !== f.id);
   c.pending = null;
   // the first bout won: on to the workshop
@@ -1506,6 +1546,12 @@ export function placeOf(p: PendingFight): number {
   return pilots - groups.slice(0, k).reduce((n, g) => n + g.length, 0);
 }
 
+/** Did the last two go out together? In a duel that's a draw (see finishFight). */
+export const wasDraw = (p: PendingFight): boolean => !!p.outcome?.draw;
+
+/** Where everyone starts in a fight: fixed when it goes up on the board, so the scouting map can show it. */
+export const startTurn = (f: Fight): number => (f.tutorial ? 0 : hashString(`${f.id}:${f.venue}`) % 997);
+
 /** The local room for a fight: every seat, build and venue fixed in advance. */
 export function fightSetup(c: Career, p: PendingFight) {
   const f = p.fight;
@@ -1516,6 +1562,7 @@ export function fightSetup(c: Career, p: PendingFight) {
     you: { color: c.color, loadout: loadoutOf(c), mechName: fr.name },
     autostart: true,
     seed: p.seed,
+    turn: startTurn(f),
     resume: p.match,
   };
 }

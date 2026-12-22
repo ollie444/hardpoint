@@ -16,7 +16,7 @@
 //   5. You flip a card to LURCH back to 1,-1 (after his strikes), then JAB him onto the flagged -1,-1. Guarding, he
 //      takes 1, and drops with the plate: a ring-out.
 
-import { LURCH, IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
+import { BASIC_DECK, LURCH, IDLE, newMatch, eq, type Action, type CardId, type Hex, type Loadout, type MatchState, type Plan } from "../engine";
 
 /** The tutorials: this scripted first bout and the workshop walk-through after it. Off, a new career starts with
  *  them done and a save still in one skips it on load. */
@@ -48,7 +48,7 @@ export const RIVAL_SCRIPT: Plan[] = [
 ];
 
 /** A stock Journeyman with the stock deck: TIN CAN's mech. */
-export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: ["step", "step", "step", "jab", "jab", "potshot", "potshot", "guard"] };
+export const TUTORIAL_RIVAL_LOADOUT: Loadout = { frame: "journeyman", mk: 1, slots: [null, null, null, null, null], deck: [...BASIC_DECK] };
 
 /** One card the player must play, and the coach's prompts for it. */
 export interface TutorMove {
@@ -79,7 +79,7 @@ export const TUTORIAL_ROUNDS: TutorRound[] = [
     round: 1,
     moves: [
       { card: "step", dir: 0, say: "PLAY STEP: DRAG IT ONTO THE MARKED PLATE, OR CLICK IT AND THEN THE PLATE.", aim: "NOW CLICK THE MARKED PLATE." },
-      { card: "potshot", first: h(0, -1), say: "NOW POTSHOT. AIM WHERE HE'S GOING, NOT WHERE HE IS.", aim: "PICK THE MARKED PLATE. CLICK IT AGAIN TO FIRE, OR PICK A SECOND PLATE." },
+      { card: "potshot", first: h(0, -1), say: "NOW POTSHOT. AIM WHERE HE'S GOING, NOT WHERE HE IS.", aim: "PICK THE MARKED PLATE. THEN A SECOND ONE, OR CLICK THE SAME ONE TO FIRE." },
     ],
     lock: "BOTH SLOTS ARE FULL. LOCK IN.",
   },
@@ -95,7 +95,7 @@ export const TUTORIAL_ROUNDS: TutorRound[] = [
     round: 3,
     moves: [
       { card: "step", dir: 1, say: "STEP AFTER HIM. STAY OFF THE GLOWING RING.", aim: "CLICK THE MARKED PLATE." },
-      { card: "guard", say: "NOW GUARD: 1 LESS DAMAGE FROM EACH HIT THIS SLOT.", aim: "CLICK ABOVE YOUR HAND TO PLAY IT." },
+      { card: "guard", say: "NOW DEFEND: 1 LESS DAMAGE FROM EACH HIT THIS ACTION.", aim: "CLICK ABOVE YOUR HAND TO PLAY IT." },
     ],
     lock: "LOCK IN.",
   },
@@ -103,7 +103,7 @@ export const TUTORIAL_ROUNDS: TutorRound[] = [
   {
     round: 5,
     moves: [
-      { card: LURCH, dir: 5, say: "RIGHT-CLICK ANY CARD TO FLIP IT TO LURCH (ON TOUCH: PRESS AND HOLD).", aim: "LURCH ONTO THE MARKED PLATE." },
+      { card: LURCH, dir: 5, say: "RIGHT-CLICK ANY CARD TO FLIP IT TO LURCH.", aim: "LURCH ONTO THE MARKED PLATE." },
       { card: "jab", dir: 5, say: "NOW JAB HIM ONTO THE GLOWING PLATE.", aim: "CLICK HIM TO JAB." },
     ],
     lock: "LOCK IN AND FINISH IT.",

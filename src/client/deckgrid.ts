@@ -6,7 +6,7 @@ import { CARDS, MAX_DECK, MIN_DECK, copiesAllowed, type CardId } from "../engine
 import type { Rect, View } from "./view";
 import { inRect } from "./view";
 import { C, type UI } from "./ui";
-import { drawText, measure } from "./gfx/font";
+import { drawText, measure, wrap } from "./gfx/font";
 import { cardFace, cardMini, typeOf, TYPE_COLORS, CW, CH, MW, MH, type CardType } from "./cardart";
 import { cardTip, type Tip } from "./careerwidgets";
 
@@ -87,10 +87,12 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
   x += drawText(ctx, `${deck.length}/${MAX_DECK} CARDS`, x, R.y + 2, bad ? C.hazard : "#ffffff") + 6;
   x += sizeBar(ctx, x, R.y + 3, deck.length, min) + 8;
   if (R.x + R.w - x > 120) drawDeckMix(ctx, deck, x, R.y + 3);
-  const note = o.note ?? { text: `${min}-${MAX_DECK} CARDS. UP TO 3 OF EACH (4 STOCK), 1 OF A TIER III CARD. CLICK A CARD TO ADD A COPY.`, color: C.faint };
-  drawText(ctx, note.text, R.x + 4, R.y + 13, note.color, { font: "mini" });
+  const note = o.note ?? { text: `TAKE ${min} TO ${MAX_DECK} CARDS: UP TO 3 COPIES OF EACH, 4 OF A STARTER CARD, 1 OF A TIER 3 CARD. ${h.pointer.inside ? "CLICK" : "TAP"} ONE TO ADD A COPY.`, color: C.faint };
+  const says = wrap(note.text, R.w - 8, "mini").slice(0, 2);
+  says.forEach((l, i) => drawText(ctx, l, R.x + 4, R.y + 13 + i * 7, note.color, { font: "mini" }));
   // the grid: full card faces when they all fit, small cards when they don't
-  const G: Rect = { x: R.x, y: R.y + 23, w: R.w, h: R.h - 23 };
+  const top = 23 + (says.length - 1) * 7;
+  const G: Rect = { x: R.x, y: R.y + top, w: R.w, h: R.h - top };
   const big = { cw: CW + 6, ch: CH + 15 }, small = { cw: MW + 5, ch: MH + 15 };
   const fits = (s: { cw: number; ch: number }) => Math.floor((G.w - 4) / s.cw) * Math.max(1, Math.floor(G.h / s.ch)) >= ids.length;
   const S = fits(big) ? big : small;
@@ -154,7 +156,11 @@ export function drawDeckGrid(h: DeckHost, R: Rect, o: DeckGridOpts, scroll: { of
   });
   if (maxOff) {
     const more = (rows - rowsFit - scroll.off) * cols;
-    if (scroll.off < maxOff) drawText(ctx, `SCROLL FOR ${Math.max(0, Math.min(ids.length - (scroll.off + rowsFit) * cols, more))} MORE`, G.x + G.w - 4, G.y + G.h - 6, C.faint, { font: "mini", align: "right" });
+    // (buttons: there's no wheel on a phone)
+    const b = { x: G.x + G.w - 74, y: R.y, w: 34, h: 11 };
+    if (ui.button(b, "< BACK", { font: "mini", disabled: scroll.off <= 0 })) scroll.off--;
+    if (ui.button({ ...b, x: b.x + 38 }, "MORE >", { font: "mini", disabled: scroll.off >= maxOff })) scroll.off++;
+    if (scroll.off < maxOff) drawText(ctx, `${Math.max(0, Math.min(ids.length - (scroll.off + rowsFit) * cols, more))} MORE`, G.x + G.w - 4, G.y + G.h - 6, C.faint, { font: "mini", align: "right" });
   }
   return G.y + Math.min(rowsFit, rows - scroll.off) * S.ch;
 }

@@ -66,7 +66,7 @@ export function setCullDelay(rounds: number): void {
 }
 /** The arena never shrinks past this ring: the centre plus ring 1 is 7 plates. */
 export const MIN_RING = 1;
-/** The ring just outside the minimum drops in two alternating halves over two rounds. */
+/** The ring just outside the minimum drops in two halves over two rounds: its corners, then its sides. */
 export const STAGGER_RING = MIN_RING + 1;
 /** If nobody has won by the end of this round, the match goes to a decision on Structure. */
 export const MAX_ROUNDS = 15;
@@ -83,6 +83,9 @@ export { existsIn };
 
 // ================================================================================================ arena
 
+/** A corner of its ring (in line with the centre), not a plate along one of its sides. */
+export const isCorner = (h: Hex): boolean => h.q === 0 || h.r === 0 || h.q === -h.r;
+
 /** The plates the cull flags next, or null once the arena is at its minimum. */
 export function nextCull(s: MatchState): { ring: number; tiles: Hex[] } | null {
   const ex = existsIn(s);
@@ -92,14 +95,15 @@ export function nextCull(s: MatchState): { ring: number; tiles: Hex[] } | null {
   if (n <= MIN_RING) return null;
   const all = ring(n).filter((h) => !s.voids.some((v) => eq(v, h)));
   if (n > STAGGER_RING) return { ring: n, tiles: all };
-  // the last ring that can fall: every other plate first, then the rest
+  // the last ring that can fall: its corners first, then its sides
   const left = all.filter((h) => ex(h));
-  const tiles = left.length === all.length ? all.filter((_, i) => i % 2 === 0) : left;
+  const corners = left.filter(isCorner);
+  const tiles = corners.length ? corners : left;
   return tiles.length ? { ring: n, tiles } : null;
 }
 
 /** Remove plates from the arena, with anything standing on them, folding a fully dropped outer ring away. */
-function dropTiles(s: MatchState, tiles: Hex[]): void {
+export function dropTiles(s: MatchState, tiles: Hex[]): void {
   const keys = new Set(tiles.map(key));
   s.holes = [...s.holes, ...tiles.map((h) => ({ ...h }))];
   s.terrain = s.terrain.filter((t) => !keys.has(key(t.at)));
@@ -730,8 +734,12 @@ function face(m: Mech, a: Action): void {
   else if (a.targets?.length) m.facing = roughDir(m.pos, a.targets[0]);
 }
 
-/** MAG BOOTS: may this mech go over the edge now? If not, a use is spent and it stops at the edge. */
+/** Are the rails up? In round 1 (of a match with them) a push stops at the edge, so nobody goes out where they started. */
+export const railsUp = (s: MatchState): boolean => !!s.rails && s.round === 1;
+
+/** May this mech go over the edge now? The rails stop it, or its MAG BOOTS do (which spends a use). */
 function mayFall(c: Ctx, m: Mech): boolean {
+  if (railsUp(c.s)) return false;
   const n = passive(m, "magboots");
   if (!n || (m.st.magUsed ?? 0) >= (n >= 2 ? 2 : 1)) return true;
   m.st.magUsed = (m.st.magUsed ?? 0) + 1;

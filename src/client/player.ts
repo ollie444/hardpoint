@@ -1,7 +1,7 @@
 // Plays a resolved round as a short action sequence. The server's event log is turned into timed beats; each
 // beat animates the scene and fires the game-feel hooks (hit-stop, shake, impact frames, slams, sound).
 
-import { type GameEvent, type Hex, type Hit, type Resolution, dirIndex, ring, key, isRecal, CARDS } from "../engine";
+import { type GameEvent, type Hex, type Hit, type Resolution, dirIndex, key, isRecal, CARDS, dropPhrase } from "../engine";
 import type { Seat } from "../net/protocol";
 import { PILOT_COLORS } from "../net/protocol";
 import type { Scene, MechVis, Transient } from "./scene";
@@ -9,7 +9,7 @@ import { flipFor } from "./scene";
 import { Juice } from "./juice";
 import { PRIORITY, type CallKind } from "./commentary";
 import { sfx, setSilent } from "./audio";
-import { drawText } from "./gfx/font";
+import { drawText, measure } from "./gfx/font";
 import { DECK, HAZARD } from "./gfx/sprites";
 import { toCss } from "./gfx/pix";
 import { AbilityFx } from "./abilityfx";
@@ -183,8 +183,10 @@ export class ResolutionPlayer {
   // ------------------------------------------------------------------------------------------- beats
 
   private build(events: GameEvent[]): void {
+    // long enough to read everyone's orders: the more pilots, the longer
+    const flying = this.res.before.mechs.filter((m) => m.alive).length;
     this.beats.push({
-      dur: 1.6,
+      dur: Math.min(2.2, 0.9 + 0.25 * flying),
       start: () => {
         this.reveal = true;
         sfx.reveal();
@@ -208,7 +210,7 @@ export class ResolutionPlayer {
       switch (e.t) {
         case "slot":
           this.beats.push({
-            dur: 0.5,
+            dur: 0.35,
             start: () => {
               this.slot = e.slot;
               this.setBanner(`SLOT ${e.slot + 1}`);
@@ -331,11 +333,10 @@ export class ResolutionPlayer {
         }
         case "flag":
           this.beats.push({
-            dur: 0.9,
+            dur: 0.7,
             start: () => {
               sfx.alarm();
-              const half = e.tiles.length < ring(e.ring).length;
-              this.setBanner(half ? `CULL WARNING: HALF OF RING ${e.ring}` : `CULL WARNING: RING ${e.ring}`, toCss(HAZARD[4]));
+              this.setBanner(`${dropPhrase(e.tiles)} NEXT ROUND`, toCss(HAZARD[4]));
               this.say("flag");
               for (const h of e.tiles) {
                 const t = this.scene.tiles.get(`${h.q},${h.r}`);
@@ -349,17 +350,17 @@ export class ResolutionPlayer {
           break;
         case "end":
           this.beats.push({
-            dur: 2.6,
+            dur: 1.7,
             start: () => {
               this.slot = null;
               sfx.win();
               this.juice.punch(this.juice.focusX, this.juice.focusY, 1);
               if (e.draw) this.say("draw");
               else if (e.winner) this.say(e.decision ? "decision" : "win", e.winner);
-              if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 2.4, e.decision ? "TIED ON STRUCTURE" : undefined);
+              if (e.draw) this.juice.slam(e.decision ? "DRAW" : "DOUBLE KO", "#ffffff", 1.7, e.decision ? "TIED ON STRUCTURE" : undefined);
               else if (e.winner) {
                 const m = this.mech(e.winner);
-                this.juice.slam(this.name(e.winner), this.color(e.winner), 2.4, e.decision ? "WINS ON STRUCTURE" : "WINS");
+                this.juice.slam(this.name(e.winner), this.color(e.winner), 1.7, e.decision ? "WINS ON STRUCTURE" : "WINS");
                 if (m) for (let k = 0; k < 4; k++) this.scene.particles.sparks(m.x, m.y - 14, 10, this.color(e.winner), 140, -Math.PI / 2, 2.2);
               }
               this.hype = 1;
@@ -369,7 +370,7 @@ export class ResolutionPlayer {
           break;
       }
     });
-    this.beats.push({ dur: 0.4 });
+    this.beats.push({ dur: 0.2 });
   }
 
   private moveBeat(e: Extract<GameEvent, { t: "move" }>, events: GameEvent[], idx: number): void {
@@ -479,6 +480,9 @@ export class ResolutionPlayer {
         for (const b of e.blocked) {
           this.place(b.id, b.from);
           this.zipHeld.set(b.id, false);
+          // stopped by a wall, a hole or the edge: nothing else would say so (a crash speaks for itself)
+          const m = this.mech(b.id);
+          if (m && events[idx + 1]?.t !== "bump") this.label(m.x, m.y - 34, "BLOCKED", "#ff8a6a");
         }
       },
     });
@@ -493,12 +497,37 @@ export class ResolutionPlayer {
     m.z = 0;
   }
 
+  /** The words and numbers floating over the board now: a new one goes above any it would cover. */
+  private floats: { x: number; y: number; w: number; h: number; t: number }[] = [];
+
+  /** The height to float something at: `y`, or higher when the space is taken. */
+  private clear(x: number, y: number, w: number, h: number, life: number): { y: number; tick: (dt: number) => boolean } {
+    const hits = (f: { x: number; y: number; w: number; h: number }) => Math.abs(f.x - x) * 2 < f.w + w && y < f.y + f.h && f.y < y + h;
+    for (let guard = 0; guard < 12; guard++) {
+      const f = this.floats.find(hits);
+      if (!f) break;
+      y = f.y - h - 1;
+    }
+    const me = { x, y, w, h, t: 0 };
+    this.floats.push(me);
+    return {
+      y,
+      tick: (dt) => {
+        if ((me.t += dt) < life) return true;
+        this.floats.splice(this.floats.indexOf(me), 1);
+        return false;
+      },
+    };
+  }
+
   private damageNumber(x: number, y: number, amount: number, braced: boolean): void {
     let t = 0;
     const text = braced && amount === 0 ? "BLOCK" : `-${amount}`;
     const color = braced && amount === 0 ? "#9fe8ff" : amount >= 2 ? "#ffd23d" : "#ffffff";
+    const spot = this.clear(x, y - 16, measure(text, "big", 2), 15, 1.0);
+    y = spot.y + 16;
     const tr: Transient = {
-      update: (dt) => (t += dt) < 1.0,
+      update: (dt) => ((t += dt), spot.tick(dt)),
       draw: (ctx) => {
         const rise = ease.outBack(Math.min(1, t / 0.25)) * 16 + t * 6;
         const s = t < 0.08 ? 3 : 2;
@@ -512,8 +541,10 @@ export class ResolutionPlayer {
   /** A floating word over the board: MISS, JAMMED, +1 and the like. */
   private label(x: number, y: number, text: string, color: string): void {
     let t = 0;
+    const spot = this.clear(x, y - 10, measure(text, "mini"), 7, 1.1);
+    y = spot.y + 10;
     this.scene.transients.push({
-      update: (dt) => (t += dt) < 1.1,
+      update: (dt) => ((t += dt), spot.tick(dt)),
       draw: (ctx) => {
         if (t > 0.9 && Math.floor(t * 30) % 2) return;
         drawText(ctx, text, x, y - ease.outCubic(Math.min(1, t / 0.3)) * 10 - t * 4, color, { font: "mini", align: "center", outline: "#07060d" });
@@ -526,7 +557,7 @@ export class ResolutionPlayer {
     const recals = e.draws.filter((d) => d.kind === "pass");
     const refills = e.draws.filter((d) => d.kind === "clean");
     this.beats.push({
-      dur: recals.length ? 0.9 : refills.length ? 0.5 : 0.05,
+      dur: recals.length ? 0.7 : refills.length ? 0.5 : 0.05,
       start: () => {
         for (const d of e.draws) {
           const m = this.mech(d.id);
@@ -564,8 +595,7 @@ export class ResolutionPlayer {
               m.shield = g.kind === "guard" ? 1.1 : 1.6;
               this.scene.setPose(g.id, "brace", g.kind === "guard" ? 2 : 3);
               if (g.kind === "shield") this.label(m.x, y, g.card === "barrier" ? "FORCEFIELD" : "SHIELD WALL", g.card === "barrier" ? "#9fe8ff" : "#b9c8d8");
-              if (g.card === "brace" || g.card === "fortify") this.label(m.x, y, g.card === "fortify" ? "FORTIFY" : "BRACE", "#b9c8d8");
-              if (g.kind === "guard") this.label(m.x, y, "GUARD", "#b9c8d8");
+              else this.label(m.x, y, CARDS[g.card]?.name ?? "DEFEND", "#b9c8d8");
               break;
             case "plating":
               m.shield = 1.2;
@@ -666,6 +696,7 @@ export class ResolutionPlayer {
           this.scene.fx.spawn("bluntHit", { x: Math.round(x), y: Math.round(y), height: 10 });
           this.scene.particles.sparks(x, y - 10, 12, "#ffd23d", 110);
           this.scene.particles.ring(x, y, "#ffffff", 90, 0.25, 3);
+          this.label(x, y - 24, "CRASH!", "#ff8a6a");
         }
         for (const d of e.damage) {
           const m = this.mech(d.id);
@@ -917,22 +948,23 @@ export class ResolutionPlayer {
   private cullBeat(e: Extract<GameEvent, { t: "cull" }>): void {
     const order = [...e.tiles];
     const started = new Set<number>();
+    // a mech going down with its plate gets the time to be seen falling
+    const dur = e.fell.length ? 1.7 : 1.2;
     this.beats.push({
-      dur: 1.8,
+      dur,
       start: () => {
         sfx.rumble();
-        const half = e.tiles.length < ring(e.ring).length;
-        this.setBanner(half ? `CULL PROTOCOL: HALF OF RING ${e.ring} RELEASED` : `CULL PROTOCOL: RING ${e.ring} RELEASED`, toCss(HAZARD[4]));
+        this.setBanner(dropPhrase(e.tiles), toCss(HAZARD[4]));
         for (const id of e.fell) {
           const m = this.mech(id);
           if (m) m.sortY = m.y;
         }
       },
       update: (k, dt) => {
-        const t = k * 1.8;
+        const t = k * dur;
         this.juice.trauma = Math.max(this.juice.trauma, 0.18);
         order.forEach((h, i) => {
-          const delay = (i / order.length) * 0.7;
+          const delay = (i / order.length) * 0.5;
           if (t >= delay && !started.has(i)) {
             started.add(i);
             const tile = this.scene.tiles.get(`${h.q},${h.r}`);

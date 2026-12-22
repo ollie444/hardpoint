@@ -77,7 +77,8 @@ function rulesText(o: Save["opts"]): string[] {
     "1 You start with 4 cards. Each round you fill two action slots (slot 1, then slot 2) with cards, or leave one empty (HOLD).",
     "2 Orders are revealed, then slot 1 and slot 2 play out. In each: braces, then dashes, then strikes.",
     "3 Aim at plates, not mechs. Guess where they will be.",
-    "4 End of round: the red ring drops. Anyone on it is rung out. Crashes deal 1 to both.",
+    "4 End of round: the red ring drops. Anyone on it is out. A push off the edge or into a hole is out too, except in round 1 (rails up).",
+    "  Crashes: whoever got to a plate first keeps it (steps go before lurches), the other bounces back, 1 damage each.",
     "5 Unplayed cards stay in hand. RECALIBRATE discards cards you mark and draws back up to full.",
     "EXPERIMENTAL SETTINGS FOR THIS MATCH:",
     "  " + empty,
@@ -212,7 +213,10 @@ function lockIn(g: Save, plan: Plan) {
     else if (e.t === "push") {
       for (const m of e.moves) out.push(`    ${m.id} pushed ${hx(m.from)} -> ${hx(m.to)}`);
       for (const m of e.fell) out.push(`    ${m.id} pushed off ${hx(m.from)} -> ${hx(m.to)}`);
-    } else if (e.t === "bump") for (const d of e.damage as unknown as Record<string, unknown>[]) out.push(`    crash: ${Object.entries(d).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ")}`);
+    } else if (e.t === "bump") {
+      for (const b of e.bumps) out.push(`    crash at ${hx(b.at)}: ${b.ids.join(" and ")}`);
+      for (const d of e.damage) out.push(`    ${d.id} takes ${d.amount} from the crash${d.braced ? " (braced)" : ""} -> ${d.hp}`);
+    }
     else if (e.t === "hits") for (const h of e.hits) out.push(`    ${h.src} ${CARDS[h.move]?.name ?? h.move} hits ${h.target} for ${h.amount}${h.braced ? " (braced)" : ""}${h.note ? ` [${h.note}]` : ""} -> ${h.hp}`);
     else if (e.t === "elim") for (const x of e.elims) out.push(`    ${x.id} OUT (${x.cause})`);
     else if (e.t === "cull") out.push(`  ring ${e.ring} drops${e.fell.length ? `, taking ${e.fell.join(", ")}` : ""}`);
@@ -230,15 +234,15 @@ if (cmd === "new") {
   const pilots = Number(flag("pilots", "2"));
   const ids = [ME, ...["a", "b", "c", "d", "e"].slice(0, pilots - 1)];
   const opts: Save["opts"] = {
-    empty: flag("empty", "refill") as EmptyRule,
+    empty: flag("empty", "none") as EmptyRule,
     roundDraw: Number(flag("draw", "1")),
     recal: flag("recal", "both") as RecalRule,
-    lurch: flag("lurch", "off") === "on",
+    lurch: flag("lurch", "on") === "on",
     peek: flag("next", "shown") === "shown",
     ai: flag("ai", "veteran") as Difficulty,
     seed: Number(flag("seed", String(Math.floor(Math.random() * 1e6)))),
   };
-  const s = newMatch(ids, opts.seed, {}, "cards", { peek: opts.peek, lurch: opts.lurch, empty: opts.empty, roundDraw: opts.roundDraw, recalRule: opts.recal });
+  const s = newMatch(ids, opts.seed, {}, "cards", { peek: opts.peek, lurch: opts.lurch, empty: opts.empty, roundDraw: opts.roundDraw, recalRule: opts.recal, turn: opts.seed % 997, rails: true });
   const persona = Object.fromEntries(ids.slice(1).map((id, i) => [id, PERSONALITIES[(opts.seed + i) % PERSONALITIES.length]]));
   const g: Save = { s, opts, persona, plans: [], log: [] };
   console.log(rulesText(opts).join("\n"));

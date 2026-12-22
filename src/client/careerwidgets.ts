@@ -4,7 +4,8 @@
 
 import { CARDS, MAKERS, MODULES, FRAMES, TIER_NAMES, FRAME_TIER_NAMES, cardAp, cardRules, frameLines, moduleCards, moduleEnergy, energyCapOf, hardpointsOf, type CardId, type FrameFit, type MakerId } from "../engine";
 import { moduleRole, ROLE_NAMES, type Role } from "../career/career";
-import { C, drawIcon } from "./ui";
+import { C, drawIcon, type UI } from "./ui";
+import { inRect, type Rect, type View } from "./view";
 import { drawText, measure, wrap } from "./gfx/font";
 import { drawLogo, gem, iconOf, typeOf, TYPE_COLORS, cardFace, CW, CH } from "./cardart";
 
@@ -17,6 +18,28 @@ export const clip = (text: string, w: number, font: "mini" | "big" = "mini"): st
   while (t.length && measure(`${t}..`, font) > w) t = t.slice(0, -1);
   return `${t.trimEnd()}..`;
 };
+
+/**
+ * The bar down the right of a list that holds more rows than fit: drag it, or press what's left below to page on. It's
+ * wide enough for a thumb on a touch screen, which has no wheel. Returns where the list should start. `P` is the list's
+ * box, `n` how many of its `total` rows show from `off`; scrollBarW() is the room to leave for it.
+ */
+export function scrollBar(ctx: CanvasRenderingContext2D, view: View, ui: UI, P: Rect, off: number, n: number, total: number): number {
+  const max = total - n;
+  if (max <= 0) return 0;
+  const p = view.pointer, w = scrollBarW(view) - 3;
+  const bar = { x: P.x + P.w - w, y: P.y, w, h: P.h };
+  const grab = { x: bar.x - (view.touch ? 2 : 4), y: bar.y, w: bar.w + 8, h: bar.h };
+  if (p.down && !ui.muted && inRect(grab, p.x, p.y)) off = Math.round(((p.y - bar.y) / bar.h) * (max + 1) - 0.5);
+  off = Math.max(0, Math.min(max, off));
+  ctx.fillStyle = "#221e33";
+  ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
+  const th = Math.max(view.touch ? 20 : 10, Math.round((bar.h * n) / total));
+  ctx.fillStyle = inRect(grab, p.x, p.y) ? C.gold : C.edgeLit;
+  ctx.fillRect(bar.x, bar.y + Math.round(((bar.h - th) * off) / max), bar.w, th);
+  return off;
+}
+export const scrollBarW = (view: View): number => (view.touch ? 15 : 8);
 
 /** A maker's colour for text: its main colour, or its accent when the main one is too dark to read. */
 export const makerColor = (m: string): string => {

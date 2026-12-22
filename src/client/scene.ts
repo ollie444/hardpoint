@@ -62,6 +62,8 @@ export interface MechVis {
   /** The plate it fell from, for draw order. */
   sortY: number;
   jitter: number;
+  /** 0 solid, 1 see-through (see inTheWay). */
+  fade: number;
   maxHp: number;
   /** Frame and fitted parts, for its sprite (scorch is worked out from hp as it draws). */
   look: Look;
@@ -283,6 +285,10 @@ export class Scene {
   tiles = new Map<string, TileVis>();
   mechs = new Map<string, MechVis>();
   marks = new Map<string, TileMark>();
+  /** Mechs standing in front of a plate being aimed at: they turn see-through. */
+  inTheWay = new Set<string>();
+  /** The player's own mech, marked with an arrow while they plan (null: no marker). */
+  you: string | null = null;
   terrain = new Map<string, TerrainVis>();
   objects = new Map<string, ObjectVis>();
   transients: Transient[] = [];
@@ -374,6 +380,7 @@ export class Scene {
         falling: false,
         sortY: p.y,
         jitter: 0,
+        fade: prev?.fade ?? 0,
         maxHp: mm.maxHp,
         look: lookOf(mm.kit),
         status: statusOf(mm, m.round),
@@ -405,6 +412,7 @@ export class Scene {
       if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 6);
       if (m.status.recal > 0) m.status.recal = Math.max(0, m.status.recal - dt * 0.7);
       if (m.jitter > 0) m.jitter = Math.max(0, m.jitter - dt);
+      m.fade += ((this.inTheWay.has(m.id) ? 1 : 0) - m.fade) * Math.min(1, dt * 10);
       if (m.poseHold > 0) {
         m.poseHold -= dt;
         if (m.poseHold <= 0) m.pose = "idle0";
@@ -658,7 +666,7 @@ export class Scene {
       ctx.fillRect(Math.round(m.x - sw / 2), Math.round(m.y - 1), sw, 3);
       ctx.fillRect(Math.round(m.x - sw / 2 + 2), Math.round(m.y + 2), sw - 4, 1);
     }
-    ctx.globalAlpha = m.alpha;
+    ctx.globalAlpha = m.alpha * seeThrough(m);
     ctx.drawImage(img, x, y);
     if (m.flash > 0) {
       ctx.globalAlpha = Math.min(1, m.flash) * m.alpha;
@@ -748,6 +756,14 @@ export class Scene {
         ctx.globalAlpha = 1;
       }
       const iy = Math.round(at.head);
+      if (m.id === this.you) {
+        // you are here
+        const ax = Math.round(at.x), ay = iy - 12 - Math.round(Math.abs(Math.sin(this.time * 3)) * 3);
+        ctx.fillStyle = "#07060d";
+        for (let i = 0; i < 6; i++) ctx.fillRect(ax - 5 + i, ay - 1 + i, 11 - 2 * i, 2);
+        ctx.fillStyle = "#ffffff";
+        for (let i = 0; i < 4; i++) ctx.fillRect(ax - 3 + i, ay + i, 7 - 2 * i, 1);
+      }
       icons.forEach(([rows, col], i) => {
         const ix = Math.round(at.x - (icons.length * 7) / 2 + i * 7);
         ctx.fillStyle = "#07060d";
@@ -758,6 +774,9 @@ export class Scene {
     }
   }
 }
+
+/** How solid a mech is drawn: half gone when it stands in front of a plate being aimed at. */
+export const seeThrough = (m: MechVis, by = 0.55): number => 1 - by * m.fade;
 
 const ICON_CHARGE = ["#####", ".###.", "..#..", ".###.", "#####"];
 const ICON_MARK = [".###.", "#.#.#", "##.##", "#.#.#", ".###."];

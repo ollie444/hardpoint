@@ -51,7 +51,7 @@ export function hubScene(c: Career): string | null {
   const challenge = leagueScene(c.league, "challenge");
   if (titleDue(c) && !seen(c, challenge)) return challenge;
   // the first ordinary fight lost (a lost title bout has its own scene)
-  if (!seen(c, "loss:first") && c.history.some((h) => !h.won && h.kind !== "title")) return "loss:first";
+  if (!seen(c, "loss:first") && c.history.some((h) => !h.won && !h.drawn && h.kind !== "title")) return "loss:first";
   // a chat in the workshop, at most one after each fight, and none once the title bout's been called
   if (st.at === c.stats.fights || seen(c, challenge)) return null;
   const fights = c.history.filter((h) => h.league === c.league).length;
