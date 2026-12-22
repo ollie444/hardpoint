@@ -85,10 +85,13 @@ export class Battle {
     this.salvo = 6;
     const { horde } = g;
     horde.lone = n < 2;
-    horde.harm = (3 + 0.13 * depth) * (1 + 0.13 * threat) * [1, 1.08, 1.18][act];
+    horde.harm = (3 + 0.13 * depth) * (1 + 0.14 * (n - 1)) * (1 + 0.16 * threat) * [1, 1.08, 1.18][act];
     horde.pull = plan.twist === "thin" ? 0.6 : 1;
     if (goal === "caravan") { const a = this.rand() * 6.283, side = (this.rand() - 0.5) * 22, r = FIELD + 2; this.path = { x: -Math.sin(a) * r + Math.cos(a) * side, z: -Math.cos(a) * r - Math.sin(a) * side, dx: Math.sin(a), dz: Math.cos(a) }; }
-    horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead]);
+    horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead, "gilded",
+      ...(goal === "caravan" ? ["wagon" as const] : []), ...(plan.twist === "powder" ? ["keg" as const] : []),
+      // From the second land on any of them may turn up, and none may hold a frame up as it walks on.
+      ...(this.great > 0 ? GREATS.filter((_, i) => i === plan.host || act > 0).flatMap((o) => (o.id === "ironhide" ? [o.id, "barehide" as const] : [o.id])) : [])]);
     g.glow.set(0, 0, goal === "stand" ? BEACON : 0, 0);
   }
 
@@ -165,7 +168,7 @@ export class Battle {
     }
     const big = this.some.findIndex((t) => KINDS[t].poise > 60);
     if (big >= 0 && plan!.row > 1) { const t = this.pool === Infinity ? this.some[big] : this.some.splice(big, 1)[0], at = ahead(0, 24); this.bring(t, 1, at.x, at.z, start + Math.PI); }
-    const each = 0.55 + 0.45 * this.players;
+    const each = 0.68 + 0.32 * this.players;
     if (goal === "totems") for (let i = 0; i < 3; i++) { const a = start + i * 2.094 + 0.5, r = 31; this.bring(this.ranks.caller, 1, Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, { h: this.tough * each * 0.9, m: 1 }); }
     if (goal === "warlord") { const at = ahead(0, 27); this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI, true); }
     if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI, true); });
@@ -233,7 +236,7 @@ export class Battle {
   get greats(): Foe[] { return this.g.horde.foes.filter((f) => f.great && f.hp > 0); }
   /** One of the great ones comes on, with its fellow if it has one. */
   loose(host = this.plan!.host): void {
-    const { id, n } = GREATS[host], e = this.edge(), late = this.plan!.act * 7 + this.plan!.row, h = this.tough * (0.6 + 0.4 * this.players) * (1 + 0.02 * late);
+    const { id, n } = GREATS[host], e = this.edge(), late = this.plan!.act * 7 + this.plan!.row, h = this.tough * (0.72 + 0.28 * this.players) * (1 + 0.02 * late);
     this.bring(id, n, e.x * 0.94, e.z * 0.94, e.yaw, { f: 2, h: Math.round(h * 100) / 100 });
   }
   /** Stones, arrows, bones or fire, where a hero is or is about to be. */
@@ -242,7 +245,7 @@ export class Battle {
     if ((this.salvo -= dt) > 0) return;
     const up = g.world.heroes.filter((h) => h.alive), h = up[Math.floor(rand() * up.length)];
     // Closer together the deeper in, the longer the fight and the more there are to send them at.
-    this.salvo = (Math.max(3.1, 6.6 - depth * 0.22) * (this.goal === "boss" ? 1.9 : 1) * (1 - Math.min(0.25, this.t / 400)) * (0.8 + rand() * 0.4)) / (0.85 + 0.15 * up.length) / (1 + 0.06 * plan!.threat);
+    this.salvo = (Math.max(3.1, 6.6 - depth * 0.22) * (this.goal === "boss" ? 1.9 : 1) * (1 - Math.min(0.25, this.t / 400)) * (0.8 + rand() * 0.4)) / (0.68 + 0.32 * up.length) / (1 + 0.06 * plan!.threat);
     if (!h) return;
     const lead = rand() < 0.5 ? 0.9 : 0, x = Math.round((h.p.x + h.going.x * lead) * 10) / 10, z = Math.round((h.p.z + h.going.y * lead) * 10) / 10;
     const level = Math.min(3, Math.floor((depth + (rand() - 0.3) * 5 + plan!.threat) / 5.5)), host = plan!.act > 0 && rand() < 0.2 ? Math.floor(rand() * 4) : plan!.host, s: [number, number, number, number, number] = [host, x, z, Math.floor(rand() * 1e6), Math.max(0, level)];
@@ -255,7 +258,7 @@ export class Battle {
     if (this.great > 0 && (this.stride -= dt) <= 0) {
       const now = this.greats.length, late = this.plan!.act;
       if (now > (late > 1 ? 2 : 0)) this.stride = 3;
-      else { this.great--; this.stride = 26 - late * 4; this.loose(late > 0 && this.rand() < 0.3 ? Math.floor(this.rand() * 4) : undefined); }
+      else { this.great--; this.stride = 21 - late * 4; this.loose(late > 0 && this.rand() < 0.3 ? Math.floor(this.rand() * 4) : undefined); }
     }
     const { g, goal } = this, { horde } = g, standing = horde.standing;
     if (this.gilded > 0 && (this.gilded -= dt) <= 0) { const e = this.edge(); this.bring("gilded", 1, e.x * 0.86, e.z * 0.86, e.yaw); if (this.plan!.twist === "gilded" && this.t < 45) this.gilded = 9; }

@@ -79,7 +79,7 @@ export class Debris {
 }
 
 /** How much of the show is left out, 0 for none of it to 2; whether what is being added now is somebody else's; and where the heroes are, who always show through. */
-export const view = { calm: 1, others: false, see: u(Array.from({ length: 4 }, () => new THREE.Vector3(0, -9, 0))), left: u(1) };
+export const view = { calm: 1, others: false, see: u(Array.from({ length: 4 }, () => new THREE.Vector4(0, -9, 0, 1))), left: u(1) };
 
 // ---- cards ----
 
@@ -250,17 +250,21 @@ export class Column {
 
 /** Jagged lines between two points that last a few frames. */
 export class Arcs {
-  private list: { points: Point[]; wide: number; left: number; tint: RGB }[] = [];
+  private list: { points: Point[]; wide: number; left: number; tint: RGB; tall: boolean }[] = [];
 
   /** `rough` is how far it strays, 0 for a straight beam. */
   add(a: Point, b: Point, wide: number, rough: number, left: number, tint: RGB = VIOLET): void {
-    if (this.list.length > 260) return;
+    if (this.list.length > [260, 130, 70][view.calm]) return;
+    // One out of the sky for each of a whole crowd would be a wall across the screen.
+    const tall = Math.abs(b.y - a.y) > 14, up = tall && view.calm ? this.list.reduce((n, o) => n + (o.tall ? 1 : 0), 0) : 0;
+    if (up >= (view.calm > 1 ? 5 : 10)) return;
+    if (up > 3) wide *= 0.55;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz), n = rough ? Math.min(26, Math.max(3, Math.round(d / 0.95))) : 1, points: Point[] = [];
     for (let i = 0; i <= n; i++) {
       const k = i / n, off = i && i < n ? rough : 0;
       points.push({ x: a.x + dx * k + (rand() - 0.5) * 2 * off, y: Math.max(0.1, a.y + dy * k + (rand() - 0.5) * 1.6 * off), z: a.z + dz * k + (rand() - 0.5) * 2 * off });
     }
-    this.list.push({ points, wide, left, tint });
+    this.list.push({ points, wide, left, tint, tall });
   }
 
   step(dt: number, ribbons: Ribbons): void {

@@ -14,8 +14,8 @@ vec3 tinged(vec3 f, vec3 t){ float h = dot(f, vec3(0.42, 0.42, 0.16)); return h 
 vec3 water(float k){ return k > 0.74 ? vec3(0.95, 1.0, 1.0) : k > 0.52 ? vec3(0.62, 0.90, 0.98) : k > 0.30 ? vec3(0.28, 0.66, 0.92) : vec3(0.15, 0.45, 0.80); }`;
 
 // Whatever is drawn here lets a hero behind it, or in the middle of it, show through: the nearer on the screen, the more.
-const SEEN = /* glsl */ `uniform vec3 uSee[4]; out vec4 vNear;
-void seen(vec4 v){ for (int i = 0; i < 4; i++) vNear[i] = uSee[i].y < -5.0 ? 9.0 : length(v.xy - (viewMatrix * vec4(uSee[i], 1.0)).xy); }
+const SEEN = /* glsl */ `uniform vec4 uSee[4]; out vec4 vNear; // each hero, and how wide a gap to leave about them
+void seen(vec4 v){ for (int i = 0; i < 4; i++) vNear[i] = uSee[i].y < -5.0 ? 9.0 : length(v.xy - (viewMatrix * vec4(uSee[i].xyz, 1.0)).xy) / uSee[i].w; }
 `, SEE = /* glsl */ `in vec4 vNear;
 void see(){
   float d = min(min(vNear.x, vNear.y), min(vNear.z, vNear.w)); if (d > 2.6) return;

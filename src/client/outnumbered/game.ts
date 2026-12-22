@@ -501,7 +501,12 @@ export class Game {
 
   draw(): void {
     view.left.value = view.calm;
-    view.see.value.forEach((v, i) => { const h = this.fighters[i]?.hero; h ? v.set(h.p.x, 1.1 + h.high, h.p.z) : v.set(0, -9, 0); });
+    view.see.value.forEach((v, i) => { const h = this.fighters[i]?.hero; 
+      if (!h) return void v.set(0, -9, 0, 1);
+      // Wider while something is about to land on whoever plays here, so that the way out can be seen.
+      const marked = view.calm && h.mine && !h.bot && this.danger.list.some((z) => z.harm && Danger.inside(z, h.p.x, h.p.z, 2.5));
+      v.set(h.p.x, 1.1 + h.high, h.p.z, v.w + ((marked ? 2.6 : 1) - v.w) * 0.22);
+    });
     this.stage.render(() => {
       this.art.begin();
       for (const h of this.world.heroes) h.draw(this.art);

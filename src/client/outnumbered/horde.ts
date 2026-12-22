@@ -244,7 +244,7 @@ export class Horde {
     n = this.weigh(f, n, this.by, this.deep);
     if (f.ward > 0 && !this.deep) n *= 0.25;
     if (f.frail > 0) n *= 1.5;
-    if (f.big && !f.kind.thing) n *= 1.6; // most of what a hero throws goes past any one of them
+    if (f.big || f.kind.thing) n *= 1.6; // most of what a hero throws goes past any one of them
     if (f.great) n *= this.through(f);
     if (f.kind.shield && !this.deep && f.state === "up" && f.stun <= 0 && !f.coat && f.after) {
       const dx = f.after.p.x - f.p.x, dz = f.after.p.z - f.p.z;
@@ -270,7 +270,7 @@ export class Horde {
   private through(f: Foe): number {
     if (f.knelt > 0) return 0;
     // Nobody is stuck with one for ever: the longer it fights, the more gets through; and more for a hero alone.
-    const least = Math.min(0.75, (this.lone ? 0.24 : 0.12) + f.tired * 0.009);
+    const least = Math.min(0.75, (this.lone ? 0.24 : 0.12) + f.tired * 0.013);
     if (f.great === "plates") return f.hp <= f.most * BARE ? 1.25 : this.deep ? (this.link ? 1.9 : 1.2) : least;
     if (f.great === "wall") {
       const at = this.where(this.by);

@@ -14,7 +14,7 @@ A co-op roguelike for one to four. A handful of heroes against armies of hundred
 ## A run
 
 Three acts of six stops and a boss: battle, choose a road, battle. A battle lasts half a minute to a minute and a half.
-After each, everyone picks one of three **boons** (82 of them). Champions and bosses give **relics** (20). Gold is spent
+After each, everyone picks one of three **boons** (85 of them, and 91 upgrades to spells). Champions and bosses give **relics** (21). Gold is spent
 at the **market**. A run has one second chance: when everyone is down, they get up again once.
 
 | Act | Land | Host | Boss |
@@ -27,9 +27,35 @@ Battles: **rout** (kill so many), **totems** (break what calls them), **stand** 
 champion), **caravan** (stop the wagons). Other stops: **champions**, **shrine** (a bargain, one of seven), **market**,
 **camp**. Some battles have a twist: powder kegs about, half as many again, gilded goblins, thin air, lightning, rain.
 
-**Attunement:** a hero starts with one element. Alone, a second is offered after the first battle and a third after the
-first boss. In company they come later (after the second battle or so, and after the second boss), since friends bring
-the others.
+**Three places for spells:** everyone starts with one spell, their own element's, on the left mouse button. After the
+first battle they choose a second, after the fourth a third, and where each goes: left mouse, Q or E. Any of the 24 can turn up,
+those of the hero's own element seven times as often, and their own are a quarter stronger. A new spell put where another is takes over its
+upgrades. One spell that is always ready has to be kept.
+
+**Upgrades** belong to a spell: damage, reach, how fast it primes, how hard it detonates, and how soon it is ready.
+Spells start well below what they used to be, and priming builds up: a weak spell needs a few blows to leave its mark.
+
+**Autocast:** 1, 2, 3 and 4 (or a click on the spell, or the D-pad) set a spell or the ultimate to cast itself at the best
+crowd within reach. It is remembered.
+
+**To dodge:** salvos come at a hero all through a battle, closer together the deeper in and the more heroes there are:
+goblins' stones, soldiers' lanes of arrows, skeletons' rings of bone, demons' stars of fire (`barrage.ts`). There is a
+way out of every one, and an "!" stands over whoever is about to be hit.
+
+**Great enemies** walk on from the fourth stop, more of them the deeper in. Each asks something of a party:
+
+| Name | What it asks |
+|---|---|
+| Ironhide | Only combos get through its plates, Links most of all, until they come off |
+| Bastion | Nothing gets through the shield in front: somebody has to get behind it |
+| Gravebound (two) | Each raises the other, so both have to go down together |
+| Warden | Chains a hero and drags them in; the others hurt it to free them |
+
+Alone they give way more, and the longer one has been fought the less its trick protects it, so none can hold up a
+battle for ever.
+
+**Seeing it all:** *Effects* in the settings is "Clear" by default. Fire, wind and cloud thin out near heroes, and wider while
+something is about to land on you; combos raise no more than a few beams at once.
 
 **Between runs:** nine **keepsakes**, each earned by doing something, one of which can be taken along; five levels of
 **threat**, each opened by winning at the one before; the combo book, which fills as combos are seen. All of it is kept
@@ -37,7 +63,9 @@ in the browser, as is a run played alone: it can be left at any time and picked 
 
 ## Heroes
 
-| Hero | Element | Hold | Q | E | R (ultimate) | Gift |
+Everyone starts with the "Hold" of their element. The other two are the ones they are likeliest to find.
+
+| Hero | Element | Hold | Quick | Heavy | R (ultimate) | Gift |
 |---|---|---|---|---|---|---|
 | Bao | Earth | Pellet Spray | Stomp | Mud Wave | Wake the Mountain: a stone titan of your own | Less hurt while casting |
 | Cinder | Fire | Flamethrower | Flame Pillar | Fireball | Starfall: meteors | The burning pass it on when they die |
@@ -58,7 +86,7 @@ Every page runs the whole fight. Nobody waits for the network to swing.
   comes from their page while the body is still in the air.
 - **Bosses and elites** keep a separate tally of damage per player, so everybody adds up to the same health.
 - **The host** decides who arrives, objectives and what bosses do, and sends round where everyone stands. If the host
-  leaves, the next player carries on, since every page has it all.
+  leaves, the next player carries the same battle on, since every page has it all.
 - All of it goes over a link that only has to deliver each player's latest state (`net/link.ts`): an artifact's room,
   peer connections, or another tab. The host tells anyone who falls out of step where the party is. Anything that must arrive is repeated until it is acknowledged.
 - Also on one screen with gamepads, and with allies played by the computer.
@@ -67,9 +95,10 @@ Every page runs the whole fight. Nobody waits for the network to swing.
 
 Numbers were set by letting the computer play whole runs, well and clumsily (`Bot`'s `wits`). In the page's console,
 `__game.auto(0.75)` plays the heroes at this page, `__game.auto(0.3)` plays like someone new, and `__game.auto(null)`
-gives them back. What was aimed for: a clumsy player alone falls at one of the bosses, a good one wins.
+gives them back. What was aimed for: the first few battles are safe, a hero alone usually falls in the second act or
+the third, and a party of four wins with some falls, and only just at the higher levels of threat.
 
-- Every enemy's health, numbers and harm grow with depth and act (`battle.ts`); bosses scale with the party.
+- Every enemy's health, numbers and harm grow with depth, act and the size of the party (`battle.ts`), as do salvos.
 - Bosses give way a little less to whoever has been hitting hardest and a little more to whoever has not (`boss.ts`), so
   that no hero is a poor choice against them.
 - Gold in one battle is worth less the more of it there has been, so farming does not pay.
@@ -80,6 +109,8 @@ gives them back. What was aimed for: a clumsy player alone falls at one of the b
 |---|---|
 | `game.ts` | The world, and a step of everything in it |
 | `fighter.ts`, `hero.ts`, `elements/` | A hero in play, and what each element does |
+| `spells.ts` | The 24 spells, how they are found, and what upgrades each can have |
+| `barrage.ts`, `foes/greats.ts` | Salvos, and the great enemies |
 | `combos.ts`, `reactions*.ts` | The 88 combos |
 | `horde.ts`, `foes/` | The crowd: 21 kinds of soldier, their champions, and the things they bring |
 | `boss.ts`, `warlords.ts`, `titan.ts` | The four bosses |
@@ -96,6 +127,6 @@ is on, the page's address is the invitation, so reloading comes back to it.
 
 - PeerJS's free service introduces the browsers (`VITE_PEER_HOST` and friends name another, as for HARDPOINT), and then
   they talk to each other (`net/mesh.ts`). Everyone is joined to everyone, so the party goes on whoever leaves; another
-  page takes over the code. Two who cannot reach each other hear each other through a third.
+  page takes over the code, even if the one that had it vanished without a word. Two who cannot reach each other hear each other through a third.
 - Inside a claude.ai page, where browsers may not connect directly, the page's own room is used and friends type the code.
 - For trying it alone, open `/outnumbered.html?tabs` in two tabs and join with the code.
