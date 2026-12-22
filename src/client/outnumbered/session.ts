@@ -10,7 +10,7 @@ import { SLOTS, still, type Fighter } from "./fighter";
 import { RANKS } from "./fury";
 import { Game, type Seat, type Tidings } from "./game";
 import { ELEMENTS, HERO_IDS, HEROES, type ElementId, type HeroId } from "./heroes";
-import { KEEPSAKES, tally, type Keepsake, type Meta, type Tally } from "./meta";
+import { KEEPSAKES, tally, type Keepsake, type Meta, type Tally, type Worn } from "./meta";
 import { alone, Link, type Wire } from "./net/link";
 import { Run, type Stop } from "./run";
 
@@ -177,7 +177,7 @@ export class Session {
   private all(fresh = false): void { this.say(["p", this.party, fresh ? 1 : 0]); }
 
   /** Everyone goes where the party now is. */
-  private enter(fresh: boolean): void {
+  private enter(fresh: boolean, kept?: Worn[]): void {
     const { party, g } = this;
     if (fresh || this.run.seed !== party.seed || this.run.threat !== party.threat) this.run = new Run(party.seed, party.threat);
     this.run.set(party.act, party.at, party.passed);
@@ -188,9 +188,16 @@ export class Session {
     this.tasks = [];
     this.wait = 0;
     if (party.phase === "lobby") { this.mine.clear(); this.bots.clear(); this.locals.forEach((l) => (l.ready = false)); return this.moved("lobby"); }
-    if (fresh || !g.fighters.some(Boolean) || party.seats.some((s) => !g.fighters[s.slot])) this.sit(fresh);
+    if (fresh || kept || !g.fighters.some(Boolean) || party.seats.some((s) => !g.fighters[s.slot])) this.sit(fresh, kept);
     else this.claims();
     const stop = this.run.stop;
+    if (this.solo && party.phase !== "end") this.keep();
+    if (kept && party.phase !== "fight") {
+      // Somewhere to stand while they choose. Nobody is healed by it.
+      this.lay(stop);
+      g.battle.phase = "idle";
+      for (const w of kept) { const h = g.fighters[w.slot]?.hero; if (h) (h.hp = Math.min(w.hp, h.most)), (h.shield = 0); }
+    }
     if (party.phase === "fight") this.fight(stop);
     else if (party.phase === "spoils") this.spoils(stop);
     else if (party.phase === "shrine" || party.phase === "market" || party.phase === "camp") this.visit(party.phase);
@@ -200,14 +207,49 @@ export class Session {
   }
 
   /** Put everyone in their places. */
-  private sit(fresh: boolean): void {
-    const { g, party } = this, was = fresh ? [] : g.fighters.map((f) => f && { slot: f.hero.slot, held: [...f.hero.build.held], relics: [...f.hero.build.relics], attuned: [...f.hero.attuned], gold: f.gold, hp: f.hero.hp });
+  private sit(fresh: boolean, kept?: Worn[]): void {
+    const { g, party } = this, was = kept ?? (fresh ? [] : this.carried());
     if (fresh) Object.assign(this, { count: tally(), won: [] }), this.worn.clear();
     g.seat(party.seats, this.me);
     for (const [slot, w] of this.worn) if (g.fighters[slot]) this.dress(g.fighters[slot]!, w[0], w[1], w[2]);
-    for (const w of was) if (w && g.fighters[w.slot]) { const f = g.fighters[w.slot]!; this.dress(f, w.held, w.relics, w.attuned); f.gold = w.gold; f.hero.hp = w.hp; }
+    for (const w of was) if (w && g.fighters[w.slot]) { const f = g.fighters[w.slot]!; this.dress(f, w.held, w.relics, w.attuned); const { gold, charge, kills, combos, links, best } = w; Object.assign(f, { gold, charge, kills, combos, links, best }); f.hero.hp = Math.min(w.hp, f.hero.most); f.hero.feathers = w.feathers; }
     this.claims(true);
     if (fresh) for (const [slot, l] of this.mine) if (l.by === -1) this.keepsake(g.fighters[slot]!);
+  }
+  private carried(): Worn[] {
+    return this.g.fighters.filter((f): f is Fighter => !!f).map(({ hero, gold, charge, kills, combos, links, best }) => ({ slot: hero.slot, held: [...hero.build.held], relics: [...hero.build.relics], attuned: [...hero.attuned], hp: hero.hp, feathers: hero.feathers, gold, charge, kills, combos, links, best }));
+  }
+  /** Write down how things stand, so that closing the page does not lose the run. */
+  private keep(): void {
+    const { party, meta, run } = this, first = party.seats.find((s) => !s.bot);
+    if (!first) return;
+    const say = `${HEROES[first.id].name}, ${run.land.name}`;
+    meta.s.run = structuredClone({ say, party, locals: this.locals.map(({ name, hero, by }) => ({ name, hero, by })), heroes: this.carried(), count: this.count });
+    meta.save();
+  }
+  /** Go on with the run that was left. */
+  resume(): boolean {
+    const { run } = this.meta.s;
+    if (!run) return false;
+    try {
+      this.leave();
+      const { party, locals, heroes, count } = structuredClone(run);
+      this.locals = locals.map((l) => ({ ...l, ready: false }));
+      this.party = { ...party, phase: party.phase as Phase, seats: party.seats.map((s) => ({ ...s, page: this.me })) };
+      this.count = { ...tally(), ...count };
+      this.won = [];
+      this.worn.clear();
+      this.mine.clear();
+      this.enter(false, heroes);
+      return true;
+    } catch (e) {
+      console.warn("The run that was kept could not be read", e);
+      this.meta.s.run = null;
+      this.meta.save();
+      this.locals = [{ name: this.meta.s.name || "You", hero: this.meta.s.hero, by: -1, ready: false }];
+      this.leave();
+      return false;
+    }
   }
   /** Which of the seats are this page's, and who sits in them. */
   private claims(first = false): void {
@@ -241,7 +283,7 @@ export class Session {
   }
 
   private fight(stop: Stop): void {
-    const { g, run, party } = this, land = run.land;
+    const { g } = this;
     for (const f of g.fighters) if (f) {
       if (stop.row === 0) f.hero.feathers = f.hero.build.relic("feather") ? 1 : 0;
       if (f.hero.alive) f.hero.hp = Math.min(f.hero.most, f.hero.hp + f.hero.most * 0.3);
@@ -251,6 +293,10 @@ export class Session {
     this.last.clear();
     this.from = 0;
     if (!this.solo) for (const f of g.fighters) if (f?.hero.mine) this.tellBuild(f.hero.slot);
+    this.lay(stop);
+  }
+  private lay(stop: Stop): void {
+    const { g, run, party } = this, land = run.land;
     g.begin({ land: land.land, act: run.act, row: stop.row, stop: stop.id, host: land.host, goal: stop.goal ?? "rout", boss: land.boss, twist: stop.twist, seed: party.seed, threat: party.threat });
     g.horde.charging = false;
   }

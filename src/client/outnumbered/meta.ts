@@ -12,7 +12,19 @@ export interface Saved {
   volume: number; music: number; shake: number; pixels: number;
   /** Which first hints have been learned, a bit for each. */
   tips: number;
+  /** A run by one page alone, as it stood when its last stop began. */
+  run: Kept | null;
 }
+export interface Kept {
+  /** Who and where, for the button that goes on with it. */
+  say: string;
+  party: { turn: number; phase: string; seed: number; threat: number; act: number; at: number; passed: number[]; lives: number; won: boolean; seats: { slot: number; id: HeroId; label: string; page: string; bot: boolean }[] };
+  locals: { name: string; hero: HeroId; by: number }[];
+  heroes: Worn[];
+  count: Tally;
+}
+/** Everything a hero carries from one stop to the next. */
+export interface Worn { slot: number; held: string[]; relics: string[]; attuned: string[]; hp: number; feathers: number; gold: number; charge: number; kills: number; combos: number; links: number; best: number }
 export interface Keepsake { id: string; name: string; say: string; feat: string; done: (t: Tally, s: Saved) => boolean }
 const keep = (id: string, name: string, say: string, feat: string, done: Keepsake["done"]): Keepsake => ({ id, name, say, feat, done });
 export const KEEPSAKES: Keepsake[] = [
@@ -29,7 +41,7 @@ export const KEEPSAKES: Keepsake[] = [
 export const THREATS = ["The usual", "Tougher", "Angrier", "More of them", "No mercy", "Outnumbered"];
 
 const KEY = "outnumbered.1";
-const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: 0 });
+const fresh = (): Saved => ({ name: "", hero: "cinder", keep: "", threat: 0, most: 0, runs: 0, wins: 0, kills: 0, record: 0, seen: [], feats: [], beaten: [], volume: 0.7, music: 0.5, shake: 1, pixels: 0, tips: 0, run: null });
 
 export class Meta {
   s: Saved = fresh();
@@ -55,6 +67,7 @@ export class Meta {
   end(t: Tally, hero: HeroId): Keepsake[] {
     const { s } = this;
     s.runs++;
+    s.run = null;
     s.kills += t.kills;
     s.record = Math.max(s.record, t.depth);
     if (t.won) { s.wins++; if (!s.beaten.includes(hero)) s.beaten.push(hero); s.most = Math.max(s.most, Math.min(THREATS.length - 1, t.threat + 1)); }

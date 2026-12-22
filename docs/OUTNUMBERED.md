@@ -13,8 +13,9 @@ A co-op roguelike for one to four. A handful of heroes against armies of hundred
 
 ## A run
 
-Three acts of six stops and a boss: battle, choose a road, battle... About 25 minutes. Between battles everyone
-picks one of three **boons**. Elites and bosses give **relics**. Gold is spent at the **market**.
+Three acts of six stops and a boss: battle, choose a road, battle. A battle lasts half a minute to a minute and a half.
+After each, everyone picks one of three **boons** (82 of them). Champions and bosses give **relics** (20). Gold is spent
+at the **market**. A run has one second chance: when everyone is down, they get up again once.
 
 | Act | Land | Host | Boss |
 |---|---|---|---|
@@ -23,10 +24,16 @@ picks one of three **boons**. Elites and bosses give **relics**. Gold is spent a
 | 3 | The Burning Gate | Demons | The Demon Prince |
 
 Battles: **rout** (kill so many), **totems** (break what calls them), **stand** (hold a beacon), **warlord** (kill the
-champion), **caravan** (stop the wagons). Other stops: **elite**, **shrine** (a bargain), **market**, **camp**.
+champion), **caravan** (stop the wagons). Other stops: **champions**, **shrine** (a bargain, one of seven), **market**,
+**camp**. Some battles have a twist: powder kegs about, half as many again, gilded goblins, thin air, lightning, rain.
 
 **Attunement:** a hero starts with one element. Alone, a second is offered after the first battle and a third after the
-first boss. In company, the second comes after the first boss, since friends bring the others.
+first boss. In company they come later (after the second battle or so, and after the second boss), since friends bring
+the others.
+
+**Between runs:** nine **keepsakes**, each earned by doing something, one of which can be taken along; five levels of
+**threat**, each opened by winning at the one before; the combo book, which fills as combos are seen. All of it is kept
+in the browser, as is a run played alone: it can be left at any time and picked up from the start of the stop.
 
 ## Heroes
 
@@ -55,3 +62,30 @@ Every page runs the whole fight. Nobody waits for the network to swing.
 - All of it goes over a link that only has to deliver each player's latest state (`net/link.ts`): an artifact's room, a
   peer connection, or another tab. Anything that must arrive is repeated until it is acknowledged.
 - Also on one screen with gamepads, and with allies played by the computer.
+
+## Balance
+
+Numbers were set by letting the computer play whole runs, well and clumsily (`Bot`'s `wits`). In the page's console,
+`__game.auto(0.75)` plays the heroes at this page, `__game.auto(0.3)` plays like someone new, and `__game.auto(null)`
+gives them back. What was aimed for: a clumsy player alone falls at one of the bosses, a good one wins.
+
+- Every enemy's health, numbers and harm grow with depth and act (`battle.ts`); bosses scale with the party.
+- Bosses give way a little less to whoever has been hitting hardest and a little more to whoever has not (`boss.ts`), so
+  that no hero is a poor choice against them.
+- Gold in one battle is worth less the more of it there has been, so farming does not pay.
+
+## The code
+
+| File | What it holds |
+|---|---|
+| `game.ts` | The world, and a step of everything in it |
+| `fighter.ts`, `hero.ts`, `elements/` | A hero in play, and what each element does |
+| `combos.ts`, `reactions*.ts` | The 88 combos |
+| `horde.ts`, `foes/` | The crowd: 21 kinds of soldier, their champions, and the things they bring |
+| `boss.ts`, `warlords.ts`, `titan.ts` | The four bosses |
+| `battle.ts`, `run.ts`, `build.ts`, `deals.ts` | Battles, the road, boons and relics, bargains |
+| `session.ts`, `net/` | Who is playing and from where; everything that goes between pages |
+| `hud.ts`, `screens.ts`, `icons.ts`, `sound.ts` | What is seen and heard. Sounds and music are made in code |
+
+Friends on different computers can play over an artifact's room or, on the web build, over a peer connection. For trying
+it alone, open `/outnumbered.html?tabs` in two tabs and join with the code.

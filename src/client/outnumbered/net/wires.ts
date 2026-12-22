@@ -26,6 +26,9 @@ export async function findRoom(): Promise<Room | null> {
   try { return claude?.use ? ((await claude.use("room")) as Room | null) : null; } catch { return null; }
 }
 const quietly = (x: unknown) => { (x as Promise<unknown> | undefined)?.catch?.(() => {}); };
+/** A room holds 4 KiB from each page, counted as JSON, where every quote inside a text takes two bytes. So quotes go as
+ *  backticks, and backticks as quotes. The same again undoes it. */
+export const flip = (text: string): string => text.replace(/["`]/g, (c) => (c === '"' ? "`" : '"'));
 export async function roomWire(room: Room, code: string): Promise<Wire> {
   const party = await room.join(`party-${code.toLowerCase()}`);
   let all: RoomPeer[] = party.peers() ?? [];
@@ -33,8 +36,8 @@ export async function roomWire(room: Room, code: string): Promise<Wire> {
   for (let i = 0; i < 100 && !all.some((p) => p.isMe); i++) { await new Promise((r) => setTimeout(r, 60)); all = party.peers() ?? all; }
   return {
     me: all.find((p) => p.isMe)?.peer ?? newId(),
-    put: (text) => { try { quietly(party.presence({ o: text })); } catch { /* too fast, or gone: the next one says it again */ } },
-    peers: () => all.filter((p) => !p.isMe && typeof p.presence?.o === "string").map((p) => ({ id: p.peer, text: p.presence!.o as string })),
+    put: (text) => { try { quietly(party.presence({ o: flip(text) })); } catch { /* too fast, or gone: the next one says it again */ } },
+    peers: () => all.filter((p) => !p.isMe && typeof p.presence?.o === "string").map((p) => ({ id: p.peer, text: flip(p.presence!.o as string) })),
     close: () => quietly(party.leave()),
   };
 }

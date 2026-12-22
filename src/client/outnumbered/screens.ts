@@ -27,6 +27,7 @@ export interface Hooks {
   reach(): { ok: boolean; how: string; open: Open[]; here: number; busy: string };
 }
 const $ = (id: string) => document.getElementById(id)!;
+const KEEP_INK: Record<string, string> = { purse: "#b9763f", ear: "#7fae4a", boots: "#a8693a", whistle: "#a9b6cc", pages: "#e6d9b4", coal: "#ff8a3d", knot: "#e26a8d", stone: "#8d93a8", ring: "#ffc54d" };
 const btn = (act: string, text: string, cls = "", more = "") => `<button type="button" data-act="${act}" class="${cls}" ${more}>${text}</button>`;
 const role = (s: Held | Cast) => { const l = s.leaves && ROWS[s.leaves].name; return `<em class="${s.part}">${s.part === "detonate" ? "Detonates" : s.part === "prime" ? `Primes: ${l}` : `Both: ${l}`}</em>`; };
 const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Skills and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 3</b>Change element</span></p>`;
@@ -80,6 +81,8 @@ export class Screens {
     else if (act === "vote") { hooks.sound("choose"); s.vote(Number(v)); }
     else if (act === "force") s.check(true);
     else if (act === "resume") { this.over = ""; this.draw(true); hooks.resume(); }
+    else if (act === "resume-run") { hooks.sound("horn"); if (!s.resume()) this.hud.toast("That run could not be read"), this.draw(); }
+    else if (act === "shelve") { this.over = ""; s.leave(); this.go("title"); }
     else if (act === "quit") { this.over = ""; s.giveUp(); if (!s.solo || s.party.phase === "lobby") this.go("title"); }
     else if (act === "home") { this.over = ""; if (s.solo || !s.host) s.leave(); else s.again_(); this.go("party"); }
   }
@@ -124,7 +127,7 @@ export class Screens {
   private title(): string {
     const { meta } = this, wins = meta.s.wins;
     return this.wrap("title", `<div><h1 class="sh">Out&shy;numbered</h1><p class="sh">There are thousands of them. Pick a hero, bring some friends, and blow up the lot.</p>
-      <nav>${btn("go", "Play", "go", 'data-v="party" data-first')}${btn("go", "Play with friends", "", 'data-v="friends"')}${btn("go", "How to play", "", 'data-v="how"')}${btn("go", `Combos: ${meta.s.seen.length} of 88`, "", 'data-v="book"')}${btn("go", "Settings", "", 'data-v="options"')}</nav></div>
+      <nav>${meta.s.run ? `${btn("resume-run", `Carry on<small>${esc(meta.s.run.say)}</small>`, "go", "data-first")}${btn("go", "New run", "", 'data-v="party"')}` : btn("go", "Play", "go", 'data-v="party" data-first')}${btn("go", "Play with friends", "", 'data-v="friends"')}${btn("go", "How to play", "", 'data-v="how"')}${btn("go", `Combos: ${meta.s.seen.length} of 88`, "", 'data-v="book"')}${btn("go", "Settings", "", 'data-v="options"')}</nav></div>
       <div>${meta.s.runs ? `<p class="dim sh">${meta.s.runs} ${meta.s.runs === 1 ? "run" : "runs"}, ${wins} won, ${meta.s.kills.toLocaleString("en")} defeated</p>` : ""}${KEYS}</div>`);
   }
   private wrap(cls: string, inner: string): string { return `<section class="${cls}">${inner}</section>`; }
@@ -181,12 +184,12 @@ export class Screens {
   private keeps(): string {
     const { s } = this.meta;
     return this.wrap("page mid", `<div class="top"><h1 class="sh">Keepsakes</h1>${btn("go", "Done", "go", 'data-v="party" data-first')}</div><p class="dim">Take one with you. Each is earned by doing something.</p>
-      <div class="keeps">${KEEPSAKES.map((k) => { const has = s.feats.includes(k.id); return `<button type="button" class="keepsake ${s.keep === k.id ? "on" : ""}" data-act="keep" data-v="${k.id}" aria-pressed="${s.keep === k.id}" ${has ? "" : "disabled"}><b>${has ? k.name : "?"}</b><span>${has ? k.say : ""}</span><small>${has ? "Earned: " : "To earn it: "}${k.feat}</small></button>`; }).join("")}</div>`);
+      <div class="keeps">${KEEPSAKES.map((k) => { const has = s.feats.includes(k.id); return `<button type="button" class="keepsake ${s.keep === k.id ? "on" : ""}" data-act="keep" data-v="${k.id}" aria-pressed="${s.keep === k.id}" ${has ? "" : "disabled"}><img src="${icon(`k-${k.id}`, has ? KEEP_INK[k.id] : "#4a4066")}" alt=""><b>${has ? k.name : "?"}</b><span>${has ? k.say : ""}</span><small>${has ? "Earned: " : "To earn it: "}${k.feat}</small></button>`; }).join("")}</div>`);
   }
   private pause(): string {
     const { s } = this, f = s.here[0];
-    return this.wrap("page mid", `<div class="top"><h1 class="sh">Paused</h1><span class="dim">${s.solo ? "They will wait" : "The others are still fighting"}</span></div>${f ? `<div class="kit">${kit(f) || `<span class="dim">Nothing picked up yet</span>`}</div>` : ""}
-      <div class="row" style="justify-content:center">${btn("resume", "Carry on", "go", "data-first")}${btn("over", "Combos", "", 'data-v="book"')}${btn("over", "Settings", "", 'data-v="options"')}${btn("over", "How to play", "", 'data-v="how"')}${btn("quit", s.solo ? "Give up" : "Leave the party", "quiet")}</div>`);
+    return this.wrap("page mid", `<div class="rest"><h1 class="sh">Paused</h1><p class="dim">${s.solo ? "Leave when you like. You will carry on from the start of this battle" : "The others are still fighting"}</p></div>${f ? `<div class="kit">${kit(f) || `<span class="dim">Nothing picked up yet</span>`}</div>` : ""}
+      <div class="row" style="justify-content:center">${btn("resume", "Carry on", "go", "data-first")}${btn("over", "Combos", "", 'data-v="book"')}${btn("over", "Settings", "", 'data-v="options"')}${btn("over", "How to play", "", 'data-v="how"')}${s.solo ? btn("shelve", "Save and leave", "quiet") : ""}${btn("quit", s.solo ? "Give up" : "Leave the party", "quiet")}</div>`);
   }
   private book(): string {
     const { seen } = this.meta.s;
@@ -225,10 +228,10 @@ export class Screens {
   }
   private deals(t: Task): string {
     const f = this.s.g.fighters[t.slot]!, shop = t.kind === "market";
-    const title = t.shrine?.name ?? (shop ? "Market" : "Camp"), say = t.shrine?.say ?? (shop ? `${Math.round(f.gold)} gold to spend` : `${Math.round(f.hero.hp)} of ${f.hero.most} health. There is time for one thing`);
+    const title = t.shrine?.name ?? (shop ? "Market" : "Camp"), say = t.shrine?.say ?? (shop ? `${Math.round(f.gold)} gold to spend` : "There is time for one thing");
     const pic = t.shrine ? icon(t.shrine.art, "#8fc0ee") : icon(shop ? "market" : "camp", shop ? "#ffc54d" : "#58c98a");
     if (t.said) return this.wrap("page mid", `${this.head(t, title, esc(t.said), pic)}<div class="row" style="justify-content:center">${btn("next", "Go on", "go", "data-first")}</div><div class="kit">${kit(f)}</div>`);
-    const list = t.choices!.map((c, i) => { const poor = c.gold !== undefined && f.gold < c.gold, pic = c.id === "chance" ? icon("chance", "#ff7a9c") : c.id === "stew" ? icon("stew", "#ff9a5c") : c.id ? iconOf(c.id) : ""; return `<button type="button" class="deal" data-act="deal" data-v="${i}" ${c.can && !c.sold && !poor ? "" : "disabled"}>${pic ? `<img src="${pic}" alt="">` : ""}<span><b>${esc(c.name)}</b><small>${esc(c.say)}</small></span><span class="gold">${c.sold ? "Sold" : c.gold !== undefined ? c.gold : ""}</span></button>`; }).join("");
+    const list = t.choices!.map((c, i) => { const poor = c.gold !== undefined && f.gold < c.gold, pic = c.id === "chance" ? icon("chance", "#ff7a9c") : c.id === "stew" ? icon("stew", "#ff9a5c") : t.kind === "camp" ? icon(["heart", "star", "coin"][i], ["#58c98a", "#69b7ff", "#ffc54d"][i]) : c.id ? iconOf(c.id) : ""; return `<button type="button" class="deal" data-act="deal" data-v="${i}" ${c.can && !c.sold && !poor ? "" : "disabled"}>${pic ? `<img src="${pic}" alt="">` : ""}<span><b>${esc(c.name)}</b><small>${esc(c.say)}</small></span><span class="gold">${c.sold ? "Sold" : c.gold !== undefined ? c.gold : ""}</span></button>`; }).join("");
     return this.wrap("page mid", `${this.head(t, title, say, pic)}<div class="deals ${shop ? "two" : ""}">${list}</div><div class="row" style="justify-content:center"><span class="dim">${Math.round(f.hero.hp)} of ${f.hero.most} health. ${Math.round(f.gold)} gold</span>${btn("next", shop ? "Move on" : "Leave", shop ? "go" : "quiet", shop ? "data-first" : "")}</div><div class="kit">${kit(f)}</div>`);
   }
 

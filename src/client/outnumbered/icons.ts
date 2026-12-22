@@ -83,6 +83,16 @@ const ART: Record<string, string> = {
   idol: "...ooooo.../..o#####o../..#wk#kw#../..#######../..#kwwwk#../...#####.../.o##www##o./o#.#####.#o/..#######../.ooooooooo./xxxxxxxxxxx",
   chance: ".oo.....oo./oo##...##oo/ow##o.o###o/ow###w###xo/o###www##xo/.o##www#xo./..o##w#xo../...o##xo.../....oxo..../.....o...../...........",
   stew: "..w...w..../...w...w.../..w...w..../.........../ooooooooooo/.o#o##o##o./.o#######o./.o######xo./..o####xo../...ooooo.../...........",
+  // Keepsakes
+  "k-purse": "...ww.ww.../....ooo..../.....x...../...ooooo.../..o#####x../.o###w###x./.o##w####x./.o#######x./.o######xx./..xxxxxxx../...........",
+  "k-ear": ".........../ooo......../o##ooo...../.o#####oo../.o##x####o./..o##xx##o./..o####x#x./...o###x#x./....o##kk../.....ookk../...........",
+  "k-boots": ".........../..ooooo..../..o###x..../..o###x..../..o###x..../..o###xoo../..o######o./..o#######x/..xxxxxxxxx/..kk.....kk/...........",
+  "k-whistle": "......w..w./.......w.../......w..w./.........../ooooooooo../o###kk###o./xo#######x./.x#o###o#x./.x##ooo##x./..x#####x../...xxxxx...",
+  "k-pages": ".........../.oo....oo../o##oo.o##oo/o#xxo.o#xxo/o####o####o/o#xxxo#xxxo/o####o####o/o#xx#o#xx#o/o####o####o/.xxxxoxxxx./....www....",
+  "k-coal": "....r....../......r.r../...r..r..../.........../...kkkkk.../..kkrkkkk../.kkr#rkkkk./.krk#kr#kk./.kkkr#rkkk./..kkkrkkk../...........",
+  "k-knot": ".........../.oo.....oo./o##o...o##o/o#x#o.o#x#o/o#..#o#..#o/.o#..#..#o./..o##o##o../..o#x.x#o../.o#x...x#o./.ox.....xo./...........",
+  "k-ring": ".....w...../....w#w..../.....w...../...ooooo.../..o##x##o../.o#x...x#o./.o#.....#x./.o#.....#x./.o#x...x#x./..o#xxx#x../...xxxxx...",
+  "k-stone": "....oooo.../...o####o../..o######x./.o##rr###x./.o#rwwr##x./.o#rwwr##x./.o##rr###x./..o#####x../...xxxxx.../..kkkkkkk../...........",
 };
 /** Boons that change a skill wear its picture. */
 const SKILL: Record<string, string[]> = {
