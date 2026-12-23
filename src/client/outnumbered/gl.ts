@@ -1,7 +1,7 @@
 // GLSL for the elements: soft things drawn as small cards, ribbons, and columns of fire and wind. All of it is cut out
 // with hard edges and a few flat tones, like the rest of the picture; nothing is ever half see-through.
 
-import { HEAD, LIGHT, NOISE, OUT, PLACE } from "../pixel3d/shaders";
+import { DANGER, ZONES, HEAD, LIGHT, NOISE, OUT, PLACE } from "../pixel3d/shaders";
 
 /** Tones for fire by how hot it is, 0 to 1 and a little over. */
 const FIRE = /* glsl */ `
@@ -65,6 +65,27 @@ void main(){
     c = r < 0.46 + 0.2 * n || abs(m - 0.5) < 0.05 ? vec3(1.0, 1.0, 0.92) : r < 0.74 ? vec3(1.0, 0.90, 0.38) : vT.rgb; glow = 1.0;
   }
   put(c, glow, vec3(0, 1, 0), 1.0, 0.0);
+}`;
+
+// ---- the circles enemies stand on ----
+
+// Two discs each: a wide one of the rim's colour, and over it a narrower one. All the narrow ones lie above all the wide
+// ones, so where many stand close their circles run together into one shape with one bright rim round it. The lines round
+// danger are drawn over them, to be seen in a crowd too.
+export const baseVert = HEAD + PLACE + /* glsl */ `
+in vec3 position; uniform float uPx; out vec2 vP, vG; flat out float vRim;
+void main(){
+  vRim = position.y < 0.5 ? 1.0 : 0.0; vP = position.xz;
+  float r = vRim > 0.5 ? iPos.w : iPos.w - max(0.12 * iPos.w, uPx * 1.3);
+  vG = iPos.xz + vP * r; gl_Position = projectionMatrix * viewMatrix * vec4(vG.x, vRim > 0.5 ? 0.05 : 0.09, vG.y, 1.0);
+}`;
+export const baseFrag = HEAD + OUT + /* glsl */ `
+in vec2 vP, vG; flat in float vRim; uniform vec3 uRim, uFill; uniform float uPx;
+${ZONES}void main(){
+  if (dot(vP, vP) > 1.0) discard;
+  vec2 p = vG;
+  ${DANGER}
+  put(near < uPx * 0.95 ? vec3(1.0, 0.62, 0.24) : vRim > 0.5 ? uRim : uFill, 0.0, vec3(0, 1, 0), 1.0, 0.0);
 }`;
 
 // ---- ribbons ----

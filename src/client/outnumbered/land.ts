@@ -8,22 +8,24 @@ import type { LandId } from "./run";
 /** Heroes stay within this of the middle; the woods begin a little beyond. */
 export const FIELD = 52;
 
+// Quieter and darker than whoever comes across them, and of another hue where that would be close to theirs: goblins on a
+// bluish green, demons on cold ash. The brightest things about are the armies and the marks on the ground.
 export const BIOMES: Record<LandId, Biome> = {
   greenwood: {
-    ground: ["#2f6b32", "#4b8f36", "#6aac3b", "#93c344"], dirt: ["#6d3a24", "#94512a", "#b56a3a"], speck: ["#3d7a35", "#d3e27a"],
-    leaf: ["#12313a", "#1f5a3a", "#3b8a3a", "#9ccc4e"], tuft: ["#2c6a34", "#7dbb42", "#3f8638"], shade: [0.5, 0.62, 0.8], rock: "#a5a3ad",
+    ground: ["#234a3a", "#316045", "#437451", "#5d8a58"], dirt: ["#46302b", "#5f4232", "#7a563f"], speck: ["#395d35", "#acb577"],
+    leaf: ["#14262c", "#224532", "#3a693a", "#83a055"], tuft: ["#2c5131", "#6c9149", "#3c6638"], shade: [0.5, 0.62, 0.8], rock: "#a5a3ad",
   },
   barrows: {
-    ground: ["#2f4354", "#41605f", "#5b7c68", "#8a9f78"], dirt: ["#2f2a3d", "#463c52", "#635468"], speck: ["#2c4a52", "#b7c79a"],
-    leaf: ["#141a30", "#24324c", "#3d5464", "#7d95a0"], tuft: ["#31535a", "#8aa07a", "#4d6f68"], shade: [0.46, 0.52, 0.88], rock: "#8d93aa",
+    ground: ["#253445", "#334d50", "#486157", "#677863"], dirt: ["#25222f", "#373142", "#4e4354"], speck: ["#293b40", "#97a186"],
+    leaf: ["#121623", "#212938", "#36444d", "#6b797f"], tuft: ["#2e4246", "#73806a", "#445854"], shade: [0.46, 0.52, 0.88], rock: "#8d93aa",
   },
   road: {
-    ground: ["#77702f", "#9f8f3a", "#c4a648", "#e2c66a"], dirt: ["#7a4a2c", "#a4683a", "#c88d55"], speck: ["#8a7a30", "#f3e39a"],
-    leaf: ["#5a2020", "#a33d1e", "#dc7a26", "#f8c64c"], tuft: ["#8a7a34", "#d8b85a", "#a4682e"], shade: [0.58, 0.58, 0.8], rock: "#b3a99c",
+    ground: ["#565236", "#6d673f", "#867d4a", "#a0945c"], dirt: ["#533a2d", "#6f4e39", "#8c674a"], speck: ["#6c6337", "#c2b98e"],
+    leaf: ["#401e1e", "#743826", "#a26836", "#bfa25a"], tuft: ["#6c6339", "#a9965e", "#7b5735"], shade: [0.58, 0.58, 0.8], rock: "#b3a99c",
   },
   gate: {
-    ground: ["#33202b", "#4a2a30", "#663837", "#8b4d3f"], dirt: ["#1d1219", "#2f1a20", "#ff6a1f"], speck: ["#241620", "#ff9a3a"],
-    leaf: ["#1a1018", "#34181f", "#5f2621", "#e0561f"], tuft: ["#54282a", "#a24a2a", "#241722"], shade: [0.6, 0.46, 0.66], rock: "#5c4350",
+    ground: ["#211e2b", "#2f2a38", "#3e3746", "#534a58"], dirt: ["#14111a", "#211c27", "#ff6a1f"], speck: ["#1c1319", "#be8249"],
+    leaf: ["#140e13", "#26161a", "#452320", "#a04e2e"], tuft: ["#3e2425", "#76422f", "#1c141b"], shade: [0.6, 0.46, 0.66], rock: "#5c4350",
   },
 };
 

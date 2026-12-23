@@ -12,7 +12,7 @@ import { Instances, hex, rng, type RGB } from "../pixel3d/models";
 import { arrowKit, type Move, type SoldierKit } from "../pixel3d/soldiers";
 import type { Stage } from "../pixel3d/stage";
 import type { Danger, Prey, Zone } from "./danger";
-import type { Debris } from "./effects";
+import { Bases, type Debris } from "./effects";
 import { AFFIXES, KINDS, type Affix, type Kind, type KindId, type Trick } from "./foes/kinds";
 
 /** Whether it fights hand to hand. */
@@ -30,6 +30,8 @@ export const still = (f: Foe) => f.coat === "ice" || f.coat === "clay";
 /** What a hard landing takes, unless something says otherwise. */
 const CRASH = 10;
 const BOLT = hex("#ff7ae0"), FIRE = hex("#ff8a1f");
+/** How wide a circle one of ordinary size stands on, and how much brighter than their own colours enemies are drawn. */
+const CIRCLE = 0.72, LIFT = 1.2;
 /** How close they stand to each other, and to a hero, who must stay in sight. */
 const ROOM = 0.92, ELBOW_ROOM = 1.75;
 
@@ -137,6 +139,7 @@ export class Horde {
   told: Told = { slain() {}, boom() {}, raise() {}, ward() {}, parted() {}, harmed() {}, knelt() {}, risen() {}, shed() {} };
   /** Where whoever strikes is standing, and whether the blow is a Link. */
   where: (by: number) => { x: number; z: number } | null = () => null;
+  readonly bases: Bases;
   link = false;
   /** There is only one hero to fight. */
   lone = false;
@@ -159,6 +162,7 @@ export class Horde {
   private arrows: Instances;
 
   constructor(private stage: Stage, private debris: Debris, private danger: Danger, private most: number) {
+    this.bases = new Bases(stage, most);
     const kit = arrowKit();
     this.arrows = stage.addSoldiers(new Instances(kit.cuts, 400), kit, false);
   }
@@ -814,8 +818,9 @@ export class Horde {
   /** Write the place and pose of everyone in view, then of those who only cast a shadow into it. */
   draw(sight: (p: THREE.Vector3) => Sight): void {
     for (const d of this.draws.values()) d.count = 0;
-    const at = new THREE.Vector3(), middle = new THREE.Vector3(), shadows: Foe[] = [];
-    const put = (f: Foe) => {
+    this.bases.begin();
+    const at = new THREE.Vector3(), middle = new THREE.Vector3(), shadows: Foe[] = [], bright: RGB = [1, 1, 1];
+    const put = (f: Foe, seen: boolean) => {
       const kit = this.kits.get(skin(f))!, { kind } = f, hit = Math.max(0, f.attack) / kind.time, poised = f.kind.thing && f.type !== "gilded";
       const [move, part]: [Move, number] =
         poised ? ["parade", 0]
@@ -832,16 +837,22 @@ export class Horde {
       if (f.knelt > 0) at.y -= 0.62 * f.size * Math.min(1, (KNEEL - f.knelt) * 2.5, f.knelt * 1.6);
       const charge = move === "attack" && kind.strike !== "blade" && hit < kind.at + 0.06 ? hit / kind.at : f.big ? 0.12 : 0.06;
       const tint = f.knelt > 0 ? COATS.shade : f.coat ? COATS[f.coat] : f.burn > 0 ? AFLAME : f.ward > 0 ? WARDED : f.affix === "raging" && f.hp < f.most / 2 ? ANGRY : CLEAN;
-      this.draws.get(skin(f))!.put(at, (0.97 + 0.06 * f.seed) * f.size, f.q, tint, f.flash > 0 ? (f.big ? 0.4 : 0.75) : still(f) || f.coat === "shade" ? -1 : 0, f.seed, frame, f.golem > 0 ? 1 : charge);
+      // A red circle, and brighter colours, for whoever is on their feet and can hurt a hero: not the fallen, those in
+      // the air, or things.
+      const threat = f.hp > 0 && f.state === "up" && !f.kind.thing && f.knelt <= 0;
+      if (threat && seen && f.rise <= 0) this.bases.put(f.p.x, f.p.z, CIRCLE * f.size);
+      for (let i = 0; i < 3; i++) bright[i] = tint[i] * (threat ? LIFT : 1);
+      this.draws.get(skin(f))!.put(at, (0.97 + 0.06 * f.seed) * f.size, f.q, bright, f.flash > 0 ? (f.big ? 0.4 : 0.75) : still(f) || f.coat === "shade" ? -1 : 0, f.seed, frame, f.golem > 0 ? 1 : charge);
     };
     for (const f of this.foes) {
       if (f.veil > 0) continue;
       const how = sight(f.p);
-      if (how === Sight.Seen) put(f);
+      if (how === Sight.Seen) put(f, true);
       else if (how === Sight.Shadow) shadows.push(f);
     }
     const seen = [...this.draws.values()].map((d) => d.count);
-    shadows.forEach(put);
+    this.bases.end();
+    for (const f of shadows) put(f, false);
     [...this.draws.values()].forEach((d, i) => d.flush(seen[i]));
   }
 
