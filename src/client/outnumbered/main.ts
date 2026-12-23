@@ -17,11 +17,14 @@ import { GOALS, TWISTS } from "./run";
 import { Screens } from "./screens";
 import { Session, type Phase } from "./session";
 import { Sound } from "./sound";
+import { Foley } from "./foley";
+import { send, type PackId } from "./forged";
 import { spellOf } from "./spells";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement, ask = new URLSearchParams(location.search), manual = ask.has("manual");
 const g = new Game(canvas), meta = new Meta(), sound = new Sound(), session = new Session(g, meta), { look, stage, marks } = g, { motion } = stage;
 g.sound = sound.play;
+const foley = new Foley(g);
 const hud = new Hud(session, meta, sound.play);
 g.show = hud;
 session.said = (text) => hud.toast(text);
@@ -303,7 +306,7 @@ function follow(dt: number): void {
   let far = 1;
   if (mine.length > 1) { let r = 0; for (const f of all) r = Math.max(r, Math.hypot(f.hero.p.x - x, f.hero.p.z - z)); far = Math.max(1, r / 13); }
   if (mine.length === 1 && stick <= 0 && playing()) { const { aim, hero } = mine[0], ax = aim.x - hero.p.x, az = aim.z - hero.p.z, l = Math.hypot(ax, az) || 1, lead = Math.min(l, 24) * 0.12; (x += (ax / l) * lead), (z += (az / l) * lead); }
-  if (boss.there) { const dx = boss.at.x - x, dz = boss.at.y - z, l = Math.hypot(dx, dz) || 1, lead = Math.min(l * 0.3, 8); (x += (dx / l) * lead), (z += (dz / l) * lead); far = Math.max(far, boss.girth > 5 ? 1.35 : 1.14); }
+  if (boss.there) { const dx = boss.at.x - x, dz = boss.at.y - z, l = Math.hypot(dx, dz) || 1, lead = Math.min(l * 0.3, 8); (x += (dx / l) * lead), (z += (dz / l) * lead); far = Math.max(far, boss.girth > 4 ? 1.35 : 1.14); }
   if (shot > 0) shot -= dt; // the army is looked at first, then the hero
   else { to.set(x, z); look.x += (to.x - look.x) * k(7); look.z += (to.y - look.z) * k(7); }
   if (shot > 0 && shot < 0.9) (look.x += (x - look.x) * k(3.4)), (look.z += (z - look.z) * k(3.4));
@@ -345,6 +348,7 @@ function step(dt: number): void {
   if (motion.shake > shook) motion.shake = shook + (motion.shake - shook) * (calm ? 0 : phase === "lobby" ? 0.15 : meta.s.shake);
   follow(dt);
   aimRing();
+  foley.step(dt);
   const f = session.here[0];
   sound.heat = g.battle.phase === "on" ? Math.min(1, (f?.fury.value ?? 0) / 85 + (g.world.boss.there ? 0.4 : 0)) : 0;
   Object.assign(sound.ear, { x: look.x, z: look.z, angle: look.angle });
@@ -386,6 +390,8 @@ settings();
 portraits();
 screens.view = ask.has("party") ? "party" : "title";
 session.moved("lobby");
+// The great ones and the walls, so that they are here by the time they are wanted.
+void (async () => { for (const id of ["gorrog", "vesh", "azhrak", "goblin", "undead", "knight", "demon"] as PackId[]) await send(id).catch(() => {}); })();
 addEventListener("hashchange", arrive);
 if (!looking) arrive(); else void found.then(arrive);
 let last = performance.now(), slow = 0, shownFps = 0;

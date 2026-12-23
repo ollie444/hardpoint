@@ -177,7 +177,21 @@ the time, and a party of four wins with some falls, and only just at the higher 
 | `boss.ts`, `warlords.ts`, `titan.ts` | The four bosses |
 | `battle.ts`, `run.ts`, `build.ts`, `deals.ts` | Battles, the road, boons and relics, bargains |
 | `session.ts`, `net/` | Who is playing and from where; everything that goes between pages |
-| `hud.ts`, `screens.ts`, `icons.ts`, `sound.ts` | What is seen and heard. Sounds and music are made in code |
+| `colossus.ts`, `moves.ts` | The bodies of Gorrog, Vesh and Azhrak: jointed models on springs, and the choreography of every blow |
+| `forged.ts`, `models/` | The packs those bodies and the walls come in, fetched while the title is up |
+| `ramparts.ts` | The broken wall round each land, laid out from the battle's seed |
+| `hud.ts`, `screens.ts`, `icons.ts` | What is seen besides the world |
+| `sound.ts`, `recorded.ts`, `foley.ts`, `recorded/` | What is heard. Music and most sounds are made in code; bosses, falls, footsteps and each land's air are recordings |
+
+### Bodies, walls and recordings
+
+- They are only seen and heard. What a boss hits, and when, is in `warlords.ts`, so pages in a party agree even if one
+  is still fetching a model. Until its pack arrives a boss or wall is simply not drawn.
+- The figures' numbers in `moves.ts` are poses at moments of a move. A move's blow lands at the time `warlords.ts`
+  gives, so a change to one needs the same change to the other.
+- The recordings in `recorded/` came with the models from an earlier private build of the game. Their files carry no
+  note of who made them or on what terms. Replace any that turn out not to be free to use: a sound with no recording
+  falls back to the one made in code, where there is one.
 
 ## Playing online
 

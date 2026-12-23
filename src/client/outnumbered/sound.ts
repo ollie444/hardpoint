@@ -1,7 +1,9 @@
-// Every sound and all of the music, made here out of noise and simple waves. Each sound is cooked once into a few short
-// buffers and then only played back, so that a hundred of them a second cost nothing.
+// The music and most of the sounds, made here out of noise and simple waves. Each sound is cooked once into a few short
+// buffers and then only played back, so that a hundred of them a second cost nothing. The recorded ones are in recorded.ts.
 
 import { rng } from "../pixel3d/models";
+import { bytes } from "./forged";
+import { TAPES, loudness, minor } from "./recorded";
 import type { LandId } from "./run";
 
 type Wave = "sine" | "tri" | "saw" | "square" | "noise" | "crackle";
@@ -150,6 +152,8 @@ export class Sound {
   private step16 = 0;
   private motif: number[] = [];
   private rand = rng(5);
+  /** The air of the land they are in, played over and over. */
+  private air: { of: string; src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private list: string[] = Object.keys(BOOK);
 
   /** Browsers let a page make noise only after a click or a key. */
@@ -169,7 +173,20 @@ export class Sound {
       // The rest are cooked a few at a time, so that nothing waits for them.
       const more = () => { const name = this.list.pop(); if (!name) return; this.get(name); setTimeout(more, 24); };
       setTimeout(more, 300);
+      this.unspool(ctx);
     } catch { this.ctx = null; }
+  }
+  /** Fetch the recordings, a few at a time. */
+  private unspool(ctx: AudioContext): void {
+    const left = Object.keys(TAPES).reverse();
+    const next = async (): Promise<void> => {
+      for (let name = left.pop(); name; name = left.pop()) {
+        const takes = await Promise.all(TAPES[name].map((url) => bytes(url).then((b) => ctx.decodeAudioData(b)).catch((e) => { console.warn(`The sound ${name} did not arrive`, e); return null; })));
+        const good = takes.filter((b): b is AudioBuffer => !!b);
+        if (good.length) this.cooked.set(name, good);
+      }
+    };
+    for (let i = 0; i < 5; i++) void next();
   }
   sleep(): void { if (this.ctx?.state === "running") void this.ctx.suspend(); }
   levels(): void {
@@ -188,10 +205,10 @@ export class Sound {
   }
 
   play = (name: string, x?: number, z?: number, loud = 1): void => {
-    const { ctx } = this, what = BOOK[name];
-    if (!ctx || !what || ctx.state !== "running" || this.volume <= 0) return;
+    const { ctx } = this, tape = name in TAPES, what = tape ? loudness(name) : BOOK[name];
+    if (!ctx || !what || (tape && !this.cooked.has(name)) || ctx.state !== "running" || this.volume <= 0) return;
     const now = ctx.currentTime;
-    if (now - (this.last.get(name) ?? -9) < what[1] * 0.9 || this.voices > 30) return;
+    if (now - (this.last.get(name) ?? -9) < what[1] * 0.9 || this.voices > (minor(name) ? 20 : 42)) return;
     let g = what[0] * loud, pan = 0;
     if (x !== undefined && z !== undefined) {
       const dx = x - this.ear.x, dz = z - this.ear.z, d = Math.hypot(dx, dz);
@@ -229,13 +246,31 @@ export class Sound {
   /** Write the next few notes. Call every frame. */
   tick(): void {
     const { ctx } = this;
-    if (!ctx || ctx.state !== "running" || this.music <= 0) return;
+    if (!ctx || ctx.state !== "running") return;
+    this.breathe(ctx);
+    if (this.music <= 0) return;
     if (this.next < ctx.currentTime - 0.3) this.next = ctx.currentTime + 0.05;
     while (this.next < ctx.currentTime + 0.18) {
       const tune = TUNES[this.land], beat = tune.beat * (this.mood === "boss" ? 0.86 : this.mood === "rest" ? 1.2 : 1);
       this.sixteenth(tune, this.next, this.step16++);
       this.next += beat / 4 * (this.step16 % 2 ? 1.06 : 0.94);
     }
+  }
+  /** Quieter on the title screen and under a great one's music. */
+  private breathe(ctx: AudioContext): void {
+    const of = `amb_${this.land === "title" ? "greenwood" : this.land}`, now = ctx.currentTime, buffer = this.cooked.get(of)?.[0];
+    if (buffer && this.air?.of !== of) {
+      const was = this.air;
+      if (was) was.gain.gain.setTargetAtTime(0, now, 0.8), was.src.stop(now + 4);
+      const src = ctx.createBufferSource(), gain = ctx.createGain();
+      // The file has a little silence at both ends.
+      Object.assign(src, { buffer, loop: true, loopStart: 0.2, loopEnd: 0.2 + Math.round((buffer.duration - 0.5) * 2) / 2 });
+      gain.gain.value = 0;
+      src.connect(gain).connect(this.out);
+      src.start(0, 0.2);
+      this.air = { of, src, gain };
+    }
+    this.air?.gain.gain.setTargetAtTime(this.land === "title" ? 0.35 : this.mood === "boss" ? 0.42 : 0.7, now, 1.2);
   }
   private sixteenth(tune: Tune, at: number, i: number): void {
     const { mood, band, heat, rand } = this;
