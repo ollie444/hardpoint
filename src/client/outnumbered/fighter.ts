@@ -12,16 +12,18 @@ import { Shadow } from "./elements/shadow";
 import { Steel } from "./elements/steel";
 import { Water } from "./elements/water";
 import { Fury } from "./fury";
+import { GOING } from "./going";
 import { ACTS, type Hero } from "./hero";
 import type { ElementId } from "./heroes";
-import { PLACES, spellOf, type Kind, type SpellId } from "./spells";
+import { moves, PLACES, spellOf, type Kind, type SpellId } from "./spells";
 import { condition } from "./combos";
-import { crowd, type Cast, type Element, type World } from "./world";
+import { crowd, type Cast, type Element, type Going, type World } from "./world";
 
 const MAKE: Record<ElementId, new (w: World) => Element> = { earth: Earth, fire: Fire, water: Water, lightning: Lightning, air: Air, steel: Steel, light: Light, shadow: Shadow };
 /** A skill by its place in its element. */
-export type Skill = "first" | "second" | "ult";
-export const SKILLS: Skill[] = ["first", "second", "ult"];
+export type Skill = Exclude<Kind, "held"> | "ult";
+/** In the order other pages know them by. */
+export const SKILLS: Skill[] = ["first", "second", "ult", "third", "fourth"];
 /** Where the ultimate comes after the three places for spells, for waits and for casting by itself. */
 export const ULT = PLACES;
 /** What somebody wants a hero to do this step. `on`: which places are held down; `hit`: which were pressed, answered once, and kept a moment if they can't be yet. */
@@ -37,6 +39,7 @@ export class Fighter {
   readonly fury = new Fury();
   readonly pad = still();
   readonly elements = new Map<ElementId, Element>();
+  readonly going = new Map<ElementId, Going>();
   /** Seconds to wait for each place. */
   wait = [0, 0, 0];
   /** Which places cast by themselves, the ultimate's last. */
@@ -72,9 +75,10 @@ export class Fighter {
   told: (part: Skill, of: ElementId, at: Spot) => void = () => {};
   puff: (n: number, speed: number) => void = () => {};
 
-  constructor(base: Omit<World, "hero" | "build" | "aim" | "ready">, readonly hero: Hero) {
+  constructor(base: Omit<World, "hero" | "build" | "aim" | "ready" | "rest">, readonly hero: Hero) {
     this.world = Object.assign(Object.create(base) as World, {
       hero, build: hero.build, aim: this.aim, ready: (id?: SpellId) => { this.wait = this.wait.map((w, i) => (!id || hero.build.spells[i] === id ? 0 : w)); },
+      rest: (id: SpellId, seconds: number) => { this.wait = this.wait.map((w, i) => (hero.build.spells[i] === id ? seconds / hero.build.haste(id) : w)); },
     });
     if (base.shake) this.world.shake = (n) => base.shake(this.seen ? n : n * 0.35);
     this.world.caught = (n, how) => { this.best = Math.max(this.best, n); if (this.seen) base.caught(n, how); };
@@ -86,13 +90,22 @@ export class Fighter {
     if (!e) this.elements.set(id, (e = new MAKE[id](this.world)));
     return e;
   }
+  /** One of an element's skills. */
+  skill(of: ElementId, part: Skill): Cast {
+    if (!moves(part)) return this.element(of)[part];
+    const g = this.going.get(of) ?? new GOING[of](this.world);
+    this.going.set(of, g);
+    return g[part];
+  }
+  /** How far off the skill in a place can be put, if it has to be put somewhere. */
+  range(id: SpellId, cast: Cast): number { return (cast.spot?.far ?? (cast.act === "rush" ? 15 : 20)) * this.hero.build.far(id); }
   /** The skill in a place, if there is one, and what it is called. */
   in(i: number): { id: SpellId; of: ElementId; kind: Kind } | null { const s = spellOf(this.hero.build.spells[i]); return s ? { id: s.id, of: s.of, kind: s.kind } : null; }
   get ult(): Cast { return this.element(this.hero.who.element).ult; }
 
   /** At the start of a fight. */
   reset(): void {
-    for (const e of this.elements.values()) e.reset();
+    for (const e of [...this.elements.values(), ...this.going.values()]) e.reset();
     this.wait = [0, 0, 0];
     this.runs = [false, false, false];
     this.eyes = this.prey = null;
@@ -113,10 +126,14 @@ export class Fighter {
   use(i: number, spot?: Spot): boolean {
     const { hero } = this, s = i === ULT ? null : this.in(i);
     if (!hero.alive || hero.act || hero.roll || (i === ULT ? this.charge < 1 : !s || s.kind === "held" || this.wait[i] > 0)) return false;
-    const of = s?.of ?? hero.who.element, part = (s?.kind ?? "ult") as Skill, skill = this.element(of)[part];
+    const of = s?.of ?? hero.who.element, part = (s?.kind ?? "ult") as Skill, { trip } = hero;
+    // On the way somewhere they can only set out again; on their own feet some can cast as well. Nobody walks out of a chain.
+    if (trip && (trip.way === "line" || (!moves(part) && !(trip.free && trip.way === "walk")))) return false;
+    if (moves(part) && hero.bound) return false;
+    const skill = this.skill(of, part);
     this.asked = null;
     this.eyes = spot ?? null;
-    const at = this.reach(skill.spot?.far ?? (skill.act === "rush" ? 15 : 20), spot);
+    const at = this.reach(s ? this.range(s.id, skill) : skill.spot?.far ?? 20, spot);
     this.answer(part, of, at, !!spot);
     this.casting!.at = i;
     this.told(part, of, at);
@@ -126,7 +143,7 @@ export class Fighter {
   }
   /** Play a skill, wherever it was begun. */
   answer(part: Skill, of: ElementId, at: Spot, light = false): void {
-    const { hero } = this, skill = this.element(of)[part];
+    const { hero } = this, skill = this.skill(of, part);
     this.casting = { at: -1, part, of };
     Object.assign(this.mark, at);
     hero.begin(skill.act, at, light);
@@ -166,7 +183,7 @@ export class Fighter {
   }
   /** Cast whatever is set to cast itself and has somebody to go for. */
   private itself(dt: number, manual: boolean): void {
-    const { hero, auto, world, pad } = this, { boss } = world, free = !hero.act && !hero.roll && hero.alive;
+    const { hero, auto, world, pad } = this, { boss } = world, free = !hero.act && !hero.roll && !hero.trip && hero.alive;
     const big = (f: Spot & { n: number }) => f.n >= 4 || (boss.open && Math.hypot(boss.at.x - f.x, boss.at.y - f.z) < 1);
     if ((this.look -= dt) <= 0) {
       this.look = 0.12;
@@ -209,7 +226,7 @@ export class Fighter {
       if (this.asked && (this.asked.left -= dt) <= 0) this.asked = null;
       const by = [0, 1, 2].map((i) => pad.on[i] && this.in(i)?.kind === "held"), manual = by.some(Boolean);
       if (live) this.itself(dt, manual);
-      const free = live && hero.alive && !hero.act && !hero.roll;
+      const free = live && hero.alive && !hero.act && !hero.roll && (!hero.trip || hero.trip.free);
       this.runs = by.map((on, i) => free && this.in(i)?.kind === "held" && (on || (this.auto[i] && !!this.prey)));
       hero.spraying = this.runs.some(Boolean);
     } else if (!hero.spraying) this.runs.fill(false);
@@ -220,12 +237,12 @@ export class Fighter {
     const { act } = hero;
     if (act && !act.done && act.t >= ACTS[act.move].at && this.casting) {
       act.done = true;
-      const { part, of } = this.casting, skill = this.element(of)[part], { area, damage } = build.skill(of, part), at = { ...this.mark }, { yaw } = hero;
+      const { part, of } = this.casting, skill = this.skill(of, part), { area, damage } = build.skill(of, part), at = { ...this.mark }, { yaw } = hero;
       skill.cast(at, yaw, area, damage);
       if (part !== "ult" && build.has("ward")) hero.shield = Math.max(hero.shield, Math.min(70, hero.shield + 14));
       if (part !== "ult" && build.has("echo") && ++this.cast % 2 === 0) {
         // What carries the hero with it can't be done twice from where they were, so it is ready sooner instead.
-        if (skill.act === "rush" || skill.act === "leap") { if (this.casting.at >= 0) this.wait[this.casting.at] *= 0.5; }
+        if (skill.act === "rush" || skill.act === "leap" || skill.act === "go") { if (this.casting.at >= 0) this.wait[this.casting.at] *= 0.5; }
         else world.combos.after(0.42, () => skill.cast(at, yaw, area, damage * 0.6));
       }
     }
@@ -238,6 +255,7 @@ export class Fighter {
       e.held.hold(dt, going.has(id), area, damage);
       e.step(dt);
     }
+    for (const g of this.going.values()) g.step(dt);
     if (hero.mine) this.fury.step(dt);
   }
 

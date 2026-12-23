@@ -77,6 +77,7 @@ const screens: Screens = new Screens(session, meta, hud, {
   reach: () => ({ ok: !busy && (tabs || !!room || (!framed && !looking)), how: room ? (board && board.here > 1 ? `${board.here - 1} other ${board.here === 2 ? "person has" : "people have"} this page open` : "Friends need this page open too. Share it with them first") : looking ? "Looking for a way to reach friends" : framed ? "Friends can't be reached from here. Open the page itself on claude.ai, signed in" : "Up to four can play", link: !framed && !room, open: board?.open ?? [], here: board?.here ?? 1, busy }),
 });
 screens.elementOf = (e) => sample.element(e);
+screens.spellOf = (s) => (s.kind === "held" ? sample.element(s.of).held : sample.skill(s.of, s.kind));
 session.changed = () => { screens.draw(); if (!screens.invited) address(); board?.tell(session.how === "room" && session.host ? { code: session.code, name: session.locals[0].name, n: session.roster().length, busy: session.party.phase !== "lobby" } : null); };
 
 function settings(): void {
@@ -137,7 +138,7 @@ session.moved = (phase: Phase) => {
 
 // ---- keys, mouse and gamepads ----
 
-const keys = new Set<string>(), mouse = { x: innerWidth / 2, y: innerHeight / 3, left: false };
+const keys = new Set<string>(), mouse = { x: innerWidth / 2, y: innerHeight / 3, left: false, right: false };
 /** Have a place cast by itself, or not. What whoever has the keyboard likes is remembered. */
 function flip(f: Fighter, i: number): void {
   if (i !== ULT && !f.in(i)) return;
@@ -148,8 +149,8 @@ function flip(f: Fighter, i: number): void {
   if (f === session.here[0]) (meta.s.auto = [...f.auto]), meta.save();
 }
 hud.flip = (i) => { const f = session.here[0]; if (f) flip(f, i); };
-document.getElementById("skills")!.addEventListener("pointerdown", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-place]"); if (!b || !playing()) return; e.preventDefault(); e.stopPropagation(); hud.flip(Number(b.dataset.place)); });
-const letGo = () => { keys.clear(); mouse.left = false; };
+document.getElementById("skills")!.addEventListener("pointerdown", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-place]"); if (!b || e.button !== 0 || !playing()) return; e.preventDefault(); e.stopPropagation(); hud.flip(Number(b.dataset.place)); });
+const letGo = () => { keys.clear(); mouse.left = mouse.right = false; };
 const playing = () => session.party.phase === "fight" && !screens.open;
 /** Whoever has the keyboard. */
 const typist = () => session.here.find((f) => session.mine.get(f.hero.slot)?.by === -1);
@@ -172,7 +173,6 @@ addEventListener("keydown", (e) => {
   if (f) {
     const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
     if (n) flip(f, Number(n[1]) - 1);
-    if (k === "q") f.pad.hit[1] = true;
     if (k === "e" || k === "f") f.pad.hit[2] = true;
     if (k === " ") f.pad.dodge = true;
     if (k === "r") f.pad.ult = true;
@@ -184,12 +184,18 @@ addEventListener("blur", () => { letGo(); if (!manual && session.solo) pause(); 
 document.addEventListener("visibilitychange", () => { if (document.hidden && session.solo) sound.sleep(); else if (!document.hidden) sound.wake(); });
 addEventListener("pointerdown", () => sound.wake());
 addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-canvas.addEventListener("pointerdown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.left = true; if (e.button === 2) keys.add("right"); });
-addEventListener("pointerup", (e) => { if (e.button === 0) mouse.left = false; if (e.button === 2) keys.delete("right"); });
-// With one button held, the browser reports a second as a move.
-canvas.addEventListener("mousedown", (e) => { if (e.button === 2) keys.add("right"); });
-addEventListener("mouseup", (e) => { if (e.button === 2) keys.delete("right"); });
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("pointerdown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.left = true; });
+addEventListener("pointerup", (e) => { if (e.button === 0) mouse.left = false; });
+// The right button casts, wherever on the page the pointer is. With one button held the browser reports a second as a
+// pointer that moved, so it is the older events that are listened to.
+addEventListener("mousedown", (e) => {
+  if (e.button !== 2 || !playing()) return;
+  mouse.right = true;
+  const f = typist();
+  if (f) f.pad.hit[1] = true;
+});
+addEventListener("mouseup", (e) => { if (e.button === 2) mouse.right = false; if (e.button === 0) mouse.left = false; });
+addEventListener("contextmenu", (e) => { if (e.target === canvas || session.party.phase === "fight") e.preventDefault(); });
 canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.min(3.4, Math.max(0.8, zoom * Math.exp(-e.deltaY * 0.0012))); }, { passive: false });
 
 const held = new Map<number, Set<number>>();
@@ -264,14 +270,14 @@ function onScreen(x: number, y: number, z: number): { x: number; y: number } {
 function type(dt: number): void {
   const f = typist();
   if (!f || stick > 0) return;
-  if (keys.size || mouse.left) hud.pad = false;
+  if (keys.size || mouse.left || mouse.right) hud.pad = false;
   const on = (...k: string[]) => (k.some((x) => keys.has(x)) ? 1 : 0), { pad } = f;
   look.angle += (on("x") - on("z")) * dt * 1.8;
   const s = Math.sin(look.angle), c = Math.cos(look.angle), rx = on("d", "arrowright") - on("a", "arrowleft"), ry = on("w", "arrowup") - on("s", "arrowdown"), l = Math.hypot(rx, ry) || 1;
   pad.mx = (rx * c - ry * s) / l;
   pad.mz = (-rx * s - ry * c) / l;
   if (!manual || mouse.left) point(f.aim);
-  pad.on = [mouse.left, !!on("q"), !!on("e", "f", "right")];
+  pad.on = [mouse.left, mouse.right, !!on("e", "f")];
 }
 
 // ---- the camera ----
@@ -309,9 +315,9 @@ function follow(dt: number): void {
 function aimRing(): void {
   const f = typist() ?? session.here[0], ring = marks.uAim.value;
   if (!f || !playing() || !f.hero.alive || g.battle.phase !== "on") return void (ring.w = 0);
-  const next = [0, 1, 2].filter((i) => !f.auto[i] && f.in(i) && f.in(i)!.kind !== "held" && f.element(f.in(i)!.of)[f.in(i)!.kind as "first"].spot).sort((a, b) => f.wait[a] - f.wait[b])[0], s = next === undefined ? null : f.in(next);
+  const next = [0, 1, 2].filter((i) => !f.auto[i] && f.in(i) && f.in(i)!.kind !== "held" && f.skill(f.in(i)!.of, f.in(i)!.kind as "first").spot).sort((a, b) => f.wait[a] - f.wait[b])[0], s = next === undefined ? null : f.in(next);
   if (!s) return void (ring.w = 0);
-  const { spot } = f.element(s.of)[s.kind as "first"], at = f.reach(spot!.far);
+  const cast = f.skill(s.of, s.kind as "first"), { spot } = cast, at = f.reach(f.range(s.id, cast));
   ring.set(at.x, at.z, spot!.r(f.hero.build.skill(s.of, s.kind).area), f.wait[next] > 0 ? 0.22 : 0.8);
   marks.uInk.value.set(...hex(inkOf(s.of)));
 }

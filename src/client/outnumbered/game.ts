@@ -62,7 +62,7 @@ export class Game {
   readonly stage;
   readonly land: Land;
   readonly art: HeroArt;
-  readonly world: Omit<World, "hero" | "build" | "aim" | "ready">;
+  readonly world: Omit<World, "hero" | "build" | "aim" | "ready" | "rest">;
   readonly horde: Horde;
   readonly danger: Danger;
   readonly combos: Combos;
@@ -494,7 +494,7 @@ export class Game {
   private keepIn(h: Hero): void {
     const d = Math.hypot(h.p.x, h.p.z), { boss } = this.world;
     if (d > FIELD) (h.p.x *= FIELD / d), (h.p.z *= FIELD / d);
-    if (!boss.open || h.high > 1) return;
+    if (!boss.open || h.high > 1 || h.trip?.way === "line") return;
     const x = h.p.x - boss.at.x, z = h.p.z - boss.at.y, t = Math.hypot(x, z) || 1;
     if (t < boss.girth) (h.p.x += (x / t) * (boss.girth - t)), (h.p.z += (z / t) * (boss.girth - t));
   }

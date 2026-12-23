@@ -284,7 +284,7 @@ export class Session {
     if (keep === "ear") build.add(Build.offer(rand, build, 1)[0].id);
     if (keep === "boots") build.add("second");
     if (keep === "whistle") build.add("inner"), (f.charge = 1);
-    if (keep === "pages") build.place(`${build.own}.${rand() < 0.5 ? "first" : "second"}`, 1);
+    if (keep === "pages") build.place(`${build.own}.${(["first", "second", "third", "fourth"] as const)[Math.floor(rand() * 4)]}`, 1);
     if (keep === "coal") build.add(Build.offer(rand, build, 1, "rare")[0].id);
     if (keep === "knot") build.add("bracelet");
     if (keep === "ring") build.add(Build.offerRelics(rand, build, 1)[0].id);

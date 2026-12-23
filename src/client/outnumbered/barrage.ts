@@ -10,7 +10,7 @@ import type { World } from "./world";
 
 /** Which host's, where, from what seed, and how hard to dodge, 0 to 3. */
 export type Salvo = [host: number, x: number, z: number, seed: number, level: number];
-type Ground = Omit<World, "hero" | "build" | "aim" | "ready">;
+type Ground = Omit<World, "hero" | "build" | "aim" | "ready" | "rest">;
 interface Falling { x: number; z: number; t: number; time: number; size: number }
 const STONE: RGB = hex("#8b8590"), BONE: RGB = hex("#eee2c0"), SHAFT: RGB = hex("#fff2cf"), TURN = new THREE.Quaternion(), AXIS = new THREE.Vector3(0.5, 0.7, 0.5).normalize();
 /** What each takes off a hero, before the act and the threat. */

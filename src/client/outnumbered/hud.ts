@@ -136,7 +136,7 @@ export class Hud implements Show {
   flip: (place: number) => void = () => {};
   /** The spells and picture of whoever the player has in hand. */
   private dress(f: Fighter): void {
-    const { hero } = f, { spells } = hero.build, key = `${hero.id}.${spells}.${this.pad}`, on = this.pad ? ["RT", "X", "Y", "LT", "A"] : ["Mouse", "Q", "E", "R", "Space"], cross = ["&larr;", "&uarr;", "&rarr;", "&darr;"];
+    const { hero } = f, { spells } = hero.build, key = `${hero.id}.${spells}.${this.pad}`, on = this.pad ? ["RT", "X", "Y", "LT", "A"] : ["Left", "Right", "E", "R", "Space"], cross = ["&larr;", "&uarr;", "&rarr;", "&darr;"];
     if (key === this.dressed) return;
     this.dressed = key;
     document.documentElement.style.setProperty("--mine", inkOf(hero.element));
@@ -190,7 +190,7 @@ export class Hud implements Show {
       if (el.classList.contains("auto") !== auto) { el.classList.toggle("auto", auto); const u = el.querySelector("u"); if (u) u.textContent = auto ? "Auto" : this.pad ? "\u2190\u2191\u2192\u2193"[i] : String(i + 1); }
       if (i === ULT || !slot) continue;
       if (slot.kind === "held") { el.classList.toggle("ready", true); el.classList.toggle("going", f.runs[i]); continue; }
-      const w = f.wait[i], ready = w <= 0, k = (w * hero.build.haste(slot.id)) / f.element(slot.of)[slot.kind].wait;
+      const w = f.wait[i], ready = w <= 0, k = (w * hero.build.haste(slot.id)) / f.skill(slot.of, slot.kind).wait;
       if (el.classList.contains("ready") !== ready) { el.classList.toggle("ready", ready); if (ready && !auto) sound("ready", undefined, undefined, 0.6); }
       grow(el.querySelector("i")!, k, "Y");
       put(el.querySelector("span")!, "text", w > 0.95 ? String(Math.ceil(w)) : "");
@@ -280,7 +280,7 @@ export class Hud implements Show {
       { bit: 0, say: pad ? "Hold RT to attack. The right stick aims" : "Hold the left mouse button to attack", when: () => battle.t > 2, done: () => hero.spraying },
       { bit: 2, say: `Red on the ground is about to land. ${pad ? "A" : "Space"} rolls you out of it`, when: () => battle.t > 9, done: () => hero.rolled > 0 },
       { bit: 3, say: `${pad ? "LT" : "R"} is ready. Use it on as many as you can`, when: () => f.charge >= 1, done: () => f.charge < 0.5 },
-      { bit: 6, say: "A second spell. What one primes, another can detonate, and every pair does something else", when: () => !!second && battle.t > 3, done: () => this.hinted > 7 },
+      { bit: 6, say: `A second spell, on ${f.in(1) ? (pad ? "X" : "the right mouse button") : pad ? "Y" : "E"}. What one primes, another can detonate, and every pair does something else`, when: () => !!second && battle.t > 3, done: () => this.hinted > 7 },
       { bit: 7, say: `Any spell can cast itself: ${pad ? "press its way on the cross" : "press 1 to 4, or click it"}`, when: () => full > 1 && battle.t > 14, done: () => f.auto.some(Boolean) },
       { bit: 5, say: "C opens the book of combos", when: () => !pad && full > 1 && battle.t > 25 && s.seen.length > 6, done: () => this.hinted > 6 },
       { bit: 8, say: "The great ones each have a trick to them. Watch what it does, and work on it together", when: () => session.g.horde.foes.some((o) => o.great && o.hp > 0), done: () => this.hinted > 8 },
@@ -318,6 +318,6 @@ export class Hud implements Show {
 export function kit(f: Fighter, most = 99): string {
   const { build } = f.hero, n = new Map<string, number>(), pic = (id: string, name: string, say: string, k: number) => `<span data-tip="${esc(`${name}: ${say}`)}"><img src="${iconOf(id)}" alt="${esc(name)}">${k > 1 || spellOf(id) ? `<b class="sh">${k}</b>` : ""}</span>`;
   for (const id of [...build.relics, ...build.held]) n.set(id, (n.get(id) ?? 0) + 1);
-  const spells = build.spells.map((id) => spellOf(id)).filter((s) => !!s).map((s) => { const got = (["power", "area", "prime", "burst", "quick"] as const).map((g) => [GAINS[g].name, build.n(`${s.id}+${g}`)] as const).filter(([, k]) => k), all = got.reduce((sum, [, k]) => sum + k, 0); return all ? pic(s.id, s.name, got.map(([g, k]) => `${g.toLowerCase()} ${k}`).join(", "), all) : ""; });
+  const spells = build.spells.map((id) => spellOf(id)).filter((s) => !!s).map((s) => { const got = (["power", "area", "prime", "burst", "quick", "far"] as const).map((g) => [GAINS[g].name, build.n(`${s.id}+${g}`)] as const).filter(([, k]) => k), all = got.reduce((sum, [, k]) => sum + k, 0); return all ? pic(s.id, s.name, got.map(([g, k]) => `${g.toLowerCase()} ${k}`).join(", "), all) : ""; });
   return spells.join("") + [...n].filter(([id]) => !boonOf(id)?.gain).slice(0, most).map(([id, k]) => { const o = relicOf(id) ?? boonOf(id)!; return pic(id, o.name, o.say, k); }).join("");
 }

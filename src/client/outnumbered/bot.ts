@@ -93,8 +93,10 @@ export class Bot {
     for (const i of [2, 1, 0]) {
       const s = f.in(i);
       if (!s || s.kind === "held" || f.wait[i] > 0 || !(around > 6 || big)) continue;
-      const c = f.element(s.of)[s.kind];
-      if (c.spot ? d < c.spot.far + 3 : c.act === "rush" ? d < 14 : c.act === "stomp" ? close > 4 || hero.hp < hero.most * 0.6 : d < 24) return void (pad.hit[i] = true);
+      const c = f.skill(s.of, s.kind);
+      // Badly hurt, it does not throw itself into the middle of them.
+      if (c.act === "go" && hero.hp < hero.most * 0.35) continue;
+      if (c.spot ? d < c.spot.far + 3 : c.act === "rush" ? d < 14 : c.act === "go" ? (s.id === "air.third" ? close > 3 : d < spellOf(s.id)!.far) : c.act === "stomp" ? close > 4 || hero.hp < hero.most * 0.6 : d < 24) return void (pad.hit[i] = true);
     }
   }
 }

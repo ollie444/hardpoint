@@ -14,7 +14,7 @@ A co-op roguelike for one to four. A handful of heroes against armies of hundred
 ## A run
 
 Three acts of six stops and a boss: battle, choose a road, battle. A battle lasts half a minute to a minute and a half.
-After each, everyone picks one of three **boons** (85 of them, and 91 upgrades to spells). Champions and bosses give **relics** (21). Gold is spent
+After each, everyone picks one of three **boons** (85 of them, and 170 upgrades to spells). Champions and bosses give **relics** (21). Gold is spent
 at the **market**. A run has one second chance: when everyone is down, they get up again once.
 
 | Act | Land | Host | Boss |
@@ -28,11 +28,12 @@ champion), **caravan** (stop the wagons). Other stops: **champions**, **shrine**
 **camp**. Some battles have a twist: powder kegs about, half as many again, gilded goblins, thin air, lightning, rain.
 
 **Three places for spells:** everyone starts with one spell, their own element's, on the left mouse button. After the
-first battle they choose a second, after the fourth a third, and where each goes: left mouse, Q or E. Any of the 24 can turn up,
+first battle they choose a second, after the fourth a third, and where each goes: left mouse, right mouse or E. Any of the 40 can turn up,
 those of the hero's own element seven times as often, and their own are a quarter stronger. A new spell put where another is takes over its
-upgrades. One spell that is always ready has to be kept.
+upgrades. One spell that is always ready has to be kept. Until a hero has a way to get about, one of the spells offered always is one.
 
-**Upgrades** belong to a spell: damage, reach, how fast it primes, how hard it detonates, and how soon it is ready.
+**Upgrades** belong to a spell: damage, reach, how fast it primes, how hard it detonates, how soon it is ready, and how far it carries
+its hero.
 Spells start well below what they used to be, and priming builds up: a weak spell needs a few blows to leave its mark.
 
 **Autocast:** 1, 2, 3 and 4 (or a click on the spell, or the D-pad) set a spell or the ultimate to cast itself at the best
@@ -63,7 +64,7 @@ in the browser, as is a run played alone: it can be left at any time and picked 
 
 ## Heroes
 
-Everyone starts with the "Hold" of their element. The other two are the ones they are likeliest to find.
+Everyone starts with the "Hold" of their element. The rest of their element is what they are likeliest to find.
 
 | Hero | Element | Hold | Quick | Heavy | R (ultimate) | Gift |
 |---|---|---|---|---|---|---|
@@ -75,6 +76,24 @@ Everyone starts with the "Hold" of their element. The other two are the ones the
 | Brakka | Steel | Cleave | Leap | Bull Rush | Giant: grows huge | Kills quicken her swings |
 | Oriel | Light | Sunbeam | Judgement | Sanctuary | Dawn: heals, revives, burns | Heals those near |
 | Morrow | Shadow | Soul Siphon | Grave Hands | Hex | Army of the Dead | Some of the slain rise for him |
+
+### Getting about
+
+Two spells of every element take the hero somewhere, and prime or detonate on the way:
+
+| Element | | |
+|---|---|---|
+| Earth | **Rolling Stone**: a boulder, steered, that bowls them over | **Burrow**: underground, then up through them |
+| Fire | **Comet**: a dash that leaves the ground burning | **Rocket Jump**: a blast underfoot, a flight, and another |
+| Water | **Surf**: a wave to steer, casting from the top of it | **Frost Skates**: far faster for a while, freezing the ground behind |
+| Lightning | **Flash Step**: a blink, and a bolt through all on the way | **Ricochet**: from one to the next, up to six |
+| Air | **Vault**: back out of trouble, blowing away what was in front | **Take Wing**: over their heads, casting |
+| Steel | **Grapnel**: drags in all about a spot, and the hero after them | **Blade Dance**: spinning at a run |
+| Light | **Sunfall**: up out of sight and down as a pillar of light, healing friends | **Mirror Image**: a blink that leaves a double for them to chase, until it bursts |
+| Shadow | **Wraith Walk**: untouchable and fast, cursing all passed through | **Nether Door**: a step ahead; cast again to be pulled back through everyone between |
+
+Nothing touches a hero on most of them. Setting out from a mark on the ground just as it lands is a perfect dodge, as
+with a roll. A hero's **trip** (`hero.ts`) is the travelling; `going.ts` is what it does to everyone else.
 
 ## Co-op
 
@@ -109,7 +128,8 @@ the third, and a party of four wins with some falls, and only just at the higher
 |---|---|
 | `game.ts` | The world, and a step of everything in it |
 | `fighter.ts`, `hero.ts`, `elements/` | A hero in play, and what each element does |
-| `spells.ts` | The 24 spells, how they are found, and what upgrades each can have |
+| `going.ts` | The two spells of each element that carry the hero somewhere |
+| `spells.ts` | The 40 spells, how they are found, and what upgrades each can have |
 | `barrage.ts`, `foes/greats.ts` | Salvos, and the great enemies |
 | `combos.ts`, `reactions*.ts` | The 88 combos |
 | `horde.ts`, `foes/` | The crowd: 21 kinds of soldier, their champions, and the things they bring |

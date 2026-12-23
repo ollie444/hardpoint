@@ -111,6 +111,7 @@ const SPELL: Record<SpellId, string[]> = {
   "water.held": A.GUN_ART, "water.first": A.RAIN_ART, "water.second": A.TIDE_ART, "lightning.held": A.ZAP_ART, "lightning.first": A.THUNDER_ART, "lightning.second": A.ORB_ART,
   "air.held": A.BLOW_ART, "air.first": A.WHIRL_ART, "air.second": A.LIFT_ART, "steel.held": A.CLEAVE_ART, "steel.first": A.LEAP_ART, "steel.second": A.RUSH_ART,
   "light.held": A.BEAM_ART, "light.first": A.JUDGE_ART, "light.second": A.HAVEN_ART, "shadow.held": A.SIPHON_ART, "shadow.first": A.HANDS_ART, "shadow.second": A.CURSE_ART,
+  "earth.third": A.ROLLING_ART, "earth.fourth": A.BURROW_ART, "fire.third": A.COMET_ART, "fire.fourth": A.ROCKET_ART, "water.third": A.SURF_ART, "water.fourth": A.SKATES_ART, "lightning.third": A.FLASH_STEP_ART, "lightning.fourth": A.RICOCHET_ART, "air.third": A.VAULT_ART, "air.fourth": A.WINGS_ART, "steel.third": A.GRAPNEL_ART, "steel.fourth": A.BLADE_DANCE_ART, "light.third": A.SUNFALL_ART, "light.fourth": A.MIRROR_ART, "shadow.third": A.WRAITH_ART, "shadow.fourth": A.NETHER_ART,
 };
 Object.assign(SKILL, SPELL);
 const OF: Record<string, string> = {

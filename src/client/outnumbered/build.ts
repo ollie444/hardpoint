@@ -169,6 +169,7 @@ export const GAINS: Record<Gain, { by: number; most: number; name: string; say: 
   prime: { by: 0.45, most: 4, name: "Quicker to prime", say: "Primes 45% faster" },
   burst: { by: 0.4, most: 5, name: "Bigger bangs", say: "What it detonates does 40% more damage" },
   quick: { by: 0.2, most: 4, name: "Sooner", say: "Returns 20% sooner" },
+  far: { by: 0.2, most: 4, name: "Further", say: "Carries you 20% further" },
 };
 export const UPGRADES: Boon[] = SPELLS.flatMap((s) => gains(s).map((gain): Boon => ({ id: `${s.id}+${gain}`, name: s.name, say: GAINS[gain].say, rarity: "common", most: GAINS[gain].most, of: s.of, spell: s.id, gain })));
 /** Where every spell begins: small. What a hero was born to does a quarter more, and primes a quarter faster. */
@@ -183,7 +184,7 @@ export class Build {
   /** Ids of boons and relics, in the order they were found; a boon held twice is there twice. */
   held: string[] = [];
   relics: string[] = [];
-  /** What is in the left button, in Q and in E. */
+  /** What is in the left button, the right button and E. */
   spells: (SpellId | null)[] = [];
   readonly stat: Stats = { ...NONE };
   private count = new Map<string, number>();
@@ -255,6 +256,8 @@ export class Build {
   /** How many times faster a spell primes than it does at first, and how many times harder what it detonates hits. */
   rate(id: string): number { return (1 + this.stat.prime + this.up(id, "prime")) * (id.startsWith(this.own) ? KIN : 1); }
   burst(id: string): number { return START.burst * (1 + this.up(id, "burst")) * (id.startsWith(this.own) ? KIN : 1); }
+  /** How many times further than at first a spell carries its hero. */
+  far(id: string): number { return 1 + this.up(id, "far"); }
   /** What a wait is divided by. */
   haste(id: string): number { return 1 + this.stat.haste + this.up(id, "quick"); }
 

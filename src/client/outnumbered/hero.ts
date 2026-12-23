@@ -231,7 +231,35 @@ function shapeOf(points: [number, number][]): THREE.Shape {
 // ---- how they move ----
 
 export type Move = "stand" | "run" | "spray" | "runspray" | "pour" | "runpour" | "cleave" | "runcleave" | "stomp" | "push" | "call" | "leap" | "rush" | "raise" | "roll" | "fallen";
-export type Act = "stomp" | "push" | "call" | "leap" | "rush" | "raise";
+/** "go" is at once, with no wind-up: what follows is a trip. */
+export type Act = "stomp" | "push" | "call" | "leap" | "rush" | "raise" | "go";
+/** Where a spell is taking its hero, and what they are meanwhile. */
+export interface Trip {
+  /** Straight to a place; wherever they steer; or on their own feet, only faster. */
+  way: "line" | "steer" | "walk";
+  time: number; t: number;
+  from: { x: number; z: number }; to: { x: number; z: number };
+  /** Seconds before a line sets out. */
+  lead: number;
+  /** Units a second when steered, times as fast when walked. */
+  speed: number;
+  /** The way they are going when steered, and how fast that can turn. */
+  heading: number; turn: number;
+  /** How high up at a share of the way. */
+  height: (k: number) => number;
+  /** What share of any harm gets through. At 0 nothing can touch them. */
+  guard: number;
+  /** Whether they can go on casting. */
+  free: boolean;
+  /** Not there to be seen; or made of one stuff all over. */
+  unseen: boolean; stuff: RGB | null;
+  /** How they hold themselves, how far into it, and turning about by how much a second. */
+  pose: Move | null; at: (k: number) => number; spin: number;
+  /** Looking back the way they came. */
+  back: boolean;
+}
+/** For this long after setting out untouchable, getting through a mark on the ground counts as a perfect dodge. */
+const SLIP = 0.3;
 
 const HORSE: Pose = {
   ...STAND, hip: [0, 0.84, 0], hipRot: [4, -20, 0], chest: [4, -8, 0], head: [-4, 26, 0], footR: [-0.27, 0.09, -0.16], footL: [0.22, 0.09, 0.24],
@@ -314,10 +342,10 @@ const RAISE = keyed(HORSE, [
 
 export const TALL = 1.5;
 /** Seconds each way of casting takes, and when in it the element answers. */
-export const ACTS: Record<Act, { time: number; at: number }> = { stomp: { time: 0.62, at: 0.35 }, push: { time: 0.62, at: 0.48 }, call: { time: 0.56, at: 0.42 }, leap: { time: 0.74, at: 0.58 }, rush: { time: 0.62, at: 0.02 }, raise: { time: 1.1, at: 0.45 } };
+export const ACTS: Record<Act, { time: number; at: number }> = { stomp: { time: 0.62, at: 0.35 }, push: { time: 0.62, at: 0.48 }, call: { time: 0.56, at: 0.42 }, leap: { time: 0.74, at: 0.58 }, rush: { time: 0.62, at: 0.02 }, raise: { time: 1.1, at: 0.45 }, go: { time: 0.5, at: 0 } };
 /** A dodge: how long it takes, how far it goes, and how soon another can follow. Nothing hurts the hero during it. */
 export const ROLL = { time: 0.44, far: 7.6, again: 0.72 };
-const FLASH: RGB = hex("#ffffff");
+const FLASH: RGB = hex("#ffffff"), DOUBLE: RGB = [1.5, 1.25, 0.62];
 /** Untouched this long, a hero heals, up to this share of their health. */
 const CALM = 4, MEND = 0.5;
 
@@ -386,6 +414,10 @@ export class Hero implements Target, Prey {
   pose: "punch" | "pour" | "cleave" = "punch";
   act: { move: Act; t: number; done: boolean; light: boolean; from: THREE.Vector3; to: { x: number; z: number } } | null = null;
   roll: { t: number; dx: number; dz: number; x: number; z: number } | null = null;
+  trip: Trip | null = null;
+  private slip = 0;
+  /** A double of light left standing somewhere. */
+  image: { x: number; z: number; yaw: number } | null = null;
   private tired = 0;
   private rolls = 1;
   /** Rolls made so far, so that other pages can see a new one. */
@@ -439,14 +471,14 @@ export class Hero implements Target, Prey {
     return Math.round((this.who.hp + this.build.stat.hp) * (this.build.relic("glass") ? 0.6 : 1));
   }
   get pace(): number {
-    return this.who.pace * (1 + this.build.stat.pace + this.chase + (this.fleet > 0 ? 0.5 : 0)) * (this.giant > 0 ? 1.12 : 1);
+    return this.who.pace * (1 + this.build.stat.pace + this.chase + (this.fleet > 0 ? 0.5 : 0)) * (this.giant > 0 ? 1.12 : 1) * (this.trip?.way === "walk" ? this.trip.speed : 1);
   }
 
   /** Ready for the next fight, at a spot. */
   reset(x: number, z: number): void {
     this.p.set(x, 0, z);
     if (!this.alive) this.hp = this.most * 0.4;
-    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, chase: 0, fleet: 0, bound: null, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
+    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, trip: null, slip: 0, image: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, chase: 0, fleet: 0, bound: null, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
     this.hp = Math.min(this.hp, this.most);
   }
   get most_rolls(): number { return this.who.rolls + this.build.stat.rolls; }
@@ -459,9 +491,9 @@ export class Hero implements Target, Prey {
   }
 
   hurt(n: number, big = false): void {
-    if (!this.alive || this.safe || this.roll || this.grace > 0 || !this.mine || (this.act && this.act.move === "leap")) return;
+    if (!this.alive || this.safe || this.roll || this.grace > 0 || !this.mine || (this.act && this.act.move === "leap") || this.trip?.guard === 0) return;
     const { stat } = this.build, low = this.hp < this.most * 0.4;
-    n *= Math.max(0.3, 1 - stat.armour) * (this.build.has("last") && low ? 0.67 : 1) * (this.who.id === "bao" && this.act ? 0.5 : 1) * (this.giant > 0 ? 0.35 : 1);
+    n *= Math.max(0.3, 1 - stat.armour) * (this.build.has("last") && low ? 0.67 : 1) * (this.who.id === "bao" && this.act ? 0.5 : 1) * (this.giant > 0 ? 0.35 : 1) * (this.trip?.guard ?? 1);
     const held = Math.min(this.shield, n);
     this.shield -= held;
     n -= held;
@@ -476,7 +508,7 @@ export class Hero implements Target, Prey {
   }
   fall(): void {
     this.hp = 0;
-    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, help: 0, high: 0, giant: 0, bound: null });
+    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, trip: null, help: 0, high: 0, giant: 0, bound: null });
     this.tales.fell(this);
   }
   rise(share: number): void {
@@ -485,8 +517,9 @@ export class Hero implements Target, Prey {
 
   /** What a mark on the ground that has just landed does to them. */
   near(z: Zone): "hit" | "dodged" | "clear" {
-    if (this.high > 0.5) return "clear";
-    const { roll } = this;
+    const { roll, trip } = this;
+    if (trip && this.slip > 0 && (Danger.inside(z, this.p.x, this.p.z) || Danger.inside(z, trip.from.x, trip.from.z))) return "dodged";
+    if (this.high > 0.5 || trip?.guard === 0) return "clear";
     if (roll) return Danger.inside(z, this.p.x, this.p.z) || Danger.inside(z, roll.x, roll.z) ? "dodged" : "clear";
     return Danger.inside(z, this.p.x, this.p.z) ? "hit" : "clear";
   }
@@ -499,6 +532,8 @@ export class Hero implements Target, Prey {
   /** Dive the way of (dx, dz), or straight ahead. Returns whether there was the breath for it. */
   dodge(dx: number, dz: number): boolean {
     if (!this.alive || this.roll || this.bound || this.rolls <= 0 || (this.act && (this.act.move === "leap" || this.act.move === "raise"))) return false;
+    if (this.trip?.way === "line") return false;
+    if (this.trip?.way === "steer") this.arrive();
     const l = Math.hypot(dx, dz), { x, z } = this.p;
     this.roll = l > 0.05 ? { t: 0, dx: dx / l, dz: dz / l, x, z } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), x, z };
     this.rolls--;
@@ -513,6 +548,7 @@ export class Hero implements Target, Prey {
   tumble(dx: number, dz: number): void {
     const l = Math.hypot(dx, dz), { x, z } = this.p;
     if (!this.alive || this.roll) return;
+    if (this.trip?.way !== "walk") this.arrive();
     this.roll = l > 0.5 ? { t: 0, dx: dx / l, dz: dz / l, x, z } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), x, z };
     this.act = null;
     this.spraying = false;
@@ -521,7 +557,50 @@ export class Hero implements Target, Prey {
   /** `light`: a spell that casts itself hardly slows them. */
   begin(move: Act, to: { x: number; z: number }, light = false): void {
     this.act = { move, t: 0, done: false, light, from: this.p.clone(), to: { ...to } };
-    if (move === "leap" || move === "rush") this.yaw = Math.atan2(to.x - this.p.x, to.z - this.p.z);
+    if (move === "leap" || move === "rush" || move === "go") this.yaw = Math.atan2(to.x - this.p.x, to.z - this.p.z);
+  }
+
+  /** Set out. Whatever trip they were on is over first. */
+  go(o: Partial<Trip> & Pick<Trip, "way" | "time">): Trip {
+    this.arrive();
+    const { x, z } = this.p, trip: Trip = { t: 0, from: { x, z }, to: { x, z }, lead: 0, speed: 1, heading: this.yaw, turn: 4, height: () => 0, guard: 1, free: false, unseen: false, stuff: null, pose: null, at: (k) => k, spin: 0, back: false, ...o };
+    this.act = null;
+    if (!trip.free) this.spraying = false;
+    this.slip = trip.guard ? 0 : SLIP;
+    return (this.trip = trip);
+  }
+  /** Wherever they are, the trip is over. */
+  arrive(): void {
+    // A moment to look about them, on coming out where they landed.
+    if (this.trip?.guard === 0) this.grace = Math.max(this.grace, 0.3);
+    this.trip = null;
+    this.high = 0;
+  }
+  /** One step of a trip. Returns whether it did the walking for them. */
+  private travel(dt: number, mx: number, mz: number, face: number): boolean {
+    const o = this.trip!, k = Math.min(1, (o.t += dt) / o.time);
+    this.high = o.height(k);
+    if (o.way === "line") {
+      const go = Math.min(1, Math.max(0, (o.t - o.lead) / Math.max(0.01, o.time - o.lead))), dx = o.to.x - o.from.x, dz = o.to.z - o.from.z;
+      this.p.x = o.from.x + dx * go;
+      this.p.z = o.from.z + dz * go;
+      if (Math.hypot(dx, dz) > 0.5) this.yaw = Math.atan2(dx, dz) + (o.back ? Math.PI : 0);
+    } else if (o.way === "steer") {
+      if (this.far) this.drift(dt);
+      else {
+        // The keys steer, or the pointer when none is held.
+        let by = ((Math.hypot(mx, mz) > 0.05 ? Math.atan2(mx, mz) : face) - o.heading) % (Math.PI * 2);
+        if (by > Math.PI) by -= Math.PI * 2;
+        if (by < -Math.PI) by += Math.PI * 2;
+        o.heading += Math.max(-o.turn * dt, Math.min(o.turn * dt, by));
+        this.p.x += Math.sin(o.heading) * o.speed * dt;
+        this.p.z += Math.cos(o.heading) * o.speed * dt;
+        this.look(dt, this.spraying ? face : o.heading);
+      }
+      this.swing += dt * 2.6;
+    }
+    if (o.t >= o.time) this.arrive();
+    return o.way !== "walk";
   }
 
   /** Walk by (mx, mz), no longer than 1, looking towards `face`. */
@@ -553,8 +632,10 @@ export class Hero implements Target, Prey {
       if (now >= 1) (this.roll = null), (this.fleet = this.build.has("fleet") ? 3 : 0), this.tales.rolled(this, r);
       return;
     }
+    this.slip = Math.max(0, this.slip - dt);
+    if (this.trip) { if (this.travel(dt, mx, mz, face)) return; }
+    else this.high = 0;
     const { act } = this;
-    this.high = 0;
     if (act) {
       const { time, at } = ACTS[act.move];
       act.t += dt;
@@ -604,15 +685,17 @@ export class Hero implements Target, Prey {
   }
 
   draw(art: HeroArt): void {
-    const { act } = this, { clips } = art.kit, running = this.walk > 0.5, tall = TALL * this.big;
+    if (this.image) { const { image } = this, { stand } = art.kit.clips; art.of(this.id).put(new THREE.Vector3(image.x, 0, image.z), TALL, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), image.yaw), DOUBLE, -1, 0.4, stand.row + Math.floor(((this.clock * 0.5) % 1) * stand.frames), 1); }
+    const { act, trip } = this, { clips } = art.kit, running = this.walk > 0.5, tall = TALL * this.big;
     const held: Move = this.pose === "punch" ? (running ? "runspray" : "spray") : this.pose === "pour" ? (running ? "runpour" : "pour") : running ? "runcleave" : "cleave";
     const [move, part]: [Move, number] = !this.alive ? ["fallen", 0]
       : this.roll && this.roll.t > 0.03 ? ["roll", 0]
-      : act ? [act.move, act.move === "rush" ? act.t * 3.2 : Math.min(0.999, act.t / ACTS[act.move].time)]
+      : trip?.pose ? [trip.pose, trip.at(Math.min(1, trip.t / trip.time))]
+      : act && act.move !== "go" ? [act.move, act.move === "rush" ? act.t * 3.2 : Math.min(0.999, act.t / ACTS[act.move].time)]
       : this.spraying ? [held, held === "runspray" || held === "runpour" ? this.phase : this.swing]
       : running ? ["run", this.phase] : ["stand", this.clock * 0.5];
     const clip = clips[move], frame = clip.row + Math.floor((((part % 1) + 1) % 1) * clip.frames);
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw), at = this.p.clone().setY(this.high);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw + (trip ? trip.t * trip.spin : 0)), at = this.p.clone().setY(this.high);
     if (!this.alive) {
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
       at.y = 0.2;
@@ -620,12 +703,14 @@ export class Hero implements Target, Prey {
     }
     if (move === "roll") {
       // Head over heels about the middle of the ball.
-      const k = this.roll!.t / ROLL.time, middle = new THREE.Vector3(0, 0.48 * tall, 0);
+      const k = this.roll ? this.roll.t / ROLL.time : (trip!.t * 2.4) % 1, middle = new THREE.Vector3(0, 0.48 * tall, 0);
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), k * Math.PI * 2));
       at.y = 0.44 * tall + Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.55;
       at.sub(middle.applyQuaternion(q));
     }
     const blink = this.grace > 0 && Math.sin(this.clock * 30) > 0.2;
+    if (trip?.unseen) return;
+    if (trip?.stuff) return art.of(this.id).put(at, tall, q, trip.stuff, -1, 0.02, frame, 1);
     art.of(this.id).put(at, tall, q, FLASH, this.flash > 0 ? 0.6 : blink ? 0.45 : 0, 0.02, frame, this.focus > 0 ? 1 : act || this.spraying ? 0.7 : 0.08);
   }
 }

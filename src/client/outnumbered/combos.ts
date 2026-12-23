@@ -53,7 +53,7 @@ export class Combos {
   /** Soldiers drawn with something extra as they fly. */
   private trails: { f: Foe; kind: "rock" | "water" }[] = [];
 
-  constructor(readonly w: Omit<World, "hero" | "build" | "aim" | "ready">) {
+  constructor(readonly w: Omit<World, "hero" | "build" | "aim" | "ready" | "rest">) {
     w.horde.under = (f) => {
       const stain = w.pools.under(f.p.x, f.p.z);
       if (!stain) return;

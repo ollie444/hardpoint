@@ -46,7 +46,7 @@ export class Steel implements Element {
       if (f.gone || still(f)) continue;
       const k = (dead ? 13 : 8) + rand() * 7;
       if (dead || rand() < 0.55 || f.big) horde.toss(f, vx * k, 5 + rand() * 6, vz * k, dead ? 1.5 : 1);
-      else (f.stun = 0.35), (f.p.x += vx * 0.7), (f.p.z += vz * 0.7);
+      else if (!f.kind.thing) (f.stun = 0.35), (f.p.x += vx * 0.7), (f.p.z += vz * 0.7);
     }
     combos.sweep(x, z, a, half, far, "steel");
     if (all ? fromBoss(this.w, x, z) < far : onBoss(this.w, a, 0.5, far)) boss.hurt((AXE.boss * harm) / AXE.harm * combos.strikeBoss("steel", id)), debris.burst(x + Math.sin(a) * far * 0.8, 2.4, z + Math.cos(a) * far * 0.8, 6, 12, "spark", 0.3);

@@ -18,7 +18,7 @@ export const HEROES: Record<HeroId, Who> = {
   bao: who("bao", "Bao", "Monk of the Mountain", "earth", 320, 9.2, 1, 1, "Rooted: takes half harm while casting", "Lifts the ground under them. Mud, stone and patience."),
   cinder: who("cinder", "Cinder", "Runaway of the Red Order", "fire", 270, 9.5, 1, 1, "Contagious: the burning set fire to others as they die", "Sets the front rank alight and lets them run back to the rest."),
   nerin: who("nerin", "Nerin", "Tide Priest", "water", 290, 9.4, 1, 2, "Drink Deep: killing the Wet heals", "Soaks a whole army, then carries it off."),
-  volta: who("volta", "Volta", "Storm Scholar", "lightning", 250, 9.7, 1, 2, "Feedback: every combo hurries Q and E", "The more it chains, the sooner it strikes again."),
+  volta: who("volta", "Volta", "Storm Scholar", "lightning", 250, 9.7, 1, 2, "Feedback: every combo hurries your spells", "The more it chains, the sooner it strikes again."),
   wren: who("wren", "Wren", "Wanderer on the Wind", "air", 260, 10.4, 2, 2, "Weightless: two rolls in a row", "Dozens in the air, and never where the arrows land."),
   brakka: who("brakka", "Brakka", "Jarl of the Broken Shield", "steel", 380, 9.6, 1, 2, "Blood Up: kills quicken the axe", "Jumps into the middle of them and stays there."),
   oriel: who("oriel", "Oriel", "Priest of the Morning", "light", 280, 9.3, 1, 2, "Grace: heals heroes near by", "Marks the guilty, mends the rest, and calls down the sun."),

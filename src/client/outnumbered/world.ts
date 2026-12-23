@@ -44,6 +44,8 @@ export interface World {
   caught(n: number, how: string): void;
   /** One of this hero's spells need not be waited for any longer, or all of them. */
   ready(spell?: SpellId): void;
+  /** One of this hero's spells has to be waited for, this long at an ordinary pace. */
+  rest(spell: SpellId, seconds: number): void;
   /** Light up the whole picture for an instant. */
   flash(): void;
   sound(name: string, x?: number, z?: number, loud?: number): void;
@@ -81,6 +83,13 @@ export interface Element {
   reset(): void;
   /** The hero has just rolled from one place to another. */
   rolled?(from: { x: number; z: number }): void;
+}
+/** The two of an element's spells that carry a hero somewhere. */
+export interface Going {
+  third: Cast;
+  fourth: Cast;
+  step(dt: number): void;
+  reset(): void;
 }
 /** Colour of the ring under the hero and the circle where a skill will land. */
 export const INKS: Record<ElementId, string> = { earth: "#fff2c7", fire: "#ffc25e", water: "#bff3ff", lightning: "#fff27a", air: "#e4f3ff", steel: "#ffd0b8", light: "#fff6b0", shadow: "#dcb8ff" };

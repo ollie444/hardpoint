@@ -12,7 +12,7 @@ import { KEEPSAKES, THREATS, type Meta } from "./meta";
 import { cleanCode, type Open } from "./net/wires";
 import { GOALS, STOPS, TWISTS, type Stop } from "./run";
 import type { Session, Task } from "./session";
-import { PLACES, spellOf, type Spell } from "./spells";
+import { PLACES, SPELLS, spellOf, type Spell } from "./spells";
 import type { Cast, Held } from "./world";
 
 export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "";
@@ -38,7 +38,7 @@ const HOLDS: Record<ElementId, string> = {
   air: "A gale that bowls them over and away", steel: "Great swings at whoever is close", light: "A thin beam that goes through all of them", shadow: "Draws the life out of several at once, into you",
 };
 const role = (s: Held | Cast) => { const l = s.leaves && ROWS[s.leaves].name; return `<em class="${s.part}">${s.part === "detonate" ? "Detonates" : s.part === "prime" ? `Primes: ${l}` : `Both: ${l}`}</em>`; };
-const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Spells and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 4</b>Autocast on or off</span></p>`;
+const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold left to attack</span><span><b>Right mouse, E</b>Spells</span><span><b>R</b>Ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 4</b>Autocast on or off</span></p>`;
 /** Said to phones and tablets, which have neither. */
 const TOUCH = matchMedia("(hover: none) and (pointer: coarse)").matches ? `<p class="sh">This one needs a keyboard and mouse, or a gamepad.</p>` : "";
 
@@ -161,13 +161,15 @@ export class Screens {
     const keep = KEEPSAKES.find((k) => k.id === meta.s.keep && meta.s.feats.includes(k.id));
     return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
       <div class="lobby"><div class="heroes">${cards}</div>
-      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Mouse", e.held, art(e.held.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>Born to ${ELEMENT_NAMES[who.element]}</b>: its spells do a quarter more, prime faster, and turn up far more often${e ? `. Look out for ${e.first.name} and ${e.second.name}` : ""}</p><p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
+      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Left mouse", e.held, art(e.held.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>Born to ${ELEMENT_NAMES[who.element]}</b>: its spells do a quarter more, prime faster, and turn up far more often${e ? `. Look out for ${SPELLS.filter((x) => x.of === who.element && x.kind !== "held").map((x) => x.name).join(", ").replace(/, ([^,]*)$/, " and $1")}` : ""}</p><p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
       <div class="seats">${seats}</div>
       <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div>
       ${s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first")}</div>`);
   }
   /** The skills of an element, for reading out. */
   elementOf: (e: ElementId) => { held: Held; first: Cast; second: Cast; ult: Cast } | null = () => null;
+  /** What a spell is, for reading out. */
+  spellOf: (s: Spell) => Held | Cast = () => { throw new Error("nothing to read from"); };
 
   private friends(): string {
     const { s, meta, hooks } = this, r = hooks.reach();
@@ -198,13 +200,14 @@ export class Screens {
     return this.wrap("page mid", `<div class="top"><h1 class="sh">How to play</h1>${btn("back", "Back", "quiet", "data-first")}</div>
       <div class="how"><div><b>Prime, then detonate</b>Spells that <em class="prime">prime</em> leave enemies Wet, Aflame, Airborne and so on. Spells that <em class="detonate">detonate</em> set that off, and every pair does something else.</div>
       <div><b>Three spells</b>You start with one, on the left mouse button. When you find another you choose which button it goes on, up to three. Your own element turns up most, and hits harder.</div>
+      <div><b>Getting about</b>Two spells of every element take you somewhere: dashes, leaps, rides and wings. Nothing can touch you on most of them.</div>
       <div><b>Autocast</b>Press 1 to 4, or click a spell, and it casts itself at whoever it suits best. Press its own button to aim it yourself.</div>
       <div><b>Link</b>Detonate what a friend has primed and it hits half as hard again.</div>
       <div><b>Red on the ground</b>It is about to land. Roll through it at the last moment for a perfect dodge: three seconds of double damage.</div>
       <div><b>Fury</b>Different combos, big throws and perfect dodges build it. It raises your damage and your gold. Getting hit costs it.</div>
       <div><b>The ultimate</b>R, once fighting has filled it. Every hero has one, and it is not subtle.</div>
       <div><b>The road</b>Three acts, each with a boss. Pick your way between battles, shrines, markets and camps.</div>
-      <div><b>Down, not out</b>Stand by a fallen friend to help them up. When everyone is down, a second chance gets you all back up once.</div></div>${KEYS}<p class="keys"><span><b>Right mouse</b>Same as E</span><span><b>Scroll</b>Zoom</span><span><b>Z, X</b>Turn the camera</span><span><b>C</b>Combo book</span><span><b>Esc</b>Pause</span></p>`);
+      <div><b>Down, not out</b>Stand by a fallen friend to help them up. When everyone is down, a second chance gets you all back up once.</div></div>${KEYS}<p class="keys"><span><b>Scroll</b>Zoom</span><span><b>Z, X</b>Turn the camera</span><span><b>C</b>Combo book</span><span><b>Esc</b>Pause</span></p>`);
   }
   private keeps(): string {
     const { s } = this.meta;
@@ -237,10 +240,10 @@ export class Screens {
     return `<div class="head" style="--c:${inkOf(f.hero.who.element)}">${pic ? `<img class="pic" src="${pic}" alt="">` : `<img src="${this.face(f.hero.id)}" alt="">`}<div><h1 class="sh">${title}</h1><p>${many ? `${esc(f.hero.label)}: ` : ""}${say}</p></div></div>`;
   }
   /** What a spell does, in a few words. */
-  private does(s: Spell): string { const x = this.elementOf(s.of)![s.kind]; return `${role(x)}<br>${"say" in x ? x.say : HOLDS[s.of]}`; }
+  private does(s: Spell): string { const x = this.spellOf(s); return `${role(x)}<br>${"say" in x ? x.say : HOLDS[s.of]}`; }
   /** Where a new spell goes. */
   private placing(t: Task): string {
-    const f = this.s.g.fighters[t.slot]!, s = spellOf(t.placing)!, { spells } = f.hero.build, room = spells.includes(null), pads = this.s.locals.length > 1 || this.hud.pad, keys = pads ? ["RT", "X", "Y"] : ["Left mouse", "Q", "E"];
+    const f = this.s.g.fighters[t.slot]!, s = spellOf(t.placing)!, { spells } = f.hero.build, room = spells.includes(null), pads = this.s.locals.length > 1 || this.hud.pad, keys = pads ? ["RT", "X", "Y"] : ["Left mouse", "Right mouse", "E"];
     const cards = Array.from({ length: PLACES }, (_, i) => { const was = spellOf(spells[i]), to = was && room ? keys[spells.indexOf(null)] : ""; return `<button type="button" class="card" data-act="place" data-v="${i}" ${f.hero.build.may(s.id, i) ? "" : "disabled"} ${i === (room ? spells.indexOf(null) : 0) ? "data-first" : ""} style="--c:${was ? inkOf(was.of) : "#5a5070"}"><b>${keys[i]}</b>${was ? `<img src="${iconOf(was.id)}" alt="">` : `<div class="hole"></div>`}<small>${was ? was.name : "Free"}</small><span>${!was ? `Put ${s.name} here` : room ? `${was.name} moves to ${to}` : `${f.hero.build.may(s.id, i) ? `Replaces ${was.name}, and keeps its upgrades` : "Your only spell that is always ready"}`}</span><kbd>${i + 1}</kbd></button>`; }).join("");
     return this.wrap("page mid", `${this.head(t, s.name, "Which button should cast it?", iconOf(s.id))}<div class="cards" style="--n:${PLACES}">${cards}</div>${t.from.length > 1 ? `<div class="row" style="justify-content:center">${btn("unplace", "Back to the others", "quiet")}</div>` : ""}<div class="kit">${kit(f)}</div>`);
   }

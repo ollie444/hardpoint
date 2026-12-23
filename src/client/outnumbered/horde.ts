@@ -71,6 +71,8 @@ export interface Foe {
   gone: boolean;
   /** How tall it is, how much it takes to move it, and how much of that is left. */
   size: number; big: boolean; poise: number;
+  /** Has been well inside the field. */
+  inside?: boolean;
   /** Seconds left behind a ward, open to more harm, climbing out of the ground, and out of sight. */
   ward: number; frail: number; rise: number; veil: number;
   affix: Affix | null; name: string;
@@ -91,6 +93,9 @@ export interface Target {
 }
 /** Common soldiers land few blows, so each is worth more. */
 const COMMON = 1.6;
+
+/** How far out the large ones can be driven, short of where heroes have to stop. */
+const EDGE = 49;
 
 interface Shot { from: THREE.Vector3; to: THREE.Vector3; t: number; time: number; kind: "arrow" | "bolt" | "fire"; harm: number; /** The hero who sent it back. */ by?: number }
 /** What the rest of the game wants to hear of. */
@@ -459,6 +464,12 @@ export class Horde {
       else if (f.state === "down") this.lie(f, dt);
       else if (f.golem > 0) this.march(f, dt);
       else this.advance(f, dt, alive);
+      // Whatever is large or a fight turns on can't be knocked out of the field, where nobody could follow. The wagons drive out by themselves.
+      if ((f.big || f.kind.thing) && f.hp > 0 && f.type !== "wagon") {
+        const r = Math.hypot(f.p.x, f.p.z);
+        if (r < EDGE) f.inside = true;
+        else if (f.inside) (f.p.x *= EDGE / r), (f.p.z *= EDGE / r);
+      }
     }
     for (const f of foes) if (f.gone) this.byId.delete(f.id);
     if (foes.some((f) => f.gone)) this.foes = foes.filter((f) => !f.gone);
