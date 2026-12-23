@@ -1,8 +1,9 @@
-// Where the fights are: four lands, each with colours, trees and ruins of its own round a field that is kept clear.
+// Where the fights are: four lands, each with colours, trees and ruins of its own, and a castle's broken walls round a field that is kept clear.
 
 import * as THREE from "three";
 import { Instances, ModelBuilder, broadleafModel, coniferModel, hex, rng, rockModel, tuftModel, type RGB } from "../pixel3d/models";
 import type { Biome, Stage } from "../pixel3d/stage";
+import { Ramparts } from "./ramparts";
 import type { LandId } from "./run";
 
 /** Heroes stay within this of the middle; the woods begin a little beyond. */
@@ -55,32 +56,27 @@ function spireModel(): THREE.BufferGeometry {
   for (const [x, y, z, l] of [[0.35, 2.1, 0.85, 1.5], [-0.2, 3.4, 0.62, 1.1], [0.9, 1.3, 1, 0.9], [-0.9, 1.1, 0.95, 0.8]] as const) m.box([x, y, z], [0.13, l, 0.13], { col: [HOT[0] * 1.8, HOT[1] * 1.5, HOT[2]], rot: [0.1, 0.4, x * 0.4] });
   return m.build();
 }
-/** A length of broken wall. */
-function wallModel(): THREE.BufferGeometry {
-  const m = new ModelBuilder();
-  for (let i = 0; i < 6; i++) { const h = [2.6, 3, 2.2, 1.4, 1.8, 0.8][i]; m.box([i * 1.1 - 2.8, h / 2, 0], [1.12, h, 0.9], { col: i % 2 ? WHITE : LIGHT, tint: 1 }); }
-  return m.box([-2.8, 3, 0], [0.7, 0.8, 0.95], { col: DARK, tint: 1 }).box([-0.6, 0.3, 1.1], [0.9, 0.6, 0.7], { col: DARK, tint: 1, rot: [0, 0.5, 0.2] }).build();
-}
-
-type Prop = "conifer" | "oak" | "birch" | "snag" | "grave" | "column" | "spire" | "wall" | "rock" | "tuft";
+type Prop = "conifer" | "oak" | "birch" | "snag" | "grave" | "column" | "spire" | "rock" | "tuft";
 /** What grows and stands in each: how likely each tree is, and which ruins, with their colours. */
 const PLANTS: Record<LandId, { trees: [Prop, number, string][]; ruins: [Prop, number, string][]; thin: number }> = {
   greenwood: { trees: [["conifer", 0.5, "#ffffff"], ["oak", 0.35, "#ffffff"], ["birch", 0.15, "#ffffff"]], ruins: [["column", 3, "#c9c7b8"]], thin: 0 },
-  barrows: { trees: [["snag", 0.62, "#6d6478"], ["conifer", 0.38, "#ffffff"]], ruins: [["grave", 90, "#a9adc4"], ["column", 7, "#9298b4"], ["wall", 7, "#8c90ab"]], thin: 0.45 },
-  road: { trees: [["oak", 0.6, "#ffffff"], ["birch", 0.4, "#ffffff"]], ruins: [["wall", 16, "#cdbfa6"], ["column", 6, "#dccfb4"]], thin: 0.2 },
-  gate: { trees: [["spire", 0.4, "#4b3a48"], ["snag", 0.6, "#3a2730"]], ruins: [["spire", 14, "#4b3a48"], ["wall", 8, "#5a4350"]], thin: 0.5 },
+  barrows: { trees: [["snag", 0.62, "#6d6478"], ["conifer", 0.38, "#ffffff"]], ruins: [["grave", 90, "#a9adc4"], ["column", 7, "#9298b4"]], thin: 0.45 },
+  road: { trees: [["oak", 0.6, "#ffffff"], ["birch", 0.4, "#ffffff"]], ruins: [["column", 6, "#dccfb4"]], thin: 0.2 },
+  gate: { trees: [["spire", 0.4, "#4b3a48"], ["snag", 0.6, "#3a2730"]], ruins: [["spire", 14, "#4b3a48"]], thin: 0.5 },
 };
 
 export class Land {
   private props: Record<Prop, Instances>;
   now: LandId | null = null;
   private seed = -1;
+  private ramparts: Ramparts;
 
   constructor(private stage: Stage) {
+    this.ramparts = new Ramparts(stage);
     const add = (g: THREE.BufferGeometry, n: number, o = {}) => stage.addModel(new Instances(g, n), o);
     this.props = {
       conifer: add(coniferModel(), 640), oak: add(broadleafModel(false), 480), birch: add(broadleafModel(true), 360), snag: add(snagModel(), 420), grave: add(graveModel(), 130, { outline: 1 }), column: add(columnModel(), 24, { outline: 1 }),
-      spire: add(spireModel(), 300, { outline: 1 }), wall: add(wallModel(), 30, { outline: 1 }), rock: add(rockModel(), 160, { outline: 1 }), tuft: add(tuftModel(), 6000, { flat: true, shadow: false }),
+      spire: add(spireModel(), 300, { outline: 1 }), rock: add(rockModel(), 160, { outline: 1 }), tuft: add(tuftModel(), 6000, { flat: true, shadow: false }),
     };
   }
 
@@ -93,7 +89,7 @@ export class Land {
     for (const p of Object.values(props)) p.count = 0;
     const ox = rand() * 90, oz = rand() * 90;
     for (let i = 0; i < 1500; i++) {
-      const a = rand() * 6.283, r = FIELD + 9 + Math.sqrt(rand()) * 74, x = Math.sin(a) * r, z = Math.cos(a) * r;
+      const a = rand() * 6.283, r = FIELD + 15 + Math.sqrt(rand()) * 70, x = Math.sin(a) * r, z = Math.cos(a) * r;
       if (Math.sin((x + ox) * 0.075) + Math.sin((z + oz) * 0.09) + Math.sin((x + z + ox) * 0.05) < -0.5 || rand() < plants.thin) continue;
       // Each kind in stands of its own.
       let k = (Math.sin((x + oz) * 0.045 - (z + ox) * 0.03) + 1) * 0.35 + rand() * 0.3, pick = plants.trees[0];
@@ -101,7 +97,7 @@ export class Land {
       props[pick[0]].put({ x, y: 0, z }, (0.8 + rand() * 0.55) * (pick[0] === "spire" ? 0.8 + rand() * 0.7 : 1), spun(), hex(pick[2]), 0, rand());
     }
     for (const [prop, n, ink] of plants.ruins) for (let i = 0; i < n; i++) {
-      const a = rand() * 6.283, r = FIELD + (prop === "grave" ? 1 + rand() * 26 : 5 + rand() * 13);
+      const a = rand() * 6.283, r = FIELD + (prop !== "grave" ? 14 + rand() * 13 : rand() < 0.4 ? rand() * 4 : 13 + rand() * 20);
       props[prop].put({ x: Math.sin(a) * r, y: 0, z: Math.cos(a) * r }, 0.85 + rand() * 0.4, spun(), hex(ink), 0, rand());
     }
     for (let i = 0; i < 60; i++) {
@@ -111,5 +107,6 @@ export class Land {
     const tufts = id === "gate" ? 2200 : 6000;
     for (let i = 0; i < tufts; i++) props.tuft.put({ x: (rand() - 0.5) * 230, y: 0, z: (rand() - 0.5) * 230 }, 0.7 + rand() * 0.6, spun(), hex(biome.tuft[i % 3]), 0, rand());
     for (const p of Object.values(props)) p.flush();
+    this.ramparts.build(id, seed);
   }
 }

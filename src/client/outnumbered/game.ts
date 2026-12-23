@@ -21,6 +21,7 @@ import type { ElementId, HeroId } from "./heroes";
 import { Horde, plates, still, type Foe } from "./horde";
 import { FIELD, Land } from "./land";
 import { Perks } from "./perks";
+import type { LandId } from "./run";
 import { Titan } from "./titan";
 import { Lich, Prince, Warchief } from "./warlords";
 import { INKS, type World } from "./world";
@@ -52,6 +53,8 @@ const vec4s = (n: number) => Array.from({ length: n }, () => new THREE.Vector4()
 const COIN = 0.3;
 const SPOTS: [number, number][] = [[0, 0], [-3.4, 1.6], [3.4, 1.6], [0, 4]];
 const COLD: RGB = hex("#5ff5d8"), IRON: RGB = hex("#9aa2b8");
+/** What is heard when one of the small ones goes down. */
+const FALLS: Record<LandId, string> = { greenwood: "fallGoblin", barrows: "fallBone", road: "fallSteel", gate: "fallImp" };
 const HEAL: RGB = hex("#7dffa0"), LEAF: RGB = hex("#d8ffe0");
 
 export class Game {
@@ -139,6 +142,7 @@ export class Game {
         perks.slain(f, by, here);
         this.battle.slain(f);
         if (f.big || f.kind.thing) (this.last = { x: f.p.x, z: f.p.z }), f.big && !f.kind.thing && world.sound("fall", f.p.x, f.p.z);
+        else if (Math.random() < 0.75) world.sound(FALLS[this.land.now ?? "greenwood"], f.p.x, f.p.z, 0.75 + Math.random() * 0.35);
         if (f.affix === "volatile") this.danger.add({ shape: "disc", x: f.p.x, z: f.p.z, r: 7, time: 0.55, harm: 30 * horde.harm });
       },
       boom: (x, z, r, f) => this.boom(x, z, r, f),

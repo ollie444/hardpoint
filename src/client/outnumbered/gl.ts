@@ -67,6 +67,25 @@ void main(){
   put(c, glow, vec3(0, 1, 0), 1.0, 0.0);
 }`;
 
+// ---- the great ones and the castle walls ----
+
+// aCol.a is 0 for plain, 1 for what shines, 2 for the hot part of a blade's trail and 3 for the part that is cooling, of which every other pixel is left out.
+export const forgedFrag = HEAD + NOISE + LIGHT + OUT + /* glsl */ `
+in vec3 vN, vW, vL; in vec4 vC; in float vSeed;
+uniform vec3 uTone; uniform float uHit, uCharge;
+void main(){
+  vec3 n = normalize(vN), c = vC.rgb;
+  if (vC.a > 1.5) { if (vC.a > 2.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) > 0.5) discard; put(c, 1.0, n, 1.0, 0.0); return; }
+  if (vC.a > 0.5) { put(mix(c, min(c * 1.25 + vec3(0.08), vec3(1.0)), uCharge), 1.0, n, 1.0, 0.0); return; }
+  vec3 q = vL + vSeed * 13.7;
+  float blotch = noise3(q * 0.42);
+  c *= blotch > 0.62 ? vec3(1.08, 1.06, 1.0) : blotch < 0.34 ? vec3(0.90, 0.90, 0.96) : vec3(1.0);
+  if (noise3(q * 1.7 + 9.0) > 0.79) c *= 0.89;
+  c = mix(c * uTone, vec3(1.0), uHit);
+  float level; c = stepped(c, n, sunlit(vW, n), level);
+  put(c, 0.0, n, level, 1.0);
+}`;
+
 // ---- the circles enemies stand on ----
 
 // Two discs each: a wide one of the rim's colour, and over it a narrower one. All the narrow ones lie above all the wide
