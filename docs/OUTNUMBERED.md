@@ -54,7 +54,7 @@ way out of every one, and an "!" stands over whoever is about to be hit.
 Alone they give way more, and the longer one has been fought the less its trick protects it, so none can hold up a
 battle for ever.
 
-**Seeing it all:** every enemy on their feet has a bright red edge; the dead and those in the air have none. *Effects* in the settings is "Clear" by default. Fire, wind and cloud thin out near heroes, and wider while
+**Seeing it all:** every enemy on their feet stands on a red circle, and circles that touch run together; the dead, those in the air and those raised to fight for a hero have none. The lines round danger are drawn over the circles. The ground of each land is quieter and darker than the armies on it. *Effects* in the settings is "Clear" by default. Fire, wind and cloud thin out near heroes, and wider while
 something is about to land on you; combos raise no more than a few beams at once.
 
 **Between runs:** nine **keepsakes**, each earned by doing something, one of which can be taken along; five levels of

@@ -157,6 +157,22 @@ function addLoose(stage: Stage, geometry: THREE.BufferGeometry, material: THREE.
   return mesh;
 }
 
+// ---- circles ----
+
+/** What enemies stand on: a red circle under each that can hurt a hero. */
+export class Bases {
+  private inst: Instances;
+  constructor(stage: Stage, most: number) {
+    const g = new THREE.BufferGeometry(), p: number[] = [];
+    for (const y of [0, 1]) p.push(-1, y, -1, -1, y, 1, 1, y, 1, -1, y, -1, 1, y, 1, 1, y, -1);
+    this.inst = new Instances(g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)), most);
+    addLoose(stage, this.inst.geometry, raw(FX.baseVert, FX.baseFrag, { ...stage.ground, uRim: u(new THREE.Vector3(1, 0.24, 0.2)), uFill: u(new THREE.Vector3(0.58, 0.07, 0.11)) }));
+  }
+  begin(): void { this.inst.count = 0; }
+  put(x: number, z: number, r: number): void { this.inst.put({ x, y: 0, z }, r, FLAT, PLAIN); }
+  end(): void { this.inst.flush(); }
+}
+
 // ---- ribbons ----
 
 export interface Point { x: number; y: number; z: number }

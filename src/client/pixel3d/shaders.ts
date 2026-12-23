@@ -118,9 +118,9 @@ void rig(out vec3 p, out vec3 n){
 }`;
 
 export const soldierVert = HEAD + BONES + /* glsl */ `
-out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; flat out float vFlash, vFoe; // vKind: material, slim, charge, seed
+out vec3 vN, vW; out vec3 vC; flat out vec4 vKind; flat out float vFlash; // vKind: material, slim, charge, seed
 void main(){
-  vec3 p, n; rig(p, n); vFoe = iAnim.z; vN = n; vW = p; vC = iTint.a < 0.0 ? iTint.rgb * (0.72 + 0.5 * dot(aCol.rgb, vec3(0.3, 0.5, 0.2))) : aCol.rgb * iTint.rgb; vFlash = max(iTint.a, 0.0); // a glow below 0 turns the whole figure to one stuff
+  vec3 p, n; rig(p, n); vN = n; vW = p; vC = iTint.a < 0.0 ? iTint.rgb * (0.72 + 0.5 * dot(aCol.rgb, vec3(0.3, 0.5, 0.2))) : aCol.rgb * iTint.rgb; vFlash = max(iTint.a, 0.0); // a glow below 0 turns the whole figure to one stuff
   vKind = vec4(iTint.a < 0.0 && aCol.a < 1.5 ? 0.0 : aCol.a, dot(aThin.xyz, aThin.xyz) > 0.0 ? 1.0 : 0.0, iAnim.y, iAnim.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
@@ -128,7 +128,7 @@ export const soldierDepthVert = HEAD + BONES + /* glsl */ `
 void main(){ vec3 p, n; rig(p, n); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`;
 
 export const soldierFrag = HEAD + LIGHT + OUT + /* glsl */ `
-in vec3 vN, vW; in vec3 vC; flat in vec4 vKind; flat in float vFlash, vFoe; uniform float uPx;
+in vec3 vN, vW; in vec3 vC; flat in vec4 vKind; flat in float vFlash; uniform float uPx;
 void main(){
   vec3 n = normalize(vN), c = vC;
   if (vKind.x > 2.5) { put(mix(c, vec3(1.0, 0.92, 1.0), vKind.z * 0.6), vKind.z > 0.05 ? 1.0 : 0.0, n, 1.0, 0.1); return; }
@@ -153,7 +153,7 @@ void main(){
       : l > 0.80 ? mix(c, vec3(1.0, 0.96, 0.80), 0.20) : l > 0.36 ? c : l > 0.02 ? c * vec3(0.78, 0.73, 0.84) : c * vec3(0.57, 0.52, 0.70);
   }
   c = mix(c, vec3(1.0, 0.97, 0.9), vFlash); // just hit
-  put(min(c, 1.0), 0.0, n, level * s, vKind.y > 0.5 ? 0.1 : vFoe > 0.5 ? 0.42 : 0.3); // 0.3 asks for a contour, 0.42 for a red one, 0.1 is too slim for one
+  put(min(c, 1.0), 0.0, n, level * s, vKind.y > 0.5 ? 0.1 : 0.3); // 0.3 asks for a contour, 0.1 is too slim for one
 }`;
 
 // ---- single meshes: the giant's slabs and the beam ----
@@ -263,6 +263,25 @@ export const groundFrag = groundWith("vW.xz");
 
 export const MAX_POOLS = 16, MAX_ZONES = 36, MAX_HEROES = 4, MAX_STORMS = 5;
 
+/** The danger marks. DANGER works out how near `p` is to the nearest line of one, and how full those it is in are. */
+export const ZONES = /* glsl */ `
+uniform vec4 uZone[${MAX_ZONES}];   // danger: x, z, reach, how soon it lands from 0 to 1
+uniform vec4 uZoneLook[${MAX_ZONES}]; // 0 disc, 1 lane, 2 fan, 3 ring; which way; half its width
+`;
+export const DANGER = /* glsl */ `
+  float near = 9.0, full = 0.0;
+  for (int i = 0; i < ${MAX_ZONES}; i++) if (uZone[i].w > 0.0) {
+    vec4 z = uZone[i], k = uZoneLook[i]; vec2 q = p - z.xy; float l = length(q), d, f;
+    float ahead = q.x * sin(k.y) + q.y * cos(k.y), side = abs(q.x * cos(k.y) - q.y * sin(k.y));
+    if (k.x < 0.5) { d = l - z.z; f = l - z.z * z.w; }
+    else if (k.x < 1.5) { d = max(side - k.z, max(-ahead, ahead - z.z)); f = ahead - z.z * z.w; }
+    else if (k.x < 2.5) { d = max(l - z.z, (abs(atan(side, ahead)) - k.z) * max(l, 0.5)); f = l - z.z * z.w; }
+    else { d = abs(l - z.z) - k.z; f = abs(l - z.z) - k.z * z.w; }
+    if (d < 0.0) full = max(full, f < 0.0 ? 0.80 : 0.46);
+    near = min(near, min(abs(d), d < 0.0 ? abs(f) * 1.6 : 9.0));
+  }
+`;
+
 /** The ground for the game. `vG` is where a point lies when the ground is at rest, so grass keeps its pattern as it rises. */
 export const earthFrag = groundWith("vG", /* glsl */ `
 in vec3 vN; in vec2 vG; in float vDeep; // how far under the turf
@@ -273,9 +292,7 @@ uniform vec4 uAim;    // x, z, radius, how clear
 uniform vec3 uInk;    // colour of the hero's own marks
 uniform vec3 uHero[${MAX_HEROES}];  // x, z, radius
 uniform vec3 uInks[${MAX_HEROES}];  // each hero's own colour
-uniform vec4 uZone[${MAX_ZONES}];   // danger: x, z, reach, how soon it lands from 0 to 1
-uniform vec4 uZoneLook[${MAX_ZONES}]; // 0 disc, 1 lane, 2 fan, 3 ring; which way; half its width
-uniform vec4 uGlobe;  // a beacon's circle: x, z, radius, how full
+${ZONES}uniform vec4 uGlobe;  // a beacon's circle: x, z, radius, how full
 uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius, middle angle, half the arc, progress to the right or, below 0, left`, /* glsl */ `
   if (vDeep > 0.02) {
     // A cut through the earth: a lip of turf, then soil with stones in it.
@@ -321,17 +338,7 @@ uniform vec2 uSweepAt; uniform vec4 uSweep; // the titan's beam: centre; radius,
     float mine = length(p - uHero[i].xy) - uHero[i].z;
     if (abs(mine) < uPx * 0.62) c = uInks[i]; else if (mine < 0.0) c = mix(c, uInks[i] * vec3(1.0, 0.98, 0.9), 0.24);
   }
-  float near = 9.0, full = 0.0;
-  for (int i = 0; i < ${MAX_ZONES}; i++) if (uZone[i].w > 0.0) {
-    vec4 z = uZone[i], k = uZoneLook[i]; vec2 q = p - z.xy; float l = length(q), d, f;
-    float ahead = q.x * sin(k.y) + q.y * cos(k.y), side = abs(q.x * cos(k.y) - q.y * sin(k.y));
-    if (k.x < 0.5) { d = l - z.z; f = l - z.z * z.w; }
-    else if (k.x < 1.5) { d = max(side - k.z, max(-ahead, ahead - z.z)); f = ahead - z.z * z.w; }
-    else if (k.x < 2.5) { d = max(l - z.z, (abs(atan(side, ahead)) - k.z) * max(l, 0.5)); f = l - z.z * z.w; }
-    else { d = abs(l - z.z) - k.z; f = abs(l - z.z) - k.z * z.w; }
-    if (d < 0.0) full = max(full, f < 0.0 ? 0.80 : 0.46);
-    near = min(near, min(abs(d), d < 0.0 ? abs(f) * 1.6 : 9.0));
-  }
+  ${DANGER}
   if (full > 0.0) c = mix(c, red, full);
   if (near < uPx * 0.95) c = orange;
   if (uSweep.w != 0.0) {
@@ -407,7 +414,7 @@ void main(){
 
 export const composeFrag = HEAD + /* glsl */ `
 uniform sampler2D uColor, uNormal, uDepth, uGlow;
-uniform float uPx, uRange, uOutlines; uniform vec2 uSize; uniform vec3 uSunView, uFoe; out vec4 o;
+uniform float uPx, uRange, uOutlines; uniform vec2 uSize; uniform vec3 uSunView; out vec4 o;
 vec3 nrm(vec2 e){ e = e * 2.0 - 1.0; return vec3(e, sqrt(max(0.0, 1.0 - dot(e, e)))); }
 void main(){
   ivec2 at = ivec2(gl_FragCoord.xy), hi = ivec2(uSize) - 1;
@@ -437,15 +444,13 @@ void main(){
   // Soldiers get a thin dark contour on whatever is behind them, which keeps them apart in a crowd. It is drawn
   // outside the figure, so none of its few pixels are spent on it, and it fades out where the feet meet the ground.
   if (uOutlines > 0.5 && src.a < 0.5) {
-    float z = texelFetch(uDepth, at, 0).r * uRange, gap = max(0.09, uPx * 2.4), edge = 0.0, foe = 0.0;
+    float z = texelFetch(uDepth, at, 0).r * uRange, gap = max(0.09, uPx * 2.4), edge = 0.0;
     for (int i = 0; i < 4; i++) {
       ivec2 q = clamp(at + (i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(-1, 0) : i == 2 ? ivec2(0, 1) : ivec2(0, -1)), ivec2(0), hi);
       float m = texelFetch(uNormal, q, 0).a;
-      if (m > 0.2 && m < 0.5 && z - texelFetch(uDepth, q, 0).r * uRange > gap) { edge = 1.0; if (m > 0.36) foe += 1.0; }
+      if (m > 0.2 && m < 0.5 && z - texelFetch(uDepth, q, 0).r * uRange > gap) edge = 1.0;
     }
-    // Bright round the outside of a crowd, dark in the chinks between those standing in it.
-    if (foe > 0.5 && !(g.a > 0.2 && g.a < 0.5)) c = foe > 1.5 ? uFoe * vec3(0.42, 0.34, 0.40) : uFoe;
-    else if (edge > 0.5) c *= g.a > 0.2 && g.a < 0.5 ? vec3(0.50, 0.45, 0.56) : vec3(0.46, 0.44, 0.52);
+    if (edge > 0.5) c *= g.a > 0.2 && g.a < 0.5 ? vec3(0.50, 0.45, 0.56) : vec3(0.46, 0.44, 0.52);
   }
   c += texture(uGlow, gl_FragCoord.xy / uSize).rgb * (1.0 - src.a) * 0.95;
   o = vec4(c, 1.0);
