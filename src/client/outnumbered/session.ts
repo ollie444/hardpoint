@@ -4,7 +4,7 @@
 
 import { rng } from "../pixel3d/models";
 import { Bot } from "./bot";
-import { Build, boonOf } from "./build";
+import { Build, boonOf, type Offer } from "./build";
 import { CAST_IDS } from "./chains";
 import { camp, market, SHRINES, type Choice, type Pick, type Shrine } from "./deals";
 import { SKILLS, still, type Fighter } from "./fighter";
@@ -45,8 +45,8 @@ interface Live {
   d?: number[];
 }
 /** After which battles of an act there is something great to choose, whatever the prize was. */
-const GREAT_AT = [[0, 1, 3], [0, 3], [0, 3]];
-export const great = (act: number, row: number) => GREAT_AT[Math.min(2, act)].includes(row);
+const PRIZED: Partial<Record<number, Offer>>[] = [{ 0: "great", 1: "chain", 3: "great" }, { 0: "great", 3: "chain" }, { 0: "chain", 3: "great" }];
+export const prized = (act: number, row: number): Offer => PRIZED[Math.min(2, act)][row] ?? "up";
 type Person = [name: string, hero: HeroId, ready: number, skill: number, move: number];
 const PER_SLICE = 34, SEND = 1 / 15;
 const num = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -329,9 +329,9 @@ export class Session {
       if (!f?.hero.mine) continue;
       const { slot } = f.hero, kinds: Pick[] = [];
       // Something great when it is time for it or the road promised it, and small things in between.
-      if (boss) kinds.push("relic", "great", "up");
+      if (boss) kinds.push("relic", "chain", "great");
       else if (stop.kind === "elite") kinds.push("relic", "up");
-      else kinds.push(great(run.act, stop.row) || stop.prize === "rare" ? "great" : "up", "up");
+      else { const k = prized(run.act, stop.row); kinds.push(k === "up" && stop.prize === "rare" ? "great" : k, "up"); }
       for (const kind of kinds) this.ask(slot, kind);
     }
   }
@@ -344,7 +344,7 @@ export class Session {
   /** What there is to choose from. */
   private deal(t: Task): void {
     const { hero } = this.g.fighters[t.slot]!, rand = Math.random;
-    if (t.kind === "up" || t.kind === "great") t.from = Build.offer(rand, hero.build, 3, t.kind).map((b) => b.id);
+    if (t.kind === "up" || t.kind === "great" || t.kind === "chain") t.from = Build.offer(rand, hero.build, 3, t.kind).map((b) => b.id);
     if (t.kind === "relic") t.from = Build.offerRelics(rand, hero.build, 3).map((r) => r.id);
   }
   private auto(t: Task): void {
@@ -510,7 +510,7 @@ export class Session {
   private catchUp(f: Fighter): void {
     const { hero } = f, wins = this.run.depth;
     if (hero.build.held.length || wins < 1) return;
-    for (let i = 0; i < wins; i++) for (const kind of [great(Math.floor(i / 7), i % 7) ? "great" as const : "up" as const, "up" as const]) for (const b of Build.offer(Math.random, hero.build, 1, kind)) hero.build.add(b.id);
+    for (let i = 0; i < wins; i++) for (const kind of [prized(Math.floor(i / 7), i % 7), "up" as const]) for (const b of Build.offer(Math.random, hero.build, 1, kind)) hero.build.add(b.id);
     f.gold = 60 + wins * 20;
     hero.hp = hero.most;
     this.tellBuild(hero.slot);

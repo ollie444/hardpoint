@@ -14,7 +14,7 @@ import { icon, iconOf, inkOf, pictured, RARE } from "./icons";
 import { ARTS, KEEPSAKES, THREATS, type Meta } from "./meta";
 import { cleanCode, type Open } from "./net/wires";
 import { GOALS, STOPS, TWISTS, type Stop } from "./run";
-import { great, type Session, type Task } from "./session";
+import { prized, type Session, type Task } from "./session";
 import { isMove, spellOf, type SpellId } from "./spells";
 import type { Cast, Held } from "./world";
 
@@ -37,6 +37,8 @@ const KEEP_INK: Record<string, string> = { purse: "#b9763f", ear: "#7fae4a", boo
 const btn = (act: string, text: string, cls = "", more = "") => `<button type="button" data-act="${act}" class="${cls}" ${more}>${text}</button>`;
 /** What the primaries are like that are poured out, and the spells only chains cast. */
 const SMALL: Partial<Record<SpellId, string>> = {
+  "light.first": "A column of sun comes down on them",
+  "light.second": "A circle that mends heroes, and marks whoever is in it",
   "earth.held": "A stream of stones, straight ahead and a long way", "fire.held": "A wide tongue of flame, close by", "water.held": "One long hard jet that soaks whoever it hits", "lightning.held": "Leaps from one to the next by itself",
   "air.held": "A gale that bowls them over and away", "light.held": "A thin beam that goes through all of them", "shadow.held": "Draws the life out of several at once, into you",
   "earth.mote": "A boulder drops on the spot", "fire.mote": "A bomb sticks to them, and goes off", "water.mote": "Eight shards fly out from there", "lightning.mote": "Leaps to the five nearest", "air.mote": "Blows everyone near off their feet",
@@ -164,10 +166,10 @@ export class Screens {
 
   private party(): string {
     const { s, meta } = this, roster = s.roster(), l = s.locals[Math.min(this.at, s.locals.length - 1)], who = HEROES[l.hero], c = inkOf(who.element), wide = !s.solo;
-    const cards = HERO_IDS.map((id) => { const h = HEROES[id], by = roster.find((r) => r.id === id && !(r.page === s.me && r.label === l.name && !r.bot) && !r.bot); return `<button type="button" class="hero ${id === l.hero ? "on" : ""}" data-act="hero" data-v="${id}" style="--c:${inkOf(h.element)}" aria-pressed="${id === l.hero}" ${by && id !== l.hero ? "disabled" : ""}><img class="face" src="${this.face(id)}" alt="">${h.name}<small>${ELEMENT_NAMES[h.element]}</small>${by && id !== l.hero ? `<u>${esc(by.label)}</u>` : ""}${meta.s.beaten.includes(id) ? `<img class="won" src="${icon("crown", "#ffc54d")}" alt="Has won a run">` : ""}</button>`; }).join("");
+    const cards = HERO_IDS.map((id) => { const h = HEROES[id], by = roster.find((r) => r.id === id && !(r.page === s.me && r.label === l.name && !r.bot) && !r.bot); return `<button type="button" class="hero ${id === l.hero ? "on" : ""}" data-act="hero" data-v="${id}" style="--c:${inkOf(h.element)}" aria-pressed="${id === l.hero}" ${by && id !== l.hero ? "disabled" : ""}><img class="face" src="${this.face(id)}" alt="">${h.name}<small>${h.kind}</small>${by && id !== l.hero ? `<u>${esc(by.label)}</u>` : ""}${meta.s.beaten.includes(id) ? `<img class="won" src="${icon("crown", "#ffc54d")}" alt="Has won a run">` : ""}</button>`; }).join("");
     const ult = this.finalOf(l.hero), picks = meta.pick(l.hero);
     // Each way to begin is a button; what has not been learned yet says how to.
-    const way = (id: SpellId) => { const has = meta.knows(l.hero, id), on = picks.includes(id), arm = armOf(id), art_ = ARTS.find((a) => a.hero === l.hero && a.spell === id); return `<button type="button" class="way ${on ? "on" : ""}" data-act="art" data-v="${id}" aria-pressed="${on}" ${has ? "" : "disabled"}><img src="${has ? iconOf(id) : icon("shield", "#4a4066")}" alt=""><span><b>${spellOf(id)!.name}</b><small>${has ? (arm?.say ?? SMALL[id] ?? (this.read(id) as Cast).say) : `To learn it: ${art_!.feat} as ${who.name}`}</small></span></button>`; };
+    const way = (id: SpellId) => { const has = meta.knows(l.hero, id), on = picks.includes(id), arm = armOf(id), art_ = ARTS.find((a) => a.hero === l.hero && a.spell === id); return `<button type="button" class="way ${on ? "on" : ""}" data-act="art" data-v="${id}" aria-pressed="${on}" ${has ? "" : "disabled"}><img src="${has ? iconOf(id) : icon("lock", "#5a4f78")}" alt=""><span><b>${spellOf(id)!.name}</b><small>${has ? (arm?.say ?? SMALL[id] ?? (this.read(id) as Cast).say) : `To learn it: ${art_!.feat} as ${who.name}`}</small></span></button>`; };
     const ways = (key: string, title: string, ids: SpellId[]) => `<div class="ways"><p><kbd>${key}</kbd>${title}</p>${ids.map(way).join("")}</div>`;
     const seats = [0, 1, 2, 3].map((i) => {
       const r = roster[i];
@@ -175,13 +177,13 @@ export class Screens {
       return `<div class="seat none"><div class="row">${i === roster.length ? (s.host ? btn("ally", "Add an ally", "", 'data-v="1"') : "") + (wide ? "" : btn("go", "Invite a friend", "", 'data-v="friends"')) : `<span class="dim">Free</span>`}</div></div>`;
     }).join("");
     const waiting = roster.filter((r) => !r.bot && !r.host && !r.ready).length;
+    const start = s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first");
     const keep = KEEPSAKES.find((k) => k.id === meta.s.keep && meta.s.feats.includes(k.id));
-    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
+    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}${start}</div></div>
       <div class="lobby"><div class="heroes">${cards}</div>
       <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${ways("Left mouse", "Primary", who.skills)}${ways("Right mouse", "Movement", who.moves)}${ult ? `<div class="move">${art(ult.art)}<div><kbd>R</kbd><b>${ult.name}</b><small>${ult.say ?? ""}</small></div></div>` : ""}<p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
       <div class="seats">${seats}</div>
-      <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div>
-      ${s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first")}</div>`);
+      <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div></div>`);
   }
   /** What a primary or a way to get about is, for reading out, and the ultimate of a hero. */
   read: (id: SpellId) => Held | Cast = () => { throw new Error("nothing to read from"); };
@@ -273,7 +275,7 @@ export class Screens {
   private does(id: SpellId): string { const x = SMALL[id] ?? (this.read(id) as Cast).say; return x ?? ""; }
   private prizes(t: Task): string {
     const { s } = this, f = s.g.fighters[t.slot]!, plain = f.hero.build.strikes[0] === "steel" && !f.hero.build.chains.length;
-    const titles: Record<string, [string, string]> = { up: ["A small thing", "Take one"], relic: ["A relic", "Relics change the rules. Take one"], great: ["Something great", plain ? "Put something into your weapon" : "Change how you fight"] };
+    const titles: Record<string, [string, string]> = { up: ["A small thing", "Take one"], relic: ["A relic", "Relics change the rules. Take one"], chain: ["A chain", "One thing sets off another. Take one"], great: ["Something great", plain ? "Put something into your weapon" : "Change how you fight"] };
     const [title, say] = titles[t.kind];
     const cards = t.from.map((id, i) => this.card(f, id, i)).join("");
     return this.wrap("page mid", `${this.head(t, title, say)}<div class="cards ${t.kind}" style="--n:${t.from.length}">${cards}</div>
@@ -296,7 +298,7 @@ export class Screens {
   private road(): string {
     const { s } = this, { run } = s, land = run.land, over = run.stop.kind === "boss", next = run.next, ahead = over && run.act < 2 ? run.acts[run.act + 1] : land, stops = ahead.stops, at = over ? null : run.stop;
     const lines = stops.flatMap((p) => p.to.map((id) => { const a = this.spot(p), b = this.spot(stops[id]), on = at?.id === p.id && next.includes(id), done = run.passed.includes(p.id) && (run.passed.includes(id) || at?.id === id); return `<path d="M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + (a.y > b.y ? 10 : -10)} ${b.x} ${b.y}" fill="none" stroke="${on ? "#b5402c" : done ? "#7a5530" : "#b99d6a"}" stroke-width="${on || done ? 7 : 5}" stroke-dasharray="${done ? "" : "12 9"}"/>`; })).join("");
-    const act = ahead === land ? run.act : run.act + 1, big = (p: Stop) => p.prize === "rare" || (p.kind === "battle" && great(act, p.row));
+    const act = ahead === land ? run.act : run.act + 1, big = (p: Stop) => p.prize === "rare" || (p.kind === "battle" && prized(act, p.row) !== "up");
     const mine = s.votes.get(s.me), nodes = stops.map((p) => {
       const { x, y } = this.spot(p), can = next.includes(p.id) && (over ? p.row === 0 : true), here = at?.id === p.id, past = !over && run.passed.includes(p.id), pic = p.kind === "battle" ? p.goal === "rout" ? "battle" : p.goal! : p.kind;
       const votes = [...s.votes].filter(([, v]) => v === p.id && can).map(([page]) => s.party.seats.find((x) => x.page === page && !x.bot)).filter(Boolean);
@@ -313,7 +315,7 @@ export class Screens {
   private tell(id: number): void {
     const { run } = this.s, over = run.stop.kind === "boss" && run.act < 2, land = over ? run.acts[run.act + 1] : run.land, p = land.stops[id], box = document.getElementById("about");
     if (!p || !box) return;
-    const prize = { boon: great(over ? run.act + 1 : run.act, p.row) ? "Something great" : "Two small things", rare: "Something great", relic: p.kind === "boss" ? "A relic and something great" : "A relic", none: "" }[p.prize], bossNames = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
+    const due = prized(over ? run.act + 1 : run.act, p.row), prize = { boon: due === "great" ? "Something great" : due === "chain" ? "A chain, whatever sets it off" : "Two small things", rare: due === "chain" ? "A chain, whatever sets it off" : "Something great", relic: p.kind === "boss" ? "A relic, a chain and something great" : "A relic", none: "" }[p.prize], bossNames = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
     box.innerHTML = `<b>${p.kind === "boss" ? bossNames[land.boss] : this.name(p)}</b><br><span class="dim">${[p.kind === "battle" ? GOALS[p.goal!].say : STOPS[p.kind].say, p.twist ? `${TWISTS[p.twist].name}: ${TWISTS[p.twist].say.toLowerCase()}` : "", prize ? `Prize: ${prize.toLowerCase()}` : ""].filter(Boolean).join(". ")}</span>`;
   }
 

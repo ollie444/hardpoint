@@ -93,7 +93,7 @@ export class Fighter {
       hero, build: hero.build, aim: this.aim, ready: (id?: SpellId) => { this.wait = this.wait.map((w, i) => (!id || hero.build.spells[i] === id ? 0 : w)); },
       rest: (id: SpellId, seconds: number) => { this.wait = this.wait.map((w, i) => (hero.build.spells[i] === id ? seconds / hero.build.haste(id) : w)); },
     });
-    if (base.shake) this.world.shake = (n) => base.shake(this.seen ? n : n * 0.35);
+    if (base.shake) this.world.shake = (n) => base.shake((this.seen ? n : n * 0.35) * (this.world.chained ? 0.4 : 1));
     this.world.caught = (n, how) => { this.best = Math.max(this.best, n); if (this.seen) base.caught(n, how); };
     this.world.flash = () => { if (this.seen) base.flash(); };
     this.arms = new Arms(this.world);
@@ -305,8 +305,10 @@ export class Fighter {
       const back = BEHIND[d.id] ?? 0, there = Object.assign(Object.create(hero) as Hero, { p: new THREE.Vector3(d.x - Math.sin(d.yaw) * back, 0, d.z - Math.cos(d.yaw) * back), yaw: d.yaw, big: 1, heal: (n: number) => hero.heal(n) });
       const element = this.element(s.of);
       world.hero = there;
+      world.chained = true;
       element[s.kind as "first" | "second"].cast(at, d.yaw, area, damage);
       world.hero = hero;
+      world.chained = false;
     });
     horde.by = by;
   }

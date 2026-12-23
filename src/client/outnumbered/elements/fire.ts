@@ -15,7 +15,7 @@ const BALL = { r: 5, harm: 58, speed: 30, far: 32, boss: 480 };
 const STARS = { n: 30, over: 4.4, r: 4.4, harm: 80, boss: 170 };
 const EMBERS = { r: 1.9, lasts: 3.2, harm: 34 };
 const SMOKE: RGB = hex("#4a3b45"), EMBER: RGB = hex("#ffb52e");
-interface Pillar { col: Column; x: number; z: number; r: number; t: number; damage: number; on: boolean }
+interface Pillar { col: Column; x: number; z: number; r: number; t: number; damage: number; on: boolean; brief: boolean }
 interface Star { x: number; z: number; t: number; damage: number; area: number }
 interface Ball { x: number; z: number; dx: number; dz: number; left: number; r: number; damage: number }
 
@@ -32,7 +32,7 @@ export class Fire implements Element {
   private roar = 0;
 
   constructor(private w: World) {
-    this.pillars = [0, 1, 2, 3, 4, 5].map(() => ({ col: new Column(w.stage, "fire"), x: 0, z: 0, r: 1, t: 0, damage: 1, on: false }));
+    this.pillars = [0, 1, 2, 3, 4, 5].map(() => ({ col: new Column(w.stage, "fire"), x: 0, z: 0, r: 1, t: 0, damage: 1, on: false, brief: false }));
   }
 
   held: Held = {
@@ -70,9 +70,9 @@ export class Fire implements Element {
     cast: (at, _angle, area, damage) => this.w.caught(this.erupt(at.x, at.z, PILLAR.r * area, damage), "blasted"),
   };
   private erupt(x: number, z: number, r: number, damage: number): number {
-    const { horde, boss, cards, debris, rand, pools, combos } = this.w, p = this.pillars[this.next++ % this.pillars.length], caught = horde.within(x, z, r, 14);
+    const { horde, boss, cards, debris, rand, pools, combos } = this.w, brief = !!this.w.chained, p = (brief && this.pillars.find((o) => o.on && o.brief && Math.hypot(o.x - x, o.z - z) < o.r)) || this.pillars[this.next++ % this.pillars.length], caught = horde.within(x, z, r, 14);
     combos.touch(x, z, r, "fire");
-    Object.assign(p, { x, z, r, t: 0, damage, on: true });
+    Object.assign(p, { x, z, r, t: 0, damage, on: true, brief });
     for (const f of caught) {
       const dx = f.p.x - x, dz = f.p.z - z, d = Math.hypot(dx, dz) || 1, out = 3 + rand() * 7;
       if (horde.hurt(f, PILLAR.first * damage * combos.detonate(f, "fire", "pillar", dx, dz), undefined, PROC["fire.first"])) horde.cover(f, "burnt", 9, 0);
@@ -165,9 +165,10 @@ export class Fire implements Element {
       if (!p.on) continue;
       p.t += dt;
       if (walks && p.t > 0.3) { const dx = aim.x - p.x, dz = aim.z - p.z, d = Math.hypot(dx, dz) || 1, go = Math.min(d, 7.5 * dt); p.x += (dx / d) * go; p.z += (dz / d) * go; }
-      const strength = Math.min(1, p.t / 0.14) * Math.min(1, Math.max(0, (PILLAR.lasts + 0.35 - p.t) / 0.5));
-      p.on = p.t < PILLAR.lasts + 0.35;
-      p.col.set(p.x, p.z, p.r * 0.92, PILLAR.tall * (0.8 + 0.2 * Math.min(2, p.r / PILLAR.r)), p.on ? strength : 0, dt);
+      // One set off by a chain is low and soon over: there may be many.
+      const lasts = PILLAR.lasts * (p.brief ? 0.4 : 1), strength = Math.min(1, p.t / 0.14) * Math.min(1, Math.max(0, (lasts + 0.35 - p.t) / 0.5));
+      p.on = p.t < lasts + 0.35;
+      p.col.set(p.x, p.z, p.r * 0.92, PILLAR.tall * (0.8 + 0.2 * Math.min(2, p.r / PILLAR.r)) * (p.brief ? 0.5 : 1), p.on ? strength : 0, dt);
       if (!p.on) continue;
       for (const f of horde.within(p.x, p.z, p.r, 9)) {
         const d = Math.hypot(f.p.x - p.x, f.p.z - p.z) || 1;
@@ -175,7 +176,7 @@ export class Fire implements Element {
         if (f.state === "thrown") f.v.y += 30 * dt; // the draught holds them up
       }
       if (fromBoss(this.w, p.x, p.z) < p.r) boss.hurt(PILLAR.boss * 0.5 * p.damage * dt);
-      for (let k = p.r * 1.6 * strength; k > rand(); k--) {
+      for (let k = p.r * (p.brief ? 0.5 : 1.6) * strength; k > rand(); k--) {
         const a = rand() * 6.283, r = p.r * (0.7 + rand() * 0.35);
         cards.add(FLAME, p.x + Math.sin(a) * r, 0.3 + rand() * 1.5, p.z + Math.cos(a) * r, Math.sin(a) * 2, 7 + rand() * 9, Math.cos(a) * 2, 0.5 + rand() * 0.5, 0.45 + rand() * 0.4, { grow: 0.6 });
       }

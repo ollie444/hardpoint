@@ -104,7 +104,7 @@ export class Hud implements Show {
     return { el, key, at, n: 1, left, age: 0, text, wide: 0 };
   }
   caught(n: number, how: string): void {
-    if (n < 8) return;
+    if (n < 8 || this.callLeft > 0) return; // one thing at a time in the middle of the picture
     $("count").textContent = `${n} ${how}`;
     $("count").style.fontSize = `${Math.min(this.meta.s.calm ? 64 : 110, 34 + n * 0.8)}px`;
     this.countLeft = 1.2;

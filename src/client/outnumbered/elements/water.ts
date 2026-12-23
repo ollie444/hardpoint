@@ -12,7 +12,7 @@ import { Roller } from "../wave";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
 const SWORD: RGB = hex("#e6eef8");
-const GUN = { far: 25, speed: 42, half: 1.05, harm: 68, push: 11, boss: 400 };
+const GUN = { far: 25, speed: 42, half: 1.05, harm: 112, push: 11, boss: 620 };
 const RAIN = { r: 8, harm: 25, blow: 28, lasts: 6, high: 15, boss: 120 };
 const TIDE = { half: 9, far: 33, harm: 44, crash: 42, boss: 480 };
 const MAEL = { r: 15, lasts: 3.6, harm: 34, burst: 120, boss: 900 };

@@ -13,7 +13,7 @@ const JUDGE = { r: 4.4, harm: 95, delay: 0.3, boss: 450 };
 const HAVEN = { r: 6.8, lasts: 6.5, heal: 13, burn: 34 };
 const DAWN = { r: 30, lasts: 5, harm: 70, pulse: 0.75, boss: 390 };
 const SUN: RGB = hex("#ffd34a"), GOLD: RGB = hex("#ffe98a"), WHITE: RGB = [1, 1, 1], PALE: RGB = hex("#fff6d0");
-interface Verdict { x: number; z: number; r: number; damage: number; t: number; hit: boolean; col: Column }
+interface Verdict { x: number; z: number; r: number; damage: number; t: number; hit: boolean; brief: boolean; col: Column }
 interface Haven { x: number; z: number; r: number; t: number; damage: number; tick: number }
 
 export class Light implements Element {
@@ -80,7 +80,7 @@ export class Light implements Element {
     },
   };
   private sentence(x: number, z: number, r: number, damage: number, wait: number): void {
-    this.verdicts.push({ x, z, r, damage, t: -wait, hit: false, col: this.columns[this.next++ % this.columns.length] });
+    this.verdicts.push({ x, z, r, damage, t: -wait, hit: false, brief: !!this.w.chained, col: this.columns[this.next++ % this.columns.length] });
   }
 
   second: Cast = {
@@ -121,8 +121,8 @@ export class Light implements Element {
     this.verdicts = this.verdicts.filter((v) => {
       v.t += dt;
       if (v.t < 0) return true;
-      const k = v.t < JUDGE.delay ? 0.12 : Math.min(1, Math.max(0, (JUDGE.delay + 0.75 - v.t) / 0.5));
-      v.col.set(v.x, v.z, v.r * (v.t < JUDGE.delay ? 0.16 : 0.8), 26, k, dt);
+      const lasts = v.brief ? 0.4 : 0.75, k = v.t < JUDGE.delay ? 0.12 : Math.min(1, Math.max(0, (JUDGE.delay + lasts - v.t) / (lasts * 0.67)));
+      v.col.set(v.x, v.z, v.r * (v.t < JUDGE.delay ? 0.16 : v.brief ? 0.42 : 0.8), v.brief ? 15 : 26, k, dt); // one set off by a chain is a thin one
       if (v.t < JUDGE.delay) { cards.burst(SPARK, v.x, 0.3, v.z, 2, 4, 0.16, 0.3, { tint: GOLD, fall: -16 }, v.r); return true; }
       if (!v.hit) {
         v.hit = true;
@@ -134,9 +134,9 @@ export class Light implements Element {
           if (f.p.y < 4 && !still(f) && !f.gone) horde.toss(f, (dx / d) * p * (0.5 + rand() * 0.5), p * (0.7 + rand() * 0.5), (dz / d) * p * (0.5 + rand() * 0.5), 1.4);
         }
         if (fromBoss(this.w, v.x, v.z) < v.r) boss.hurt(JUDGE.boss * v.damage * combos.strikeBoss("light", "judgement")), boss.rock();
-        arcs.add({ x: v.x, y: 0, z: v.z }, { x: v.x, y: 44, z: v.z }, v.r * 0.7, 0, 0.12, SUN);
-        arcs.add({ x: v.x, y: 0, z: v.z }, { x: v.x, y: 44, z: v.z }, v.r * 0.32, 0, 0.2, WHITE);
-        cards.burst(FLAME, v.x, 0.6, v.z, 34, 19, 1, 0.55, { grow: 0.8, drag: 3.6, fall: -6, tint: SUN }, v.r * 0.4);
+        arcs.add({ x: v.x, y: 0, z: v.z }, { x: v.x, y: 44, z: v.z }, v.r * (v.brief ? 0.35 : 0.7), 0, 0.12, SUN);
+        arcs.add({ x: v.x, y: 0, z: v.z }, { x: v.x, y: 44, z: v.z }, v.r * (v.brief ? 0.16 : 0.32), 0, 0.2, WHITE);
+        cards.burst(FLAME, v.x, 0.6, v.z, v.brief ? 12 : 34, 19, 1, 0.55, { grow: 0.8, drag: 3.6, fall: -6, tint: SUN }, v.r * 0.4);
         debris.burst(v.x, 0.4, v.z, 18, 13, "rubble", v.r * 0.4, 1.1);
         this.w.pools.add("burnt", v.x, v.z, v.r * 0.8, 7);
         this.w.ring(v.x, v.z, v.r * 0.5);
@@ -144,7 +144,7 @@ export class Light implements Element {
         this.w.sound("judge", v.x, v.z);
         this.w.caught(caught.length, "judged");
       }
-      return v.t < JUDGE.delay + 0.75 || (v.col.set(0, 0, 1, 1, 0, 0), false);
+      return v.t < JUDGE.delay + lasts || (v.col.set(0, 0, 1, 1, 0, 0), false);
     });
     this.havens = this.havens.filter((h) => {
       h.t += dt;

@@ -24,6 +24,8 @@ export interface World {
   /** Everyone on this side, in the order of their slots. */
   heroes: Hero[];
   hero: Hero;
+  /** A chain is casting this, not the hero: there may be many at once, so its show is kept short. */
+  chained?: boolean;
   build: Build;
   /** The spot on the ground this hero is pointing at. */
   aim: THREE.Vector3;

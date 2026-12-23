@@ -57,8 +57,8 @@ export function chainOf(id: string): Chain | null {
   if (w && more === undefined) {
     const base = { id: id as ChainId, when: when as When, what: w };
     if (kind === "deal" && a && isElement(a) && !b) c = { ...base, chance: w.chance, each: false, rest: 0 };
-    else if (kind === "combo" && a && b && a in ROWS && isElement(b) && !BOOK[a as Row][b].bad) c = { ...base, chance: Math.min(1, Math.max(0.5, w.chance * 6)), each: true, rest: w.weight > 1.3 ? 1.6 : 1 };
-    else if (!a && kind in HOW) { const h = HOW[kind as keyof typeof HOW]; c = { ...base, chance: Math.min(1, Math.max(h.least ?? 0, w.chance * h.k)), each: h.each, rest: h.rest }; }
+    else if (kind === "combo" && a && b && Object.hasOwn(ROWS, a) && isElement(b) && !BOOK[a as Row][b].bad) c = { ...base, chance: Math.min(1, Math.max(0.5, w.chance * 6)), each: true, rest: w.weight > 1.3 ? 1.6 : 1 };
+    else if (!a && Object.hasOwn(HOW, kind)) { const h = HOW[kind as keyof typeof HOW]; c = { ...base, chance: Math.min(1, Math.max(h.least ?? 0, w.chance * h.k)), each: h.each, rest: h.rest }; }
   }
   if (made.size > 3000) made.clear();
   made.set(id, c);

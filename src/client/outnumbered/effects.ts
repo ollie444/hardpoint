@@ -17,7 +17,7 @@ interface Bit { p: THREE.Vector3; v: THREE.Vector3; size: number; life: number; 
 const TINT: Record<Kind, RGB[]> = {
   dust: [hex("#c7a67c"), hex("#a5825c"), hex("#8d6a4a")],
   rubble: [hex("#8f8c93"), hex("#5d5866"), hex("#7a5236")],
-  spark: [ENERGY],
+  spark: [hex("#fff3cf"), hex("#ffd98a")],
   mud: [hex("#6b4630"), hex("#4c3022"), hex("#8f6844")],
   leaf: [hex("#7fb53a"), hex("#4d8f35"), hex("#b9cf57")],
   ice: [hex("#e6f9ff"), hex("#a9def5"), hex("#74b9e6")],

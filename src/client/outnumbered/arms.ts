@@ -26,6 +26,8 @@ export interface Flight extends Blow {
   look: Look | "rock"; p: THREE.Vector3; v: THREE.Vector3; size: number; wide: number;
   /** How much further it goes, how many more it goes through, and how many it leaps on to after that. */
   left: number; pierce: number; bounce: number;
+  /** Thrown at a boss: it goes for that and through its guards. */
+  aimed?: boolean;
   /** Comes back to whoever threw it; is on its way back. */
   back: boolean; home: boolean;
   /** How fast it turns towards somebody. */
@@ -143,7 +145,7 @@ export class Arms {
         ...b, look: arm.look, harm: b.harm * (giant ? 4.5 : 1), coef: giant ? Math.min(1.5, b.coef * 3) : b.coef, push: b.push * (giant ? 1.8 : 1), toss: giant ? 1 : b.toss,
         p: new THREE.Vector3(at.x + Math.sin(a) * 1.2, arm.look === "crescent" ? 1.3 : 1.7, at.z + Math.cos(a) * 1.2), v: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(arm.speed * (arm.n > 6 ? 0.8 + rand() * 0.4 : 1)),
         size: arm.size * big * (giant ? 3.2 : 1), wide: arm.wide * big * (giant ? 3 : 1), left: arm.far * (giant ? 1.2 : 1), pierce: giant ? 99 : arm.pierce + 4 * through, bounce: arm.bounce + 3 * build.n("p-rico"), back: arm.back || build.has("p-back"),
-        seek: ring ? 0 : Math.max(arm.seek, build.has("p-seek") ? 5 : 0), splash: Math.max(arm.splash, build.has("p-burst") ? 2.1 : 0) * big, split: build.has("p-split"), ramp: 0.18 * through,
+        seek: ring ? 0 : Math.max(arm.seek, build.has("p-seek") ? 5 : 0), splash: Math.max(arm.splash, build.has("p-burst") ? 2.1 : 0) * big, split: build.has("p-split"), ramp: 0.18 * through, aimed: !ring && onBoss(this.w, a, 0.08, arm.far + 2),
       });
     }
     sound(arm.pose === "bow" ? "bow" : arm.look === "orb" ? "flick" : giant ? "throw" : "star", at.x, at.z, 0.7);
@@ -265,8 +267,8 @@ export class Arms {
       o.v.set((dx / d) * speed, 0, (dz / d) * speed);
     } else if (o.seek) {
       if (o.to && (o.to.hp <= 0 || o.to.gone || o.hit.has(o.to))) o.to = null;
-      if (!o.to) o.to = this.nearest(o.p.x, o.p.z, 13, o.hit, o.v.x / speed, o.v.z / speed);
-      const at = o.to ? { x: o.to.p.x, y: o.to.p.y + 1, z: o.to.p.z } : boss.open && !o.hit.has(boss) && fromBoss(this.w, o.p.x, o.p.z) < 12 ? { x: boss.at.x, y: 1.8, z: boss.at.y } : null;
+      if (!o.to && !o.aimed) o.to = this.nearest(o.p.x, o.p.z, 13, o.hit, o.v.x / speed, o.v.z / speed);
+      const at = o.to ? { x: o.to.p.x, y: o.to.p.y + 1, z: o.to.p.z } : boss.open && !o.hit.has(boss) && fromBoss(this.w, o.p.x, o.p.z) < (o.aimed ? 40 : 12) ? { x: boss.at.x, y: 1.8, z: boss.at.y } : null;
       if (at) {
         const want = Math.atan2(at.x - o.p.x, at.z - o.p.z), now = Math.atan2(o.v.x, o.v.z), by = turn(want - now), max = o.seek * dt * 2.2, a = now + Math.max(-max, Math.min(max, by)), d = Math.hypot(at.x - o.p.x, at.z - o.p.z);
         o.v.set(Math.sin(a) * speed, 0, Math.cos(a) * speed);
@@ -292,9 +294,9 @@ export class Arms {
       this.blow(f, o, ux, uz, far);
       this.glitter(o.of, x, o.p.y, z, 2, 0.2);
       if (o.splash) this.burst(o, x, z, f);
-      if (o.split) { o.split = false; for (let i = 0; i < 3; i++) { const a = Math.atan2(ux, uz) + (i - 1) * 0.9 + (rand() - 0.5) * 0.4; this.fly({ ...o, p: o.p.clone(), v: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(32), harm: o.harm * 0.4, coef: o.coef * 0.4, size: o.size * 0.6, left: 8, pierce: 1, bounce: 0, back: false, splash: 0, split: false }); this.flights[this.flights.length - 1].hit.add(f); } }
+      if (o.split) { o.split = false; for (let i = 0; i < 3; i++) { const a = Math.atan2(ux, uz) + (i - 1) * 0.9 + (rand() - 0.5) * 0.4; this.fly({ ...o, p: o.p.clone(), v: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(32), harm: o.harm * 0.4, coef: o.coef * 0.4, size: o.size * 0.6, left: 8, pierce: 1, bounce: 0, back: false, splash: 0, split: false, aimed: false }); this.flights[this.flights.length - 1].hit.add(f); } }
       o.harm *= 1 + o.ramp;
-      if (o.home || o.pierce-- > 0) continue;
+      if (o.home || o.aimed || o.pierce-- > 0) continue;
       const next = o.bounce-- > 0 ? this.nearest(x, z, 9, o.hit) : null;
       if (next) { o.pierce = 0; o.left = 11; o.to = next; o.v.set(next.p.x - x, 0, next.p.z - z).setLength(speed); if (o.look === "disc") this.w.arcs.add({ x, y: 1.4, z }, { x: next.p.x, y: 1.2, z: next.p.z }, 0.3, 0.4, 0.09); return true; }
       if (!o.back) return false;

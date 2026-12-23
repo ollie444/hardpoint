@@ -9,7 +9,7 @@ import { PROC } from "../spells";
 import { still, type Foe } from "../horde";
 import { crowd, fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
-const SIPHON = { far: 15, half: 0.75, threads: 6, harm: 40, heal: 1.1, boss: 640 };
+const SIPHON = { far: 15, half: 0.75, threads: 8, harm: 58, heal: 1.1, boss: 640 };
 const HANDS = { r: 5.6, lasts: 2.6, harm: 24, first: 30, boss: 560 };
 const HEXED = { leaps: 9, harm: 62, r: 2.7, speed: 27, leap: 13, boss: 470 };
 const DEAD = { n: 34, lasts: 16, r: 16 };

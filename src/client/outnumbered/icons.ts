@@ -31,6 +31,7 @@ const ART: Record<string, string> = {
   eye: "........... /...ooooo.../..o.....o../.o..###..o./o..#kk##..o/o..#kw##..o/o..#####..o/.o..###..o./..o.....o../...ooooo.../...........",
   mask: ".ooooooooo./o#########o/o#kk###kk#o/o##kk#kk##o/o####k####o/o#########o/.o#kkkkk#o./.o#k#k#k#o./..o#####o../...ooooo.../...........",
   coin: "...ooooo.../..o#####o../.o##www##o./o##w###x##o/o##w######o/o##w######o/o##w###x##o/.o##www##o./..o####xo../...ooooo.../...........",
+  lock: "............/....oooo..../...o....o.../...o....o.../...o....o.../..oooooooo../..o######o../..o##oo##o../..o##oo##o../..o###o##o../..o######o../..oooooooo..",
   shield: "ooooooooooo/o####w####o/o####w####o/o####w####o/owwwwwwwwwo/o####w####o/o####w###xo/.o###w##xo./..o##w#xo../...o#wxo.../....ooo....",
   roll: "...ooooo.../..o.....o../.o..###...o/o..#####.oo/o.###w##.../o.##w###..o/o.#####..o./.o..##..oo./..o....o#../...oooo...../...........",
   mind: "...ooooo.../..o.....o../.o..ooo..o./o..o...o..o/o.o..o..o.o/o.o.oo..o.o/o.o....o..o/o..oooo..o./.o......o../..oooooo.../...........",

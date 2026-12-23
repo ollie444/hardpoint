@@ -256,7 +256,7 @@ const MIGHT: Record<ElementId, string> = { earth: "e-might", fire: "f-might", wa
 /** A chain as somebody has it: how often it was taken, how likely that makes it, and how long it rests. */
 export interface Held { chain: Chain; n: number; odds: number; rest: number }
 /** What small upgrades, and what great ones, there are to choose from. */
-export type Offer = "up" | "great";
+export type Offer = "up" | "great" | "chain";
 const INFUSED = 2;
 
 export class Build {
@@ -401,7 +401,7 @@ export class Build {
 
   // ---- what they are offered ----
 
-  static offer(rand: () => number, build: Build, n = 3, kind: Offer = "up"): Boon[] { return kind === "up" ? build.small(rand, n) : build.great(rand, n); }
+  static offer(rand: () => number, build: Build, n = 3, kind: Offer = "up"): Boon[] { return kind === "up" ? build.small(rand, n) : kind === "chain" ? build.links(rand, n) : build.great(rand, n); }
 
   /** Something small: upgrades of what they cast, the primary first, and plain boons. */
   private small(rand: () => number, n: number): Boon[] {
@@ -435,10 +435,16 @@ export class Build {
     for (let i = 0; out.length < n && i < 40; i++) {
       if (plain && !out.some((b) => b.infuse)) { infuse(); continue; }
       const roll = rand();
-      if (roll < 0.42) chain(); else if (roll < 0.62) shape(); else if (roll < 0.74) infuse(); else rest();
+      if (roll < 0.36) chain(); else if (roll < 0.62) shape(); else if (roll < 0.74) infuse(); else rest();
     }
     // In no order that says which is which.
     for (let i = out.length - 1; i > 0; i--) { const k = Math.floor(rand() * (i + 1)); [out[i], out[k]] = [out[k], out[i]]; }
+    return out;
+  }
+  /** Nothing but chains. */
+  private links(rand: () => number, n: number): Boon[] {
+    const out: Boon[] = [];
+    for (let i = 0; out.length < n && i < 30; i++) { const b = this.someChain(rand, out); if (b) out.push(b); }
     return out;
   }
   /** A chain that something they do can set off. */

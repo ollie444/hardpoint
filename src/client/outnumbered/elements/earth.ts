@@ -88,7 +88,7 @@ export class Lifts {
 // ---- the skills ----
 
 const STOMP = { r: 5.5, harm: 46, boss: 430 };
-const SPRAY = { rate: 38, harm: 13, speed: 46, far: 28, splash: 0.95, spread: 0.11 };
+const SPRAY = { rate: 38, harm: 19, speed: 46, far: 28, splash: 1.2, spread: 0.11 };
 const MUD = { half: 6.5, harm: 18, far: 27, boss: 220 };
 const STONES = [hex("#b5b1ba"), hex("#908c97"), hex("#a08a72")], STILL = new THREE.Quaternion();
 const COLOSSUS = { lasts: 15, r: 6.4, harm: 130, boss: 620 };
@@ -247,7 +247,7 @@ export class Earth implements Element {
         s.p.addScaledVector(s.v, dt / 2);
         const { x, z } = s.p, flat = Math.hypot(s.v.x, s.v.z);
         if (s.big && boss.open && Math.hypot(x - boss.at.x, z - boss.at.y) < boss.girth * 0.75) {
-          boss.hurt(s.harm * combos.strikeBoss("earth", "spray"));
+          boss.hurt(s.harm * 1.7 * combos.strikeBoss("earth", "spray"));
           debris.burst(x, s.p.y, z, 2, 6, "rubble", 0.3, 0.8);
           spent = true;
         } else if (s.up || s.p.y < 3.4) {
