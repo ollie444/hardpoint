@@ -851,6 +851,11 @@ export class Hero implements Target, Prey {
     this.legs(dt, f.vx, f.vz);
   }
 
+  /** Run on the spot for a while, or stand. */
+  trot(turns: number | null): void {
+    this.walk = turns === null ? 0 : 1;
+    this.phase += turns ?? 0;
+  }
   draw(art: HeroArt): void {
     if (this.image) { const { image } = this, { stand } = art.kit.clips; art.of(this.id, this.build.primary).put(new THREE.Vector3(image.x, 0, image.z), TALL, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), image.yaw), DOUBLE, -1, 0.4, stand.row + Math.floor(((this.clock * 0.5) % 1) * stand.frames), 1); }
     const { act, trip } = this, { clips } = art.kit, running = this.walk > 0.5, tall = TALL * this.big * (this.id === "goro" ? 1.12 : 1);

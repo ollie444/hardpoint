@@ -49,6 +49,10 @@ export class Ramparts {
 
   constructor(private stage: Stage) { this.lit = forgedStuff(stage, finish()); }
 
+  clear(): void {
+    this.asked = "";
+    for (const m of this.pool) m.visible = false;
+  }
   build(land: LandId, seed: number): void {
     const kit = KITS[land], ask = (this.asked = `${kit} ${seed}`);
     for (const m of this.pool) m.visible = false;

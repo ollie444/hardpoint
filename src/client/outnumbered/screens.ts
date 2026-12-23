@@ -1,6 +1,8 @@
 // Every screen that is not the fight: the title, choosing heroes, friends, prizes, the road, shrines, the market, the
 // camp, the end, the combo book and the settings. Each is written out afresh from the session whenever it changes.
 
+import { BEASTS, type BeastId } from "./beasts";
+import type { BossId } from "./boss";
 import { icon as art } from "./art";
 import { armOf } from "./armoury";
 import { BOOK, ROWS, ROW_IDS, type Row } from "./book";
@@ -18,7 +20,7 @@ import { prized, type Session, type Task } from "./session";
 import { isMove, spellOf, type SpellId } from "./spells";
 import type { Cast, Held } from "./world";
 
-export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "";
+export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "models" | "";
 export interface Hooks {
   sound(name: string): void;
   /** Settings have changed. */
@@ -27,6 +29,9 @@ export interface Hooks {
   /** Open a party for friends, or join one. */
   open(): void;
   join(code: string): void;
+  /** The model viewer's page, and what to do when something on it is pressed. */
+  models(): string;
+  model(what: string): void;
   /** The link that brings a friend to this party, if there is one. */
   invite(): string;
   /** Whether friends can be reached from here, and how. */
@@ -88,6 +93,7 @@ export class Screens {
   // ---- what a click does ----
 
   private act(act: string, v: string): void {
+    if (act === "model") return this.hooks.model(v);
     const { s, meta, hooks } = this, me = s.locals[0];
     if (act === "go") hooks.sound("open"), this.go(v as View);
     else if (act === "over") hooks.sound("open"), this.lay(v as View);
@@ -149,6 +155,7 @@ export class Screens {
     if (view === "friends") return this.friends();
     if (view === "invite") return this.invite();
     if (view === "options") return this.options();
+    if (view === "models") return this.hooks.models();
     if (view === "book") return this.book();
     if (view === "how") return this.how();
     if (view === "keeps") return this.keeps();
@@ -159,7 +166,7 @@ export class Screens {
   private title(): string {
     const { meta } = this, wins = meta.s.wins;
     return this.wrap("title", `<div><h1 class="sh">Out&shy;numbered</h1><p class="sh">There are thousands of them. Pick a hero, bring some friends, and blow up the lot.</p>
-      <nav>${meta.s.run ? `${btn("resume-run", `Carry on<small>${esc(meta.s.run.say)}</small>`, "go", "data-first")}${btn("go", "New run", "", 'data-v="party"')}` : btn("go", "Play", "go", 'data-v="party" data-first')}${btn("go", "Play with friends", "", 'data-v="friends"')}${btn("go", "How to play", "", 'data-v="how"')}${btn("go", `Combos: ${meta.s.seen.length} of 88`, "", 'data-v="book"')}${btn("go", "Settings", "", 'data-v="options"')}</nav></div>
+      <nav>${meta.s.run ? `${btn("resume-run", `Carry on<small>${esc(meta.s.run.say)}</small>`, "go", "data-first")}${btn("go", "New run", "", 'data-v="party"')}` : btn("go", "Play", "go", 'data-v="party" data-first')}${btn("go", "Play with friends", "", 'data-v="friends"')}${btn("go", "How to play", "", 'data-v="how"')}${btn("go", "Models", "", 'data-v="models"')}${btn("go", `Combos: ${meta.s.seen.length} of 88`, "", 'data-v="book"')}${btn("go", "Settings", "", 'data-v="options"')}</nav></div>
       <div>${meta.s.runs ? `<p class="dim sh">${meta.s.runs} ${meta.s.runs === 1 ? "run" : "runs"}, ${wins} won, ${meta.s.kills.toLocaleString("en")} defeated</p>` : ""}${TOUCH || KEYS}</div>`);
   }
   private wrap(cls: string, inner: string): string { return `<section class="${cls}">${inner}</section>`; }
@@ -315,8 +322,8 @@ export class Screens {
   private tell(id: number): void {
     const { run } = this.s, over = run.stop.kind === "boss" && run.act < 2, land = over ? run.acts[run.act + 1] : run.land, p = land.stops[id], box = document.getElementById("about");
     if (!p || !box) return;
-    const due = prized(over ? run.act + 1 : run.act, p.row), prize = { boon: due === "great" ? "Something great" : due === "chain" ? "A chain, whatever sets it off" : "Two small things", rare: due === "chain" ? "A chain, whatever sets it off" : "Something great", relic: p.kind === "boss" ? "A relic, a chain and something great" : "A relic", none: "" }[p.prize], bossNames = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
-    box.innerHTML = `<b>${p.kind === "boss" ? bossNames[land.boss] : this.name(p)}</b><br><span class="dim">${[p.kind === "battle" ? GOALS[p.goal!].say : STOPS[p.kind].say, p.twist ? `${TWISTS[p.twist].name}: ${TWISTS[p.twist].say.toLowerCase()}` : "", prize ? `Prize: ${prize.toLowerCase()}` : ""].filter(Boolean).join(". ")}</span>`;
+    const due = prized(over ? run.act + 1 : run.act, p.row), prize = { boon: due === "great" ? "Something great" : due === "chain" ? "A chain, whatever sets it off" : "Two small things", rare: due === "chain" ? "A chain, whatever sets it off" : "Something great", relic: p.kind === "boss" ? "A relic, a chain and something great" : "A relic", none: "" }[p.prize], bossNames: Partial<Record<BossId, string>> = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
+    box.innerHTML = `<b>${p.kind === "boss" ? bossNames[land.boss] ?? BEASTS[land.boss as BeastId].name : this.name(p) + (p.beast ? `: ${BEASTS[p.beast].name}` : "")}</b><br><span class="dim">${[p.kind === "battle" ? GOALS[p.goal!].say : STOPS[p.kind].say, p.twist ? `${TWISTS[p.twist].name}: ${TWISTS[p.twist].say.toLowerCase()}` : "", prize ? `Prize: ${prize.toLowerCase()}` : ""].filter(Boolean).join(". ")}</span>`;
   }
 
   private end(): string {

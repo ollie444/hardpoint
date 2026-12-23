@@ -120,6 +120,42 @@
       @media (max-width: 900px) { .lobby { grid-template-columns: 1fr; } .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .deals.two { grid-template-columns: 1fr; } #goal { top: 96px; width: calc(100vw - 32px) !important; } #fury { width: 150px; } #fury b { font-size: 32px; } #news { display: none; } #party { width: 170px; } }
       @media (max-width: 620px) { .cards { grid-template-columns: 1fr; } .card { min-height: 0; } .skill { width: 50px; height: 50px; } #me { grid-template-columns: auto; } #me > img { display: none; } .heroes { gap: 6px; } .hero { font-size: 20px; } .hero small { font-size: 15px; } .stat { grid-template-columns: 52px repeat(3, minmax(0, 1fr)); } .stat > :nth-child(n + 5) { display: none; } .stop { scale: 0.62; } }
       @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+      /* ---- the model viewer ---- */
+      .viewing #hud{display:none!important}
+      .viewing #menu{overflow:hidden}
+      .models{position:absolute;inset:0;display:block!important;touch-action:none;cursor:grab;overflow:hidden}
+      .models:active{cursor:grabbing}
+      .models aside{position:absolute;inset:0 auto 0 0;width:300px;background:#15111fe6;border-right:3px solid var(--edge);display:flex;flex-direction:column;gap:10px;padding:14px 12px 0;cursor:default}
+      .models .vt{display:flex;justify-content:space-between;align-items:center}
+      .models .vt b{font:400 46px/.8 "Jersey 10","Jersey 20",sans-serif}
+      .models button{min-height:38px;padding:3px 12px 5px;font-size:20px}
+      .models button.on{background:var(--gold);color:#2a1a05}
+      .models .tabs{display:flex;flex-wrap:wrap;gap:5px}
+      .models .tabs button{flex:1 1 auto;padding:3px 8px 5px}
+      .models .vl{overflow-y:auto;display:grid;gap:4px;align-content:start;padding:0 6px 16px 0;flex:1;touch-action:pan-y}
+      .models .vl{grid-auto-rows:max-content}
+      .models .vl button{text-align:left;height:auto;line-height:1.05}
+      .models h3{margin:8px 0 0;font-weight:400;font-size:19px;color:var(--gold)}
+      .models .vn{position:absolute;left:324px;right:20px;top:14px;pointer-events:none}
+      .models .vn h2{margin:0;font:400 clamp(34px,4vw,56px)/.9 "Jersey 10","Jersey 20",sans-serif}
+      .models .vn p{margin:4px 0 0;color:var(--ivory)}
+      .models footer{position:absolute;left:300px;right:0;bottom:0;padding:10px 16px 14px;background:linear-gradient(#15111f00,#15111fd9 30%);display:grid;gap:8px;cursor:default}
+      .models .va,.models .vo{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+      .models .vo button{min-height:32px;font-size:17px;padding:1px 10px 3px;background:#221b33}
+      .models .vo button.on{background:var(--jade);color:#06251a}
+      @media(max-width:760px){.models aside{inset:auto 0 0 0;width:auto;height:27vh;border-right:0;border-top:3px solid var(--edge);padding:8px 10px 0;gap:6px}
+      .models .vt{position:fixed;top:10px;right:10px}
+      .models .vt b{display:none}
+      .models .tabs{flex-wrap:nowrap;overflow-x:auto;touch-action:pan-x}
+      .models .tabs button{flex:none}
+      .models .vl{grid-template-columns:1fr 1fr}
+      .models h3{grid-column:1/-1;margin:2px 0 0}
+      .models .vn{left:14px;right:90px;top:10px}
+      .models .vn p{font-size:17px}
+      .models footer{left:0;bottom:27vh;padding:6px 8px 8px}
+      .models .va,.models .vo{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;touch-action:pan-x}
+      .models .va button,.models .vo button{flex:none;white-space:nowrap}}
     </style>
   </head>
   <body>

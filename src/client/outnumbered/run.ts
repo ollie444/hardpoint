@@ -2,6 +2,7 @@
 // everyone in a party who has that number has the same map.
 
 import type { BossId } from "./boss";
+import { cast, type BeastId } from "./beasts";
 import type { KindId } from "./foes/kinds";
 import { rng } from "../pixel3d/models";
 
@@ -17,9 +18,9 @@ export const TWISTS: Record<Twist, { name: string; say: string }> = {
   storm: { name: "Thunderhead", say: "Lightning strikes at random, them and you" },
   rain: { name: "Downpour", say: "Everyone is already Wet" },
 };
-/** What is there besides gold: a boon, a rare one, a relic. */
+/** What is there besides gold: a boon, a rare one, a relic. `beast` is whoever leads them there. */
 export type Prize = "boon" | "rare" | "relic" | "none";
-export interface Stop { id: number; row: number; col: number; kind: StopKind; goal: Goal | null; twist: Twist | null; prize: Prize; to: number[] }
+export interface Stop { id: number; row: number; col: number; kind: StopKind; goal: Goal | null; twist: Twist | null; prize: Prize; to: number[]; beast?: BeastId }
 export type LandId = "greenwood" | "barrows" | "road" | "gate";
 export interface Act { land: LandId; name: string; say: string; host: 0 | 1 | 2 | 3; boss: BossId; stops: Stop[] }
 
@@ -36,7 +37,7 @@ export const GOALS: Record<Goal, { name: string; say: string }> = {
   stand: { name: "Hold the beacon", say: "Keep a hero in the circle until it is lit" },
   warlord: { name: "Take the head", say: "Kill their champion. The rest will run" },
   caravan: { name: "Raid", say: "Smash the wagons before they get away" },
-  elite: { name: "Champions", say: "Two of their best, and a crowd to watch" },
+  elite: { name: "Champions", say: "A monster, a champion, and a crowd to watch" },
   boss: { name: "Boss", say: "" },
 };
 export const STOPS: Record<StopKind, { name: string; say: string }> = {
@@ -91,6 +92,7 @@ export class Run {
   constructor(readonly seed: number, readonly threat = 0) {
     const rand = rng(seed);
     this.acts = [act(rand, "greenwood"), act(rand, rand() < 0.5 ? "barrows" : "road"), act(rand, "gate")];
+    cast(seed, this.acts);
   }
   get land(): Act { return this.acts[this.act]; }
   get stop(): Stop { return this.land.stops[this.at]; }

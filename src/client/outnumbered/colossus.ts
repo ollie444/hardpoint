@@ -12,13 +12,13 @@ import { BODIES, type Body, type Channel, type Clip, type Ease, type Pose, type 
 
 const RAD = Math.PI / 180, UP = new THREE.Vector3(0, 1, 0);
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-const smooth = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+export const smooth = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 /** The short way round. */
-const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
+export const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const turned = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x * RAD, y * RAD, z * RAD, "YXZ"));
+export const turned = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x * RAD, y * RAD, z * RAD, "YXZ"));
 /** Something whose length lies along `d`, with its edge as near to `p` as that allows. */
-const aimed = (d: THREE.Vector3, p: THREE.Vector3) => {
+export const aimed = (d: THREE.Vector3, p: THREE.Vector3) => {
   const y = d.clone().normalize(), x = y.clone().cross(p);
   if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
   x.normalize();
@@ -65,7 +65,7 @@ function stuck(t: number, stops: Clip["stops"]): number {
 }
 
 /** Follows where it is told to go, with weight. */
-class Spring {
+export class Spring {
   readonly x: Float32Array;
   readonly v: Float32Array;
   private k: number;
@@ -93,7 +93,7 @@ const LASTS = 0.2, MOST = 3600;
 interface Slice { b: THREE.Vector3; t: THREE.Vector3; age: number; hot: number }
 
 /** Hot at the edge, cooling and narrowing as it ages. */
-class Trail {
+export class Trail {
   private list: Slice[] = [];
   private last: { b: THREE.Vector3; t: THREE.Vector3; mid: THREE.Vector3 } | null = null;
   private hot = 0;
@@ -641,6 +641,18 @@ export class Colossus {
       part.mesh.position.set(part.p.x, part.p.y - sunk, part.p.z);
       part.mesh.quaternion.copy(part.q);
     }
+  }
+  /** How much room it takes up now, from its own middle. */
+  extent(): { high: number; wide: number } {
+    let high = 0, wide = 0;
+    for (const n of this.parts) {
+      const ball = n.shape.boundingSphere;
+      if (!ball || !n.mesh.visible) continue;
+      const c = ball.center.clone().applyQuaternion(n.q).add(n.p);
+      high = Math.max(high, c.y + ball.radius * 0.7);
+      wide = Math.max(wide, Math.hypot(c.x, c.z) + ball.radius * 0.6);
+    }
+    return { high, wide: wide * 1.8 };
   }
   hide(): void {
     this.root.visible = false;

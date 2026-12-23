@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { hex, rng, type RGB } from "../pixel3d/models";
 import * as GL from "../pixel3d/shaders";
-import { calm, createStage, u } from "../pixel3d/stage";
+import { calm, createStage, u, type Look } from "../pixel3d/stage";
 import { Barrage, type Salvo } from "./barrage";
 import { Battle, type Bring } from "./battle";
 import { BOOK, type Row } from "./book";
@@ -22,6 +22,8 @@ import { Horde, plates, still, type Foe } from "./horde";
 import { FIELD, Land } from "./land";
 import { Perks } from "./perks";
 import type { LandId } from "./run";
+import { isBeast } from "./beasts";
+import { Monster } from "./beasts/monster";
 import { Titan } from "./titan";
 import { Lich, Prince, Warchief } from "./warlords";
 import { INKS, type World } from "./world";
@@ -62,7 +64,7 @@ export class Game {
     uPoolLine: u(vec4s(GL.MAX_POOLS)), uPoolLook: u(vec4s(GL.MAX_POOLS)), uStorm: u(vec4s(GL.MAX_STORMS)), uAim: u(new THREE.Vector4()), uInk: u(new THREE.Vector3(1, 1, 1)),
     uHero: u(vec3s(GL.MAX_HEROES)), uInks: u(vec3s(GL.MAX_HEROES)), uZone: u(vec4s(GL.MAX_ZONES)), uZoneLook: u(vec4s(GL.MAX_ZONES)), uGlobe: u(new THREE.Vector4()), uSweepAt: u(new THREE.Vector2()), uSweep: u(new THREE.Vector4()),
   };
-  readonly look = { x: 0, z: 16, angle: 0.42, zoom: 1.3 };
+  readonly look: Look = { x: 0, z: 16, angle: 0.42, zoom: 1.3 };
   readonly settings = { pixels: 0, lock: 2, outlines: true };
   readonly stage;
   readonly land: Land;
@@ -98,7 +100,7 @@ export class Game {
   private shades = 0;
   private ring = 9;
   private scar = 0;
-  private lair: Lair;
+  readonly lair: Lair;
 
   constructor(canvas: HTMLCanvasElement) {
     const stage = (this.stage = createStage(canvas, new THREE.Vector2(0, -8), this.settings, this.look, { groundVert: GL.earthVert, groundFrag: GL.earthFrag, ground: this.marks }));
@@ -119,7 +121,7 @@ export class Game {
       sound: (name, x, z, loud) => this.sound(name, x, z, loud),
     };
     this.lair = {
-      stage, horde, debris, cards, arcs: this.world.arcs, spikes: this.world.spikes, danger, shake: this.world.shake, ring: this.world.ring, crater: this.world.crater, sound: this.world.sound,
+      stage, horde, debris, cards, arcs: this.world.arcs, spikes: this.world.spikes, pools, danger, shake: this.world.shake, ring: this.world.ring, crater: this.world.crater, sound: this.world.sound,
       host: () => this.host, call: (who, x, z, how) => this.battle.call(who, x, z, how), begun: (m) => this.tell(["m", m]), shot: (text) => this.show.shot(text),
     };
     this.lead_ = nobody(this.lair);
@@ -257,6 +259,21 @@ export class Game {
     for (const f of this.fighters) f?.reset(), f?.aim.set(f.hero.p.x, 0, f.hero.p.z - 10);
   }
 
+  /** The ring that runs out from a heavy blow. */
+  ripple(dt: number): void {
+    const { value } = this.stage.ground.uRing;
+    this.ring += dt;
+    value.z += dt * 24;
+    value.w = Math.max(0, 1 - this.ring / 0.45);
+  }
+
+  /** Whoever goes by that name, made the first time they are asked for. */
+  bossOf(id: BossId): Boss {
+    let b = this.bosses.get(id);
+    if (!b) this.bosses.set(id, (b = isBeast(id) ? new Monster(id, this.lair) : id === "titan" ? new Titan(this.lair) : id === "warchief" ? new Warchief(this.lair) : id === "lich" ? new Lich(this.lair) : new Prince(this.lair)));
+    return b;
+  }
+
   /** Some of the enemy arrive, on every page alike. */
   bring(b: Bring, told = true): void {
     const { horde, battle, world } = this;
@@ -274,8 +291,8 @@ export class Game {
     if (told && this.host) this.tell(["s", b]);
   }
   lead(id: BossId, x: number, z: number, yaw: number, health: number, told = true): void {
-    let b = this.bosses.get(id);
-    if (!b) this.bosses.set(id, (b = id === "titan" ? new Titan(this.lair) : id === "warchief" ? new Warchief(this.lair) : id === "lich" ? new Lich(this.lair) : new Prince(this.lair)));
+    this.battle.led = true;
+    const b = this.bossOf(id);
     b.weigh = (n, by) => this.perks.weigh(n, by, true);
     if (this.lead_ !== b) this.lead_.reset();
     this.lead_ = b;
@@ -417,9 +434,7 @@ export class Game {
     this.flush();
     for (let i = this.shades; i < GL.MAX_STORMS; i++) this.marks.uStorm.value[i].w = 0;
     for (let i = 0; i < GL.MAX_HEROES; i++) { const h = this.fighters[i]?.hero, at = this.marks.uHero.value[i]; if (h) at.set(h.p.x, h.p.z, h.alive ? 0.95 * Math.max(1, h.big * 0.8) : 1.6 + 0.5 * Math.sin(motion.clock * 4)); else at.set(0, 0, -99); }
-    this.ring += dt;
-    stage.ground.uRing.value.z += dt * 24;
-    stage.ground.uRing.value.w = Math.max(0, 1 - this.ring / 0.45);
+    this.ripple(dt);
     motion.shake = Math.max(0, motion.shake - real * 2.6);
   }
 

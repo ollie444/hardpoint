@@ -308,7 +308,7 @@ export class Session {
   }
   private lay(stop: Stop): void {
     const { g, run, party } = this, land = run.land;
-    g.begin({ land: land.land, act: run.act, row: stop.row, stop: stop.id, host: land.host, goal: stop.goal ?? "rout", boss: land.boss, twist: stop.twist, seed: party.seed, threat: party.threat });
+    g.begin({ land: land.land, act: run.act, row: stop.row, stop: stop.id, host: land.host, goal: stop.goal ?? "rout", boss: land.boss, beast: stop.beast, twist: stop.twist, seed: party.seed, threat: party.threat });
     g.horde.charging = false;
   }
   /** The battle is over, on this page. */

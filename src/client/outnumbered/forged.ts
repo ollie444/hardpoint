@@ -1,13 +1,14 @@
-// Models made outside the code and kept as packs of small whole numbers: the three great ones, in jointed pieces, and four
+// Models made outside the code and kept as packs of small whole numbers: the great ones and the beasts, in jointed pieces, and four
 // kits of castle wall. A pack is fetched the first time it is asked for; until it is here, whatever needs it waits.
 
 import * as THREE from "three";
 import { hex, type RGB } from "../pixel3d/models";
 import * as GL from "../pixel3d/shaders";
 import { raw, u, type Stage, type Uniforms } from "../pixel3d/stage";
+import type { BeastId } from "./beasts";
 import { forgedFrag } from "./gl";
 
-export type PackId = "gorrog" | "vesh" | "azhrak" | "goblin" | "undead" | "knight" | "demon";
+export type PackId = BeastId | "gorrog" | "vesh" | "azhrak" | "goblin" | "undead" | "knight" | "demon";
 /** One rigid piece: what it hangs from, where it is joined to that, and where it ends. */
 export interface Piece { name: string; parent: number; at: THREE.Vector3; tip: THREE.Vector3; axis?: THREE.Vector3; shape: THREE.BufferGeometry }
 type V3 = [number, number, number];

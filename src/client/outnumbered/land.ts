@@ -80,6 +80,15 @@ export class Land {
     };
   }
 
+  /** Only its ground, and its grass if that is wanted: nothing that stands in the way of what is on it. */
+  bare(id: LandId, grass: boolean): void {
+    this.now = null;
+    this.dress(id, 12);
+    for (const [name, p] of Object.entries(this.props)) if (!grass || name !== "tuft") (p.count = 0), p.flush();
+    this.ramparts.clear();
+    this.now = null;
+  }
+
   /** Lay a land out. The same seed gives the same place. */
   dress(id: LandId, seed: number): void {
     if (this.now === id && this.seed === seed) return;

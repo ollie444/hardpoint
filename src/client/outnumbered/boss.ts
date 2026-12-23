@@ -3,17 +3,18 @@
 // played by everyone.
 
 import * as THREE from "three";
+import type { BeastId } from "./beasts";
 import type { Prime } from "./book";
 import type { Danger } from "./danger";
-import type { Debris, Cards, Arcs, Spikes } from "./effects";
+import type { Debris, Cards, Arcs, Pools, Spikes } from "./effects";
 import type { Horde, Target } from "./horde";
 import type { Stage } from "../pixel3d/stage";
 import type { KindId } from "./foes/kinds";
 
-export type BossId = "warchief" | "titan" | "lich" | "prince";
+export type BossId = "warchief" | "titan" | "lich" | "prince" | BeastId;
 /** What a boss has to work with. */
 export interface Lair {
-  stage: Stage; horde: Horde; debris: Debris; cards: Cards; arcs: Arcs; spikes: Spikes; danger: Danger;
+  stage: Stage; horde: Horde; debris: Debris; cards: Cards; arcs: Arcs; spikes: Spikes; pools: Pools; danger: Danger;
   shake(n: number): void;
   ring(x: number, z: number, r: number): void;
   crater(x: number, z: number, r: number): void;
@@ -80,6 +81,19 @@ export abstract class Boss {
   abstract play(m: Moved): void;
   draw(): void {}
   rock(): void {}
+
+  // ---- for looking at one, and not fighting it (viewer.ts) ----
+
+  /** Somebody else says where it looks and goes, and it begins no moves of its own. */
+  led: (() => Target | null) | null = null;
+  /** Standing about, and able to begin a move. */
+  abstract get idle(): boolean;
+  /** Done arriving, or done with a move, at once. */
+  settle(): void {}
+  slay(): void { this.hp = 0; this.fall(); }
+  /** How tall and wide it is as it stands, if it is here yet. */
+  extent(): { high: number; wide: number } | null { return null; }
+
   /** Called when its health passes from one amount to a lower. */
   protected worn(_was: number): void {}
 
@@ -133,6 +147,7 @@ export abstract class Boss {
 
   /** Whoever is nearest, or a random one now and then, so that nobody is safe. */
   protected pick(targets: Target[], wander = 0): Target | null {
+    if (this.led) return this.led();
     const alive = targets.filter((t) => t.alive);
     if (alive.length > 1 && Math.random() < wander) return alive[Math.floor(Math.random() * alive.length)];
     let best: Target | null = null, least = Infinity;
@@ -146,6 +161,7 @@ class Nobody extends Boss {
   readonly name = "";
   get there() { return false; }
   get open() { return false; }
+  get idle() { return false; }
   rise(): void {}
   step(): void {}
   reset(): void {}

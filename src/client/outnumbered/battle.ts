@@ -1,7 +1,9 @@
 // One fight: what must be done to win it, and who is sent to prevent it. Every page runs its own copy. The host decides
 // who arrives and when it is over; the rest follows from what everyone can see.
 
+import { elderOf, isBeast, type BeastId } from "./beasts";
 import type { BossId } from "./boss";
+import { send } from "./forged";
 import { hostOf, type Affix, type KindId, AFFIX_IDS, GREATS, KINDS } from "./foes/kinds";
 import type { Game } from "./game";
 import { FLAME, ORB, SPARK } from "./gl";
@@ -10,7 +12,7 @@ import { FIELD } from "./land";
 import { hex, rng, type RGB } from "../pixel3d/models";
 import { ranks, type Goal, type LandId, type Ranks, type Twist } from "./run";
 
-export interface Plan { land: LandId; act: number; row: number; stop: number; host: number; goal: Goal; boss: BossId; twist: Twist | null; seed: number; threat: number }
+export interface Plan { land: LandId; act: number; row: number; stop: number; host: number; goal: Goal; boss: BossId; beast?: BeastId; twist: Twist | null; seed: number; threat: number }
 /** Some of them arriving. `h`: how much tougher than usual, or for one with a name, its health. */
 export interface Bring { id: number; t: KindId; n: number; x: number; z: number; yaw: number; f?: number; r?: number; h: number; a?: Affix; nm?: string; /** The battle turns on it. */ m?: 1 }
 /** Something worth pointing at when it is off the screen. */
@@ -23,7 +25,7 @@ const NAMES = [
   ["Korghath", "Ember-Eye", "Vhul", "Mother Scourge", "Ashmaw", "Xirrel", "The Bellows", "Szarn"],
 ];
 export const PACE = 2.5;
-const BEACON = 11, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<BossId, number> = { warchief: 104000, lich: 240000, titan: 255000, prince: 560000 };
+const BEACON = 11, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<Exclude<BossId, BeastId>, number> = { warchief: 104000, lich: 240000, titan: 255000, prince: 560000 };
 
 export class Battle {
   plan: Plan | null = null;
@@ -57,6 +59,8 @@ export class Battle {
   private salvo = 0;
   private stride = 0;
   private great = 0;
+  /** Whoever leads them has been sent on. */
+  led = false;
   /** Told when it is over. */
   ended: (won: boolean) => void = () => {};
 
@@ -70,7 +74,9 @@ export class Battle {
     const { g } = this, { act, row, goal, threat } = plan, depth = act * 7 + row, n = this.players;
     this.plan = plan;
     this.rand = rng(plan.seed * 31 + act * 97 + plan.stop * 7 + 5);
-    Object.assign(this, { phase: "on", t: 0, after: 0, fill: 0, marks: [], got: 0, lull: 0, calls: 5, gilded: -1, bolts: 6, wards: 0, started: false, nextId: 1 });
+    Object.assign(this, { phase: "on", t: 0, after: 0, fill: 0, marks: [], got: 0, lull: 0, calls: 5, gilded: -1, bolts: 6, wards: 0, started: false, led: false, nextId: 1 });
+    const leads = goal === "boss" ? plan.boss : plan.beast;
+    if (leads && isBeast(leads)) void send(leads).catch(() => {});
     this.ranks = ranks(plan.host, row, act);
     this.tough = (2.7 + 0.24 * depth) * [1, 1.38, 2][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
     const swarm = plan.twist === "swarm" ? 1.5 : 1, size = (1050 + depth * 85) * (0.6 + 0.4 * n) * (1 + 0.05 * threat) * swarm * (depth ? 1 : 0.6);
@@ -79,7 +85,7 @@ export class Battle {
     if (goal !== "rout") this.crowd = Math.round(this.crowd * (goal === "boss" ? 0.55 : goal === "elite" ? 0.6 : 0.8));
     this.some = [];
     for (const [type, count] of this.ranks.some) for (let i = 0; i < Math.round(count * (1.7 + 0.03 * depth) * (0.75 + 0.25 * n)); i++) this.some.push(type);
-    const late = goal === "boss" ? 0 : depth < 3 ? 0 : 1 + Math.floor((depth - 3) / 6);
+    const late = goal === "boss" || plan.beast ? 0 : depth < 3 ? 0 : 1 + Math.floor((depth - 3) / 6);
     this.great = late && late + (n > 2 ? 1 : 0);
     this.stride = 11 + this.rand() * 7;
     this.salvo = 6;
@@ -157,7 +163,7 @@ export class Battle {
   }
 
   private open(): void {
-    const { g, rand, plan } = this, { goal, twist, boss } = plan!, start = Math.PI + g.stage.look.angle, ahead = (off: number, far: number) => ({ x: g.start.x + Math.sin(start + off) * far, z: g.start.z + Math.cos(start + off) * far });
+    const { g, rand, plan } = this, { goal, twist, boss, beast } = plan!, start = Math.PI + g.stage.look.angle, ahead = (off: number, far: number) => ({ x: g.start.x + Math.sin(start + off) * far, z: g.start.z + Math.cos(start + off) * far });
     this.started = true;
     // The first of them are there already, drawn up in ranks.
     const first = Math.min(this.crowd, this.pool, 300);
@@ -170,10 +176,12 @@ export class Battle {
     if (big >= 0 && plan!.row > 1) { const t = this.pool === Infinity ? this.some[big] : this.some.splice(big, 1)[0], at = ahead(0, 24); this.bring(t, 1, at.x, at.z, start + Math.PI); }
     const each = 0.68 + 0.32 * this.players;
     if (goal === "totems") for (let i = 0; i < 3; i++) { const a = start + i * 2.094 + 0.5, r = 31; this.bring(this.ranks.caller, 1, Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, { h: this.tough * each * 0.9, m: 1 }); }
-    if (goal === "warlord") { const at = ahead(0, 27); this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI, true); }
-    if (goal === "elite") this.ranks.elite.forEach((t, i) => { const at = ahead(i ? 0.35 : -0.35, 26); this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI, true); });
+    // One of the lesser beasts leads them, in place of a champion.
+    if (beast) { const at = ahead(goal === "elite" ? -0.35 : 0, 27); g.lead(beast, at.x, at.z, start + Math.PI, Math.round(HEALTH[elderOf(beast)] * 0.3 * (0.55 + 0.07 * plan!.row) * (0.4 + 0.6 * this.players) * (1 + 0.22 * plan!.threat))); }
+    if (goal === "warlord" && !beast) { const at = ahead(0, 27); this.champion(this.ranks.lead, 2500 * this.tough * each, at.x, at.z, start + Math.PI, true); }
+    if (goal === "elite") this.ranks.elite.slice(beast ? 1 : 0).forEach((t, i) => { const at = ahead(i || beast ? 0.35 : -0.35, 26); this.champion(t, (KINDS[t].poise > 60 ? 2100 : 1400) * this.tough * each, at.x, at.z, start + Math.PI, true); });
     if (goal === "caravan") for (let i = 0; i < 4; i++) this.bring("wagon", 1, this.path.x - this.path.dx * i * 9, this.path.z - this.path.dz * i * 9, Math.atan2(this.path.dx, this.path.dz), { h: this.tough * each * 0.85, m: 1 });
-    if (goal === "boss") { const at = ahead(0, 27); g.lead(boss, at.x, at.z, start + Math.PI, Math.round(HEALTH[boss] * (0.4 + 0.6 * this.players) * (1 + 0.22 * plan!.threat) * [1, 1, 1.05][plan!.act])); }
+    if (goal === "boss") { const at = ahead(0, 27); g.lead(boss, at.x, at.z, start + Math.PI, Math.round(HEALTH[elderOf(boss)] * (isBeast(boss) ? 1.05 : 1) * (0.4 + 0.6 * this.players) * (1 + 0.22 * plan!.threat) * [1, 1, 1.05][plan!.act])); }
     if (twist === "powder") for (let i = 0; i < 16; i++) { const a = rand() * 6.283, r = 9 + Math.sqrt(rand()) * 36; this.bring("keg", 1, Math.sin(a) * r, Math.cos(a) * r, rand() * 6.283, { h: 1 }); }
     if (twist === "gilded" || (goal !== "boss" && goal !== "elite" && plan!.row > 0 && rand() < 0.2)) this.gilded = 7 + rand() * 12;
   }
@@ -183,12 +191,18 @@ export class Battle {
   /** Those the fight turns on, still alive. */
   get targets(): Foe[] { return this.marks.map((id) => this.g.horde.find(id)).filter((f): f is Foe => !!f && f.hp > 0); }
   get left(): number { return this.goal === "rout" || this.goal === "elite" ? (this.pool === Infinity ? 0 : this.pool) + this.g.horde.standing : this.targets.length; }
+  /** Whether a beast leads them here and is still to be beaten. */
+  private get beastLeft(): boolean { return !!this.plan?.beast && (!this.led || this.g.world.boss.there); }
   /** How far along, from 0 to 1, and in words. */
   get told(): { k: number; text: string } {
     const { goal } = this, n = this.targets.length;
     if (goal === "stand") return { k: this.fill, text: `${Math.round(this.fill * 100)}% lit` };
     if (goal === "totems") return { k: this.marks.length ? 1 - n / this.marks.length : 0, text: `${n} left standing` };
     if (goal === "caravan") return { k: Math.min(1, this.t / 46), text: `${this.got} of 4 smashed` };
+    if (this.beastLeft) {
+      const b = this.g.world.boss, f = this.targets;
+      return { k: 1 - ((b.there ? b.hp / b.most : 1) + f.reduce((s, o) => s + o.hp / o.most, 0)) / (this.marks.length + 1), text: f.length ? `With ${f.map((o) => o.name).join(" and ")}` : "" };
+    }
     if (goal === "warlord" || goal === "elite") { const f = this.targets; return { k: f.length ? 1 - f.reduce((s, o) => s + o.hp / o.most, 0) / this.marks.length : 1, text: f.length ? f.map((o) => o.name).join(" and ") : "Down" }; }
     if (goal === "boss") return { k: 1 - this.g.world.boss.hp / this.g.world.boss.most, text: "" };
     return { k: 1 - this.left / this.all, text: `${this.left.toLocaleString("en")} left` };
@@ -226,7 +240,7 @@ export class Battle {
     const { goal } = this;
     if (this.t < 2) return false;
     if (goal === "rout") return this.left <= Math.max(3, this.all * 0.02) && !this.greats.length && !(this.great > 0 && this.t < 40);
-    if (goal === "totems" || goal === "warlord" || goal === "elite") return !this.targets.length;
+    if (goal === "totems" || goal === "warlord" || goal === "elite") return !this.targets.length && !this.beastLeft;
     if (goal === "caravan") return !this.targets.length;
     if (goal === "stand") return this.fill >= 1;
     return !this.g.world.boss.there;

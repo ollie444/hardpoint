@@ -53,7 +53,8 @@ export const raw = (vertexShader: string, fragmentShader: string, uniforms: Unif
 
 /** What a scene can ask of the picture, read afresh every frame. `pixels`: -1 fine, 0 medium, 1 chunky. */
 export interface Picture { pixels: number; lock: number; outlines: boolean }
-export interface Look { x: number; z: number; angle: number; zoom: number }
+/** `y` is the height it looks at, and `pitch` how steeply: both are fixed in play. */
+export interface Look { x: number; z: number; angle: number; zoom: number; y?: number; pitch?: number }
 export type Stage = ReturnType<typeof createStage>;
 
 /** `own` swaps in another ground shader, with any uniforms it needs. */
@@ -163,13 +164,13 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
   const shift = new THREE.Vector2();
   function aimCamera(): void {
     eye.px = span() / (canvas.height / eye.shown);
-    const px = eye.px, dir = new THREE.Vector3(Math.sin(look.angle) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(look.angle) * Math.cos(PITCH));
+    const px = eye.px, pitch = look.pitch ?? PITCH, dir = new THREE.Vector3(Math.sin(look.angle) * Math.cos(pitch), Math.sin(pitch), Math.cos(look.angle) * Math.cos(pitch));
     camera.position.copy(dir).multiplyScalar(REACH);
     camera.up.set(0, 1, 0);
     camera.lookAt(0, 0, 0);
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld.compose(camera.position, camera.quaternion, camera.scale), 0);
     const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const at = new THREE.Vector3(look.x, 4, look.z);
+    const at = new THREE.Vector3(look.x, look.y ?? 4, look.z);
     // Snap to whole art pixels on the screen's own axes; the blit slides by what was rounded off.
     const jolt = calm ? 0 : motion.shake * motion.shake * 5, sx = at.dot(right) / px + Math.sin(motion.clock * 71) * jolt, sy = at.dot(up) / px + Math.sin(motion.clock * 83) * jolt;
     const gx = Math.floor(sx), gy = Math.floor(sy);
@@ -185,7 +186,7 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
     ground.uPx.value = px;
 
     // The sun's view covers what the camera sees, moved in whole shadow texels so that edges don't swim.
-    const half = Math.min(150, Math.hypot((eye.w * px) / 2, (eye.h * px) / 2 / Math.sin(PITCH)) + 14), texel = (half * 2) / SHADOW_SIZE;
+    const half = Math.min(150, Math.hypot((eye.w * px) / 2, (eye.h * px) / 2 / Math.sin(pitch)) + 14), texel = (half * 2) / SHADOW_SIZE;
     sunCamera.position.copy(SUN).multiplyScalar(160);
     sunCamera.lookAt(0, 0, 0);
     sunCamera.updateMatrixWorld();
@@ -254,7 +255,7 @@ export function createStage(canvas: HTMLCanvasElement, boss: THREE.Vector2, sett
     renderer.render(scene, sunCamera);
     for (const c of casters) c.mesh.material = c.lit;
     for (const { mesh, inst } of troops) {
-      const cut = inst.cuts[Math.min(inst.cuts.length, CUTS.filter((finest) => finest <= eye.px).length) - 1];
+      const cut = inst.cuts[Math.max(0, Math.min(inst.cuts.length, CUTS.filter((finest) => finest <= eye.px).length) - 1)];
       cut.instanceCount = inst.seen;
       mesh.geometry = cut;
     }

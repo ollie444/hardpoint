@@ -3,53 +3,54 @@
 
 import * as THREE from "three";
 import { hex, rng, type RGB } from "../pixel3d/models";
+import type { BeastId } from "./beasts";
 import { Boss, type BossId, type Lair, type Moved } from "./boss";
 import { Colossus, SHED, clamp } from "./colossus";
-import { forged, send } from "./forged";
+import { forged, send, type PackId } from "./forged";
 import { FLAME, ORB, SPARK, VAPOUR } from "./gl";
 import type { Target } from "./horde";
 import { BODIES } from "./moves";
 
-interface Look { girth: number; tall: number; pace: number; floats?: boolean }
-interface Doing { m: Moved; t: number; time: number; hits: { at: number; run: () => void }[]; from: THREE.Vector2; jump?: number; glide?: { to: THREE.Vector2; from: number; till: number } }
-const NAMES: Record<"warchief" | "lich" | "prince", string> = { warchief: "Gorrog, Warchief of the Greenwood", lich: "Vesh, the Uncrowned", prince: "Azhrak, Prince of Cinders" };
-const LOOKS: Record<"warchief" | "lich" | "prince", Look> = {
+export interface Look { girth: number; tall: number; pace: number; floats?: boolean }
+export interface Doing { m: Moved; t: number; time: number; hits: { at: number; run: () => void }[]; from: THREE.Vector2; jump?: number; glide?: { to: THREE.Vector2; from: number; till: number } }
+type Elder = "warchief" | "lich" | "prince";
+const NAMES: Record<Elder, string> = { warchief: "Gorrog, Warchief of the Greenwood", lich: "Vesh, the Uncrowned", prince: "Azhrak, Prince of Cinders" };
+const LOOKS: Record<Elder, Look> = {
   warchief: { girth: 5.6, tall: 16, pace: 6.4 },
   lich: { girth: 4.2, tall: 21, pace: 4.8, floats: true },
   prince: { girth: 4.8, tall: 20, pace: 7.2 },
 };
-const STAIN: Partial<Record<string, RGB>> = { wet: [0.6, 0.8, 1.2], aflame: [1.3, 0.76, 0.52], grounded: [0.68, 0.54, 0.42], charged: [1, 0.88, 1.4], frozen: [0.74, 0.94, 1.08], baked: [0.92, 0.55, 0.38], judged: [1.4, 1.2, 0.66], cursed: [0.74, 0.46, 1] };
+export const STAIN: Partial<Record<string, RGB>> = { wet: [0.6, 0.8, 1.2], aflame: [1.3, 0.76, 0.52], grounded: [0.68, 0.54, 0.42], charged: [1, 0.88, 1.4], frozen: [0.74, 0.94, 1.08], baked: [0.92, 0.55, 0.38], judged: [1.4, 1.2, 0.66], cursed: [0.74, 0.46, 1] };
 const WHITE: RGB = [1, 1, 1], COLD: RGB = hex("#66ffe2"), SOUL: RGB = hex("#a45cf0");
 
 export abstract class Warlord extends Boss {
-  readonly name: string;
-  protected look: Look;
-  protected doing: Doing | null = null;
+  doing: Doing | null = null;
   protected state: "gone" | "coming" | "up" | "dead" = "gone";
   protected rest = 1.5;
   protected clock = 0;
-  protected random = rng(5);
+  random = rng(5);
   private figure: Colossus | null = null;
-  private drawn = 0;
+  protected drawn = 0;
   /** Whoever is nearest, for its eyes to follow. */
-  private prey: Target["p"] | null = null;
+  protected prey: Target["p"] | null = null;
   private hitAt = -9;
-  private wasHit = false;
-  private t = 0;
+  protected wasHit = false;
+  protected t = 0;
   private stage = 3;
   protected last = "";
 
-  constructor(readonly id: "warchief" | "lich" | "prince", lair: Lair) {
+  constructor(readonly id: Elder | BeastId, lair: Lair, readonly name: string, protected look: Look, pack: PackId) {
     super(lair);
-    this.name = NAMES[id];
-    this.look = LOOKS[id];
     this.girth = this.look.girth;
     this.tall = this.look.tall;
-    void send(BODIES[id].id).catch(() => {});
+    void send(pack).catch(() => {});
   }
 
   get there(): boolean { return this.state === "up" || this.state === "coming"; }
   get open(): boolean { return this.state === "up"; }
+  get idle(): boolean { return this.state === "up" && !this.doing; }
+  override settle(): void { if (this.there) Object.assign(this, { state: "up", t: 3, doing: null }); }
+  override extent() { return this.figure?.root.visible ? this.figure.extent() : null; }
 
   rise(x: number, z: number, yaw: number, health: number): void {
     this.fresh(health);
@@ -86,6 +87,7 @@ export abstract class Warlord extends Boss {
     }
   }
   protected begin(move: string, to: Target | null): void {
+    if (this.led) return;
     const tx = to?.p.x ?? this.at.x, tz = to?.p.z ?? this.at.y, m: Moved = { move, x: this.at.x, z: this.at.y, tx, tz, yaw: to ? Math.atan2(tx - this.at.x, tz - this.at.y) : this.yaw, seed: Math.floor(Math.random() * 1e6) };
     this.lair.begun(m);
     this.play(m);
@@ -93,11 +95,11 @@ export abstract class Warlord extends Boss {
 
   // ---- what their moves are made of ----
 
-  protected mark(shape: "disc" | "lane" | "fan" | "ring", x: number, z: number, r: number, time: number, harm: number, land?: () => void, half = 1, yaw = 0): void {
+  mark(shape: "disc" | "lane" | "fan" | "ring", x: number, z: number, r: number, time: number, harm: number, land?: () => void, half = 1, yaw = 0): void {
     this.lair.danger.add({ shape, x, z, r, half, yaw, time, harm: harm * this.lair.horde.harm, of: this, land: () => land?.() });
   }
   /** The ground breaks, and whoever of its own is standing there goes flying too. */
-  protected crash(x: number, z: number, r: number, loud = 0.7): void {
+  crash(x: number, z: number, r: number, loud = 0.7): void {
     const { debris, horde } = this.lair;
     debris.burst(x, 0.6, z, Math.min(50, 12 + r * 4), 16, "rubble", r * 0.4, 1.6);
     debris.burst(x, 0.4, z, Math.min(50, 12 + r * 4), 18, "dust", r * 0.5, 1.4);
@@ -164,10 +166,10 @@ export abstract class Warlord extends Boss {
 
   /** What the body does about whatever is going on. */
   override draw(): void {
-    const { lair, doing, look } = this, dead = this.state === "dead", now = dead ? this.t : this.clock, dt = Math.min(0.1, Math.max(0, now - (this.drawn > now ? 0 : this.drawn)));
+    const id = this.id as Elder, { lair, doing, look } = this, dead = this.state === "dead", now = dead ? this.t : this.clock, dt = Math.min(0.1, Math.max(0, now - (this.drawn > now ? 0 : this.drawn)));
     this.drawn = now;
     if (this.state === "gone") return void (this.figure?.root.visible && this.figure.hide());
-    const c = (this.figure ??= forged(BODIES[this.id].id) && new Colossus(this.id, lair));
+    const c = (this.figure ??= forged(BODIES[id].id) && new Colossus(id, lair));
     if (!c) return;
     const { moves } = c.k, { x, y: z } = this.at;
     if (dead && this.t >= moves.die.T) {
@@ -214,10 +216,10 @@ export abstract class Warlord extends Boss {
 }
 
 /** A share of a circle about a point, so that several marks don't pile up. */
-const round = (x: number, z: number, a: number, r: number) => [x + Math.sin(a) * r, z + Math.cos(a) * r] as const;
+export const round = (x: number, z: number, a: number, r: number) => [x + Math.sin(a) * r, z + Math.cos(a) * r] as const;
 
 export class Warchief extends Warlord {
-  constructor(lair: Lair) { super("warchief", lair); }
+  constructor(lair: Lair) { super("warchief", lair, NAMES.warchief, LOOKS.warchief, "gorrog"); }
   protected choose(d: number, rage: number): string {
     const all = d > 19 ? ["leap", "leap", "kegs", "rush"] : ["smash", "smash", "spin", "kegs", rage > 0.35 ? "leap" : "smash"];
     if (Math.random() < 0.2 && this.last !== "horn") return "horn";
@@ -287,7 +289,7 @@ export class Lich extends Warlord {
   /** The obelisks that keep it safe, once it has called them up. */
   private props: number[] = [];
   private shielded = false;
-  constructor(lair: Lair) { super("lich", lair); }
+  constructor(lair: Lair) { super("lich", lair, NAMES.lich, LOOKS.lich, "vesh"); }
   override reset(): void { super.reset(); this.props = []; this.shielded = false; }
   protected choose(d: number, rage: number): string {
     if (rage > 0.45 && !this.shielded) return "wardens";
@@ -348,7 +350,7 @@ export class Lich extends Warlord {
 
 export class Prince extends Warlord {
   private called = 0;
-  constructor(lair: Lair) { super("prince", lair); }
+  constructor(lair: Lair) { super("prince", lair, NAMES.prince, LOOKS.prince, "azhrak"); }
   override reset(): void { super.reset(); this.called = 0; }
   protected choose(d: number, rage: number): string {
     if (rage > 0.3 + this.called * 0.3) return this.called++, "rifts";

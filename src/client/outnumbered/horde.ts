@@ -875,6 +875,24 @@ export class Horde {
     [...this.draws.values()].forEach((d, i) => d.flush(seen[i]));
   }
 
+  /** One of a kind that is not on the field, to be looked at. */
+  model(type: KindId): Foe {
+    const f = this.add(-1, type, 0, 0, 0);
+    this.foes.pop();
+    this.byId.delete(f.id);
+    return f;
+  }
+  /** Draw that one, or nobody, in place of everyone here. */
+  drawOnly(f: Foe | null, ready: boolean, dt: number): void {
+    const { foes, charging } = this;
+    this.clock += dt;
+    this.foes = f ? [f] : [];
+    this.charging = ready;
+    this.draw(() => Sight.Seen);
+    this.foes = foes;
+    this.charging = charging;
+  }
+
   /** Give one more health, a name and something to be known by. */
   crown(f: Foe, affix: Affix, name: string, toughness: number): void {
     f.affix = affix;

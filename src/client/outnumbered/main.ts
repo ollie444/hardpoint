@@ -14,6 +14,7 @@ import { inkOf } from "./icons";
 import { Meta } from "./meta";
 import { Board, findRoom, cleanCode, newCode, peerWire, roomWire, tabWire, type Room } from "./net/wires";
 import { GOALS, TWISTS } from "./run";
+import { Viewer } from "./viewer";
 import { Screens } from "./screens";
 import { Session, type Phase } from "./session";
 import { Sound } from "./sound";
@@ -76,6 +77,8 @@ const screens: Screens = new Screens(session, meta, hud, {
   resume() { paused = false; letGo(); (document.activeElement as HTMLElement | null)?.blur(); },
   open: () => void gather(newCode(), true),
   join: (code) => void gather(code, false),
+  models: () => viewer.page(),
+  model: (what) => viewer.press(what),
   invite,
   reach: () => ({ ok: !busy && (tabs || !!room || (!framed && !looking)), how: room ? (board && board.here > 1 ? `${board.here - 1} other ${board.here === 2 ? "person has" : "people have"} this page open` : "Friends need this page open too. Share it with them first") : looking ? "Looking for a way to reach friends" : framed ? "Friends can't be reached from here. Open the page itself on claude.ai, signed in" : "Up to four can play", link: !framed && !room, open: board?.open ?? [], here: board?.here ?? 1, busy }),
 });
@@ -331,6 +334,7 @@ function aimRing(): void {
 let auto: Map<Fighter, Bot> | null = null, wits = 0.75;
 
 function step(dt: number): void {
+  if (viewer.step(dt)) return;
   const { phase } = session.party, held = paused && session.solo;
   stick = Math.max(0, stick - dt);
   session.step(dt, held);
@@ -353,7 +357,9 @@ function step(dt: number): void {
   sound.heat = g.battle.phase === "on" ? Math.min(1, (f?.fury.value ?? 0) / 85 + (g.world.boss.there ? 0.4 : 0)) : 0;
   Object.assign(sound.ear, { x: look.x, z: look.z, angle: look.angle });
 }
-function frame(real: number): void { hud.update(real, onScreen); g.draw(); }
+function frame(real: number): void { if (viewer.draw()) return; hud.update(real, onScreen); g.draw(); }
+
+const viewer = new Viewer({ g, session, screens, sound, muster });
 
 // Portraits, taken once, before anything else is on the field.
 function portraits(): void {
@@ -409,7 +415,7 @@ function loop(now: number): void {
   if (fps) { slow += (real - slow) * 0.05; if (now - shownFps > 500) (shownFps = now), (document.getElementById("fps")!.textContent = `${Math.round(1 / slow)} fps`); }
 }
 (window as unknown as Record<string, unknown>).__game = {
-  g, session, screens, hud, meta, sound, look, keys, mouse, muster,
+  g, session, screens, hud, meta, sound, look, keys, mouse, muster, viewer,
   zoom: (z: number) => { zoom = z; },
   auto: (w: number | null) => { auto = w === null ? null : new Map(); wits = w ?? wits; },
   step(seconds: number, each?: () => void, draw = true) { for (let t = 0; t < seconds - 1e-6; t += 1 / 30) { each?.(); step(1 / 30); } if (draw) frame(1 / 30); },

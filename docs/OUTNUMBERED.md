@@ -21,12 +21,12 @@ chance: when everyone is down, they get up again once.
 
 | Act | Land | Host | Boss |
 |---|---|---|---|
-| 1 | Greenwood | Goblins | Warchief |
-| 2 | The Barrows (skeletons) or the King's Road (soldiers), by the seed | | The Lich or the Stone Titan |
-| 3 | The Burning Gate | Demons | The Demon Prince |
+| 1 | Greenwood | Goblins | Gorrog the Warchief, or Oldroot |
+| 2 | The Barrows (skeletons) or the King's Road (soldiers), by the seed | | Barrows: Vesh the Lich, or Mother Knell. Road: Old Fell the Stone Titan, or the Bastion |
+| 3 | The Burning Gate | Demons | Azhrak the Demon Prince, or Ixara of the Black Sun |
 
 Battles: **rout** (kill so many), **totems** (break what calls them), **stand** (hold a beacon), **warlord** (kill the
-champion), **caravan** (stop the wagons). Other stops: **champions**, **shrine** (a bargain, one of seven), **market**,
+miniboss that leads them), **caravan** (stop the wagons). Other stops: **champions** (a miniboss and a champion), **shrine** (a bargain, one of seven), **market**,
 **camp**. Some battles have a twist: powder kegs about, half as many again, gilded goblins, thin air, lightning, rain.
 
 **What is chosen when** (`PRIZED` in `session.ts`):
@@ -56,6 +56,21 @@ way out of every one, and an "!" stands over whoever is about to be hit.
 
 Alone they give way more, and the longer one has been fought the less its trick protects it, so none can hold up a
 battle for ever.
+
+**Minibosses:** each land has six, and one waits at every *warlord* and *champions* stop. Which one, and which of the two
+bosses ends each act, follows from the run's seed (`cast` in `beasts/index.ts`), on dice of its own, so the road itself is
+unchanged. None comes back in an act until all six have been seen. They have about a third of a boss's health, less early
+in an act, and hit a fifth softer.
+
+| Land | Minibosses |
+|---|---|
+| Greenwood | Grubnash and Tusker, the Battering Boar; Mama Bogbelly, the Cauldron Toad; The Stilt King, Highest of the Goblins; Boomwick, the Living Powder Keg; Hivefather, the Honey Bear; Bramblehide, the Rolling Thicket |
+| Barrows | Gravedigger Moll; The Pallbearers; Old Threefold, Hound of the Barrows; Sister Sorrow; Carrion Tom, the Scythe-Winged; The Candle Abbot |
+| King's Road | Captain Bulwark; Dame Portcullis; Motley, the Stringed Fool; Old Ironlegs; Sovereign, the King's Griffon; The Toll Collector |
+| Burning Gate | Skorr, the Anvil; Cinderjaw; Ash and Ember; The Lidless; Choirmaster Vex; Scorchwing |
+
+**Models:** on the title screen, a viewer for every boss, miniboss, enemy, hero and wall, with each of their animations
+(`viewer.ts`).
 
 **Seeing it all:** every enemy on their feet stands on a red circle, and circles that touch run together; the dead, those in the air and those raised to fight for a hero have none. The lines round danger are drawn over the circles. The ground of each land is quieter and darker than the armies on it. *Effects* in the settings is "Clear" by default. Fire, wind and cloud thin out near heroes, and wider while
 something is about to land on you; combos raise no more than a few beams at once.
@@ -174,7 +189,9 @@ the time, and a party of four wins with some falls, and only just at the higher 
 | `barrage.ts`, `foes/greats.ts` | Salvos, and the great enemies |
 | `combos.ts`, `reactions*.ts` | The 88 combos |
 | `horde.ts`, `foes/` | The crowd: 21 kinds of soldier, their champions, and the things they bring |
-| `boss.ts`, `warlords.ts`, `titan.ts` | The four bosses |
+| `boss.ts`, `warlords.ts`, `titan.ts` | What every boss has in common, and the first four bosses |
+| `beasts/` | The other four bosses and the 24 minibosses. One table each, by land: its size, its legs, its attacks (when, where and how hard) and its clips. `monster.ts` plays the attacks, `rig.ts` moves the body: feet that plant themselves, springs, necks and tails that follow |
+| `viewer.ts` | The model viewer |
 | `battle.ts`, `run.ts`, `build.ts`, `deals.ts` | Battles, the road, boons and relics, bargains |
 | `session.ts`, `net/` | Who is playing and from where; everything that goes between pages |
 | `colossus.ts`, `moves.ts` | The bodies of Gorrog, Vesh and Azhrak: jointed models on springs, and the choreography of every blow |
@@ -188,8 +205,8 @@ the time, and a party of four wins with some falls, and only just at the higher 
 - They are only seen and heard. What a boss hits, and when, is in `warlords.ts`, so pages in a party agree even if one
   is still fetching a model. Until its pack arrives a boss or wall is simply not drawn.
 - The figures' numbers in `moves.ts` are poses at moments of a move. A move's blow lands at the time `warlords.ts`
-  gives, so a change to one needs the same change to the other.
-- The recordings in `recorded/` came with the models from an earlier private build of the game. Their files carry no
+  gives, so a change to one needs the same change to the other. The beasts keep both in the one table.
+- The recordings the beasts use are listed in `recorded/CREDITS.md`. The older ones in `recorded/` came with the models from an earlier private build of the game. Their files carry no
   note of who made them or on what terms. Replace any that turn out not to be free to use: a sound with no recording
   falls back to the one made in code, where there is one.
 

@@ -160,11 +160,11 @@ export class Hud implements Show {
     this.countLeft -= dt;
     if ($("hud").hidden || !battle.plan) return;
 
-    const { plan } = battle, onBoss = plan.goal === "boss" && boss.there, told = battle.told;
+    const { plan } = battle, onBoss = (plan.goal === "boss" || !!plan.beast) && boss.there, told = battle.told;
     put($("goal"), "class", onBoss ? "sh boss" : "sh");
     put($("goal-name"), "text", onBoss ? boss.name : GOALS[plan.goal].name);
     put($("foe"), "text", onBoss && boss.prime ? ROWS[boss.prime].name : "");
-    put($("goal-say"), "text", onBoss ? "" : battle.phase === "won" ? "Done" : told.text + (plan.twist ? `. ${TWISTS[plan.twist].name}` : ""));
+    put($("goal-say"), "text", onBoss ? (plan.beast ? told.text : "") : battle.phase === "won" ? "Done" : told.text + (plan.twist ? `. ${TWISTS[plan.twist].name}` : ""));
     grow($("goal-bar"), onBoss ? boss.hp / boss.most : battle.phase === "won" ? 1 : told.k);
 
     // The great ones, with what there is to know about each.

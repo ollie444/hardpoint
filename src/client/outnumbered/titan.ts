@@ -134,6 +134,9 @@ export class Titan extends Boss {
 
   get there(): boolean { return this.doing !== "gone" && this.doing !== "dead"; }
   get open(): boolean { return this.there && this.doing !== "rising"; }
+  get idle(): boolean { return this.doing === "walk"; }
+  override settle(): void { if (this.there) this.go("walk"); }
+  override extent() { return { high: 28, wide: 27 }; }
 
   rise(x: number, z: number, yaw: number, health: number): void {
     this.reset();
@@ -162,6 +165,7 @@ export class Titan extends Boss {
   override rock(): void { this.flinch = 1; }
 
   private begin(move: string, to: Target | null): void {
+    if (this.led) return;
     const m: Moved = { move, x: this.at.x, z: this.at.y, tx: to?.p.x ?? this.at.x, tz: to?.p.z ?? this.at.y, yaw: this.yaw, seed: Math.floor(Math.random() * 1e6) };
     this.lair.begun(m);
     this.play(m);

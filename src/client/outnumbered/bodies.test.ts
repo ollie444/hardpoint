@@ -1,10 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { BEASTS, cast, OF_LAND, type BeastId } from "./beasts";
 import { cook } from "./colossus";
 import { unpack } from "./forged";
 import { BODIES } from "./moves";
 import { plan } from "./ramparts";
 import { TAPES } from "./recorded";
+import { Run } from "./run";
 
 // The stage asks the page about motion as soon as it is loaded.
 vi.hoisted(() => { (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false }); });
@@ -56,4 +58,35 @@ describe("the ring of walls", () => {
 
 it("every recording is a file that is really there", () => {
   expect(Object.values(TAPES).flat().length).toBe(readdirSync(new URL("./recorded/", import.meta.url)).filter((f) => f.endsWith(".mp3")).length);
+});
+
+describe("the beasts", () => {
+  const all = Object.entries(BEASTS) as [BeastId, (typeof BEASTS)[BeastId]][];
+  it("are one great and six lesser to a land, each with a pack that opens", () => {
+    for (const ids of Object.values(OF_LAND)) expect(ids.map((id) => !!BEASTS[id].far)).toEqual([true, false, false, false, false, false, false]);
+    for (const [id] of all) for (const p of unpack(read(id)).body) expect([...p.shape.getAttribute("position").array].every(Number.isFinite), `${id} ${p.name}`).toBe(true);
+  });
+  it("move only what they have, and hold a pose for every attack", () => {
+    for (const [id, kind] of all) {
+      const names = new Set(unpack(read(id)).body.map((p) => p.name)), feet = new Set((kind.legs ?? []).map((l) => l.n)), missing = new Set<string>();
+      for (const clip of Object.values(kind.clips)) for (const [, , pose] of clip.keys) for (const c of Object.keys(pose)) if (!["at", "Y", "J", "G"].includes(c) && !(c[0] === "@" ? feet.has(c.slice(1)) : names.has(c.replace(/^[+*]/, "")))) missing.add(c);
+      for (const l of kind.legs ?? []) for (const half of ["u", "l"]) if (!names.has(l.n + half)) missing.add(l.n + half);
+      expect([...missing], id).toEqual([]);
+      expect(["arrive", "reel", "die", ...Object.keys(kind.atk)].filter((m) => !kind.clips[m]), id).toEqual([]);
+    }
+  });
+  it("wait at the same places for everyone with the same seed, without coming back early", () => {
+    for (let seed = 1; seed < 200; seed++) {
+      const a = new Run(seed), b = new Run(seed);
+      expect(a.acts).toEqual(b.acts);
+      cast(seed, b.acts);
+      expect(a.acts).toEqual(b.acts);
+      for (const act of a.acts) {
+        const met = act.stops.flatMap((s) => s.beast ?? []);
+        expect(act.stops.every((s) => !!s.beast === (s.goal === "elite" || s.goal === "warlord"))).toBe(true);
+        expect(met.every((id) => OF_LAND[act.land].indexOf(id) > 0)).toBe(true);
+        expect(new Set(met.slice(0, 6)).size).toBe(Math.min(6, met.length));
+      }
+    }
+  });
 });

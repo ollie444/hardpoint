@@ -9,6 +9,7 @@ for (const [path, url] of Object.entries(FILES)) (TAPES[path.slice("./recorded/"
 
 /** [loudness, least seconds between two of them] */
 const LOUD: Record<string, [number, number]> = {
+  hoof: [0.5, 0.07], woodStep: [0.8, 0.09], buzz: [0.55, 0.6], choir: [0.8, 0.8], organ: [0.7, 0.2], toll: [1, 0.3], howl: [0.9, 0.5], caw: [0.6, 0.25],
   stepRock: [0.95, 0.09], swingBig: [0.8, 0.12], heave: [0.6, 0.12], clang: [0.9, 0.12], scrape: [0.5, 0.16], rattle: [0.55, 0.12], chestBeat: [0.95, 0.1], crack: [0.9, 0.1], collapse: [1, 0.5], rubble: [0.7, 0.05], tell: [0.6, 0.15],
   whisper: [0.7, 0.4], moan: [0.85, 0.4], giggle: [0.4, 2], heart: [0.9, 0.5],
   fallGoblin: [0.42, 0.075], fallBone: [0.42, 0.07], fallSteel: [0.42, 0.075], fallImp: [0.42, 0.075], footGrass: [0.34, 0.12], footStone: [0.34, 0.12],
