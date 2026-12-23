@@ -121,7 +121,8 @@ export const MORE: Record<Exclude<Prime, "judged" | "cursed">, Added> = {
       f.struck = true;
       f.float = 0.3;
       c.hit(f, 85);
-      for (const g of c.w.horde.cone(f.p.x, f.p.z, Math.atan2(dx, dz), 0.12, 15 * c.area, 5)) if (g !== f && !still(g)) c.hit(g, 30), horde.toss(g, dx * 16 + spread(6), 7 + rand() * 6, dz * 16 + spread(6));
+      for (const g of c.w.horde.cone(f.p.x, f.p.z, Math.atan2(dx, dz), 0.12, 15 * c.area, 5)) if (g !== f && !still(g)) c.hit(g, 30), horde.toss(g, dx * 16 + spread(6), 7 + rand() * 6, dz * 16 + spread(6)), (g.lifter = h.skill);
+      f.lifter = h.skill; // the same weapon does not bat them on for ever
       c.w.shake(0.25);
     },
     // Constellation

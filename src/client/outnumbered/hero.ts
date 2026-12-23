@@ -1,15 +1,17 @@
-// The heroes: eight slim figures who share a skeleton and its movements, each in their own dress, and what a hero is
+// The heroes: twelve figures who share a skeleton and its movements, each in their own dress, and what a hero is
 // while playing: where, how healthy, rolling, casting, leaping or down. What their skills do is in elements/.
 
 import * as THREE from "three";
-import { CylinderGeometry, OctahedronGeometry } from "three";
 import { Instances, hex, type RGB } from "../pixel3d/models";
 import { B, ELBOW, HAND, KNEE, ANKLE, SHOULDER, STAND, STRIDE, bake, blend, keyed, running, type Clip, type Pose, type V3 } from "../pixel3d/skeleton";
 import { CUTS, FALLEN, Figure, SIDES, SKIN, STEEL, breathe, cap, cloth, face, headScale, metal, onHead, shape, side, skirt, torso, type Paint, type SoldierKit } from "../pixel3d/soldiers";
 import type { Stage } from "../pixel3d/stage";
 import { Build } from "./build";
 import { Danger, type Prey, type Zone } from "./danger";
+import type { Pose as Strike } from "./armoury";
 import { HEROES, type ElementId, type HeroId, type Who } from "./heroes";
+import type { SpellId } from "./spells";
+import { CARRIED } from "./weapons";
 import type { Foe, Target } from "./horde";
 
 
@@ -26,6 +28,10 @@ interface Dress {
   bare?: boolean; sleeveless?: boolean;
   /** Robes to the ground. */
   long?: boolean;
+  /** No mantle on the back; and trousers as wide as a skirt. */
+  plain?: boolean; wide?: boolean;
+  /** Built like a wrestler, with little on. */
+  vast?: boolean;
   /** Hair, hats and whatever else is the wearer's own. */
   own(f: Figure, k: number, all: boolean): void;
 }
@@ -37,7 +43,71 @@ const spike = (f: Figure, k: number, a: V3, b: V3, r: number, root: Paint, tip: 
   f.limb(onHead(f, ...mid), onHead(f, ...b), r * 0.62 * k, 0.008, B.head, tip);
 };
 
+/** Two long ends of cloth, never still, from behind the neck. */
+const tails = (f: Figure, one: Paint, deep: Paint, long: number, from = 1.56) => { for (const s of [-1, 1]) f.sheet((x, v) => [s * (0.05 + 0.1 * v) + x * 0.04, from - v * long * (1 + 0.12 * s), -0.15 - 0.2 * v - 0.05 * Math.sin(v * 7 + s)], (v) => (v < 0.5 ? B.cape : B.capeLow), one, deep, 2, 8); };
+
 const DRESS: Record<HeroId, Dress> = {
+  // A wandering swordsman: indigo, wide trousers, one shoulder of lacquered plates and a red headband with long ends.
+  ren: {
+    robe: cloth("#e9e6df"), under: cloth("#232a4d"), trim: cloth("#c4302b"), deep: cloth("#861f22"), trousers: cloth("#2b3564"), wrap: cloth("#e9e6df"), gold: GOLD,
+    mantle: cloth("#2b3564"), lining: cloth("#1c2345"), stripe: cloth("#c4302b"), stripeDeep: cloth("#861f22"), bracer: cloth("#2b3564"), band: GOLD, plain: true, wide: true,
+    own(f, k, all) {
+      const RED = cloth("#d8362f"), RED_DEEP = cloth("#94211f"), LACQUER = cloth("#a3262a"), LACE = cloth("#f0c65a");
+      if (all) brows(f, HAIR);
+      f.ball(onHead(f, 0, 0.04, -0.026), [0.108 * k, 0.098 * k, 0.106 * k], B.head, HAIR);
+      f.limb(onHead(f, 0, 0.12, -0.07), onHead(f, 0, 0.19, -0.12), 0.034 * k, 0.044 * k, B.head, HAIR).limb(onHead(f, 0, 0.19, -0.12), onHead(f, 0, 0.12, -0.25), 0.04 * k, 0.012, B.head, HAIR);
+      f.turned(cap(f, [[0.102, 0.03], [0.116, 0.034], [0.116, 0.064], [0.102, 0.068]]), B.head, RED);
+      tails(f, RED, RED_DEEP, 0.7, 1.74);
+      // Rows of plates over the left shoulder, laced in gold.
+      for (let i = 0; i < 3; i++) f.block([0.27 + i * 0.022, 1.53 - i * 0.085, 0], [0.15, 0.075, 0.26 - i * 0.012], B.chest, i % 2 ? RED_DEEP : LACQUER, [0, 0, -0.42 - i * 0.12], 0.25);
+      if (all) f.rod([[0.21, 1.585, 0.13], [0.33, 1.35, 0.125]], 0.012, B.chest, LACE);
+      f.limb([-0.14, 1.5, 0.09], [0.15, 1.14, 0.12], 0.022, 0.022, B.chest, cloth("#2b3564"));
+    },
+  },
+  // Moss green and bark, under a deep hood, with a cloak of leaves' colours.
+  tarn: {
+    robe: cloth("#5f7f45"), under: cloth("#3c5230"), trim: cloth("#7a4e30"), deep: cloth("#523320"), trousers: cloth("#4d3a2c"), wrap: cloth("#a98a5e"), gold: cloth("#e2b45a"),
+    mantle: cloth("#3f6b3c"), lining: cloth("#284629"), stripe: cloth("#93b65a"), stripeDeep: cloth("#5f7f45"), bracer: cloth("#7a4e30"), band: cloth("#e2b45a"),
+    own(f, k, all) {
+      const HOOD = cloth("#4d7d45"), DEEP = cloth("#2f5230"), LEAF = cloth("#b9d36a"), BEARD = cloth("#a86a3a");
+      if (all) brows(f, BEARD), f.ball(onHead(f, 0, -0.075, 0.05), [0.075 * k, 0.05 * k, 0.062 * k], B.head, BEARD);
+      const open = 0.98;
+      f.turned(cap(f, [[0.0, 0.18], [0.062, 0.166], [0.118, 0.115], [0.138, 0.03], [0.134, -0.07], [0.12, -0.15]]), B.head, HOOD, { from: open, arc: Math.PI * 2 - open * 2, flat: 1.12 });
+      f.turned(cap(f, [[0.0, 0.18], [0.064, 0.164], [0.12, 0.11], [0.13, 0.072], [0.114, 0.07]]), B.head, HOOD, { from: -1.2, arc: 2.4, flat: 1.14 });
+      f.limb(onHead(f, 0, 0.12, -0.06), onHead(f, 0, 0.05, -0.23), 0.076 * k, 0.02 * k, B.head, DEEP);
+      f.turned([[0.085, 1.62], [0.14, 1.58], [0.225, 1.5], [0.26, 1.38], [0.24, 1.385]], B.chest, HOOD, { flat: 0.82 });
+      f.turned([[0.252, 1.385], [0.268, 1.38], [0.262, 1.412], [0.248, 1.416]], B.chest, LEAF, { flat: 0.82 });
+      f.ball([0, 1.5, 0.15], [0.034, 0.034, 0.02], B.chest, cloth("#e2b45a"));
+    },
+  },
+  // Ink black and slate, only the eyes to be seen, and a red scarf that goes on for ever.
+  jin: {
+    robe: cloth("#2e3244"), under: cloth("#1d2030"), trim: cloth("#454b63"), deep: cloth("#2a2e40"), trousers: cloth("#232636"), wrap: cloth("#565d78"), gold: cloth("#c9ced9"),
+    mantle: cloth("#d23a32"), lining: cloth("#8c211f"), stripe: cloth("#d23a32"), stripeDeep: cloth("#8c211f"), bracer: metal("#8d97a8"), band: cloth("#d23a32"), plain: true, sleeveless: true,
+    own(f, k, all) {
+      const INK = cloth("#262a3a"), SLATE = cloth("#3b4157"), RED = cloth("#e0403a"), RED_DEEP = cloth("#97231f");
+      f.turned(cap(f, [[0.0, 0.135], [0.07, 0.122], [0.108, 0.075], [0.114, 0.03], [0.1, 0.022]]), B.head, INK);
+      f.turned(cap(f, [[0.112, -0.01], [0.118, -0.03], [0.108, -0.09], [0.07, -0.13]]), B.head, INK);
+      f.ball(onHead(f, 0, 0.01, -0.035), [0.112 * k, 0.12 * k, 0.098 * k], B.head, INK);
+      f.block(onHead(f, 0, 0.066, 0.104), [0.11 * k, 0.036 * k, 0.02], B.head, metal("#dfe6ee"));
+      f.limb(onHead(f, 0.02, 0.08, -0.12), onHead(f, 0.1, 0.02, -0.26), 0.026 * k, 0.008, B.head, SLATE).limb(onHead(f, -0.02, 0.08, -0.12), onHead(f, -0.03, -0.02, -0.28), 0.026 * k, 0.008, B.head, SLATE);
+      f.turned([[0.085, 1.62], [0.138, 1.6], [0.15, 1.545], [0.11, 1.52]], B.chest, RED);
+      tails(f, RED, RED_DEEP, 0.95);
+      if (all) f.limb([0.15, 1.5, 0.08], [-0.15, 1.14, 0.12], 0.018, 0.018, B.chest, SLATE);
+    },
+  },
+  // A mountain with a topknot, in a purple belt and a gilded apron.
+  goro: {
+    robe: SKIN, under: cloth("#6a2f86"), trim: cloth("#7d3a9c"), deep: cloth("#4c1f63"), trousers: SKIN, wrap: cloth("#f1ead6"), gold: GOLD,
+    mantle: cloth("#7d3a9c"), lining: cloth("#4c1f63"), stripe: GOLD, stripeDeep: cloth("#b8842e"), bracer: cloth("#f1ead6"), band: cloth("#7d3a9c"), plain: true, vast: true, sleeveless: true,
+    own(f, k, all) {
+      if (all) brows(f, HAIR);
+      f.ball(onHead(f, 0, 0.05, -0.022), [0.108 * k, 0.092 * k, 0.106 * k], B.head, HAIR);
+      f.limb(onHead(f, 0, 0.13, -0.09), onHead(f, 0, 0.175, -0.03), 0.04 * k, 0.034 * k, B.head, HAIR).limb(onHead(f, 0, 0.175, -0.03), onHead(f, 0, 0.16, 0.05), 0.034 * k, 0.026 * k, B.head, HAIR);
+      f.ball(onHead(f, 0, 0.15, -0.08), [0.03 * k, 0.03 * k, 0.026 * k], B.head, cloth("#f1ead6"));
+      for (const s of [-1, 1]) f.ball(onHead(f, s * 0.1, 0, 0), [0.018, 0.034, 0.024], B.head, SKIN);
+    },
+  },
   // Shaven, bearded and beaded, in ivory and jade, with bracers of banded stone.
   bao: {
     robe: cloth("#f4e9cd"), under: cloth("#d2bb8c"), trim: cloth("#17936b"), deep: cloth("#0e6350"), trousers: cloth("#5f3d28"), wrap: cloth("#e2cfa2"), gold: GOLD,
@@ -113,12 +183,12 @@ const DRESS: Record<HeroId, Dress> = {
       for (const s of [-1, 1]) f.sheet((x, v) => [s * (0.07 + 0.13 * v) + x * 0.045, 1.56 - v * (0.62 + 0.1 * s), -0.2 - 0.16 * v - 0.05 * Math.sin(v * 7 + s)], (v) => (v < 0.5 ? B.cape : B.capeLow), CORAL, CORAL_DEEP, 2, 8);
     },
   },
-  // Red braids, a bearskin, bare arms with rings on them and an axe nearly as tall as she is.
+  // Red braids, a bearskin, and bare arms with rings on them.
   brakka: {
     robe: cloth("#5c6a86"), under: cloth("#3c455c"), trim: cloth("#8a3b2a"), deep: cloth("#5e251c"), trousers: cloth("#4b3a33"), wrap: cloth("#b99b74"), gold: cloth("#e7b64c"),
     mantle: cloth("#7a5a44"), lining: cloth("#4e382c"), stripe: cloth("#9b7a5e"), stripeDeep: cloth("#6b4f3d"), bracer: metal("#c9d0dc"), band: cloth("#e7b64c"), sleeveless: true,
     own(f, k, all) {
-      const RED = cloth("#d2562a"), RED_DEEP = cloth("#96351a"), FUR = cloth("#a58467"), HAFT = cloth("#5a3a28"), EDGE = metal("#eaf2fa");
+      const RED = cloth("#d2562a"), RED_DEEP = cloth("#96351a"), FUR = cloth("#a58467");
       if (all) brows(f, RED_DEEP);
       f.ball(onHead(f, 0, 0.045, -0.022), [0.111 * k, 0.1 * k, 0.108 * k], B.head, RED);
       f.turned(cap(f, [[0.103, 0.028], [0.117, 0.032], [0.117, 0.062], [0.103, 0.066]]), B.head, GOLD);
@@ -127,21 +197,14 @@ const DRESS: Record<HeroId, Dress> = {
       // Fur over both shoulders, and iron on one.
       for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; f.ball([Math.sin(a) * 0.2, 1.51 + 0.02 * Math.cos(a * 3), Math.cos(a) * 0.13 - 0.02], [0.08, 0.06, 0.075], B.chest, i % 2 ? FUR : cloth("#c2a283")); }
       f.ball([-0.25, 1.53, 0], [0.12, 0.085, 0.125], B.chest, STEEL, [0, 0, 0.45]).ball([-0.26, 1.56, 0.02], [0.05, 0.05, 0.05], B.chest, GOLD);
-      // The axe: two broad blades.
-      f.rod([[0, -0.46, 0], [0, 0.94, 0]], 0.026, B.propR, HAFT).rod([[0, 0.9, 0], [0, 1.1, 0]], [0.04, 0.012], B.propR, STEEL, true);
-      for (const s of [-1, 1]) {
-        f.plate(shape([[s * 0.02, 0.62], [s * 0.2, 0.5], [s * 0.34, 0.44], [s * 0.4, 0.7], [s * 0.34, 0.98], [s * 0.2, 0.9], [s * 0.02, 0.82]]), 0.035, B.propR, STEEL);
-        f.plate(shape([[s * 0.3, 0.45], [s * 0.355, 0.42], [s * 0.425, 0.7], [s * 0.355, 1.0], [s * 0.3, 0.97], [s * 0.36, 0.7]]), 0.045, B.propR, EDGE);
-      }
-      f.turned([[0.045, 0.6], [0.055, 0.62], [0.055, 0.84], [0.045, 0.86]], B.propR, GOLD);
     },
   },
-  // White and gold to the ground, a sunrise behind the head and another on the staff.
+  // White and gold to the ground, a sunrise behind the head.
   oriel: {
     robe: cloth("#fbf5e6"), under: cloth("#e4d2a2"), trim: cloth("#e9b23a"), deep: cloth("#b57c1f"), trousers: cloth("#d9c99c"), wrap: cloth("#fff9ea"), gold: cloth("#ffe08a"),
     mantle: cloth("#f0a63c"), lining: cloth("#b86a24"), stripe: cloth("#fff4d2"), stripeDeep: cloth("#e0c787"), bracer: cloth("#ffd766"), band: cloth("#c94f3d"), long: true,
     own(f, k, all) {
-      const SUN = bright("#ffe26a"), RAY = bright("#fff6c4"), DARK = cloth("#4a2c22"), HAFT = cloth("#f3e3b8");
+      const SUN = bright("#ffe26a"), RAY = bright("#fff6c4"), DARK = cloth("#4a2c22");
       if (all) brows(f, DARK);
       f.ball(onHead(f, 0, 0.045, -0.022), [0.109 * k, 0.098 * k, 0.107 * k], B.head, DARK);
       f.ball(onHead(f, 0, 0.03, -0.12), [0.07 * k, 0.075 * k, 0.05 * k], B.head, DARK);
@@ -149,36 +212,68 @@ const DRESS: Record<HeroId, Dress> = {
       // The halo: a ring and its rays, a little behind.
       const ring = 0.2 * k, at = onHead(f, 0, 0.06, -0.14);
       for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, b = ((i + 1) / 12) * 6.283; f.limb([at[0] + Math.sin(a) * ring, at[1] + Math.cos(a) * ring, at[2]], [at[0] + Math.sin(b) * ring, at[1] + Math.cos(b) * ring, at[2]], 0.017, 0.017, B.head, SUN); if (i % 3 === 0 || all) f.limb([at[0] + Math.sin(a) * ring, at[1] + Math.cos(a) * ring, at[2]], [at[0] + Math.sin(a) * ring * (i % 3 ? 1.25 : 1.5), at[1] + Math.cos(a) * ring * (i % 3 ? 1.25 : 1.5), at[2]], 0.014, 0.003, B.head, RAY); }
-      f.rod([[0, -0.9, 0], [0, 0.72, 0]], 0.022, B.propR, HAFT);
-      f.add(new OctahedronGeometry(0.1), B.propR, SUN, [0, 0.9, 0]);
-      for (let i = 0; i < 8; i++) { const a = i * 0.785; f.limb([Math.sin(a) * 0.13, 0.9 + Math.cos(a) * 0.13, 0], [Math.sin(a) * 0.23, 0.9 + Math.cos(a) * 0.23, 0], 0.026, 0.005, B.propR, GOLD); }
     },
   },
-  // A hood with a white face in it, moth-eaten violet, and a lantern on a crook that is not lit by oil.
+  // A hood with a white face in it, and moth-eaten violet.
   morrow: {
     robe: cloth("#4a3b6b"), under: cloth("#2b2142"), trim: cloth("#a873e0"), deep: cloth("#5c3888"), trousers: cloth("#241c36"), wrap: cloth("#cbbfd6"), gold: cloth("#d8c7ea"),
     mantle: cloth("#2a2140"), lining: cloth("#171226"), stripe: cloth("#7443a8"), stripeDeep: cloth("#47286b"), bracer: cloth("#d9d2c2"), band: cloth("#8d5cc4"), long: true,
     own(f, k) {
-      const HOOD = cloth("#6a4a9c"), HOOD_DEEP = cloth("#3c2963"), PALE = cloth("#efe6e0"), GLOW = bright("#c58bff"), HAFT = cloth("#54433a"), BONE = cloth("#e6dcc4");
+      const HOOD = cloth("#6a4a9c"), HOOD_DEEP = cloth("#3c2963"), PALE = cloth("#efe6e0"), GLOW = bright("#c58bff"), BONE = cloth("#e6dcc4");
       f.ball(onHead(f, 0, -0.01, 0.022), [0.088 * k, 0.106 * k, 0.09 * k], B.head, PALE);
       for (const s of [-1, 1]) f.ball(onHead(f, s * 0.036, 0.008, 0.107), 0.0165 * k, B.head, GLOW);
       f.turned(cap(f, [[0, 0.2], [0.055, 0.178], [0.118, 0.11], [0.138, 0.01], [0.13, -0.13]]), B.head, HOOD, { from: 0.72, arc: Math.PI * 2 - 1.44 });
       f.limb(onHead(f, 0, 0.17, -0.03), onHead(f, 0, 0.13, -0.24), 0.06 * k, 0.012, B.head, HOOD_DEEP);
       f.turned([[0.09, 1.63], [0.15, 1.585], [0.235, 1.5], [0.262, 1.4], [0.24, 1.405]], B.chest, HOOD, { flat: 0.82 });
       for (let i = 0; i < 5; i++) { const a = -0.7 + i * 0.35; f.ball([Math.sin(a) * 0.2, 1.42 - 0.03 * Math.cos(a), 0.12 + 0.05 * Math.cos(a)], [0.026, 0.032, 0.02], B.chest, BONE); }
-      // The crook, and the lantern hanging in it.
-      f.rod([[0, -0.9, 0], [0, 0.62, 0], [0.05, 0.84, 0.05], [0.12, 0.94, 0.16], [0.13, 0.9, 0.28]], 0.021, B.propR, HAFT);
-      f.limb([0.13, 0.9, 0.28], [0.13, 0.8, 0.28], 0.008, 0.008, B.propR, BONE);
-      f.add(new OctahedronGeometry(0.085), B.propR, GLOW, [0.13, 0.68, 0.28], undefined, [1, 1.25, 1]);
-      f.add(new CylinderGeometry(0.035, 0.085, 0.06, 6), B.propR, BONE, [0.13, 0.8, 0.28]).add(new CylinderGeometry(0.07, 0.04, 0.05, 6), B.propR, BONE, [0.13, 0.56, 0.28]);
     },
   },
 };
 
-function body(f: Figure, d: Dress): THREE.BufferGeometry {
+/** Broad all over, but with every line of it round and clean; bare but for a belt, an apron and wrapped wrists. */
+function wrestler(f: Figure, d: Dress, carried?: (f: Figure, k: number) => void): THREE.BufferGeometry {
+  const k = headScale(f), all = !f.shadow, SHADE = cloth("#c9875f");
+  for (const [s, , , t, n, foot] of SIDES) {
+    f.limb([s * 0.12, 0.98, 0], side(KNEE, s, 0.03), 0.16, 0.118, t, SKIN).limb(side(KNEE, s, 0.03), side(ANKLE, s, 0, 0.03), 0.118, 0.066, n, SKIN);
+    f.turned([[0.07, 0.13], [0.084, 0.14], [0.09, 0.22], [0.08, 0.23]], n, d.wrap, { at: [s * ANKLE[0], 0, 0] });
+    f.limb(side(ANKLE, s, 0, -0.025, -0.03), side(ANKLE, s, 0, -0.045, 0.13), 0.062, 0.052, foot, SKIN);
+  }
+  f.turned([[0.2, 1.0], [0.262, 1.07], [0.284, 1.17], [0.268, 1.3], [0.24, 1.4], [0.2, 1.48], [0.12, 1.55], [0.06, 1.6]], B.chest, SKIN, { flat: 0.86 });
+  f.ball([0, 1.16, 0.06], [0.25, 0.19, 0.21], B.chest, SKIN);
+  for (const s of [-1, 1]) f.ball([s * 0.1, 1.385, 0.13], [0.118, 0.082, 0.082], B.chest, SKIN);
+  if (all) f.fine(0.03).ball([0, 1.12, 0.268], [0.014, 0.018, 0.01], B.chest, SHADE).fine();
+  // The belt, the rope with its paper folds, and the apron.
+  f.turned([[0.2, 0.9], [0.262, 0.92], [0.276, 0.99], [0.262, 1.055], [0.21, 1.07]], B.pelvis, d.trim, { flat: 0.88 });
+  f.turned([[0.268, 0.965], [0.29, 0.975], [0.29, 1.01], [0.268, 1.02]], B.pelvis, d.wrap, { flat: 0.9 });
+  f.sheet((x, v) => [x * (0.135 + 0.03 * v), 1.0 - v * 0.6, 0.25 + 0.05 * v], B.skirt, d.trim, d.deep, 4, 4);
+  f.sheet((x, v) => [x * (0.145 + 0.03 * v), 0.5 - v * 0.1, 0.305 + 0.01 * v], B.skirt, d.gold, d.deep, 4, 1);
+  f.ball([0, 0.72, 0.29], [0.07, 0.07, 0.014], B.skirt, d.gold);
+  f.ball([0, 0.99, -0.26], [0.09, 0.07, 0.05], B.pelvis, d.deep);
+  for (const x of [-0.17, 0.17]) f.sheet((u, v) => [x + u * 0.03, 0.97 - v * 0.2, 0.235 + 0.03 * v], B.skirt, d.wrap, d.wrap, 1, 2);
+  for (const [s, a, e] of SIDES) {
+    f.ball([s * (SHOULDER[0] + 0.03), 1.475, -0.005], [0.118, 0.108, 0.118], B.chest, SKIN);
+    f.limb(side(SHOULDER, s, 0.02), side(ELBOW, s, 0.01), 0.104, 0.08, a, SKIN).limb(side(ELBOW, s, 0.01), side(HAND, s, 0, 0.05), 0.078, 0.052, e, SKIN);
+    f.turned([[0.058, 1.045], [0.068, 1.035], [0.064, 0.975], [0.054, 0.97]], e, d.bracer, { at: [s * (ELBOW[0] + 0.004), 0, ELBOW[2]] });
+    f.ball(side(HAND, s), [0.058, 0.066, 0.056], e, SKIN);
+  }
+  f.limb([0, 1.5, 0], [0, 1.62, 0.005], 0.085, 0.074, B.chest, SKIN);
+  face(f);
+  f.ball(onHead(f, 0, -0.045, 0.012), [0.104 * k, 0.076 * k, 0.1 * k], B.head, SKIN);
+  d.own(f, k, all);
+  carried?.(f, k);
+  return f.build();
+}
+
+function body(f: Figure, d: Dress, carried?: (f: Figure, k: number) => void): THREE.BufferGeometry {
+  if (d.vast) return wrestler(f, d, carried);
   const k = headScale(f), all = !f.shadow;
   // Loose trousers gathered into wrapped shins, and sandals.
   for (const [s, , , t, n, foot] of SIDES) {
+    if (d.wide) { // trousers cut like a skirt, open below the knee
+      f.limb([s * 0.092, 1.0, 0], side(KNEE, s, 0.01), 0.12, 0.13, t, d.trousers).turned([[0.118, 0.56], [0.138, 0.5], [0.158, 0.24], [0.14, 0.235]], n, d.trousers, { at: [s * (KNEE[0] + 0.005), 0, 0] });
+      f.limb(side(KNEE, s, 0, -0.14), side(ANKLE, s, 0, 0.02), 0.056, 0.046, n, d.wrap).limb(side(ANKLE, s, 0, -0.025, -0.03), side(ANKLE, s, 0, -0.045, 0.13), 0.05, 0.042, foot, SKIN).block(side(ANKLE, s, 0, -0.075, 0.05), [0.11, 0.03, 0.25], foot, d.trim);
+      continue;
+    }
     f.limb([s * 0.092, 1.0, 0], side(KNEE, s), 0.105, 0.094, t, d.trousers);
     f.limb(side(KNEE, s, 0, 0.01), side(KNEE, s, 0, -0.14), 0.094, 0.06, n, d.trousers);
     f.limb(side(KNEE, s, 0, -0.14), side(ANKLE, s, 0, 0.02), 0.06, 0.046, n, d.wrap);
@@ -211,6 +306,7 @@ function body(f: Figure, d: Dress): THREE.BufferGeometry {
   }
   // The mantle: round the neck and streaming away behind.
   f.turned([[0.085, 1.6], [0.125, 1.575], [0.19, 1.505], [0.196, 1.47], [0.16, 1.48]], B.chest, d.bare ? d.trim : d.mantle, { flat: 0.82 });
+  if (!d.plain) {
   const fall = (x: number, v: number): V3 => {
     const out = Math.min(1, v * 5), fold = Math.cos(x * 7);
     return [x * (0.12 + 0.05 * out + 0.05 * v), 1.55 * (1 - v) + (0.5 + 0.02 * fold) * v, -0.08 - 0.062 * out - 0.05 * v + 0.026 * v * fold];
@@ -219,8 +315,10 @@ function body(f: Figure, d: Dress): THREE.BufferGeometry {
   f.sheet(fall, low, d.mantle, d.lining, 10, 8);
   f.sheet((x, v) => over(x * 0.3, v), low, d.stripe, d.stripeDeep, 3, 8);
   f.sheet((x, v) => over(x, 0.84 + v * 0.16), B.capeLow, d.stripe, d.stripeDeep, 10, 1);
+  }
   face(f);
   d.own(f, k, all);
+  carried?.(f, k);
   f.sheet((x, v) => [x * 0.05, 1.12 - v * 0.44, 0.13 + 0.075 * v], B.skirt, d.under, d.under, 2, 3);
   return f.build();
 }
@@ -230,8 +328,37 @@ function shapeOf(points: [number, number][]): THREE.Shape {
 
 // ---- how they move ----
 
-export type Move = "stand" | "run" | "spray" | "runspray" | "pour" | "runpour" | "cleave" | "runcleave" | "stomp" | "push" | "call" | "leap" | "rush" | "raise" | "roll" | "fallen";
-export type Act = "stomp" | "push" | "call" | "leap" | "rush" | "raise";
+type Way = Exclude<Strike, "punch">;
+export type Move = "stand" | "run" | "spray" | "runspray" | Way | `run${Way}` | "stomp" | "push" | "call" | "leap" | "rush" | "raise" | "roll" | "fallen";
+/** "go" is at once, with no wind-up: what follows is a trip. */
+export type Act = "stomp" | "push" | "call" | "leap" | "rush" | "raise" | "go";
+/** Where a spell is taking its hero, and what they are meanwhile. */
+export interface Trip {
+  /** Straight to a place; wherever they steer; or on their own feet, only faster. */
+  way: "line" | "steer" | "walk";
+  time: number; t: number;
+  from: { x: number; z: number }; to: { x: number; z: number };
+  /** Seconds before a line sets out. */
+  lead: number;
+  /** Units a second when steered, times as fast when walked. */
+  speed: number;
+  /** The way they are going when steered, and how fast that can turn. */
+  heading: number; turn: number;
+  /** How high up at a share of the way. */
+  height: (k: number) => number;
+  /** What share of any harm gets through. At 0 nothing can touch them. */
+  guard: number;
+  /** Whether they can go on casting. */
+  free: boolean;
+  /** Not there to be seen; or made of one stuff all over. */
+  unseen: boolean; stuff: RGB | null;
+  /** How they hold themselves, how far into it, and turning about by how much a second. */
+  pose: Move | null; at: (k: number) => number; spin: number;
+  /** Looking back the way they came. */
+  back: boolean;
+}
+/** For this long after setting out untouchable, getting through a mark on the ground counts as a perfect dodge. */
+const SLIP = 0.3;
 
 const HORSE: Pose = {
   ...STAND, hip: [0, 0.84, 0], hipRot: [4, -20, 0], chest: [4, -8, 0], head: [-4, 26, 0], footR: [-0.27, 0.09, -0.16], footL: [0.22, 0.09, 0.24],
@@ -294,6 +421,69 @@ const SWING = (base: Pose) => keyed(base, [
   [0.77, { ...BOTH, chest: [14, -46, 0], head: [-8, 38, 0], handR: [-0.36, 1.14, 0.34], aimR: [-0.95, -0.02, 0.3] }, true],
   [1, { ...BOTH, chest: [6, -52, 0], head: [-4, 40, 0], handR: [-0.42, 1.3, -0.02], aimR: [-0.72, 0.42, -0.55] }],
 ]);
+/** Overarm, right and then left: at 0.22 and 0.72 of the turn it leaves the hand. */
+const THROW = (base: Pose) => keyed(base, [
+  [0, { chest: [-4, -34, 0], head: [-4, 34 - base.hipRot[1], 0], handR: [-0.36, 1.66, -0.2], aimR: [0.1, 0.9, -0.3], handL: [0.12, 1.36, 0.46] }],
+  [0.2, { chest: [18, 26, 0], head: [-12, -22 - base.hipRot[1], 0], handR: [0.02, 1.44, 0.66], aimR: [0, 0.3, 0.95], handL: [0.3, 1.1, -0.04] }, true],
+  [0.32, { chest: [14, 34, 0], head: [-10, -30 - base.hipRot[1], 0], handR: [0.14, 1.16, 0.5], aimR: [0.2, -0.1, 0.95], handL: [0.36, 1.4, -0.16], aimL: [0, 0.9, -0.3] }],
+  [0.5, { chest: [-4, 34, 0], head: [-4, -34 - base.hipRot[1], 0], handL: [0.36, 1.66, -0.2], aimL: [-0.1, 0.9, -0.3], handR: [-0.12, 1.36, 0.46] }],
+  [0.7, { chest: [18, -26, 0], head: [-12, 22 - base.hipRot[1], 0], handL: [-0.02, 1.44, 0.66], aimL: [0, 0.3, 0.95], handR: [-0.3, 1.1, -0.04] }, true],
+  [0.82, { chest: [14, -34, 0], head: [-10, 30 - base.hipRot[1], 0], handL: [-0.14, 1.16, 0.5], handR: [-0.36, 1.4, -0.16], aimR: [0, 0.9, -0.3] }],
+  [1, { chest: [-4, -34, 0], head: [-4, 34 - base.hipRot[1], 0], handR: [-0.36, 1.66, -0.2], aimR: [0.1, 0.9, -0.3], handL: [0.12, 1.36, 0.46] }],
+]);
+/** Something long, from behind the shoulder, with the whole body: it leaves the hand at 0.42. */
+const HURL = (base: Pose) => {
+  const ready: Partial<Pose> = { chest: [-10, -48, 0], head: [-4, 48 - base.hipRot[1], 0], handR: [-0.4, 1.68, -0.3], aimR: [0.12, 0.1, 1], handL: [0.1, 1.46, 0.58] };
+  return keyed(base, [[0, ready], [0.24, { ...ready, chest: [-16, -56, 0], handR: [-0.38, 1.72, -0.42] }], [0.42, { chest: [26, 34, 0], head: [-18, -30 - base.hipRot[1], 0], handR: [0.04, 1.5, 0.7], aimR: [0, -0.05, 1], handL: [0.34, 1.1, -0.12] }, true], [0.6, { chest: [28, 42, 0], head: [-18, -36 - base.hipRot[1], 0], handR: [0.2, 1.0, 0.5], aimR: [0.2, -0.4, 0.9], handL: [0.36, 1.1, -0.2] }], [1, ready]]);
+};
+/** Drawn to the ear, and let go at 0.7. */
+const BOW = (base: Pose) => {
+  const aim: Partial<Pose> = { hipRot: [0, -52, 0], chest: [-6, -30, 0], head: [-4, 78, 0], handL: [0.07, 1.52, 0.6], aimL: [0, 1, -0.02], faceL: [0, 0.02, 1] };
+  return keyed(base, [[0, { ...aim, handR: [-0.2, 1.62, -0.24] }], [0.18, { ...aim, handR: [0.01, 1.5, 0.43], arrow: [1, 0, 0], grip: [0, 0, 1] }], [0.6, { ...aim, handR: [-0.13, 1.5, -0.06], arrow: [1, 0, 0], grip: [0, 0, 1] }], [0.69, { ...aim, handR: [-0.14, 1.5, -0.08], arrow: [1, 0, 0], grip: [0, 0, 1] }], [0.71, { ...aim, handR: [-0.3, 1.54, -0.22], arrow: [0, 0, 0], grip: [0, 0, 0] }, true], [1, { ...aim, handR: [-0.2, 1.62, -0.24] }]]);
+};
+const HILT: Partial<Pose> = { grip: [0, 0.15, 0] };
+/** Three cuts: down to the left, back up to the right, and one from overhead, through at 1/6, 1/2 and 5/6 of the turn. */
+const SLASH = (base: Pose) => { const h = -base.hipRot[1]; return keyed(base, [
+  [0, { ...HILT, chest: [2, -40, 0], head: [-4, 38 + h, 0], handR: [-0.34, 1.62, 0.02], aimR: [-0.5, 0.72, -0.5] }],
+  [0.13, { ...HILT, chest: [16, -6, 0], head: [-10, 6 + h, 0], handR: [-0.14, 1.36, 0.56], aimR: [-0.3, 0.3, 0.92] }, true],
+  [0.2, { ...HILT, chest: [18, 36, 0], head: [-10, -30 + h, 0], handR: [0.24, 1.02, 0.42], aimR: [0.86, -0.3, 0.44] }, true],
+  [0.34, { ...HILT, chest: [10, 48, 0], head: [-6, -40 + h, 0], handR: [0.28, 1.1, 0.24], aimR: [0.92, 0.1, -0.3] }],
+  [0.47, { ...HILT, chest: [10, 6, 0], head: [-8, -6 + h, 0], handR: [0.04, 1.3, 0.58], aimR: [0.2, 0.3, 0.95] }, true],
+  [0.54, { ...HILT, chest: [0, -36, 0], head: [-4, 32 + h, 0], handR: [-0.38, 1.6, 0.3], aimR: [-0.88, 0.42, 0.24] }, true],
+  [0.7, { ...HILT, chest: [-16, -8, 0], head: [0, 8 + h, 0], handR: [-0.08, 1.9, -0.06], aimR: [0, 0.5, -0.86] }],
+  [0.82, { ...HILT, chest: [24, 0, 0], head: [-16, h, 0], handR: [-0.04, 1.44, 0.62], aimR: [0, 0.35, 0.94] }, true],
+  [0.88, { ...HILT, chest: [34, 4, 0], head: [-24, h, 0], handR: [-0.02, 0.98, 0.56], aimR: [0, -0.4, 0.92] }, true],
+  [1, { ...HILT, chest: [2, -40, 0], head: [-4, 38 + h, 0], handR: [-0.34, 1.62, 0.02], aimR: [-0.5, 0.72, -0.5] }],
+]); };
+/** A blade in each hand, one across and then the other. */
+const TWIN = (base: Pose) => { const h = -base.hipRot[1], r0: Partial<Pose> = { chest: [6, -30, 0], head: [-6, 28 + h, 0], handR: [-0.42, 1.5, 0.02], aimR: [-0.6, 0.6, -0.4], handL: [-0.02, 1.16, 0.46], aimL: [-0.9, 0.1, 0.4] }; return keyed(base, [
+  [0, r0],
+  [0.2, { chest: [16, 24, 0], head: [-10, -20 + h, 0], handR: [0.04, 1.26, 0.58], aimR: [0.8, 0, 0.6], handL: [0.36, 1.3, 0.1], aimL: [0.5, 0.6, -0.4] }, true],
+  [0.5, { chest: [6, 30, 0], head: [-6, -28 + h, 0], handR: [0.02, 1.16, 0.46], aimR: [0.9, 0.1, 0.4], handL: [0.42, 1.5, 0.02], aimL: [0.6, 0.6, -0.4] }],
+  [0.7, { chest: [16, -24, 0], head: [-10, 20 + h, 0], handR: [-0.36, 1.3, 0.1], aimR: [-0.5, 0.6, -0.4], handL: [-0.04, 1.26, 0.58], aimL: [-0.8, 0, 0.6] }, true],
+  [1, r0],
+]); };
+/** Open hands from low down, driving with the hips. */
+const PALM = (p: Pose, t: number): Pose => {
+  const r = out(t), l = out(t + 0.5), low = p === HORSE ? { hip: [0, 0.76, 0.02 + 0.05 * Math.max(r, l)] as V3, footR: [-0.34, 0.09, -0.12] as V3, footL: [0.32, 0.09, 0.2] as V3 } : {};
+  return { ...p, ...low, chest: [16, (l - r) * -24, 0], head: [-14, (l - r) * 18 - p.hipRot[1], 0], handR: mix([-0.34, 1.2, 0.16], [-0.07, 1.5, 0.74], r), handL: mix([0.34, 1.2, 0.16], [0.07, 1.5, 0.74], l) };
+};
+/** From overhead to the ground, there at 0.46. */
+const SLAM = (base: Pose) => { const h = -base.hipRot[1], up: Partial<Pose> = { ...BOTH, chest: [-18, -16, 0], head: [4, 14 + h, 0], handR: [-0.14, 1.8, -0.12], aimR: [-0.06, 0.5, -0.86] }; return keyed(base, [
+  [0, up], [0.24, { ...up, handR: [-0.12, 1.92, -0.18] }],
+  [0.44, { ...BOTH, chest: [40, 6, 0], head: [-28, h, 0], handR: [-0.06, 1.02, 0.46], aimR: [0, -0.32, 0.95] }, true],
+  [0.62, { ...BOTH, chest: [42, 6, 0], head: [-28, h, 0], handR: [-0.06, 1.0, 0.44], aimR: [0, -0.34, 0.94] }], [1, up],
+]); };
+/** A leg up to the side, high, and down. */
+const SHIKO = (base: Pose) => {
+  const down: Partial<Pose> = { hip: [0, 0.7, 0.02], hipRot: [6, 0, 0], chest: [20, 0, 0], head: [-18, 0, 0], footR: [-0.4, 0.09, 0.04], footL: [0.4, 0.09, 0.04], handR: [-0.36, 0.86, 0.3], handL: [0.36, 0.86, 0.3], skirt: [-6, 0, 0] };
+  return keyed(base, [[0, down], [0.26, { hip: [0.12, 0.92, 0], hipRot: [0, 0, 16], chest: [10, 0, 10], head: [-8, 0, -14], footR: [-0.74, 0.78, 0.1], toes: [16, 0, 0], footL: [0.2, 0.09, 0], handR: [-0.52, 1.18, 0.2], handL: [0.44, 1.02, 0.26] }], [0.45, down, true], [0.6, { ...down, hip: [0, 0.66, 0.02] }], [1, down]]);
+};
+const STRIKES: Record<Way, [number, (base: Pose) => (t: number) => Pose]> = {
+  pour: [8, (b) => (t) => pour(b, t)], cleave: [28, SWING], throw: [24, THROW], hurl: [24, HURL], bow: [24, BOW], slash: [36, SLASH], twin: [24, TWIN], palm: [20, (b) => (t) => PALM(b, t)], slam: [24, SLAM], shiko: [24, SHIKO],
+};
+/** The same on the move: the legs run, and the rest strikes. */
+const onTheRun = (up: (base: Pose) => (t: number) => Pose) => (t: number): Pose => { const legs = stepping(t), p = up(HORSE)(t); return { ...p, footR: legs.footR, footL: legs.footL, toes: legs.toes, hip: legs.hip, hipRot: legs.hipRot, head: [p.head[0], p.head[1] - legs.hipRot[1] + p.hipRot[1], 0], chest: [p.chest[0], p.chest[1] + p.hipRot[1] - legs.hipRot[1], p.chest[2]], cape: legs.cape, skirt: legs.skirt }; };
 const LEAP = keyed(HORSE, [
   [0, { hip: [0, 0.66, 0], chest: [28, 0, 0] }],
   [0.14, { hip: [0, 1.02, 0], chest: [-14, 0, 0], head: [-4, 0, 0], footR: [-0.14, 0.42, -0.34], footL: [0.12, 0.56, 0.16], toes: [40, 20, 0], handR: [-0.14, 1.9, -0.16], aimR: [0, 0.4, -0.92], handL: [0.14, 1.86, -0.12], cape: [40, 20, 0] }, true],
@@ -314,17 +504,17 @@ const RAISE = keyed(HORSE, [
 
 export const TALL = 1.5;
 /** Seconds each way of casting takes, and when in it the element answers. */
-export const ACTS: Record<Act, { time: number; at: number }> = { stomp: { time: 0.62, at: 0.35 }, push: { time: 0.62, at: 0.48 }, call: { time: 0.56, at: 0.42 }, leap: { time: 0.74, at: 0.58 }, rush: { time: 0.62, at: 0.02 }, raise: { time: 1.1, at: 0.45 } };
+export const ACTS: Record<Act, { time: number; at: number }> = { stomp: { time: 0.62, at: 0.35 }, push: { time: 0.62, at: 0.48 }, call: { time: 0.56, at: 0.42 }, leap: { time: 0.74, at: 0.58 }, rush: { time: 0.62, at: 0.02 }, raise: { time: 1.1, at: 0.45 }, go: { time: 0.5, at: 0 } };
 /** A dodge: how long it takes, how far it goes, and how soon another can follow. Nothing hurts the hero during it. */
 export const ROLL = { time: 0.44, far: 7.6, again: 0.72 };
-const FLASH: RGB = hex("#ffffff");
+const FLASH: RGB = hex("#ffffff"), DOUBLE: RGB = [1.5, 1.25, 0.62], DARK: RGB = hex("#3b2560");
 /** Untouched this long, a hero heals, up to this share of their health. */
 const CALM = 4, MEND = 0.5;
 
 /** The figures, and the movements they share. */
 export class HeroArt {
   readonly kit: { bones: THREE.DataTexture; clips: Record<Move, Clip> };
-  private figures = new Map<HeroId, Instances>();
+  private figures = new Map<string, Instances>();
 
   constructor(private stage: Stage) {
     const { texture, clips } = bake<Move>({
@@ -332,10 +522,11 @@ export class HeroArt {
       run: [16, true, stepping],
       spray: [16, true, (t) => punch(HORSE, t)],
       runspray: [16, true, (t) => punch(stepping(t), t * 2)],
-      pour: [8, true, (t) => pour(HORSE, t)],
-      runpour: [16, true, (t) => pour(stepping(t), t * 2)],
-      cleave: [28, true, SWING(HORSE)],
-      runcleave: [28, true, (t) => { const legs = stepping(t), up = SWING(HORSE)(t); return { ...up, footR: legs.footR, footL: legs.footL, toes: legs.toes, hip: legs.hip, hipRot: legs.hipRot, cape: legs.cape, skirt: legs.skirt }; }],
+      ...(Object.fromEntries((Object.keys(STRIKES) as Way[]).flatMap((w) => {
+        const [frames, up] = STRIKES[w];
+        // A stream is poured out in step with the legs; every weapon keeps time of its own.
+        return [[w, [frames, true, up(HORSE)]], [`run${w}`, w === "pour" ? [16, true, (t: number) => pour(stepping(t), t * 2)] : [frames, true, onTheRun(up)]]];
+      })) as unknown as Record<Way | `run${Way}`, [number, boolean, (t: number) => Pose]>),
       stomp: [28, false, STOMP],
       push: [28, false, PUSH],
       call: [26, false, CALL],
@@ -348,9 +539,11 @@ export class HeroArt {
     this.kit = { bones: texture, clips };
   }
 
-  of(id: HeroId): Instances {
-    let i = this.figures.get(id);
-    if (!i) this.figures.set(id, (i = this.stage.addSoldiers(new Instances([body(new Figure(CUTS[0]), DRESS[id]), body(new Figure(CUTS[2], true), DRESS[id])], 6), this.kit as unknown as SoldierKit)));
+  /** A hero with what they fight with in their hands. */
+  of(id: HeroId, holds: SpellId): Instances {
+    const with_ = CARRIED[holds] ? holds : "", key = `${id}/${with_}`;
+    let i = this.figures.get(key);
+    if (!i) this.figures.set(key, (i = this.stage.addSoldiers(new Instances([body(new Figure(CUTS[0]), DRESS[id], CARRIED[holds]), body(new Figure(CUTS[2], true), DRESS[id], CARRIED[holds])], 12), this.kit as unknown as SoldierKit)));
     return i;
   }
   begin(): void { for (const i of this.figures.values()) i.count = 0; }
@@ -383,9 +576,15 @@ export class Hero implements Target, Prey {
   grace = 0;
   /** Using the skill that is held down, and how. */
   spraying = false;
-  pose: "punch" | "pour" | "cleave" = "punch";
+  pose: Strike = "punch";
   act: { move: Act; t: number; done: boolean; light: boolean; from: THREE.Vector3; to: { x: number; z: number } } | null = null;
   roll: { t: number; dx: number; dz: number; x: number; z: number } | null = null;
+  trip: Trip | null = null;
+  private slip = 0;
+  /** A double of light left standing somewhere. */
+  image: { x: number; z: number; yaw: number } | null = null;
+  /** Shadows of them that strike along. */
+  doubles: { x: number; z: number; yaw: number }[] = [];
   private tired = 0;
   private rolls = 1;
   /** Rolls made so far, so that other pages can see a new one. */
@@ -403,8 +602,8 @@ export class Hero implements Target, Prey {
   /** Seconds left of being a giant, and how big that has made them so far. */
   giant = 0;
   big = 1;
-  /** Swings a second, and where in one they are. */
-  swift = 1.35;
+  /** Turns of the striking movement a second, 0 while somebody else keeps the time, and where in one they are. */
+  swift = 2.6;
   swing = 0;
   /** How far up from being down they have been helped, 0 to 1. */
   help = 0;
@@ -422,16 +621,16 @@ export class Hero implements Target, Prey {
   constructor(readonly slot: number, public id: HeroId, private tales: Tales) {
     this.who = HEROES[id];
     this.element = this.who.element;
-    this.build = new Build(this.element);
+    this.build = new Build(this.id);
     this.hp = this.most;
   }
 
   /** Become somebody else, with nothing picked up yet. */
-  become(id: HeroId): void {
+  become(id: HeroId, skill?: SpellId, move?: SpellId): void {
     this.id = id;
     this.who = HEROES[id];
     this.element = this.who.element;
-    this.build.clear(this.element);
+    this.build.clear(id, skill, move);
     this.hp = this.most;
   }
 
@@ -439,14 +638,14 @@ export class Hero implements Target, Prey {
     return Math.round((this.who.hp + this.build.stat.hp) * (this.build.relic("glass") ? 0.6 : 1));
   }
   get pace(): number {
-    return this.who.pace * (1 + this.build.stat.pace + this.chase + (this.fleet > 0 ? 0.5 : 0)) * (this.giant > 0 ? 1.12 : 1);
+    return this.who.pace * (1 + this.build.stat.pace + this.chase + (this.fleet > 0 ? 0.5 : 0)) * (this.giant > 0 ? 1.12 : 1) * (this.trip?.way === "walk" ? this.trip.speed : 1);
   }
 
   /** Ready for the next fight, at a spot. */
   reset(x: number, z: number): void {
     this.p.set(x, 0, z);
     if (!this.alive) this.hp = this.most * 0.4;
-    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, chase: 0, fleet: 0, bound: null, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
+    Object.assign(this, { yaw: Math.PI, alive: true, safe: false, grace: 0, spraying: false, act: null, roll: null, trip: null, slip: 0, image: null, tired: 0, calm: 9, walk: 0, flash: 0, focus: 0, chase: 0, fleet: 0, bound: null, giant: 0, big: 1, help: 0, undone: false, high: 0, shield: 0, rolls: this.most_rolls, far: null });
     this.hp = Math.min(this.hp, this.most);
   }
   get most_rolls(): number { return this.who.rolls + this.build.stat.rolls; }
@@ -459,9 +658,9 @@ export class Hero implements Target, Prey {
   }
 
   hurt(n: number, big = false): void {
-    if (!this.alive || this.safe || this.roll || this.grace > 0 || !this.mine || (this.act && this.act.move === "leap")) return;
+    if (!this.alive || this.safe || this.roll || this.grace > 0 || !this.mine || (this.act && this.act.move === "leap") || this.trip?.guard === 0) return;
     const { stat } = this.build, low = this.hp < this.most * 0.4;
-    n *= Math.max(0.3, 1 - stat.armour) * (this.build.has("last") && low ? 0.67 : 1) * (this.who.id === "bao" && this.act ? 0.5 : 1) * (this.giant > 0 ? 0.35 : 1);
+    n *= Math.max(0.3, 1 - stat.armour) * (this.build.has("last") && low ? 0.67 : 1) * (this.who.id === "bao" && (this.act || this.spraying) ? 0.67 : 1) * (this.giant > 0 ? 0.35 : 1) * (this.trip?.guard ?? 1);
     const held = Math.min(this.shield, n);
     this.shield -= held;
     n -= held;
@@ -476,7 +675,7 @@ export class Hero implements Target, Prey {
   }
   fall(): void {
     this.hp = 0;
-    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, help: 0, high: 0, giant: 0, bound: null });
+    Object.assign(this, { alive: false, spraying: false, act: null, roll: null, trip: null, help: 0, high: 0, giant: 0, bound: null });
     this.tales.fell(this);
   }
   rise(share: number): void {
@@ -485,8 +684,9 @@ export class Hero implements Target, Prey {
 
   /** What a mark on the ground that has just landed does to them. */
   near(z: Zone): "hit" | "dodged" | "clear" {
-    if (this.high > 0.5) return "clear";
-    const { roll } = this;
+    const { roll, trip } = this;
+    if (trip && this.slip > 0 && (Danger.inside(z, this.p.x, this.p.z) || Danger.inside(z, trip.from.x, trip.from.z))) return "dodged";
+    if (this.high > 0.5 || trip?.guard === 0) return "clear";
     if (roll) return Danger.inside(z, this.p.x, this.p.z) || Danger.inside(z, roll.x, roll.z) ? "dodged" : "clear";
     return Danger.inside(z, this.p.x, this.p.z) ? "hit" : "clear";
   }
@@ -499,6 +699,8 @@ export class Hero implements Target, Prey {
   /** Dive the way of (dx, dz), or straight ahead. Returns whether there was the breath for it. */
   dodge(dx: number, dz: number): boolean {
     if (!this.alive || this.roll || this.bound || this.rolls <= 0 || (this.act && (this.act.move === "leap" || this.act.move === "raise"))) return false;
+    if (this.trip?.way === "line") return false;
+    if (this.trip?.way === "steer") this.arrive();
     const l = Math.hypot(dx, dz), { x, z } = this.p;
     this.roll = l > 0.05 ? { t: 0, dx: dx / l, dz: dz / l, x, z } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), x, z };
     this.rolls--;
@@ -513,6 +715,7 @@ export class Hero implements Target, Prey {
   tumble(dx: number, dz: number): void {
     const l = Math.hypot(dx, dz), { x, z } = this.p;
     if (!this.alive || this.roll) return;
+    if (this.trip?.way !== "walk") this.arrive();
     this.roll = l > 0.5 ? { t: 0, dx: dx / l, dz: dz / l, x, z } : { t: 0, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), x, z };
     this.act = null;
     this.spraying = false;
@@ -521,7 +724,50 @@ export class Hero implements Target, Prey {
   /** `light`: a spell that casts itself hardly slows them. */
   begin(move: Act, to: { x: number; z: number }, light = false): void {
     this.act = { move, t: 0, done: false, light, from: this.p.clone(), to: { ...to } };
-    if (move === "leap" || move === "rush") this.yaw = Math.atan2(to.x - this.p.x, to.z - this.p.z);
+    if (move === "leap" || move === "rush" || move === "go") this.yaw = Math.atan2(to.x - this.p.x, to.z - this.p.z);
+  }
+
+  /** Set out. Whatever trip they were on is over first. */
+  go(o: Partial<Trip> & Pick<Trip, "way" | "time">): Trip {
+    this.arrive();
+    const { x, z } = this.p, trip: Trip = { t: 0, from: { x, z }, to: { x, z }, lead: 0, speed: 1, heading: this.yaw, turn: 4, height: () => 0, guard: 1, free: false, unseen: false, stuff: null, pose: null, at: (k) => k, spin: 0, back: false, ...o };
+    this.act = null;
+    if (!trip.free) this.spraying = false;
+    this.slip = trip.guard ? 0 : SLIP;
+    return (this.trip = trip);
+  }
+  /** Wherever they are, the trip is over. */
+  arrive(): void {
+    // A moment to look about them, on coming out where they landed.
+    if (this.trip?.guard === 0) this.grace = Math.max(this.grace, 0.3);
+    this.trip = null;
+    this.high = 0;
+  }
+  /** One step of a trip. Returns whether it did the walking for them. */
+  private travel(dt: number, mx: number, mz: number, face: number): boolean {
+    const o = this.trip!, k = Math.min(1, (o.t += dt) / o.time);
+    this.high = o.height(k);
+    if (o.way === "line") {
+      const go = Math.min(1, Math.max(0, (o.t - o.lead) / Math.max(0.01, o.time - o.lead))), dx = o.to.x - o.from.x, dz = o.to.z - o.from.z;
+      this.p.x = o.from.x + dx * go;
+      this.p.z = o.from.z + dz * go;
+      if (Math.hypot(dx, dz) > 0.5) this.yaw = Math.atan2(dx, dz) + (o.back ? Math.PI : 0);
+    } else if (o.way === "steer") {
+      if (this.far) this.drift(dt);
+      else {
+        // The keys steer, or the pointer when none is held.
+        let by = ((Math.hypot(mx, mz) > 0.05 ? Math.atan2(mx, mz) : face) - o.heading) % (Math.PI * 2);
+        if (by > Math.PI) by -= Math.PI * 2;
+        if (by < -Math.PI) by += Math.PI * 2;
+        o.heading += Math.max(-o.turn * dt, Math.min(o.turn * dt, by));
+        this.p.x += Math.sin(o.heading) * o.speed * dt;
+        this.p.z += Math.cos(o.heading) * o.speed * dt;
+        this.look(dt, this.spraying ? face : o.heading);
+      }
+      this.swing += dt * 2.6;
+    }
+    if (o.t >= o.time) this.arrive();
+    return o.way !== "walk";
   }
 
   /** Walk by (mx, mz), no longer than 1, looking towards `face`. */
@@ -553,8 +799,10 @@ export class Hero implements Target, Prey {
       if (now >= 1) (this.roll = null), (this.fleet = this.build.has("fleet") ? 3 : 0), this.tales.rolled(this, r);
       return;
     }
+    this.slip = Math.max(0, this.slip - dt);
+    if (this.trip) { if (this.travel(dt, mx, mz, face)) return; }
+    else this.high = 0;
     const { act } = this;
-    this.high = 0;
     if (act) {
       const { time, at } = ACTS[act.move];
       act.t += dt;
@@ -572,7 +820,7 @@ export class Hero implements Target, Prey {
       if (act.move === "leap" || act.move === "rush") return;
     }
     if (this.far) return this.drift(dt);
-    const free = this.build.has("runner"), pace = this.pace * (this.bound ? 0 : 1) * (act ? (act.move === "raise" ? 0 : free ? 1 : act.light ? 0.85 : 0.55) : this.spraying && !free ? (this.pose === "cleave" ? 0.9 : 0.82) : 1), going = Math.hypot(mx, mz) > 0.05;
+    const free = this.build.has("runner"), pace = this.pace * (this.bound ? 0 : 1) * (act ? (act.move === "raise" ? 0 : free ? 1 : act.light ? 0.85 : 0.55) : this.spraying && !free ? (this.build.arm ? 0.9 : 0.82) : 1), going = Math.hypot(mx, mz) > 0.05;
     this.p.x += mx * pace * dt;
     this.p.z += mz * pace * dt;
     this.look(dt, this.spraying || act || !going ? face : Math.atan2(mx, mz));
@@ -591,7 +839,7 @@ export class Hero implements Target, Prey {
     const back = going && Math.sin(this.yaw) * vx + Math.cos(this.yaw) * vz < -0.2 * v ? -1 : 1;
     this.phase += (back * v * dt) / (STRIDE * TALL * this.big);
     this.walk += ((going ? 1 : 0) - this.walk) * Math.min(1, dt * 16);
-    this.swing += dt * (this.pose === "cleave" ? this.swift : 2.6);
+    this.swing += dt * this.swift;
   }
   /** Follow what the other page says, a little ahead of it. */
   private drift(dt: number): void {
@@ -604,15 +852,17 @@ export class Hero implements Target, Prey {
   }
 
   draw(art: HeroArt): void {
-    const { act } = this, { clips } = art.kit, running = this.walk > 0.5, tall = TALL * this.big;
-    const held: Move = this.pose === "punch" ? (running ? "runspray" : "spray") : this.pose === "pour" ? (running ? "runpour" : "pour") : running ? "runcleave" : "cleave";
+    if (this.image) { const { image } = this, { stand } = art.kit.clips; art.of(this.id, this.build.primary).put(new THREE.Vector3(image.x, 0, image.z), TALL, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), image.yaw), DOUBLE, -1, 0.4, stand.row + Math.floor(((this.clock * 0.5) % 1) * stand.frames), 1); }
+    const { act, trip } = this, { clips } = art.kit, running = this.walk > 0.5, tall = TALL * this.big * (this.id === "goro" ? 1.12 : 1);
+    const way = this.pose === "punch" ? "spray" : this.pose, held: Move = running ? `run${way}` : way, figure = art.of(this.id, this.build.primary), timed = !!this.build.arm;
     const [move, part]: [Move, number] = !this.alive ? ["fallen", 0]
       : this.roll && this.roll.t > 0.03 ? ["roll", 0]
-      : act ? [act.move, act.move === "rush" ? act.t * 3.2 : Math.min(0.999, act.t / ACTS[act.move].time)]
-      : this.spraying ? [held, held === "runspray" || held === "runpour" ? this.phase : this.swing]
+      : trip?.pose ? [trip.pose, trip.at(Math.min(1, trip.t / trip.time))]
+      : act && act.move !== "go" ? [act.move, act.move === "rush" ? act.t * 3.2 : Math.min(0.999, act.t / ACTS[act.move].time)]
+      : this.spraying ? [held, running && !timed ? this.phase : this.swing]
       : running ? ["run", this.phase] : ["stand", this.clock * 0.5];
     const clip = clips[move], frame = clip.row + Math.floor((((part % 1) + 1) % 1) * clip.frames);
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw), at = this.p.clone().setY(this.high);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw + (trip ? trip.t * trip.spin : 0)), at = this.p.clone().setY(this.high);
     if (!this.alive) {
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
       at.y = 0.2;
@@ -620,12 +870,15 @@ export class Hero implements Target, Prey {
     }
     if (move === "roll") {
       // Head over heels about the middle of the ball.
-      const k = this.roll!.t / ROLL.time, middle = new THREE.Vector3(0, 0.48 * tall, 0);
+      const k = this.roll ? this.roll.t / ROLL.time : (trip!.t * 2.4) % 1, middle = new THREE.Vector3(0, 0.48 * tall, 0);
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), k * Math.PI * 2));
       at.y = 0.44 * tall + Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.55;
       at.sub(middle.applyQuaternion(q));
     }
     const blink = this.grace > 0 && Math.sin(this.clock * 30) > 0.2;
-    art.of(this.id).put(at, tall, q, FLASH, this.flash > 0 ? 0.6 : blink ? 0.45 : 0, 0.02, frame, this.focus > 0 ? 1 : act || this.spraying ? 0.7 : 0.08);
+    if (trip?.unseen) return;
+    if (trip?.stuff) return figure.put(at, tall, q, trip.stuff, -1, 0.02, frame, 1);
+    for (const d of this.doubles) figure.put(new THREE.Vector3(d.x, 0, d.z), tall, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw), DARK, -1, 0.02, clips[this.spraying ? way : "stand"].row + Math.floor((((this.spraying ? this.swing : this.clock * 0.5) % 1) + 1) % 1 * clips[this.spraying ? way : "stand"].frames), 1);
+    figure.put(at, tall, q, FLASH, this.flash > 0 ? 0.6 : blink ? 0.45 : 0, 0.02, frame, this.focus > 0 ? 1 : act || this.spraying ? 0.7 : 0.08);
   }
 }

@@ -7,6 +7,7 @@ import { BOOK, ROWS, type Row } from "./book";
 import { Danger } from "./danger";
 import { GREATS } from "./foes/kinds";
 import { boonOf, GAINS, relicOf } from "./build";
+import { percent, whenText } from "./chains";
 import { ULT, type Fighter } from "./fighter";
 import { RANKS } from "./fury";
 import type { Show } from "./game";
@@ -15,6 +16,7 @@ import { icon, iconOf, inkOf } from "./icons";
 import type { Meta } from "./meta";
 import { GOALS, TWISTS } from "./run";
 import type { Session } from "./session";
+import { whenIcon } from "./screens";
 import { spellOf } from "./spells";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -102,7 +104,7 @@ export class Hud implements Show {
     return { el, key, at, n: 1, left, age: 0, text, wide: 0 };
   }
   caught(n: number, how: string): void {
-    if (n < 8) return;
+    if (n < 8 || this.callLeft > 0) return; // one thing at a time in the middle of the picture
     $("count").textContent = `${n} ${how}`;
     $("count").style.fontSize = `${Math.min(this.meta.s.calm ? 64 : 110, 34 + n * 0.8)}px`;
     this.countLeft = 1.2;
@@ -136,14 +138,14 @@ export class Hud implements Show {
   flip: (place: number) => void = () => {};
   /** The spells and picture of whoever the player has in hand. */
   private dress(f: Fighter): void {
-    const { hero } = f, { spells } = hero.build, key = `${hero.id}.${spells}.${this.pad}`, on = this.pad ? ["RT", "X", "Y", "LT", "A"] : ["Mouse", "Q", "E", "R", "Space"], cross = ["&larr;", "&uarr;", "&rarr;", "&darr;"];
+    const { hero } = f, { spells } = hero.build, key = `${hero.id}.${spells}.${hero.build.strikes}.${this.pad}`, on = this.pad ? ["RT", "X", "LT", "A"] : ["Left", "Right", "R", "Space"], cross = ["&larr;", "&uarr;", "&rarr;"];
     if (key === this.dressed) return;
     this.dressed = key;
     document.documentElement.style.setProperty("--mine", inkOf(hero.element));
     $<HTMLImageElement>("face").src = this.faces[hero.id] ?? "";
     const tile = (i: number, pic: string, name: string, ink: string, cls = "") => `<button type="button" tabindex="-1" class="skill ${cls}" id="s-${i}" style="--c:${ink}" title="${name}. Click to have it cast itself, or not" ${name ? `data-place="${i}"` : "disabled"}>${pic}<i></i><span class="sh"></span>${name ? `<u>${this.pad ? cross[i] : i + 1}</u>` : ""}<small class="sh">${on[i]}</small></button>`;
-    $("skills").innerHTML = spells.map((id, i) => { const s = spellOf(id); return s ? tile(i, `<img src="${iconOf(s.id)}" alt="">`, s.name, inkOf(s.of)) : tile(i, "", "", "#5a5070", "none"); }).join("") + tile(ULT, art(f.ult.art), f.ult.name, inkOf(hero.element), "ult")
-      + `<div class="skill" id="s-roll" style="--c:${inkOf(hero.element)}"><img src="${icon("roll", "#c9cde0")}" alt=""><i></i><span class="sh"></span><small class="sh">${on[4]}</small></div>`;
+    $("skills").innerHTML = spells.map((id, i) => { const s = spellOf(id)!; return tile(i, `<img src="${iconOf(s.id)}" alt="">`, s.name, inkOf(i ? s.of : hero.build.strikes[0]), i ? "" : "main"); }).join("") + tile(ULT, art(f.ult.art), f.ult.name, inkOf(hero.element), "ult")
+      + `<div class="skill" id="s-roll" style="--c:${inkOf(hero.element)}"><img src="${icon("roll", "#c9cde0")}" alt=""><i></i><span class="sh"></span><small class="sh">${on[3]}</small></div>`;
   }
 
   update(dt: number, place: Place): void {
@@ -171,8 +173,8 @@ export class Hud implements Show {
     greats.forEach((o, i) => { const el = box.children[i] as HTMLElement; grow(el.querySelector("i")!, o.knelt > 0 ? 1 - o.knelt / 8 : o.hp / o.most); put(el, "class", o.knelt > 0 ? "knelt" : ""); });
 
     const others = g.fighters.filter((o): o is Fighter => !!o && o !== f), allies = $("allies"), key = others.map((o) => o.hero.id + o.hero.label).join();
-    if (allies.dataset.key !== key) { allies.dataset.key = key; allies.innerHTML = others.map((o) => `<div class="ally" style="--c:${inkOf(o.hero.who.element)}"><img src="${this.faces[o.hero.id] ?? ""}" alt=""><div><span>${esc(o.hero.label)}${session.mine.has(o.hero.slot) ? "<s></s><s></s>" : ""}<u></u></span><div class="bar"><i></i></div></div></div>`).join(""); allies.style.cssText = "display:grid;gap:8px"; }
-    others.forEach((o, i) => { const el = allies.children[i] as HTMLElement; put(el, "class", o.hero.alive ? "ally" : "ally down"); grow(el.querySelector(".bar i")!, o.hero.alive ? o.hero.hp / o.hero.most : o.hero.help); put(el.querySelector("u")!, "class", o.charge >= 1 ? "on" : ""); const own = el.querySelectorAll("s"); own.forEach((d, j) => put(d as HTMLElement, "class", o.in(j + 1) && o.wait[j + 1] <= 0 ? "on" : "")); });
+    if (allies.dataset.key !== key) { allies.dataset.key = key; allies.innerHTML = others.map((o) => `<div class="ally" style="--c:${inkOf(o.hero.who.element)}"><img src="${this.faces[o.hero.id] ?? ""}" alt=""><div><span>${esc(o.hero.label)}${session.mine.has(o.hero.slot) ? "<s></s>" : ""}<u></u></span><div class="bar"><i></i></div></div></div>`).join(""); allies.style.cssText = "display:grid;gap:8px"; }
+    others.forEach((o, i) => { const el = allies.children[i] as HTMLElement; put(el, "class", o.hero.alive ? "ally" : "ally down"); grow(el.querySelector(".bar i")!, o.hero.alive ? o.hero.hp / o.hero.most : o.hero.help); put(el.querySelector("u")!, "class", o.charge >= 1 ? "on" : ""); const own = el.querySelectorAll("s"); own.forEach((d) => put(d as HTMLElement, "class", o.wait[1] <= 0 ? "on" : "")); });
     this.news = this.news.filter((n) => (n.left -= dt) > 0 || (n.el.remove(), false));
     if (!f) return;
 
@@ -185,12 +187,12 @@ export class Hud implements Show {
     put(hp, "background", hero.hp < hero.most * 0.3 ? "var(--red)" : "var(--jade)");
     grow(shield, hero.shield / hero.most);
     put(says, "text", `${Math.max(0, Math.round(hero.hp))}${hero.shield >= 1 ? ` + ${Math.round(hero.shield)}` : ""}`);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const el = $(`s-${i}`), slot = f.in(i), auto = f.auto[i] && (i === ULT || !!slot);
-      if (el.classList.contains("auto") !== auto) { el.classList.toggle("auto", auto); const u = el.querySelector("u"); if (u) u.textContent = auto ? "Auto" : this.pad ? "\u2190\u2191\u2192\u2193"[i] : String(i + 1); }
+      if (el.classList.contains("auto") !== auto) { el.classList.toggle("auto", auto); const u = el.querySelector("u"); if (u) u.textContent = auto ? "Auto" : this.pad ? "\u2190\u2191\u2192"[i] : String(i + 1); }
       if (i === ULT || !slot) continue;
       if (slot.kind === "held") { el.classList.toggle("ready", true); el.classList.toggle("going", f.runs[i]); continue; }
-      const w = f.wait[i], ready = w <= 0, k = (w * hero.build.haste(slot.id)) / f.element(slot.of)[slot.kind].wait;
+      const w = f.wait[i], ready = w <= 0, k = (w * hero.build.haste(slot.id)) / f.skill(slot.of, slot.kind as "third").wait;
       if (el.classList.contains("ready") !== ready) { el.classList.toggle("ready", ready); if (ready && !auto) sound("ready", undefined, undefined, 0.6); }
       grow(el.querySelector("i")!, k, "Y");
       put(el.querySelector("span")!, "text", w > 0.95 ? String(Math.ceil(w)) : "");
@@ -215,6 +217,8 @@ export class Hud implements Show {
     const pack = `${hero.id}.${hero.build.held.length}.${hero.build.relics.length}`;
     if (pack !== this.packed) (this.packed = pack), ($("kit").innerHTML = kit(f, 26));
 
+    this.chain(dt, f);
+
     const down = $("down"), fallen = !hero.alive && battle.phase === "on";
     down.hidden = !fallen;
     if (fallen) { put(down.children[0] as HTMLElement, "text", others.some((o) => o.hero.alive) ? "Down. A friend can stand by you to help you up" : ""); (down.children[1] as HTMLElement).hidden = !others.some((o) => o.hero.alive); grow(down.querySelector("i")!, hero.help); }
@@ -225,6 +229,22 @@ export class Hud implements Show {
     this.point(battle.phase === "on" ? battle.pins : [], place);
   }
 
+  private linked = "";
+  private shown = 0;
+  /** What sets off what, each lit up as it goes, and how many have gone off without a pause. */
+  private chain(dt: number, f: Fighter): void {
+    const { hero, triggers } = f, { chains } = hero.build, box = $("chains"), key = `${hero.id}.${chains.map((c) => c.chain.id + Math.round(c.odds * 1000)).join()}`;
+    if (key !== this.linked) {
+      this.linked = key;
+      box.innerHTML = chains.map((c) => `<div title="${esc(`${whenText(c.chain.when)}: ${percent(c.odds)} to cast ${c.chain.what.name}`)}" style="--c:${inkOf(spellOf(c.chain.what.id)!.of)}"><img src="${whenIcon(c.chain.when)}" alt=""><u></u><img src="${iconOf(c.chain.what.id)}" alt="${esc(c.chain.what.name)}"><span class="sh">${percent(c.odds)}</span></div>`).join("");
+      box.className = chains.length > 8 ? "sh two" : "sh";
+    }
+    chains.forEach((c, i) => put(box.children[i] as HTMLElement, "class", triggers.now - (triggers.lit.get(c.chain.id) ?? -9) < 0.22 ? "lit" : ""));
+    if (triggers.run > this.shown) this.shown = triggers.run; else if (!triggers.run) this.shown = Math.max(0, this.shown - dt * 60);
+    const n = $("run");
+    put(n, "opacity", triggers.run > 4 ? "1" : "0");
+    if (triggers.run > 4) put(n, "text", `Chain ${triggers.run}`), put(n, "--k", (1 + Math.min(0.9, triggers.run / 60)).toFixed(2));
+  }
   /** Names over the places where things happen, kept on the screen and off each other. */
   private float(dt: number, place: Place): void {
     // Room for the large lines across the middle.
@@ -274,15 +294,17 @@ export class Hud implements Show {
   private hinted = 0;
   private teach(dt: number, f: Fighter): void {
     const { meta: { s }, session, pad } = this, el = $("hint"), { hero } = f, { battle } = session.g;
-    const full = hero.build.spells.filter(Boolean).length, second = f.in(1) ?? f.in(2);
+    const { chains, strikes } = hero.build;
     // The number each is remembered by comes first; those of lines that are no more are not used again.
     const LINES: { bit: number; say: string; when: () => boolean; done: () => boolean }[] = [
       { bit: 0, say: pad ? "Hold RT to attack. The right stick aims" : "Hold the left mouse button to attack", when: () => battle.t > 2, done: () => hero.spraying },
       { bit: 2, say: `Red on the ground is about to land. ${pad ? "A" : "Space"} rolls you out of it`, when: () => battle.t > 9, done: () => hero.rolled > 0 },
       { bit: 3, say: `${pad ? "LT" : "R"} is ready. Use it on as many as you can`, when: () => f.charge >= 1, done: () => f.charge < 0.5 },
-      { bit: 6, say: "A second spell. What one primes, another can detonate, and every pair does something else", when: () => !!second && battle.t > 3, done: () => this.hinted > 7 },
-      { bit: 7, say: `Any spell can cast itself: ${pad ? "press its way on the cross" : "press 1 to 4, or click it"}`, when: () => full > 1 && battle.t > 14, done: () => f.auto.some(Boolean) },
-      { bit: 5, say: "C opens the book of combos", when: () => !pad && full > 1 && battle.t > 25 && s.seen.length > 6, done: () => this.hinted > 6 },
+      { bit: 9, say: `${pad ? "X" : "The right mouse button"}: ${spellOf(hero.build.move)!.name}. Nothing can touch you on most ways of getting about`, when: () => battle.t > 16, done: () => f.wait[1] > 0 },
+      { bit: 10, say: "Each picture on the right is a chain: what sets it off, and the spell it casts there", when: () => chains.length > 0 && battle.t > 4, done: () => this.hinted > 8 },
+      { bit: 11, say: "What a chain casts can set off another. Look for two that feed each other", when: () => chains.length > 1 && battle.t > 6, done: () => this.hinted > 8 },
+      { bit: 7, say: `Anything can use itself: ${pad ? "press its way on the cross" : "press 1 to 3, or click it"}`, when: () => battle.t > 30, done: () => f.auto.some(Boolean) },
+      { bit: 5, say: "C opens the book of combos", when: () => !pad && strikes.length > 0 && battle.t > 25 && s.seen.length > 6, done: () => this.hinted > 6 },
       { bit: 8, say: "The great ones each have a trick to them. Watch what it does, and work on it together", when: () => session.g.horde.foes.some((o) => o.great && o.hp > 0), done: () => this.hinted > 8 },
     ];
     if (this.hint < 0 && battle.phase === "on") { this.hint = LINES.findIndex((l) => !(s.tips & (1 << l.bit)) && l.when()); this.hinted = 0; }
@@ -318,6 +340,6 @@ export class Hud implements Show {
 export function kit(f: Fighter, most = 99): string {
   const { build } = f.hero, n = new Map<string, number>(), pic = (id: string, name: string, say: string, k: number) => `<span data-tip="${esc(`${name}: ${say}`)}"><img src="${iconOf(id)}" alt="${esc(name)}">${k > 1 || spellOf(id) ? `<b class="sh">${k}</b>` : ""}</span>`;
   for (const id of [...build.relics, ...build.held]) n.set(id, (n.get(id) ?? 0) + 1);
-  const spells = build.spells.map((id) => spellOf(id)).filter((s) => !!s).map((s) => { const got = (["power", "area", "prime", "burst", "quick"] as const).map((g) => [GAINS[g].name, build.n(`${s.id}+${g}`)] as const).filter(([, k]) => k), all = got.reduce((sum, [, k]) => sum + k, 0); return all ? pic(s.id, s.name, got.map(([g, k]) => `${g.toLowerCase()} ${k}`).join(", "), all) : ""; });
-  return spells.join("") + [...n].filter(([id]) => !boonOf(id)?.gain).slice(0, most).map(([id, k]) => { const o = relicOf(id) ?? boonOf(id)!; return pic(id, o.name, o.say, k); }).join("");
+  const known = [...new Set([...build.spells, ...build.chains.map((c) => c.chain.what.id)])], spells = known.map((id) => spellOf(id)!).map((s) => { const got = (Object.keys(GAINS) as (keyof typeof GAINS)[]).map((g) => [GAINS[g].name, build.n(`${s.id}+${g}`)] as const).filter(([, k]) => k), all = got.reduce((sum, [, k]) => sum + k, 0); return all ? pic(s.id, s.name, got.map(([g, k]) => `${g.toLowerCase()} ${k}`).join(", "), all) : ""; });
+  return spells.join("") + [...n].filter(([id]) => !boonOf(id)?.gain && (most > 50 || !boonOf(id)?.chain)).slice(0, most).map(([id, k]) => { const o = relicOf(id) ?? boonOf(id)!; return pic(id, o.name, o.say, k); }).join("");
 }

@@ -31,6 +31,7 @@ const ART: Record<string, string> = {
   eye: "........... /...ooooo.../..o.....o../.o..###..o./o..#kk##..o/o..#kw##..o/o..#####..o/.o..###..o./..o.....o../...ooooo.../...........",
   mask: ".ooooooooo./o#########o/o#kk###kk#o/o##kk#kk##o/o####k####o/o#########o/.o#kkkkk#o./.o#k#k#k#o./..o#####o../...ooooo.../...........",
   coin: "...ooooo.../..o#####o../.o##www##o./o##w###x##o/o##w######o/o##w######o/o##w###x##o/.o##www##o./..o####xo../...ooooo.../...........",
+  lock: "............/....oooo..../...o....o.../...o....o.../...o....o.../..oooooooo../..o######o../..o##oo##o../..o##oo##o../..o###o##o../..o######o../..oooooooo..",
   shield: "ooooooooooo/o####w####o/o####w####o/o####w####o/owwwwwwwwwo/o####w####o/o####w###xo/.o###w##xo./..o##w#xo../...o#wxo.../....ooo....",
   roll: "...ooooo.../..o.....o../.o..###...o/o..#####.oo/o.###w##.../o.##w###..o/o.#####..o./.o..##..oo./..o....o#../...oooo...../...........",
   mind: "...ooooo.../..o.....o../.o..ooo..o./o..o...o..o/o.o..o..o.o/o.o.oo..o.o/o.o....o..o/o..oooo..o./.o......o../..oooooo.../...........",
@@ -42,6 +43,9 @@ const ART: Record<string, string> = {
   star: ".....o...../.....#...../....o#o..../....###..../oo#######oo/.o##www##o./...##w##.../...#####.../..o##.##o../..o#...#o../.o.......o.",
   scythe: "..oooooo.../.o######x../o##oooo#xx./oo.....xx../......xk.../.....xk..../....xk...../...xk....../..xk......./.xk......../.k.........",
   wing: "ooo......../.o##oo...../..o####oo../...o#####o./oooo####xo./.o#######x./..o####xx../...oo###x../.....o##x../......oxx../.......x...",
+  clover: "...oo.oo.../..o##o##o../..o#####o../.oo##w##oo./o###www###o/o####w####o/.oo#####oo./..o##k##o../..o#oko#o../...o.k.o.../.....kk....",
+  fork: "..o.....o../..o#...#x../..o#...#x../..o#...#x../..o#...#x../..o##.##x../...o###x.../....o#x..../.....#...../.....#...../....o#x....",
+  bead: "....ooo..../..oo...oo../.o#.....#o./.o.......o./o#.......#o/.o.......o./.o#.....#o./..oo...oo../....o#o..../.....w...../....www....",
   // Relics
   feather: ".......ooo./.....oo##o./....o##w#o./...o##w##o./..o##w###../..o#w###x../.o#w####.../.ow###x..../.w#xx....../w........../w..........",
   glass: ".oo.....oo./o..oo.oo..o/o.w..o...xo/o.w..k....o/o...k.....o/.o...k...o./..o.k...o../...o.k.o.../....oko..../.....o...../...........",
@@ -96,33 +100,30 @@ const ART: Record<string, string> = {
   "k-stone": "....oooo.../...o####o../..o######x./.o##rr###x./.o#rwwr##x./.o#rwwr##x./.o##rr###x./..o#####x../...xxxxx.../..kkkkkkk../...........",
 };
 /** Boons that change a skill wear its picture. */
-const SKILL: Record<string, string[]> = {
-  aftershock: A.STOMP_ART, boulders: A.SPRAY_ART, twinwave: A.MUD_ART, quicksand: A.CLAY_ART, faultline: A.STOMP_ART,
-  dragon: A.FLAMES_ART, trident: A.BALL_ART, walker: A.PILLAR_ART, seed: A.FIRE_ART,
-  trijet: A.GUN_ART, undertow: A.TIDE_ART, coldsnap: A.ICE_ART, monsoon: A.RAIN_ART,
-  forked: A.ZAP_ART, triple: A.THUNDER_ART, binary: A.ORB_ART,
-  turnback: A.BLOW_ART, vacuum: A.WHIRL_ART, downburst: A.LIFT_ART, twins: A.EYE_ART,
-  reaper: A.CLEAVE_ART, quake: A.LEAP_ART, bull: A.RUSH_ART, bounding: A.LEAP_ART,
-  prism: A.BEAM_ART, verdict: A.JUDGE_ART, procession: A.HAVEN_ART, pyre: A.SUN_ART,
-  hungry: A.SIPHON_ART, mass: A.HANDS_ART, plague: A.CURSE_ART, restless: A.DEAD_ART,
-};
-const SPELL: Record<SpellId, string[]> = {
+const SKILL: Record<string, string[]> = {};
+const SPELL: Partial<Record<SpellId, string[]>> = {
   "earth.held": A.SPRAY_ART, "earth.first": A.STOMP_ART, "earth.second": A.MUD_ART, "fire.held": A.FLAMES_ART, "fire.first": A.PILLAR_ART, "fire.second": A.BALL_ART,
   "water.held": A.GUN_ART, "water.first": A.RAIN_ART, "water.second": A.TIDE_ART, "lightning.held": A.ZAP_ART, "lightning.first": A.THUNDER_ART, "lightning.second": A.ORB_ART,
-  "air.held": A.BLOW_ART, "air.first": A.WHIRL_ART, "air.second": A.LIFT_ART, "steel.held": A.CLEAVE_ART, "steel.first": A.LEAP_ART, "steel.second": A.RUSH_ART,
+  "air.held": A.BLOW_ART, "air.first": A.WHIRL_ART, "air.second": A.LIFT_ART, "steel.first": A.LEAP_ART, "steel.second": A.RUSH_ART,
   "light.held": A.BEAM_ART, "light.first": A.JUDGE_ART, "light.second": A.HAVEN_ART, "shadow.held": A.SIPHON_ART, "shadow.first": A.HANDS_ART, "shadow.second": A.CURSE_ART,
+  "earth.third": A.ROLLING_ART, "earth.fourth": A.BURROW_ART, "fire.third": A.COMET_ART, "fire.fourth": A.ROCKET_ART, "water.third": A.SURF_ART, "water.fourth": A.SKATES_ART, "lightning.third": A.FLASH_STEP_ART, "lightning.fourth": A.RICOCHET_ART, "air.third": A.VAULT_ART, "air.fourth": A.WINGS_ART, "steel.third": A.GRAPNEL_ART, "steel.fourth": A.BLADE_DANCE_ART, "light.third": A.SUNFALL_ART, "light.fourth": A.MIRROR_ART, "shadow.third": A.WRAITH_ART, "shadow.fourth": A.NETHER_ART,
+  "arm.shuriken": A.SHURIKEN_ART, "arm.kunai": A.KUNAI_ART, "arm.sickle": A.SICKLE_ART, "arm.longbow": A.LONGBOW_ART, "arm.volley": A.VOLLEY_ART, "arm.spear": A.SPEAR_ART, "arm.katana": A.KATANA_ART, "arm.iai": A.IAI_ART, "arm.twin": A.TWIN_ART,
+  "arm.palms": A.PALMS_ART, "arm.shiko": A.SHIKO_ART, "arm.salt": A.SALT_ART, "arm.cleave": A.CLEAVE_ART, "arm.axe": A.AXE_ART, "arm.maul": A.MAUL_ART, "arm.fists": A.FISTS_ART, "arm.bolts": A.BOLTS_ART, "arm.trident": A.TRIDENT_ART, "arm.discs": A.DISCS_ART, "arm.fan": A.FAN_ART, "arm.star": A.MORNING_ART, "arm.scythe": A.SCYTHE_ART,
+  "earth.mote": A.ROCKFALL_ART, "fire.mote": A.BOMB_ART, "water.mote": A.SHARDS_ART, "lightning.mote": A.SPARKS_ART, "air.mote": A.GUST_ART, "steel.mote": A.RINGS_ART, "steel.dart": A.DARTS_ART, "light.mote": A.LANCE_ART, "shadow.mote": A.WISPS_ART,
 };
 Object.assign(SKILL, SPELL);
 const OF: Record<string, string> = {
-  cinders: "boot", oasis: "heart", static: "roll", conduit: "chain", sharp: "scythe", parting: "bomb",
-  might: "fist", reach: "wide", haste: "clock", chain: "chain", hide: "heart", feet: "boot", inner: "flame", stream: "stream", opener: "one", closer: "two", slayer: "horns", leech: "blood",
-  keen: "eye", rage: "mask", greed: "coin", plate: "shield", second: "roll", mind: "mind", outnumbered: "crowd", last: "skull", mercy: "scythe", bowling: "bowl", volatile: "bomb", ward: "shield", aftermath: "star", echo: "echo", stubborn: "blood", undying: "skull", tempo: "clock", encore: "star",
+  cinders: "boot", static: "roll", parting: "bomb", martyr: "heart", tailwind: "wing", plague: "skull", restless: "skull", bounding: "boot",
+  might: "fist", reach: "wide", haste: "clock", odds: "dice", cast: "wide", chain: "chain", hide: "heart", feet: "boot", inner: "flame", slayer: "horns", leech: "blood",
+  keen: "eye", rage: "mask", greed: "coin", plate: "shield", second: "roll", mind: "mind", outnumbered: "crowd", last: "skull", mercy: "scythe", bowling: "bowl", volatile: "bomb", ward: "shield", aftermath: "star", echo: "echo", domino: "stream", stubborn: "blood", undying: "skull", encore: "star",
   legs: "boot", fleet: "roll", runner: "boots", chase: "horns", quicksilver: "wing", tinder: "flame", sandals: "boots",
-  scar: "scythe", oath: "fist", hurry: "clock", sprawl: "wide", heartrelic: "gem", heart: "gem", bracelet: "ring", tailwind: "wing", martyr: "heart",
+  scar: "scythe", oath: "fist", hurry: "clock", sprawl: "wide", heart: "gem", bracelet: "ring",
+  "p-heavy": "chain", "p-open": "one", "p-prey": "scythe", "p-frenzy": "clock", "p-crescendo": "star", "p-more": "crowd", "p-rico": "echo", "p-burst": "bomb", "p-back": "roll", "p-seek": "eye", "p-split": "stream", "p-giant": "gem", "p-through": "stream", "p-ring": "star", "p-wave": "wing", "p-spin": "roll", "p-long": "wide", "p-twice": "echo", "p-parry": "shield", "p-red": "blood", "p-thousand": "scythe",
+  "p-after": "echo", "p-line": "stream", "p-wide": "wide", "p-pull": "magnet", "p-spikes": "thorns", "p-meteor": "egg",
 };
 const INK: Record<ElementId, string> = { earth: "#d79a5b", fire: "#ff7a3c", water: "#5cb8ff", lightning: "#ffd84a", air: "#c9efff", steel: "#b9c4d6", light: "#ffe89a", shadow: "#b07cf0" };
 export const inkOf = (e: ElementId): string => INK[e];
-export const RARE: Record<string, string> = { common: "#c9cde0", rare: "#69b7ff", epic: "#d58bff", bargain: "#ff7a7a", relic: "#ffc35c" };
+export const RARE: Record<string, string> = { common: "#c9cde0", rare: "#69b7ff", epic: "#d58bff", bargain: "#ff7a7a", chain: "#7df0c8", infusion: "#ffb14a", relic: "#ffc35c" };
 
 const drawn = new Map<string, string>();
 const mix = (hex: string, to: number, k: number) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, "0")).join("");
@@ -145,9 +146,13 @@ export function icon(name: string, ink = "#e8e4d4"): string {
 }
 /** A skill's picture, outlined like the rest. */
 function outlined(id: string): string {
+  return pictured(id, SKILL[id]);
+}
+/** Any picture drawn in letters, outlined. */
+export function pictured(id: string, rows: string[]): string {
   const key = `skill.${id}`, had = drawn.get(key);
   if (had) return had;
-  const c = document.createElement("canvas"), g = c.getContext("2d")!, each = (fn: (x: number, y: number, ink: string) => void) => SKILL[id].forEach((r, y) => [...r].forEach((ch, x) => { const ink = A.inkFor(ch); if (ink) fn(x + 1, y + 1, ink); }));
+  const c = document.createElement("canvas"), g = c.getContext("2d")!, each = (fn: (x: number, y: number, ink: string) => void) => rows.forEach((r, y) => [...r].forEach((ch, x) => { const ink = A.inkFor(ch); if (ink) fn(x + 1, y + 1, ink); }));
   c.width = c.height = 14;
   g.fillStyle = "#14101f";
   each((x, y) => g.fillRect(x - 1, y - 1, 3, 3));
@@ -161,7 +166,9 @@ export function iconOf(id: string): string {
   const b = boonOf(id);
   if (isSpell(id)) return outlined(id);
   if (b?.gain) return outlined(b.spell!);
-  if (b && SKILL[id]) return outlined(id);
+  // What changes one spell wears its picture; a chain, that of what it casts.
+  if (b?.spell || b?.chain) return outlined(b.spell ?? b.chain!.what.id);
+  if (b?.infuse) return icon(b.infuse, INK[b.infuse]);
   if (b) return icon(b.of && !OF[id] ? b.of : OF[id] ?? id, b.of ? INK[b.of] : RARE[b.rarity]);
   if (id in INK) return icon(id, INK[id as ElementId]);
   if (id === "sandals") return icon("boots", "#ffe89a");

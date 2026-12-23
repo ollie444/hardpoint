@@ -17,7 +17,7 @@ interface Bit { p: THREE.Vector3; v: THREE.Vector3; size: number; life: number; 
 const TINT: Record<Kind, RGB[]> = {
   dust: [hex("#c7a67c"), hex("#a5825c"), hex("#8d6a4a")],
   rubble: [hex("#8f8c93"), hex("#5d5866"), hex("#7a5236")],
-  spark: [ENERGY],
+  spark: [hex("#fff3cf"), hex("#ffd98a")],
   mud: [hex("#6b4630"), hex("#4c3022"), hex("#8f6844")],
   leaf: [hex("#7fb53a"), hex("#4d8f35"), hex("#b9cf57")],
   ice: [hex("#e6f9ff"), hex("#a9def5"), hex("#74b9e6")],
@@ -76,6 +76,41 @@ export class Debris {
     });
     this.shards.flush();
   }
+}
+
+// ---- things thrown ----
+
+export type Prop = "star" | "knife" | "arrow" | "spear" | "axe" | "disc" | "shard" | "rock" | "bomb";
+const PROPS: Record<Prop, () => THREE.BufferGeometry> = (() => {
+  const WHITE: RGB = [1, 1, 1], PALE: RGB = [1.18, 1.18, 1.2], DIM: RGB = [0.55, 0.55, 0.6], WOOD = hex("#7a4e30"), WRAP = hex("#c23b2e"), own = (col: RGB) => ({ col, tint: 1 });
+  /** A flat shape lying down, its top towards +z. */
+  const flat = (points: [number, number][], thick: number) => new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), { depth: thick, bevelEnabled: false }).translate(0, 0, -thick / 2).rotateX(Math.PI / 2);
+  const rod = (r: number, from: number, to: number) => new THREE.CylinderGeometry(r, r, to - from, 6).rotateX(Math.PI / 2).translate(0, 0, (from + to) / 2);
+  const point = (r: number, from: number, to: number) => new THREE.ConeGeometry(r, to - from, 6).rotateX(Math.PI / 2).translate(0, 0, (from + to) / 2);
+  const at: [number, number, number] = [0, 0, 0];
+  return {
+    star: () => { const p: [number, number][] = []; for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283, r = i % 2 ? 0.17 : 0.56; p.push([Math.sin(a) * r, Math.cos(a) * r]); } return new ModelBuilder().add(flat(p, 0.09), at, own(PALE)).add(new THREE.CylinderGeometry(0.1, 0.1, 0.13, 8), at, own(DIM)).build(); },
+    knife: () => new ModelBuilder().add(flat([[0, 0.55], [0.13, 0.12], [0.05, 0], [-0.05, 0], [-0.13, 0.12]], 0.07), at, own(PALE)).add(rod(0.035, -0.3, 0), at, { col: WRAP }).add(new THREE.TorusGeometry(0.075, 0.03, 4, 8).rotateX(Math.PI / 2).translate(0, 0, -0.36), at, own(DIM)).build(),
+    arrow: () => { const m = new ModelBuilder().add(rod(0.032, -0.75, 0.45), at, { col: WOOD }).add(point(0.09, 0.42, 0.75), at, own(PALE)); for (const [w, h] of [[0.26, 0.03], [0.03, 0.26]]) m.box([0, 0, -0.66], [w, h, 0.24], own(WHITE)); return m.build(); },
+    spear: () => new ModelBuilder().add(rod(0.045, -1.1, 0.7), at, { col: WOOD }).add(flat([[0, 1.35], [0.15, 0.85], [0.06, 0.66], [-0.06, 0.66], [-0.15, 0.85]], 0.08), at, own(PALE)).add(rod(0.07, 0.58, 0.7), at, own(DIM)).build(),
+    axe: () => new ModelBuilder().add(rod(0.045, -0.55, 0.42), at, { col: WOOD }).add(flat([[0.03, 0.12], [0.34, 0.02], [0.42, 0.28], [0.34, 0.52], [0.03, 0.4]], 0.09), at, own(PALE)).add(flat([[-0.03, 0.12], [-0.34, 0.02], [-0.42, 0.28], [-0.34, 0.52], [-0.03, 0.4]], 0.09), at, own(PALE)).build(),
+    disc: () => new ModelBuilder().add(new THREE.TorusGeometry(0.36, 0.09, 5, 14).rotateX(Math.PI / 2), at, own(PALE)).add(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 8), at, own(WHITE)).box([0, 0, 0], [0.62, 0.05, 0.08], own(DIM)).build(),
+    shard: () => new ModelBuilder().add(new THREE.OctahedronGeometry(0.5).scale(0.32, 0.32, 1.25), at, own(WHITE)).build(),
+    rock: () => new ModelBuilder().add(new THREE.IcosahedronGeometry(0.5, 0), at, own(WHITE)).build(),
+    bomb: () => new ModelBuilder().add(new THREE.IcosahedronGeometry(0.34, 1), at, { col: hex("#3a3440") }).add(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 6).translate(0, 0.36, 0), at, { col: hex("#8a8494") }).add(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 4).translate(0.03, 0.5, 0), at, { col: hex("#ffd23c") }).build(),
+  };
+})();
+/** Weapons in the air. Everyone's are drawn together. */
+export class Props {
+  private made = new Map<Prop, Instances>();
+  constructor(private stage: Stage) {}
+  put(what: Prop, p: { x: number; y: number; z: number }, size: number, q: THREE.Quaternion, tint: RGB, glow = 0): void {
+    let i = this.made.get(what);
+    if (!i) this.made.set(what, (i = this.stage.addModel(new Instances(PROPS[what](), 400), { outline: 1 })));
+    i.put(p, size, q, tint, glow);
+  }
+  begin(): void { for (const i of this.made.values()) i.count = 0; }
+  end(): void { for (const i of this.made.values()) i.flush(); }
 }
 
 /** How much of the show is left out, 0 for none of it to 2; whether what is being added now is somebody else's; and where the heroes are, who always show through. */

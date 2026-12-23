@@ -6,16 +6,18 @@ A co-op roguelike for one to four. A handful of heroes against armies of hundred
 ## What it is about
 
 1. **Blow up crowds.** Hundreds on the field, dozens in the air.
-2. **Prime, then detonate.** Skills leave conditions; other elements set them off. 11 rows by 8 elements, 88 combos.
+2. **One weapon, and what comes of it.** A hero has one primary and one way to get about, and never gets another button.
+   Everything else is set off by hitting things: "when you deal earth damage, 7% to cast Tidal Wave there".
+3. **Prime, then detonate.** Elements leave conditions; other elements set them off. 11 rows by 8 elements, 88 combos.
    In co-op one player primes what another detonates: a **Link**, half as strong again.
-3. **Skill shows.** Big attacks are marked on the ground first. Rolling through one at the last moment is a perfect
+4. **Skill shows.** Big attacks are marked on the ground first. Rolling through one at the last moment is a perfect
    dodge. The **Fury** meter rewards variety, big kills and links, and falls when you are hurt.
 
 ## A run
 
 Three acts of six stops and a boss: battle, choose a road, battle. A battle lasts half a minute to a minute and a half.
-After each, everyone picks one of three **boons** (85 of them, and 91 upgrades to spells). Champions and bosses give **relics** (21). Gold is spent
-at the **market**. A run has one second chance: when everyone is down, they get up again once.
+After each there are two things to choose, each one of three. Gold is spent at the **market**. A run has one second
+chance: when everyone is down, they get up again once.
 
 | Act | Land | Host | Boss |
 |---|---|---|---|
@@ -27,15 +29,16 @@ Battles: **rout** (kill so many), **totems** (break what calls them), **stand** 
 champion), **caravan** (stop the wagons). Other stops: **champions**, **shrine** (a bargain, one of seven), **market**,
 **camp**. Some battles have a twist: powder kegs about, half as many again, gilded goblins, thin air, lightning, rain.
 
-**Three places for spells:** everyone starts with one spell, their own element's, on the left mouse button. After the
-first battle they choose a second, after the fourth a third, and where each goes: left mouse, Q or E. Any of the 24 can turn up,
-those of the hero's own element seven times as often, and their own are a quarter stronger. A new spell put where another is takes over its
-upgrades. One spell that is always ready has to be kept.
+**What is chosen when** (`PRIZED` in `session.ts`):
 
-**Upgrades** belong to a spell: damage, reach, how fast it primes, how hard it detonates, and how soon it is ready.
-Spells start well below what they used to be, and priming builds up: a weak spell needs a few blows to leave its mark.
+| Kind | What is in it | When |
+|---|---|---|
+| Great | An infusion for a weapon that has none; after that a chain, something that changes the primary, and one more | After stops 1 and 4 of act 1, 1 of act 2, 4 of act 3, every boss, and wherever the road shows a star |
+| Chain | Three chains | After stop 2 of act 1, 4 of act 2, 1 of act 3, and every boss |
+| Small | Damage, reach, speed, priming, detonating, a chain's odds, health, pace | After every battle, as the second of the two |
+| Relic | One of 24, which change the rules | Champions and bosses |
 
-**Autocast:** 1, 2, 3 and 4 (or a click on the spell, or the D-pad) set a spell or the ultimate to cast itself at the best
+**Autocast:** 1, 2 and 3 (or a click on the tile, or the D-pad) set the primary, the way about or the ultimate to use itself at the best
 crowd within reach. It is remembered.
 
 **To dodge:** salvos come at a hero all through a battle, closer together the deeper in and the more heroes there are:
@@ -57,31 +60,85 @@ battle for ever.
 **Seeing it all:** every enemy on their feet stands on a red circle, and circles that touch run together; the dead, those in the air and those raised to fight for a hero have none. The lines round danger are drawn over the circles. The ground of each land is quieter and darker than the armies on it. *Effects* in the settings is "Clear" by default. Fire, wind and cloud thin out near heroes, and wider while
 something is about to land on you; combos raise no more than a few beams at once.
 
-**Between runs:** nine **keepsakes**, each earned by doing something, one of which can be taken along; five levels of
+**Between runs:** other **primaries and ways to get about** for each hero, each learned by doing something as them (29 of them);
+nine **keepsakes**, one of which can be taken along; five levels of
 **threat**, each opened by winning at the one before; the combo book, which fills as combos are seen. All of it is kept
 in the browser, as is a run played alone: it can be left at any time and picked up from the start of the stop.
 
+## Chains
+
+A chain is something that sets it off, and a spell (`chains.ts`). Its id says both: `deal.earth>water.second`.
+
+| Set off by | Chance | Goes by the blow? |
+|---|---|---|
+| Dealing an element | 4.5 to 22%, less for the greater spells | Yes |
+| Any hit; hitting the large or a boss; a keen blow | 0.6, 2.6 and 3.4 times that | Yes |
+| A kill; any combo | About 0.4 times that | No |
+| One combo by name ("when you set off Magma") | 50 to 100%, then a second or so of rest | No |
+| Rolling, a perfect dodge, being hurt | Always; the first and last rest a little over a second | No |
+
+**Coefficients.** Every blow has one, and the chance is multiplied by it: 0.13 for a grain of salt, 0.36 for a shuriken,
+1 for a boar spear. Whatever is poured out has so much a second for each it touches. What chains cast has less than what
+heroes do (`PROC` in `spells.ts`) but sets off chains just the same, by its own element. Taking a chain again adds half
+its chance.
+
+**Loops** are allowed. There is no limit on how deep a chain goes, only on how much is cast in one step (`AT_ONCE`) and
+how much may wait (`WAITING`), for the frame rate's sake. What keeps them rare is the numbers: each spell gives back
+less than one more, on average, until a build is made for it. Late builds cast three to fifteen a second, with runs
+of 30 to a few hundred.
+
+**What is offered fits the hero.** A chain that waits for earth is only offered to somebody who deals earth, by weapon,
+by way about or by another chain (`Build.deals`, `Build.reach`), and what the weapon deals comes up most.
+
+**Infusions** turn a steel weapon's blows into an element's: damage, condition, combos and chains. A second one takes
+turns with the first.
+
 ## Heroes
 
-Everyone starts with the "Hold" of their element. The other two are the ones they are likeliest to find.
+| Hero | | Starts with | Can learn | R (ultimate) | Gift |
+|---|---|---|---|---|---|
+| Ren | Samurai | Katana | Two Heavens, Quickdraw | Ten Thousand Petals: everyone near is cut, again and again | After a perfect dodge, blows count twice towards chains |
+| Tarn | Archer | Longbow | Hunter's Volley, Boar Spear | Black Rain: arrows that follow the pointer | Arrows do more the further they fly |
+| Jin | Ninja | Shuriken | Kunai Fan, Chain Sickle | Six of Him: five shadows that throw what you throw | Two rolls, and one blow in ten is keen |
+| Goro | Sumo | Hundred Hands | Great Stomp, Salt Throw | The Mountain Bows: four stomps, each bigger | Takes less, and those thrown bowl others over |
+| Brakka | Viking | Cleave | Throwing Axe, Earthshaker | Giant: grows huge | Kills quicken every blow |
+| Bao | Earth monk | Pellet Spray | Stone Fists | Wake the Mountain: a stone titan of your own | Less hurt while attacking |
+| Cinder | Fire mage | Flamethrower | Firebolts | Starfall: meteors | The burning pass it on when they die |
+| Nerin | Tide priest | Water Gun | Trident | Maelstrom: drags all in, then erupts | Killing the Wet heals |
+| Volta | Storm mage | Zap | Spark Discs | Tempest: bolts everywhere | Chains a third likelier |
+| Wren | Wind walker | Blow | War Fan | Eye of the Storm: all in orbit, then hurled | Two rolls in a row |
+| Oriel | Sun priest | Sunbeam | Morning Star | Dawn: heals, revives, burns | Heals those near |
+| Morrow | Necromancer | Soul Siphon | Scythe | Army of the Dead | Some of the slain rise |
 
-| Hero | Element | Hold | Quick | Heavy | R (ultimate) | Gift |
-|---|---|---|---|---|---|---|
-| Bao | Earth | Pellet Spray | Stomp | Mud Wave | Wake the Mountain: a stone titan of your own | Less hurt while casting |
-| Cinder | Fire | Flamethrower | Flame Pillar | Fireball | Starfall: meteors | The burning pass it on when they die |
-| Nerin | Water | Water Gun | Rainstorm | Tidal Wave | Maelstrom: drags all in, then erupts | Killing the Wet heals |
-| Volta | Lightning | Zap | Thunderbolt | Ball Lightning | Tempest: bolts everywhere | Combos hurry cooldowns |
-| Wren | Air | Blow | Whirlwind | Lift | Eye of the Storm: all in orbit, then hurled | Two rolls in a row |
-| Brakka | Steel | Cleave | Leap | Bull Rush | Giant: grows huge | Kills quicken her swings |
-| Oriel | Light | Sunbeam | Judgement | Sanctuary | Dawn: heals, revives, burns | Heals those near |
-| Morrow | Shadow | Soul Siphon | Grave Hands | Hex | Army of the Dead | Some of the slain rise for him |
+A weapon (`armoury.ts`) is a shape (thrown, swung, or brought down) and numbers, and `arms.ts` does the rest, so every
+upgrade for a shape works for every weapon of it: more of them, leaping on, coming back, bursting, a blade of wind off
+every swing, the ground shaking twice. What is poured out has upgrades of its own, such as Scattershot, which sprays
+three times as wide.
+
+### Getting about
+
+Everyone starts with one of these and can learn another. They prime or detonate on the way:
+
+| Element | | |
+|---|---|---|
+| Earth | **Rolling Stone**: a boulder, steered, that bowls them over | **Burrow**: underground, then up through them |
+| Fire | **Comet**: a dash that leaves the ground burning | **Rocket Jump**: a blast underfoot, a flight, and another |
+| Water | **Surf**: a wave to steer, casting from the top of it | **Frost Skates**: far faster for a while, freezing the ground behind |
+| Lightning | **Flash Step**: a blink, and a bolt through all on the way | **Ricochet**: from one to the next, up to six |
+| Air | **Vault**: back out of trouble, blowing away what was in front | **Take Wing**: over their heads, casting |
+| Steel | **Grapnel**: drags in all about a spot, and the hero after them | **Blade Dance**: spinning at a run |
+| Light | **Sunfall**: up out of sight and down as a pillar of light, healing friends | **Mirror Image**: a blink that leaves a double for them to chase, until it bursts |
+| Shadow | **Wraith Walk**: untouchable and fast, cursing all passed through | **Nether Door**: a step ahead; cast again to be pulled back through everyone between |
+
+Nothing touches a hero on most of them. Setting out from a mark on the ground just as it lands is a perfect dodge, as
+with a roll. A hero's **trip** (`hero.ts`) is the travelling; `going.ts` is what it does to everyone else.
 
 ## Co-op
 
 Every page runs the whole fight. Nobody waits for the network to swing.
 
 - **Your hero is yours:** its place, health and hits are decided on your page. Others see it a moment later and play
-  the same skills from the same build.
+  the same skills from the same build. Chains are rolled only on your page, and what they cast is told to the others.
 - **Kills belong to whoever dealt them.** Blows by another player's hero can throw an enemy but not kill it; the death
   comes from their page while the body is still in the air.
 - **Bosses and elites** keep a separate tally of damage per player, so everybody adds up to the same health.
@@ -95,8 +152,8 @@ Every page runs the whole fight. Nobody waits for the network to swing.
 
 Numbers were set by letting the computer play whole runs, well and clumsily (`Bot`'s `wits`). In the page's console,
 `__game.auto(0.75)` plays the heroes at this page, `__game.auto(0.3)` plays like someone new, and `__game.auto(null)`
-gives them back. What was aimed for: the first few battles are safe, a hero alone usually falls in the second act or
-the third, and a party of four wins with some falls, and only just at the higher levels of threat.
+gives them back. What was aimed for: the first few battles are safe, a hero alone who chooses at random wins about half
+the time, and a party of four wins with some falls, and only just at the higher levels of threat.
 
 - Every enemy's health, numbers and harm grow with depth, act and the size of the party (`battle.ts`), as do salvos.
 - Bosses give way a little less to whoever has been hitting hardest and a little more to whoever has not (`boss.ts`), so
@@ -109,7 +166,11 @@ the third, and a party of four wins with some falls, and only just at the higher
 |---|---|
 | `game.ts` | The world, and a step of everything in it |
 | `fighter.ts`, `hero.ts`, `elements/` | A hero in play, and what each element does |
-| `spells.ts` | The 24 spells, how they are found, and what upgrades each can have |
+| `armoury.ts`, `arms.ts`, `weapons.ts` | The weapons: their numbers, what they do, what they look like |
+| `chains.ts`, `triggers.ts`, `motes.ts` | What sets off what, when it goes off, and the small spells only chains cast |
+| `finals.ts` | The ultimates of those who fight with steel |
+| `going.ts` | The two spells of each element that carry the hero somewhere |
+| `spells.ts` | Everything that can be cast, with its coefficient, and what upgrades each can have |
 | `barrage.ts`, `foes/greats.ts` | Salvos, and the great enemies |
 | `combos.ts`, `reactions*.ts` | The 88 combos |
 | `horde.ts`, `foes/` | The crowd: 21 kinds of soldier, their champions, and the things they bring |

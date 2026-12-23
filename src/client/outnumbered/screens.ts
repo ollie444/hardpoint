@@ -2,17 +2,20 @@
 // camp, the end, the combo book and the settings. Each is written out afresh from the session whenever it changes.
 
 import { icon as art } from "./art";
-import { BOOK, ROWS, ROW_IDS } from "./book";
+import { armOf } from "./armoury";
+import { BOOK, ROWS, ROW_IDS, type Row } from "./book";
 import { boonOf, GAINS, relicOf } from "./build";
+import { oddsOf, percent, whenText, type When } from "./chains";
+import type { Fighter } from "./fighter";
 import { RANKS } from "./fury";
-import { ELEMENTS, ELEMENT_NAMES, HEROES, HERO_IDS, type ElementId, type HeroId } from "./heroes";
+import { ELEMENTS, ELEMENT_NAMES, HEROES, HERO_IDS, type HeroId } from "./heroes";
 import { esc, kit, type Hud } from "./hud";
-import { icon, iconOf, inkOf, RARE } from "./icons";
-import { KEEPSAKES, THREATS, type Meta } from "./meta";
+import { icon, iconOf, inkOf, pictured, RARE } from "./icons";
+import { ARTS, KEEPSAKES, THREATS, type Meta } from "./meta";
 import { cleanCode, type Open } from "./net/wires";
 import { GOALS, STOPS, TWISTS, type Stop } from "./run";
-import type { Session, Task } from "./session";
-import { PLACES, spellOf, type Spell } from "./spells";
+import { prized, type Session, type Task } from "./session";
+import { isMove, spellOf, type SpellId } from "./spells";
 import type { Cast, Held } from "./world";
 
 export type View = "title" | "party" | "friends" | "options" | "book" | "how" | "pause" | "keeps" | "invite" | "";
@@ -32,13 +35,27 @@ export interface Hooks {
 const $ = (id: string) => document.getElementById(id)!;
 const KEEP_INK: Record<string, string> = { purse: "#b9763f", ear: "#7fae4a", boots: "#a8693a", whistle: "#a9b6cc", pages: "#e6d9b4", coal: "#ff8a3d", knot: "#e26a8d", stone: "#8d93a8", ring: "#ffc54d" };
 const btn = (act: string, text: string, cls = "", more = "") => `<button type="button" data-act="${act}" class="${cls}" ${more}>${text}</button>`;
-/** What each of the spells that are held down is like. */
-const HOLDS: Record<ElementId, string> = {
-  earth: "A stream of stones, straight ahead and a long way", fire: "A wide tongue of flame, close by", water: "One long hard jet that soaks whoever it hits", lightning: "Leaps from one to the next by itself",
-  air: "A gale that bowls them over and away", steel: "Great swings at whoever is close", light: "A thin beam that goes through all of them", shadow: "Draws the life out of several at once, into you",
+/** What the primaries are like that are poured out, and the spells only chains cast. */
+const SMALL: Partial<Record<SpellId, string>> = {
+  "light.first": "A column of sun comes down on them",
+  "light.second": "A circle that mends heroes, and marks whoever is in it",
+  "earth.held": "A stream of stones, straight ahead and a long way", "fire.held": "A wide tongue of flame, close by", "water.held": "One long hard jet that soaks whoever it hits", "lightning.held": "Leaps from one to the next by itself",
+  "air.held": "A gale that bowls them over and away", "light.held": "A thin beam that goes through all of them", "shadow.held": "Draws the life out of several at once, into you",
+  "earth.mote": "A boulder drops on the spot", "fire.mote": "A bomb sticks to them, and goes off", "water.mote": "Eight shards fly out from there", "lightning.mote": "Leaps to the five nearest", "air.mote": "Blows everyone near off their feet",
+  "steel.first": "The ground bursts, and throws them up", "steel.mote": "Six stars fly out from there", "steel.dart": "Three arrows find somebody", "light.mote": "A line of light goes through them and on", "shadow.mote": "Three wisps go looking for somebody",
 };
+const WHEN_ICON: Record<string, [string, string]> = { hit: ["fist", "#e8e4d4"], kill: ["skull", "#e8e4d4"], big: ["horns", "#ffb35c"], crit: ["eye", "#ffd98a"], combo: ["star", "#ffd98a"], roll: ["roll", "#c9cde0"], dodge: ["roll", "#7dffa0"], wound: ["blood", "#ff7a7a"] };
+/** What sets a chain off, as a picture. */
+export function whenIcon(when: When): string {
+  const [kind, a, b] = when.split(".");
+  if (kind === "deal") return iconOf(a);
+  if (kind === "combo" && a) return pictured(`row.${a}`, ROWS[a as Row].art);
+  void b;
+  const [name, ink] = WHEN_ICON[kind];
+  return icon(name, ink);
+}
 const role = (s: Held | Cast) => { const l = s.leaves && ROWS[s.leaves].name; return `<em class="${s.part}">${s.part === "detonate" ? "Detonates" : s.part === "prime" ? `Primes: ${l}` : `Both: ${l}`}</em>`; };
-const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold to attack</span><span><b>Q, E, R</b>Spells and ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 4</b>Autocast on or off</span></p>`;
+const KEYS = `<p class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim, hold left to attack</span><span><b>Right mouse</b>Get about</span><span><b>R</b>Ultimate</span><span><b>Space</b>Dodge roll</span><span><b>1 to 3</b>Autocast on or off</span></p>`;
 /** Said to phones and tablets, which have neither. */
 const TOUCH = matchMedia("(hover: none) and (pointer: coarse)").matches ? `<p class="sh">This one needs a keyboard and mouse, or a gamepad.</p>` : "";
 
@@ -87,8 +104,7 @@ export class Screens {
     else if (act === "leave") { s.leave(); this.go("party"); }
     else if (act === "copy") { const link = hooks.invite(), no = () => this.hud.toast(link ? "Copy this page's address and send that" : "Read the code out instead"); navigator.clipboard ? void navigator.clipboard.writeText(link || s.code).then(() => this.hud.toast(link ? "Link copied. Send it to a friend" : "Copied"), no) : no(); }
     else if (act === "pick") { hooks.sound("choose"); s.pick(v); }
-    else if (act === "place") { hooks.sound("open"); s.place(Number(v)); }
-    else if (act === "unplace") { hooks.sound("tick"); s.unplace(); }
+    else if (act === "art") { const l = s.locals[this.at] ?? me; meta.choose(l.hero, v as SpellId); hooks.sound("choose"); hooks.settle(); this.draw(); }
     else if (act === "again") { if (s.again()) hooks.sound("coin"); }
     else if (act === "deal") { const t = s.tasks[0]?.kind; s.choose(Number(v)); hooks.sound(t === "market" ? "coin" : "choose"); }
     else if (act === "next") { hooks.sound("tick"); s.next(); }
@@ -150,24 +166,28 @@ export class Screens {
 
   private party(): string {
     const { s, meta } = this, roster = s.roster(), l = s.locals[Math.min(this.at, s.locals.length - 1)], who = HEROES[l.hero], c = inkOf(who.element), wide = !s.solo;
-    const cards = HERO_IDS.map((id) => { const h = HEROES[id], by = roster.find((r) => r.id === id && !(r.page === s.me && r.label === l.name && !r.bot) && !r.bot); return `<button type="button" class="hero ${id === l.hero ? "on" : ""}" data-act="hero" data-v="${id}" style="--c:${inkOf(h.element)}" aria-pressed="${id === l.hero}" ${by && id !== l.hero ? "disabled" : ""}><img class="face" src="${this.face(id)}" alt="">${h.name}<small>${ELEMENT_NAMES[h.element]}</small>${by && id !== l.hero ? `<u>${esc(by.label)}</u>` : ""}${meta.s.beaten.includes(id) ? `<img class="won" src="${icon("crown", "#ffc54d")}" alt="Has won a run">` : ""}</button>`; }).join("");
-    const e = this.hud.faces && this.elementOf(who.element), row = (k: string, x: Held | Cast, pic: string) => `<div class="move">${pic}<div><kbd>${k}</kbd><b>${x.name}</b> ${role(x)}<small>${"say" in x ? (x as Cast).say : ""}</small></div></div>`;
+    const cards = HERO_IDS.map((id) => { const h = HEROES[id], by = roster.find((r) => r.id === id && !(r.page === s.me && r.label === l.name && !r.bot) && !r.bot); return `<button type="button" class="hero ${id === l.hero ? "on" : ""}" data-act="hero" data-v="${id}" style="--c:${inkOf(h.element)}" aria-pressed="${id === l.hero}" ${by && id !== l.hero ? "disabled" : ""}><img class="face" src="${this.face(id)}" alt="">${h.name}<small>${h.kind}</small>${by && id !== l.hero ? `<u>${esc(by.label)}</u>` : ""}${meta.s.beaten.includes(id) ? `<img class="won" src="${icon("crown", "#ffc54d")}" alt="Has won a run">` : ""}</button>`; }).join("");
+    const ult = this.finalOf(l.hero), picks = meta.pick(l.hero);
+    // Each way to begin is a button; what has not been learned yet says how to.
+    const way = (id: SpellId) => { const has = meta.knows(l.hero, id), on = picks.includes(id), arm = armOf(id), art_ = ARTS.find((a) => a.hero === l.hero && a.spell === id); return `<button type="button" class="way ${on ? "on" : ""}" data-act="art" data-v="${id}" aria-pressed="${on}" ${has ? "" : "disabled"}><img src="${has ? iconOf(id) : icon("lock", "#5a4f78")}" alt=""><span><b>${spellOf(id)!.name}</b><small>${has ? (arm?.say ?? SMALL[id] ?? (this.read(id) as Cast).say) : `To learn it: ${art_!.feat} as ${who.name}`}</small></span></button>`; };
+    const ways = (key: string, title: string, ids: SpellId[]) => `<div class="ways"><p><kbd>${key}</kbd>${title}</p>${ids.map(way).join("")}</div>`;
     const seats = [0, 1, 2, 3].map((i) => {
       const r = roster[i];
       if (r) return `<div class="seat"><img src="${this.face(r.id)}" alt=""><div><b>${esc(r.label)}</b><span class="dim">${r.bot ? "Computer" : r.page === s.me ? (r.host && wide ? "You, leading" : "You") : r.host ? "Leading" : r.ready ? "Ready" : "Choosing"}</span></div></div>`;
       return `<div class="seat none"><div class="row">${i === roster.length ? (s.host ? btn("ally", "Add an ally", "", 'data-v="1"') : "") + (wide ? "" : btn("go", "Invite a friend", "", 'data-v="friends"')) : `<span class="dim">Free</span>`}</div></div>`;
     }).join("");
     const waiting = roster.filter((r) => !r.bot && !r.host && !r.ready).length;
+    const start = s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first");
     const keep = KEEPSAKES.find((k) => k.id === meta.s.keep && meta.s.feats.includes(k.id));
-    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}</div></div>
+    return this.wrap("page", `<div class="top"><h1 class="sh">Choose a hero</h1><div class="row">${wide ? `<span>Party code</span><span class="code">${s.code}</span>${btn("copy", this.hooks.invite() ? "Copy invite link" : "Copy")}${btn("leave", "Leave", "quiet")}` : ""}${btn("go", "Back", "quiet", 'data-v="title"')}${start}</div></div>
       <div class="lobby"><div class="heroes">${cards}</div>
-      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${e ? row("Mouse", e.held, art(e.held.art)) + row("R", e.ult, art(e.ult.art)) : ""}<p><b>Born to ${ELEMENT_NAMES[who.element]}</b>: its spells do a quarter more, prime faster, and turn up far more often${e ? `. Look out for ${e.first.name} and ${e.second.name}` : ""}</p><p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
+      <div class="who" style="--c:${c}"><h2>${who.name}</h2><p>${who.title}. ${who.say}</p>${ways("Left mouse", "Primary", who.skills)}${ways("Right mouse", "Movement", who.moves)}${ult ? `<div class="move">${art(ult.art)}<div><kbd>R</kbd><b>${ult.name}</b><small>${ult.say ?? ""}</small></div></div>` : ""}<p><b>${who.gift.split(":")[0]}</b>: ${who.gift.split(": ")[1]}</p><p class="dim">${who.hp} health. ${["", "Easy", "Takes some learning", "Hard"][who.hard]} to play</p></div></div>
       <div class="seats">${seats}</div>
-      <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div>
-      ${s.host ? btn("begin", waiting ? `Go without waiting for ${waiting}` : "Set out", "go", "data-first") : btn("ready", s.locals[0].ready ? "Not ready" : "Ready", "go", "data-first")}</div>`);
+      <div class="foot"><div class="pickers">${s.host ? `<div class="step">${btn("threat", "-", "", `data-v="-1" aria-label="Lower threat" ${meta.s.threat ? "" : "disabled"}`)}<span>Threat ${meta.s.threat + 1}<small>${THREATS[meta.s.threat]}</small></span>${btn("threat", "+", "", `data-v="1" aria-label="Raise threat" ${meta.s.threat < meta.s.most ? "" : "disabled"}`)}</div>` : ""}${btn("go", keep ? `Keepsake: ${keep.name}` : "Keepsakes", "", 'data-v="keeps"')}${s.host && s.company ? btn("ally", "Send an ally home", "quiet", 'data-v="-1"') : ""}</div></div>`);
   }
-  /** The skills of an element, for reading out. */
-  elementOf: (e: ElementId) => { held: Held; first: Cast; second: Cast; ult: Cast } | null = () => null;
+  /** What a primary or a way to get about is, for reading out, and the ultimate of a hero. */
+  read: (id: SpellId) => Held | Cast = () => { throw new Error("nothing to read from"); };
+  finalOf: (id: HeroId) => Cast | null = () => null;
 
   private friends(): string {
     const { s, meta, hooks } = this, r = hooks.reach();
@@ -182,7 +202,7 @@ export class Screens {
 
   private invite(): string {
     const { meta, hooks } = this, r = hooks.reach(), named = !!meta.s.name;
-    return this.wrap("page mid", `<div class="rest"><h1 class="sh">You are invited</h1><p>Hundreds of goblins, eight heroes, and a friend who needs a hand</p></div>
+    return this.wrap("page mid", `<div class="rest"><h1 class="sh">You are invited</h1><p>Hundreds of goblins, twelve heroes, and a friend who needs a hand</p></div>
       <div class="deals"><label class="row"><span style="width:150px">Your name</span><input type="text" id="name" maxlength="14" autocomplete="off" value="${esc(meta.s.name)}" placeholder="What friends call you" ${named ? "" : "data-first"}></label></div>
       <div class="row" style="justify-content:center">${btn("join", "Join the party", "go", `data-v="${this.invited}" ${r.ok ? (named ? "data-first" : "") : "disabled"}`)}${btn("go", "Not now", "quiet", 'data-v="title"')}</div>
       <p class="dim" style="text-align:center">${esc(r.busy ? "Finding your friends" : `Party ${this.invited}`)}</p>${KEYS}${TOUCH}`);
@@ -196,15 +216,18 @@ export class Screens {
   }
   private how(): string {
     return this.wrap("page mid", `<div class="top"><h1 class="sh">How to play</h1>${btn("back", "Back", "quiet", "data-first")}</div>
-      <div class="how"><div><b>Prime, then detonate</b>Spells that <em class="prime">prime</em> leave enemies Wet, Aflame, Airborne and so on. Spells that <em class="detonate">detonate</em> set that off, and every pair does something else.</div>
-      <div><b>Three spells</b>You start with one, on the left mouse button. When you find another you choose which button it goes on, up to three. Your own element turns up most, and hits harder.</div>
-      <div><b>Autocast</b>Press 1 to 4, or click a spell, and it casts itself at whoever it suits best. Press its own button to aim it yourself.</div>
+      <div class="how"><div><b>One weapon</b>Every hero has one primary, on the left mouse button, and one way to get about, on the right. That is all you ever press. Everything else happens because of what you hit.</div>
+      <div><b>Chains</b>“When you deal Fire damage: 10% to cast Fireball there.” What a chain casts deals damage too, and can set off the next one. Collect chains that feed each other.</div>
+      <div><b>Heavy blows count for more</b>A chance goes by the blow. A hail of small hits gives each a little of it, one great blow gives all of it, and what chains cast gives less than your own.</div>
+      <div><b>Infusions</b>Put an element into a plain weapon and it deals that from then on, with everything that comes of it.</div>
+      <div><b>Prime, then detonate</b>Elements leave enemies Wet, Aflame, Airborne and so on. Another element sets that off, and every pair does something else. Some chains wait for just that.</div>
+      <div><b>Autocast</b>Press 1 to 3, or click a skill, and it uses itself. Press its own button to aim it yourself.</div>
       <div><b>Link</b>Detonate what a friend has primed and it hits half as hard again.</div>
       <div><b>Red on the ground</b>It is about to land. Roll through it at the last moment for a perfect dodge: three seconds of double damage.</div>
       <div><b>Fury</b>Different combos, big throws and perfect dodges build it. It raises your damage and your gold. Getting hit costs it.</div>
       <div><b>The ultimate</b>R, once fighting has filled it. Every hero has one, and it is not subtle.</div>
       <div><b>The road</b>Three acts, each with a boss. Pick your way between battles, shrines, markets and camps.</div>
-      <div><b>Down, not out</b>Stand by a fallen friend to help them up. When everyone is down, a second chance gets you all back up once.</div></div>${KEYS}<p class="keys"><span><b>Right mouse</b>Same as E</span><span><b>Scroll</b>Zoom</span><span><b>Z, X</b>Turn the camera</span><span><b>C</b>Combo book</span><span><b>Esc</b>Pause</span></p>`);
+      <div><b>Down, not out</b>Stand by a fallen friend to help them up. When everyone is down, a second chance gets you all back up once.</div></div>${KEYS}<p class="keys"><span><b>Scroll</b>Zoom</span><span><b>Z, X</b>Turn the camera</span><span><b>C</b>Combo book</span><span><b>Esc</b>Pause</span></p>`);
   }
   private keeps(): string {
     const { s } = this.meta;
@@ -236,27 +259,26 @@ export class Screens {
     const f = this.s.g.fighters[t.slot]!, many = this.s.locals.length > 1;
     return `<div class="head" style="--c:${inkOf(f.hero.who.element)}">${pic ? `<img class="pic" src="${pic}" alt="">` : `<img src="${this.face(f.hero.id)}" alt="">`}<div><h1 class="sh">${title}</h1><p>${many ? `${esc(f.hero.label)}: ` : ""}${say}</p></div></div>`;
   }
-  /** What a spell does, in a few words. */
-  private does(s: Spell): string { const x = this.elementOf(s.of)![s.kind]; return `${role(x)}<br>${"say" in x ? x.say : HOLDS[s.of]}`; }
-  /** Where a new spell goes. */
-  private placing(t: Task): string {
-    const f = this.s.g.fighters[t.slot]!, s = spellOf(t.placing)!, { spells } = f.hero.build, room = spells.includes(null), pads = this.s.locals.length > 1 || this.hud.pad, keys = pads ? ["RT", "X", "Y"] : ["Left mouse", "Q", "E"];
-    const cards = Array.from({ length: PLACES }, (_, i) => { const was = spellOf(spells[i]), to = was && room ? keys[spells.indexOf(null)] : ""; return `<button type="button" class="card" data-act="place" data-v="${i}" ${f.hero.build.may(s.id, i) ? "" : "disabled"} ${i === (room ? spells.indexOf(null) : 0) ? "data-first" : ""} style="--c:${was ? inkOf(was.of) : "#5a5070"}"><b>${keys[i]}</b>${was ? `<img src="${iconOf(was.id)}" alt="">` : `<div class="hole"></div>`}<small>${was ? was.name : "Free"}</small><span>${!was ? `Put ${s.name} here` : room ? `${was.name} moves to ${to}` : `${f.hero.build.may(s.id, i) ? `Replaces ${was.name}, and keeps its upgrades` : "Your only spell that is always ready"}`}</span><kbd>${i + 1}</kbd></button>`; }).join("");
-    return this.wrap("page mid", `${this.head(t, s.name, "Which button should cast it?", iconOf(s.id))}<div class="cards" style="--n:${PLACES}">${cards}</div>${t.from.length > 1 ? `<div class="row" style="justify-content:center">${btn("unplace", "Back to the others", "quiet")}</div>` : ""}<div class="kit">${kit(f)}</div>`);
+  private card(f: Fighter, id: string, i: number): string {
+    const b = boonOf(id), r = relicOf(id), { build } = f.hero, n = build.n(id), kind = b?.rarity ?? "relic", c = b?.infuse ? inkOf(b.infuse) : b?.gain ? inkOf(spellOf(b.spell)!.of) : b?.chain ? inkOf(spellOf(b.chain.what.id)!.of) : RARE[kind], pips = (most: number) => `<span class="pips">${Array.from({ length: most }, (_, k) => `<i class="${k < n ? "had" : k === n ? "next" : ""}"></i>`).join("")}</span>`;
+    const open = `<button type="button" class="card ${kind}" data-act="pick" data-v="${id}" style="--c:${c}">`, key = `<kbd>${i + 1}</kbd>`;
+    if (b?.chain) {
+      const h = b.chain, now = n ? oddsOf(h, n, build.stat.proc + build.n(`${h.what.id}+luck`) * GAINS.luck.by) : 0, then = oddsOf(h, n + 1, build.stat.proc + build.n(`${h.what.id}+luck`) * GAINS.luck.by);
+      return `${open}<div class="link"><img src="${whenIcon(h.when)}" alt=""><u></u><img src="${iconOf(id)}" alt=""></div><small>${whenText(h.when)}</small><b>${h.what.name}</b><span>${n ? `${percent(now)} becomes ${percent(then)}, and it hits a quarter harder` : `${percent(then)} of the time${h.each ? "" : ", by how heavy the blow is"}. ${this.does(h.what.id)}`}</span>${key}</button>`;
+    }
+    if (b?.gain) return `${open}<img src="${iconOf(id)}" alt=""><b>${b.name}</b><small>${GAINS[b.gain].name}</small><span>${b.say}</span>${pips(b.most)}${key}</button>`;
+    if (b?.infuse) return `${open}<img src="${iconOf(id)}" alt=""><b>${b.name}</b><small>For your ${spellOf(build.primary)!.name}</small><span>${b.say}</span>${key}</button>`;
+    const changes = b && (b.fit || b.spell === build.primary) ? `Changes your ${spellOf(build.primary)!.name}` : b?.spell ? `Changes ${spellOf(b.spell)!.name}` : b ? (b.of ? ELEMENT_NAMES[b.of] : "Boon") : "Relic";
+    return `${open}<img src="${b?.fit ? iconOf(build.primary) : iconOf(id)}" alt=""><b>${(b ?? r)!.name}</b><small style="color:${RARE[kind]}">${changes}${n ? `, you have ${n}` : ""}</small><span>${(b ?? r)!.say}</span>${b && b.most > 1 && b.most < 9 ? pips(b.most) : ""}${key}</button>`;
   }
+  /** What a spell does, in a sentence. */
+  private does(id: SpellId): string { const x = SMALL[id] ?? (this.read(id) as Cast).say; return x ?? ""; }
   private prizes(t: Task): string {
-    if (t.placing) return this.placing(t);
-    const { s } = this, f = s.g.fighters[t.slot]!, titles = { spell: ["A new spell", "Take one, then choose its button"], up: ["Sharpen a spell", "Make one of yours better"], relic: ["A relic", "Relics change the rules. Take one"], rare: ["Something rare", "Take one"], boon: ["Take a boon", "One of these goes with you"] } as Record<string, [string, string]>;
+    const { s } = this, f = s.g.fighters[t.slot]!, plain = f.hero.build.strikes[0] === "steel" && !f.hero.build.chains.length;
+    const titles: Record<string, [string, string]> = { up: ["A small thing", "Take one"], relic: ["A relic", "Relics change the rules. Take one"], chain: ["A chain", "One thing sets off another. Take one"], great: ["Something great", plain ? "Put something into your weapon" : "Change how you fight"] };
     const [title, say] = titles[t.kind];
-    const cards = t.from.map((id, i) => {
-      const spell = spellOf(id);
-      if (spell) return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${inkOf(spell.of)}"><img src="${iconOf(id)}" alt=""><b>${spell.name}</b><small>${ELEMENT_NAMES[spell.of]}${spell.of === f.hero.build.own ? ", your own" : ""}</small><span>${this.does(spell)}</span><kbd>${i + 1}</kbd></button>`;
-      const up = boonOf(id);
-      if (up?.gain) { const n = f.hero.build.n(id); return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${inkOf(up.of!)}"><img src="${iconOf(id)}" alt=""><b>${up.name}</b><small>${GAINS[up.gain].name}</small><span>${up.say}</span><span class="pips">${Array.from({ length: up.most }, (_, k) => `<i class="${k < n ? "had" : k === n ? "next" : ""}"></i>`).join("")}</span><kbd>${i + 1}</kbd></button>`; }
-      const b = boonOf(id), r = relicOf(id), of = b?.of;
-      return `<button type="button" class="card" data-act="pick" data-v="${id}" style="--c:${of ? inkOf(of) : RARE[b?.rarity ?? "relic"]}"><img src="${t.kind === "relic" ? iconOf(id) : iconOf(id)}" alt=""><b>${(b ?? r)!.name}</b><small style="color:${RARE[b?.rarity ?? "relic"]}">${b ? `${of ? `${ELEMENT_NAMES[of]}, ` : ""}${b.rarity}` : "Relic"}${b && f.hero.build.n(id) ? `, you have ${f.hero.build.n(id)}` : ""}</small><span>${(b ?? r)!.say}</span><kbd>${i + 1}</kbd></button>`;
-    }).join("");
-    return this.wrap("page mid", `${this.head(t, title, say)}<div class="cards" style="--n:${t.from.length}">${cards}</div>
+    const cards = t.from.map((id, i) => this.card(f, id, i)).join("");
+    return this.wrap("page mid", `${this.head(t, title, say)}<div class="cards ${t.kind}" style="--n:${t.from.length}">${cards}</div>
       <div class="row" style="justify-content:center"><span class="gold">${Math.round(f.gold)} gold</span>${btn("again", `Others, for ${s.cost} gold`, "", t.again && f.gold >= s.cost ? "" : "disabled")}${btn("next", "Take nothing", "quiet")}</div>
       <div class="kit">${kit(f)}</div>`);
   }
@@ -276,11 +298,12 @@ export class Screens {
   private road(): string {
     const { s } = this, { run } = s, land = run.land, over = run.stop.kind === "boss", next = run.next, ahead = over && run.act < 2 ? run.acts[run.act + 1] : land, stops = ahead.stops, at = over ? null : run.stop;
     const lines = stops.flatMap((p) => p.to.map((id) => { const a = this.spot(p), b = this.spot(stops[id]), on = at?.id === p.id && next.includes(id), done = run.passed.includes(p.id) && (run.passed.includes(id) || at?.id === id); return `<path d="M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 + (a.y > b.y ? 10 : -10)} ${b.x} ${b.y}" fill="none" stroke="${on ? "#b5402c" : done ? "#7a5530" : "#b99d6a"}" stroke-width="${on || done ? 7 : 5}" stroke-dasharray="${done ? "" : "12 9"}"/>`; })).join("");
+    const act = ahead === land ? run.act : run.act + 1, big = (p: Stop) => p.prize === "rare" || (p.kind === "battle" && prized(act, p.row) !== "up");
     const mine = s.votes.get(s.me), nodes = stops.map((p) => {
       const { x, y } = this.spot(p), can = next.includes(p.id) && (over ? p.row === 0 : true), here = at?.id === p.id, past = !over && run.passed.includes(p.id), pic = p.kind === "battle" ? p.goal === "rout" ? "battle" : p.goal! : p.kind;
       const votes = [...s.votes].filter(([, v]) => v === p.id && can).map(([page]) => s.party.seats.find((x) => x.page === page && !x.bot)).filter(Boolean);
       const ink = p.kind === "boss" ? "#a8322a" : p.kind === "elite" ? "#b5402c" : p.kind === "battle" ? "#6b5a8c" : p.kind === "market" ? "#c98a1c" : p.kind === "camp" ? "#3b8f5c" : "#3f78b0";
-      return `<button type="button" class="stop ${p.kind} ${here ? "here" : ""} ${past ? "past" : ""} ${can ? "next" : ""}" style="left:${(x / 1080) * 100}%;top:${(y / 380) * 100}%" data-v="${p.id}" ${can ? `data-act="vote" ${p.id === next[0] ? "data-first" : ""}` : 'tabindex="-1"'} aria-label="${this.name(p)}"><img src="${icon(pic, ink)}" alt="">${p.prize === "rare" || p.twist ? `<u>${p.prize === "rare" ? `<img src="${icon("star", "#69b7ff")}" alt="Rare boon">` : ""}</u>` : ""}${votes.length ? `<i>${votes.map((v) => `<img src="${this.face(v!.id)}" alt="">`).join("")}</i>` : ""}</button>`;
+      return `<button type="button" class="stop ${p.kind} ${here ? "here" : ""} ${past ? "past" : ""} ${can ? "next" : ""}" style="left:${(x / 1080) * 100}%;top:${(y / 380) * 100}%" data-v="${p.id}" ${can ? `data-act="vote" ${p.id === next[0] ? "data-first" : ""}` : 'tabindex="-1"'} aria-label="${this.name(p)}"><img src="${icon(pic, ink)}" alt="">${big(p) || p.twist ? `<u>${big(p) ? `<img src="${icon("star", "#69b7ff")}" alt="Something great">` : ""}</u>` : ""}${votes.length ? `<i>${votes.map((v) => `<img src="${this.face(v!.id)}" alt="">`).join("")}</i>` : ""}</button>`;
     }).join("");
     const f = s.here[0], waits = mine !== undefined ? s.awaited : [];
     return this.wrap("page mid", `<div class="top"><div><h1 class="sh">${ahead.name}</h1><span class="dim">${ahead.say}. Act ${ahead === land ? run.act + 1 : run.act + 2} of 3</span></div>${f ? `<span class="row">${s.here.map((h) => `<span><span class="gold">${Math.round(h.gold)} gold</span> <span class="dim">${Math.round(h.hero.hp)} of ${h.hero.most} health</span></span>`).join("")}</span>` : ""}</div>
@@ -292,15 +315,15 @@ export class Screens {
   private tell(id: number): void {
     const { run } = this.s, over = run.stop.kind === "boss" && run.act < 2, land = over ? run.acts[run.act + 1] : run.land, p = land.stops[id], box = document.getElementById("about");
     if (!p || !box) return;
-    const prize = { boon: "A boon", rare: "A rare boon", relic: p.kind === "boss" ? "A relic and a rare boon" : "A relic", none: "" }[p.prize], bossNames = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
+    const due = prized(over ? run.act + 1 : run.act, p.row), prize = { boon: due === "great" ? "Something great" : due === "chain" ? "A chain, whatever sets it off" : "Two small things", rare: due === "chain" ? "A chain, whatever sets it off" : "Something great", relic: p.kind === "boss" ? "A relic, a chain and something great" : "A relic", none: "" }[p.prize], bossNames = { warchief: "Gorrog, Warchief of the Greenwood", lich: "The Lich", titan: "The Stone Titan", prince: "The Demon Prince" };
     box.innerHTML = `<b>${p.kind === "boss" ? bossNames[land.boss] : this.name(p)}</b><br><span class="dim">${[p.kind === "battle" ? GOALS[p.goal!].say : STOPS[p.kind].say, p.twist ? `${TWISTS[p.twist].name}: ${TWISTS[p.twist].say.toLowerCase()}` : "", prize ? `Prize: ${prize.toLowerCase()}` : ""].filter(Boolean).join(". ")}</span>`;
   }
 
   private end(): string {
     const { s, meta } = this, { count, party } = s, mins = Math.floor(count.seconds / 60), secs = Math.round(count.seconds % 60);
     const rows = s.g.fighters.filter(Boolean).map((f) => `<div class="stat"><img src="${this.face(f!.hero.id)}" alt=""><span>${esc(f!.hero.label)}<small>${f!.hero.bot ? "Computer" : HEROES[f!.hero.id].title}</small></span><span><b>${f!.kills.toLocaleString("en")}</b><small>defeated</small></span><span><b>${f!.combos.toLocaleString("en")}</b><small>combos</small></span><span><b>${f!.links.toLocaleString("en")}</b><small>links</small></span><span><b>${f!.best || "-"}</b><small>most at once</small></span></div>`).join("");
-    const got = s.won.map((k) => `<div class="keepsake on cut"><small>Keepsake earned: ${k.feat}</small><b>${k.name}</b><span>${k.say}</span></div>`).join("");
-    return this.wrap("page mid", `<div class="top"><div><h1 class="sh">${party.won ? "The gate is shut" : "Overrun"}</h1><span class="dim">${party.won ? `Threat ${party.threat + 1} beaten` : `${s.run.land.name}, battle ${s.run.depth + 1} of 21`} in ${mins}:${String(secs).padStart(2, "0")}. Highest Fury: ${RANKS[count.rank].name || "none"}</span></div></div>
+    const got = s.won.map((k) => `<div class="keepsake on cut"><small>Keepsake earned: ${k.feat}</small><b>${k.name}</b><span>${k.say}</span></div>`).join("") + s.learned.map((a) => `<div class="keepsake on cut"><img src="${iconOf(a.spell)}" alt=""><small>${HEROES[a.hero].name} has learned ${isMove(a.spell) ? "a way to get about" : "a new primary"}</small><b>${spellOf(a.spell)!.name}</b><span>Choose it where heroes are chosen</span></div>`).join("");
+    return this.wrap("page mid", `<div class="top"><div><h1 class="sh">${party.won ? "The gate is shut" : "Overrun"}</h1><span class="dim">${party.won ? `Threat ${party.threat + 1} beaten` : `${s.run.land.name}, battle ${s.run.depth + 1} of 21`} in ${mins}:${String(secs).padStart(2, "0")}. Highest Fury: ${RANKS[count.rank].name || "none"}. Longest chain: ${count.chain}</span></div></div>
       <div class="stats">${rows}</div>${got ? `<div class="keeps">${got}</div>` : ""}${meta.s.most > s.before && party.won ? `<p class="gold">Threat ${meta.s.most + 1} unlocked: ${THREATS[meta.s.most]}</p>` : ""}
       ${s.here[0] ? `<div class="kit">${kit(s.here[0])}</div>` : ""}<div class="row" style="justify-content:center">${s.solo || s.host ? btn("home", "Again", "go", "data-first") : `<span class="dim">The leader decides what is next</span>${btn("home", "Leave", "quiet")}`}</div>`);
   }

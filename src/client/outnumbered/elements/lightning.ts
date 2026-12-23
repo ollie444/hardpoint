@@ -4,6 +4,7 @@ import { hex, type RGB } from "../../pixel3d/models";
 import { ORB_ART, TEMPEST_ART, THUNDER_ART, ZAP_ART } from "../art";
 import { VIOLET, type Point } from "../effects";
 import { ORB, SPARK } from "../gl";
+import { PROC } from "../spells";
 import { still, type Foe } from "../horde";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
@@ -25,6 +26,7 @@ export class Lightning implements Element {
   private on = false;
   private storm = { left: 0, tick: 0, damage: 1, area: 1 };
   private buzz = 0;
+  private over = 0;
 
   constructor(private w: World) {}
 
@@ -35,7 +37,12 @@ export class Lightning implements Element {
       this.on = on;
       if (!on) { this.tick = 0; return; }
       if ((this.buzz -= dt) <= 0) (this.buzz = 0.13), this.w.sound("zap", this.w.hero.p.x, this.w.hero.p.z, 0.5);
-      for (this.tick -= dt; this.tick <= 0; this.tick += ZAP.every) this.zap(area, damage);
+      for (this.tick -= dt; this.tick <= 0; this.tick += ZAP.every / this.w.build.speed) this.zap(area, damage);
+      if (this.w.build.has("overload") && (this.over += dt * this.w.build.speed) >= 1) {
+        this.over = 0;
+        const { p } = this.w.hero, f = this.w.horde.within(p.x, p.z, ZAP.far, 4).filter((f) => f.hp > 0).sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0) || Math.hypot(a.p.x - p.x, a.p.z - p.z) - Math.hypot(b.p.x - p.x, b.p.z - p.z))[0];
+        if (f) this.strikes.push({ x: f.p.x, z: f.p.z, r: THUNDER.r * area * 0.75, damage: damage * 0.8, t: 0, hit: false });
+      }
     },
   };
 
@@ -95,6 +102,7 @@ export class Lightning implements Element {
       const { hero, rand } = this.w;
       for (const a of this.w.build.has("binary") ? [angle - 0.34, angle + 0.34] : [angle]) {
         const dx = Math.sin(a), dz = Math.cos(a);
+        if (this.globes.length >= 4) this.globes[0].t = Math.max(this.globes[0].t, GLOBE.lasts - 0.05);
         this.globes.push({ x: hero.p.x + dx * 2, z: hero.p.z + dz * 2, dx, dz, t: 0, tick: 0, r: GLOBE.r * Math.pow(area, 0.8), area, damage, seed: rand() });
       }
       this.w.shake(0.25);
@@ -109,11 +117,11 @@ export class Lightning implements Element {
   }
 
   private shock(f: Foe, harm: number, dx: number, dz: number, skill: string): void {
-    const { horde, cards, rand, combos } = this.w, dead = horde.hurt(f, harm * (skill === "ball" ? 1 : combos.detonate(f, "lightning", skill, dx, dz)), 0.05);
+    const { horde, cards, rand, combos } = this.w, dead = horde.hurt(f, harm * (skill === "ball" ? 1 : combos.detonate(f, "lightning", skill, dx, dz)), 0.05, PROC[skill === "ball" ? "lightning.second" : skill === "thunderbolt" ? "lightning.first" : "lightning.held"] * (skill === "thunderbolt" ? 0.4 : 1));
     if (skill !== "thunderbolt") combos.prime(f, "charged", 5, skill);
     f.stun = Math.max(f.stun, 0.3);
     if (dead) {
-      if (skill[0] === "z" && this.w.build.has("conduit")) for (const g of horde.within(f.p.x, f.p.z, 3.6, 3)) if (g !== f && g.hp > 0) combos.prime(g, "charged", 5, "conduit"), horde.hurt(g, 9, 0.08), rand() < 0.4 && this.w.arcs.add({ x: f.p.x, y: f.p.y + 1, z: f.p.z }, { x: g.p.x, y: g.p.y + 1, z: g.p.z }, 0.26, 0.4, 0.1);
+      if (skill[0] === "z" && this.w.build.has("conduit")) for (const g of horde.within(f.p.x, f.p.z, 3.6, 3)) if (g !== f && g.hp > 0) combos.prime(g, "charged", 5, "conduit"), horde.hurt(g, 9, 0.08, 0.02), rand() < 0.4 && this.w.arcs.add({ x: f.p.x, y: f.p.y + 1, z: f.p.z }, { x: g.p.x, y: g.p.y + 1, z: g.p.z }, 0.26, 0.4, 0.1);
       horde.cover(f, "burnt", 9, 0);
       if (f.state === "up") horde.toss(f, dx * (5 + rand() * 6) + (rand() - 0.5) * 7, 6 + rand() * 7, dz * (5 + rand() * 6) + (rand() - 0.5) * 7, 1.6);
     }
@@ -142,8 +150,8 @@ export class Lightning implements Element {
 
   private zap(area: number, damage: number): void {
     const { hero, horde, boss, cards, rand } = this.w, a = hero.yaw, s = Math.sin(a), c = Math.cos(a), hands: Point = { x: hero.p.x + s * 1.1, y: 1.98, z: hero.p.z + c * 1.1 }, big = Math.pow(area, 0.6);
-    const near = horde.cone(hero.p.x, hero.p.z, a, ZAP.half * big, ZAP.far * Math.pow(area, 0.25), 12).filter((f) => f.hp > 0);
-    const rank = (f: Foe) => Math.hypot(f.p.x - hero.p.x, f.p.z - hero.p.z) + Math.abs((f.p.x - hero.p.x) * c - (f.p.z - hero.p.z) * s) * 1.6;
+    const halo = this.w.build.has("halo"), near = (halo ? horde.within(hero.p.x, hero.p.z, ZAP.far * 0.6 * Math.pow(area, 0.25), 12) : horde.cone(hero.p.x, hero.p.z, a, ZAP.half * big, ZAP.far * Math.pow(area, 0.25), 12)).filter((f) => f.hp > 0);
+    const rank = (f: Foe) => Math.hypot(f.p.x - hero.p.x, f.p.z - hero.p.z) + Math.abs((f.p.x - hero.p.x) * c - (f.p.z - hero.p.z) * s) * (halo ? 0 : 1.6);
     near.sort((x, y) => rank(x) - rank(y));
     this.w.combos.sweep(hero.p.x, hero.p.z, a, 0.12, ZAP.far, "lightning");
     const links = Math.max(3, Math.round(ZAP.links * area)) + (this.w.build.has("forked") ? 6 : 0);
@@ -154,7 +162,7 @@ export class Lightning implements Element {
       this.w.combos.primeBoss("charged", 5, `zap${this.press}`);
       cards.burst(SPARK, to.x, to.y, to.z, 2, 9, 0.16, 0.35, { tint: GOLD, fall: 12 });
     }
-    for (let i = 0; i < 3 && near[i * 2]; i++) this.chain(hands, near[i * 2], Math.ceil(links / 3), ZAP.leap * big, ZAP.harm * damage, 0.5);
+    for (let i = 0; i < (halo ? 5 : 3) && near[i * 2]; i++) this.chain(hands, near[i * 2], Math.ceil(links / 3), ZAP.leap * big, ZAP.harm * damage, 0.5);
     if (!near.length) { // nothing to bite: it crackles along the ground
       const b = a + (rand() - 0.5) * 0.6, d = 6 + rand() * 7, to = { x: hero.p.x + Math.sin(b) * d, y: 0.1, z: hero.p.z + Math.cos(b) * d };
       this.w.arcs.add(hands, to, 0.3, 0.6, 0.07);
@@ -190,7 +198,7 @@ export class Lightning implements Element {
     combos.touch(x, z, r, "lightning");
     for (const f of caught) {
       const dx = f.p.x - x, dz = f.p.z - z, d = Math.max(0.3, Math.hypot(dx, dz)), k = 18 * (1.15 - (0.5 * d) / r);
-      if (horde.hurt(f, THUNDER.harm * s.damage * combos.detonate(f, "lightning", "thunderbolt", dx, dz), 0.16)) horde.cover(f, "burnt", 9, 0);
+      if (horde.hurt(f, THUNDER.harm * s.damage * combos.detonate(f, "lightning", "thunderbolt", dx, dz), 0.16, PROC["lightning.first"])) horde.cover(f, "burnt", 9, 0);
       if (f.p.y < 4 && !still(f)) horde.toss(f, (dx / d) * k * (0.5 + rand() * 0.5), k * (0.7 + rand() * 0.5), (dz / d) * k * (0.5 + rand() * 0.5), 1.6);
     }
     // What it leaves over runs out along the ground.
@@ -235,7 +243,7 @@ export class Lightning implements Element {
     const caught = horde.within(g.x, g.z, g.r * 0.8, 5);
     for (const f of caught) {
       const dx = f.p.x - g.x, dz = f.p.z - g.z, d = Math.max(0.3, Math.hypot(dx, dz));
-      if (horde.hurt(f, GLOBE.end * g.damage, 0.14)) horde.cover(f, "burnt", 9, 0);
+      if (horde.hurt(f, GLOBE.end * g.damage, 0.14, PROC["lightning.second"] * 4)) horde.cover(f, "burnt", 9, 0);
       this.w.combos.prime(f, "charged", 6, "ball");
       horde.toss(f, (dx / d) * 13, 8 + rand() * 6, (dz / d) * 13);
     }

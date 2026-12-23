@@ -19,6 +19,8 @@ export const SOUL: RGB = hex("#a45cf0");
 const GOLD: RGB = hex("#ffe45c"), PALE: RGB = hex("#e8f8ff"), MUD: RGB = hex("#6b4630"), CLAY: RGB = hex("#c9744c"), SAND: RGB = hex("#dcbd84"), DUNE: RGB = hex("#b98f58"), ROCK: RGB = hex("#8f8078");
 /** How many go off in one step, and how many times one can set off another. */
 const AT_ONCE = 22, DEEP = 4;
+/** The coefficient of a combo's blows, and by the second of what one leaves behind. */
+const COMBO = 0.1, LEFT = 0.02;
 
 /** What is on a soldier, leaving aside where it is. */
 export function condition(f: Foe): Prime | null {
@@ -34,6 +36,8 @@ export interface Hit { f: Foe; on: Prime; by: ElementId; skill: string; dx: numb
 /** Something a reaction leaves behind for a while. */
 interface Leftover { kind: "hail" | "sand" | "orb" | "steam" | "rot"; by: number; x: number; z: number; dx: number; dz: number; r: number; t: number; tick: number; seed: number }
 
+const WHAT: Record<Leftover["kind"], ElementId> = { hail: "water", sand: "earth", orb: "lightning", steam: "fire", rot: "shadow" };
+
 export class Combos {
   readonly zones: Zone[] = [];
   /** Told of every reaction, and whose it was. */
@@ -48,12 +52,12 @@ export class Combos {
   linked: (owner: number) => number = () => 1.5;
   private now = { area: 1, damage: 1 };
   private queue: Hit[] = [];
-  private later: { wait: number; run: () => void; by: number }[] = [];
+  private later: { wait: number; run: () => void; by: number; of: ElementId; coef: number; main: boolean }[] = [];
   private left: Leftover[] = [];
   /** Soldiers drawn with something extra as they fly. */
   private trails: { f: Foe; kind: "rock" | "water" }[] = [];
 
-  constructor(readonly w: Omit<World, "hero" | "build" | "aim" | "ready">) {
+  constructor(readonly w: Omit<World, "hero" | "build" | "aim" | "ready" | "rest">) {
     w.horde.under = (f) => {
       const stain = w.pools.under(f.p.x, f.p.z);
       if (!stain) return;
@@ -74,18 +78,24 @@ export class Combos {
   get area(): number { return this.now.area; }
   get damage(): number { return this.now.damage; }
   /** Do something as somebody: what it hurts is their doing, and as strong as they are. */
-  as(owner: number, link: boolean, run: () => void, skill?: string): void {
-    const { horde } = this.w, by = horde.by, { deep } = horde, was = this.now, t = this.tune(owner, skill);
+  as(owner: number, link: boolean, run: () => void, skill?: string, of = this.w.horde.of, coef = COMBO, main = false): void {
+    const { horde } = this.w, by = horde.by, { deep, of: made, coef: each, main: first } = horde, was = this.now, t = this.tune(owner, skill);
     const linked = horde.link;
     horde.by = owner;
     horde.deep = true;
     horde.link = link;
+    horde.of = of;
+    horde.coef = coef;
+    horde.main = main;
     this.now = link ? { area: t.area * 1.15, damage: t.damage * this.linked(owner) } : t;
     run();
     this.now = was;
     horde.by = by;
     horde.deep = deep;
     horde.link = linked;
+    horde.of = made;
+    horde.coef = each;
+    horde.main = first;
   }
   /** How much of its show each reaction can afford when many go off together. */
   get rich(): number { return this.queue.length > 60 ? 0.3 : this.queue.length > 25 ? 0.55 : 1; }
@@ -147,6 +157,9 @@ export class Combos {
     f.primer = "";
   }
 
+  /** Whether somebody is burning. */
+  lit(f: Foe): boolean { return condition(f) === "aflame"; }
+
   // ---- detonating ----
 
   /** Set off whatever is on a soldier. Returns how much of the skill's own harm gets through: less when it was a mistake. */
@@ -177,12 +190,12 @@ export class Combos {
     }
     if (f.gone) return;
     this.told(on, by, f, h.owner, h.link);
-    this.as(h.owner, h.link, () => REACT[on][by](this, h), h.skill);
+    this.as(h.owner, h.link, () => REACT[on][by](this, h), h.skill, by);
   }
 
   /** Do something a little later. */
   after(wait: number, run: () => void): void {
-    if (this.later.length < 400) this.later.push({ wait, run, by: this.w.horde.by });
+    if (this.later.length < 400) this.later.push({ wait, run, by: this.w.horde.by, of: this.w.horde.of, coef: this.w.horde.coef, main: this.w.horde.main });
     else run();
   }
 
@@ -307,10 +320,10 @@ export class Combos {
     this.queue = [...waiting, ...this.queue];
     const later = this.later;
     this.later = [];
-    for (const l of later) if ((l.wait -= dt) <= 0) this.as(l.by, false, l.run);
+    for (const l of later) if ((l.wait -= dt) <= 0) this.as(l.by, false, l.run, undefined, l.of, l.coef, l.main);
       else this.later.push(l);
-    this.left = this.left.filter((l) => { let on = false; this.as(l.by, false, () => (on = this.linger(l, dt))); return on; });
-    this.trails = this.trails.filter((t) => { let on = false; this.as(t.f.by, false, () => (on = this.fly(t))); return on; });
+    this.left = this.left.filter((l) => { let on = false; this.as(l.by, false, () => (on = this.linger(l, dt)), undefined, WHAT[l.kind], LEFT); return on; });
+    this.trails = this.trails.filter((t) => { let on = false; this.as(t.f.by, false, () => (on = this.fly(t)), undefined, t.kind === "rock" ? "earth" : "water"); return on; });
     this.show(dt, horde.foes);
   }
 
@@ -383,7 +396,7 @@ export class Combos {
       else if (f.coat === "gold") { if (rand() < shine) cards.add(SPARK, f.p.x + (rand() - 0.5) * 0.7, f.p.y + 0.8 + rand() * 1.4, f.p.z + (rand() - 0.5) * 0.7, 0, 2.2, 0, 0.13, 0.5, { tint: GOLD }); }
       else if (f.coat === "curse") {
         if (rand() < creep) cards.add(FLAME, f.p.x + (rand() - 0.5) * 0.5, f.p.y + 0.6 + rand() * 1.2, f.p.z + (rand() - 0.5) * 0.5, 0, 2, 0, 0.24, 0.45, { tint: SOUL });
-        if (!f.due && rand() < dt * 2) this.as(f.primed, false, () => horde.hurt(f, f.big ? 12 : 5, 0));
+        if (!f.due && rand() < dt * 2) this.as(f.primed, false, () => horde.hurt(f, f.big ? 12 : 5, 0), undefined, "shadow", 0.04);
       }
     }
     // Those on fire trail flames.
@@ -395,12 +408,12 @@ export class Combos {
     if (!boss.open || !boss.prime) return;
     if (rand() < dt * 34) {
       const p = this.skin();
-      if (boss.prime === "aflame") cards.add(FLAME, p.x, p.y, p.z, 0, 5, 0, 0.9 + rand() * 0.5, 0.5, { grow: 0.5 }), this.as(boss.primedBy, false, () => boss.hurt(9));
+      if (boss.prime === "aflame") cards.add(FLAME, p.x, p.y, p.z, 0, 5, 0, 0.9 + rand() * 0.5, 0.5, { grow: 0.5 }), this.as(boss.primedBy, false, () => boss.hurt(9), undefined, "fire");
       else if (boss.prime === "wet") cards.add(SPLASH, p.x, p.y, p.z, 0, 0, 0, 0.35, 0.6, { fall: 14 });
       else if (boss.prime === "charged") arcs.add(p, { x: p.x + (rand() - 0.5) * 4, y: p.y + (rand() - 0.5) * 4, z: p.z + (rand() - 0.5) * 4 }, 0.35, 0.5, 0.07);
       else if (boss.prime === "frozen") cards.add(VAPOUR, p.x, p.y, p.z, 0, -1.5, 0, 0.8, 0.8, { grow: 0.8, tint: PALE, see: 1 }), debris.fling(p.x, p.y, p.z, "ice", 0, 0, 0, 0.9);
       else if (boss.prime === "judged") cards.add(SPARK, p.x, p.y, p.z, 0, 4, 0, 0.3, 0.6, { tint: GOLD });
-      else if (boss.prime === "cursed") cards.add(FLAME, p.x, p.y, p.z, 0, 4, 0, 0.8, 0.6, { tint: SOUL }), rand() < 0.4 && this.as(boss.primedBy, false, () => boss.hurt(14));
+      else if (boss.prime === "cursed") cards.add(FLAME, p.x, p.y, p.z, 0, 4, 0, 0.8, 0.6, { tint: SOUL }), rand() < 0.4 && this.as(boss.primedBy, false, () => boss.hurt(14), undefined, "shadow");
       else cards.add(VAPOUR, p.x, p.y, p.z, 0, -4, 0, 0.5, 0.6, { fall: 9, tint: boss.prime === "baked" ? CLAY : MUD });
     }
   }

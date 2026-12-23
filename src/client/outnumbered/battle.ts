@@ -23,7 +23,7 @@ const NAMES = [
   ["Korghath", "Ember-Eye", "Vhul", "Mother Scourge", "Ashmaw", "Xirrel", "The Bellows", "Szarn"],
 ];
 export const PACE = 2.5;
-const BEACON = 8.5, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<BossId, number> = { warchief: 104000, lich: 240000, titan: 255000, prince: 560000 };
+const BEACON = 11, GLOW: RGB = hex("#ffe27a"), HEALTH: Record<BossId, number> = { warchief: 104000, lich: 240000, titan: 255000, prince: 560000 };
 
 export class Battle {
   plan: Plan | null = null;
@@ -72,7 +72,7 @@ export class Battle {
     this.rand = rng(plan.seed * 31 + act * 97 + plan.stop * 7 + 5);
     Object.assign(this, { phase: "on", t: 0, after: 0, fill: 0, marks: [], got: 0, lull: 0, calls: 5, gilded: -1, bolts: 6, wards: 0, started: false, nextId: 1 });
     this.ranks = ranks(plan.host, row, act);
-    this.tough = (2.7 + 0.24 * depth) * [1, 1.22, 1.5][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
+    this.tough = (2.7 + 0.24 * depth) * [1, 1.38, 2][act] * (1 + 0.16 * threat) * (1 + 0.14 * (n - 1));
     const swarm = plan.twist === "swarm" ? 1.5 : 1, size = (1050 + depth * 85) * (0.6 + 0.4 * n) * (1 + 0.05 * threat) * swarm * (depth ? 1 : 0.6);
     this.crowd = Math.round(Math.min(560, (310 + depth * 13) * (0.75 + 0.25 * n) * swarm));
     this.all = this.pool = goal === "rout" ? Math.round(size) : goal === "elite" ? Math.round(size * 0.5) : Infinity;
@@ -85,7 +85,7 @@ export class Battle {
     this.salvo = 6;
     const { horde } = g;
     horde.lone = n < 2;
-    horde.harm = (3 + 0.13 * depth) * (1 + 0.14 * (n - 1)) * (1 + 0.16 * threat) * [1, 1.08, 1.18][act];
+    horde.harm = (3 + 0.13 * depth) * (1 + 0.14 * (n - 1)) * (1 + 0.16 * threat) * [1.05, 1.3, 1.6][act];
     horde.pull = plan.twist === "thin" ? 0.6 : 1;
     if (goal === "caravan") { const a = this.rand() * 6.283, side = (this.rand() - 0.5) * 22, r = FIELD + 2; this.path = { x: -Math.sin(a) * r + Math.cos(a) * side, z: -Math.cos(a) * r - Math.sin(a) * side, dx: Math.sin(a), dz: Math.cos(a) }; }
     horde.ready([...this.ranks.crowd.map((c) => c[0]), ...this.ranks.some.filter((s) => s[1] > 0).map((s) => s[0]), this.ranks.caller, this.ranks.lead, "gilded",
@@ -245,7 +245,7 @@ export class Battle {
     if ((this.salvo -= dt) > 0) return;
     const up = g.world.heroes.filter((h) => h.alive), h = up[Math.floor(rand() * up.length)];
     // Closer together the deeper in, the longer the fight and the more there are to send them at.
-    this.salvo = (Math.max(3.1, 6.6 - depth * 0.22) * (this.goal === "boss" ? 1.9 : 1) * (1 - Math.min(0.25, this.t / 400)) * (0.8 + rand() * 0.4)) / (0.68 + 0.32 * up.length) / (1 + 0.06 * plan!.threat);
+    this.salvo = (Math.max(2.4, 6.4 - depth * 0.25) * (this.goal === "boss" ? 1.9 : 1) * (1 - Math.min(0.25, this.t / 400)) * (0.8 + rand() * 0.4)) / (0.68 + 0.32 * up.length) / (1 + 0.06 * plan!.threat);
     if (!h) return;
     const lead = rand() < 0.5 ? 0.9 : 0, x = Math.round((h.p.x + h.going.x * lead) * 10) / 10, z = Math.round((h.p.z + h.going.y * lead) * 10) / 10;
     const level = Math.min(3, Math.floor((depth + (rand() - 0.3) * 5 + plan!.threat) / 5.5)), host = plan!.act > 0 && rand() < 0.2 ? Math.floor(rand() * 4) : plan!.host, s: [number, number, number, number, number] = [host, x, z, Math.floor(rand() * 1e6), Math.max(0, level)];
@@ -288,7 +288,7 @@ export class Battle {
   }
   private light(dt: number): void {
     const { g } = this, { cards, rand, stage } = g.world, inside = g.world.heroes.filter((h) => h.alive && Math.hypot(h.p.x, h.p.z) < BEACON + 0.4).length, { clock } = stage.motion;
-    this.fill = Math.max(0, Math.min(1, this.fill + dt * (inside ? (0.75 + 0.25 * inside) / 44 : -0.006)));
+    this.fill = Math.max(0, Math.min(1, this.fill + dt * (inside ? (0.75 + 0.25 * inside) / 38 : -0.003)));
     g.glow.w = this.fill;
     const high = 1.6 + this.fill * 9;
     cards.show(ORB, 0, high, 0, 0.8 + this.fill * 1.5 + 0.1 * Math.sin(clock * 6), 0, 0.4, GLOW);

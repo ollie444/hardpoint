@@ -76,7 +76,8 @@ const screens: Screens = new Screens(session, meta, hud, {
   invite,
   reach: () => ({ ok: !busy && (tabs || !!room || (!framed && !looking)), how: room ? (board && board.here > 1 ? `${board.here - 1} other ${board.here === 2 ? "person has" : "people have"} this page open` : "Friends need this page open too. Share it with them first") : looking ? "Looking for a way to reach friends" : framed ? "Friends can't be reached from here. Open the page itself on claude.ai, signed in" : "Up to four can play", link: !framed && !room, open: board?.open ?? [], here: board?.here ?? 1, busy }),
 });
-screens.elementOf = (e) => sample.element(e);
+screens.read = (id) => { const s = spellOf(id)!; return s.kind === "held" ? sample.element(s.of).held! : sample.skill(s.of, s.kind as "third"); };
+screens.finalOf = (id) => sample.finals.of[id] ?? sample.element(HEROES[id].element).ult;
 session.changed = () => { screens.draw(); if (!screens.invited) address(); board?.tell(session.how === "room" && session.host ? { code: session.code, name: session.locals[0].name, n: session.roster().length, busy: session.party.phase !== "lobby" } : null); };
 
 function settings(): void {
@@ -92,18 +93,20 @@ function settings(): void {
 let bots: Bot[] = [], shown = "";
 /** Whoever is chosen, and company, against more than they can count. */
 function muster(fresh = false): void {
-  const all: HeroId[] = session.roster().map((r) => r.id);
-  for (const id of ["cinder", "brakka", "nerin", "wren", "oriel", "volta", "bao", "morrow"] as HeroId[]) if (all.length < 4 && !all.includes(id)) all.push(id);
-  if (!fresh && shown === all.join()) return;
-  shown = all.join();
+  const roster = session.roster(), all: HeroId[] = roster.map((r) => r.id), with_ = all.map((id, i) => roster[i]?.skill ?? HEROES[id].skills[0]);
+  for (const id of ["ren", "cinder", "tarn", "goro", "wren", "jin", "nerin", "brakka", "volta"] as HeroId[]) if (all.length < 4 && !all.includes(id)) all.push(id);
+  if (!fresh && shown === `${all}${with_}`) return;
+  shown = `${all}${with_}`;
   const was = g.fighters.map((f) => f && { x: f.hero.p.x, z: f.hero.p.z });
   g.host = true;
   g.lives = 0;
-  g.seat(all.map((id, slot) => ({ slot, id, label: HEROES[id].name, page: session.me, bot: true })), session.me);
+  g.seat(all.map((id, slot) => ({ slot, id, label: HEROES[id].name, page: session.me, bot: true, skill: with_[slot], move: roster[slot]?.move })), session.me);
   if (fresh) {
     g.begin({ land: "greenwood", act: 0, row: 3, stop: 3, host: 0, goal: "stand", boss: "warchief", twist: null, seed: 5, threat: 0 });
     g.horde.charging = true;
   } else g.fighters.forEach((f, i) => was[i] && f!.hero.reset(was[i]!.x, was[i]!.z));
+  // What they might come to be like, for whoever is choosing.
+  for (const f of g.fighters) { const { build } = f!.hero, into = ["fire", "lightning", "water", "air"][f!.hero.slot]; if (build.arm?.of === "steel") build.add(`infuse.${into}`); for (const e of build.deals.slice(0, 2)) build.add(`deal.${e}>${["fire.mote", "lightning.mote", "steel.mote", "light.mote"][f!.hero.slot]}`); }
   for (const f of g.fighters) { f!.hero.safe = true; f!.seen = false; f!.charge = Math.random(); }
   bots = g.fighters.map((f) => new Bot(g, f!));
 }
@@ -119,7 +122,7 @@ session.moved = (phase: Phase) => {
   screens.over = "";
   hud.show(phase === "fight");
   const land = session.run.land;
-  if (phase === "fight" && session.here[0]) session.here[0].auto = [0, 1, 2, 3].map((i) => !!meta.s.auto[i]);
+  if (phase === "fight" && session.here[0]) session.here[0].auto = [0, 1, 2].map((i) => !!meta.s.auto[i]);
   if (phase === "lobby") { muster(true); if (screens.view !== "title" && screens.view !== "friends" && screens.view !== "invite") screens.view = "party"; sound.score("title", "title"); }
   else if (phase === "fight") {
     const stop = session.run.stop, start = stop.row === 0;
@@ -137,7 +140,7 @@ session.moved = (phase: Phase) => {
 
 // ---- keys, mouse and gamepads ----
 
-const keys = new Set<string>(), mouse = { x: innerWidth / 2, y: innerHeight / 3, left: false };
+const keys = new Set<string>(), mouse = { x: innerWidth / 2, y: innerHeight / 3, left: false, right: false };
 /** Have a place cast by itself, or not. What whoever has the keyboard likes is remembered. */
 function flip(f: Fighter, i: number): void {
   if (i !== ULT && !f.in(i)) return;
@@ -148,8 +151,8 @@ function flip(f: Fighter, i: number): void {
   if (f === session.here[0]) (meta.s.auto = [...f.auto]), meta.save();
 }
 hud.flip = (i) => { const f = session.here[0]; if (f) flip(f, i); };
-document.getElementById("skills")!.addEventListener("pointerdown", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-place]"); if (!b || !playing()) return; e.preventDefault(); e.stopPropagation(); hud.flip(Number(b.dataset.place)); });
-const letGo = () => { keys.clear(); mouse.left = false; };
+document.getElementById("skills")!.addEventListener("pointerdown", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>("[data-place]"); if (!b || e.button !== 0 || !playing()) return; e.preventDefault(); e.stopPropagation(); hud.flip(Number(b.dataset.place)); });
+const letGo = () => { keys.clear(); mouse.left = mouse.right = false; };
 const playing = () => session.party.phase === "fight" && !screens.open;
 /** Whoever has the keyboard. */
 const typist = () => session.here.find((f) => session.mine.get(f.hero.slot)?.by === -1);
@@ -170,10 +173,8 @@ addEventListener("keydown", (e) => {
   }
   const f = typist();
   if (f) {
-    const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    const n = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
     if (n) flip(f, Number(n[1]) - 1);
-    if (k === "q") f.pad.hit[1] = true;
-    if (k === "e" || k === "f") f.pad.hit[2] = true;
     if (k === " ") f.pad.dodge = true;
     if (k === "r") f.pad.ult = true;
   }
@@ -184,12 +185,18 @@ addEventListener("blur", () => { letGo(); if (!manual && session.solo) pause(); 
 document.addEventListener("visibilitychange", () => { if (document.hidden && session.solo) sound.sleep(); else if (!document.hidden) sound.wake(); });
 addEventListener("pointerdown", () => sound.wake());
 addEventListener("pointermove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
-canvas.addEventListener("pointerdown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.left = true; if (e.button === 2) keys.add("right"); });
-addEventListener("pointerup", (e) => { if (e.button === 0) mouse.left = false; if (e.button === 2) keys.delete("right"); });
-// With one button held, the browser reports a second as a move.
-canvas.addEventListener("mousedown", (e) => { if (e.button === 2) keys.add("right"); });
-addEventListener("mouseup", (e) => { if (e.button === 2) keys.delete("right"); });
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("pointerdown", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; if (e.button === 0) mouse.left = true; });
+addEventListener("pointerup", (e) => { if (e.button === 0) mouse.left = false; });
+// The right button casts, wherever on the page the pointer is. With one button held the browser reports a second as a
+// pointer that moved, so it is the older events that are listened to.
+addEventListener("mousedown", (e) => {
+  if (e.button !== 2 || !playing()) return;
+  mouse.right = true;
+  const f = typist();
+  if (f) f.pad.hit[1] = true;
+});
+addEventListener("mouseup", (e) => { if (e.button === 2) mouse.right = false; if (e.button === 0) mouse.left = false; });
+addEventListener("contextmenu", (e) => { if (e.target === canvas || session.party.phase === "fight") e.preventDefault(); });
 canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.min(3.4, Math.max(0.8, zoom * Math.exp(-e.deltaY * 0.0012))); }, { passive: false });
 
 const held = new Map<number, Set<number>>();
@@ -218,7 +225,7 @@ function pads(real: number): void {
       if (local && session.party.phase === "lobby" && screens.view === "party" && !screens.over) {
         // Those who sat down with a gamepad turn through the heroes with left and right.
         const turnBy = hit(15) || hit(5) ? 1 : hit(14) || hit(4) ? -1 : 0;
-        if (turnBy) { let i = HERO_IDS.indexOf(local.hero); do i = (i + turnBy + 8) % 8; while (session.roster().some((r) => r.id === HERO_IDS[i] && !r.bot && r.label !== local.name)); local.hero = HERO_IDS[i]; sound.play("tick"); screens.draw(); muster(); }
+        if (turnBy) { let i = HERO_IDS.indexOf(local.hero); do i = (i + turnBy + HERO_IDS.length) % HERO_IDS.length; while (session.roster().some((r) => r.id === HERO_IDS[i] && !r.bot && r.label !== local.name)); local.hero = HERO_IDS[i]; sound.play("tick"); screens.draw(); muster(); }
         if (hit(1)) { session.locals.splice(session.locals.indexOf(local), 1); screens.draw(); }
         if (hit(9)) (document.querySelector('[data-act="begin"],[data-act="ready"]') as HTMLElement | null)?.click();
         continue;
@@ -240,12 +247,11 @@ function pads(real: number): void {
       if (!f) (stick = 0.4), (hud.pad = true);
       if (r > 0.3) { const far = 6 + r * 12; aim.set(hero.p.x + ((rx * c + ry * s) / r) * far, 0, hero.p.z + ((-rx * s + ry * c) / r) * far); }
       else if (moving) aim.set(hero.p.x + pad.mx * 13, 0, hero.p.z + pad.mz * 13);
-      pad.on = [now.has(7) || now.has(5) || r > 0.5, now.has(2), now.has(3)];
+      pad.on = [now.has(7) || now.has(5) || r > 0.5, now.has(2)];
       if (hit(2)) pad.hit[1] = true;
-      if (hit(3)) pad.hit[2] = true;
       if (hit(6) || hit(4)) pad.ult = true;
       if (hit(0) || hit(1)) pad.dodge = true;
-      [14, 12, 15, 13].forEach((b, i) => hit(b) && flip(mine, i));
+      [14, 12, 15].forEach((b, i) => hit(b) && flip(mine, i));
     }
   }
 }
@@ -264,14 +270,14 @@ function onScreen(x: number, y: number, z: number): { x: number; y: number } {
 function type(dt: number): void {
   const f = typist();
   if (!f || stick > 0) return;
-  if (keys.size || mouse.left) hud.pad = false;
+  if (keys.size || mouse.left || mouse.right) hud.pad = false;
   const on = (...k: string[]) => (k.some((x) => keys.has(x)) ? 1 : 0), { pad } = f;
   look.angle += (on("x") - on("z")) * dt * 1.8;
   const s = Math.sin(look.angle), c = Math.cos(look.angle), rx = on("d", "arrowright") - on("a", "arrowleft"), ry = on("w", "arrowup") - on("s", "arrowdown"), l = Math.hypot(rx, ry) || 1;
   pad.mx = (rx * c - ry * s) / l;
   pad.mz = (-rx * s - ry * c) / l;
   if (!manual || mouse.left) point(f.aim);
-  pad.on = [mouse.left, !!on("q"), !!on("e", "f", "right")];
+  pad.on = [mouse.left, mouse.right];
 }
 
 // ---- the camera ----
@@ -305,14 +311,14 @@ function follow(dt: number): void {
   look.zoom = zoom / wide;
 }
 
-/** The ring where the next spell with a place to land would land. */
+/** The ring where the way to get about would land, if it has somewhere to. */
 function aimRing(): void {
   const f = typist() ?? session.here[0], ring = marks.uAim.value;
   if (!f || !playing() || !f.hero.alive || g.battle.phase !== "on") return void (ring.w = 0);
-  const next = [0, 1, 2].filter((i) => !f.auto[i] && f.in(i) && f.in(i)!.kind !== "held" && f.element(f.in(i)!.of)[f.in(i)!.kind as "first"].spot).sort((a, b) => f.wait[a] - f.wait[b])[0], s = next === undefined ? null : f.in(next);
-  if (!s) return void (ring.w = 0);
-  const { spot } = f.element(s.of)[s.kind as "first"], at = f.reach(spot!.far);
-  ring.set(at.x, at.z, spot!.r(f.hero.build.skill(s.of, s.kind).area), f.wait[next] > 0 ? 0.22 : 0.8);
+  const s = f.auto[1] ? null : f.in(1), cast = s && f.skill(s.of, s.kind as "third");
+  if (!s || !cast?.spot) return void (ring.w = 0);
+  const at = f.reach(f.range(s.id, cast));
+  ring.set(at.x, at.z, cast.spot.r(f.hero.build.moving.area), f.wait[1] > 0 ? 0.22 : 0.8);
   marks.uInk.value.set(...hex(inkOf(s.of)));
 }
 
@@ -332,7 +338,7 @@ function step(dt: number): void {
     for (const b of bots) b.step(dt), (b.f.charge = Math.min(1, b.f.charge + dt * 0.03));
   } else if (auto && phase === "fight") { for (const f of session.here) (auto.get(f) ?? auto.set(f, new Bot(g, f, wits)).get(f)!).step(dt); }
   else if (playing()) type(dt);
-  else for (const f of session.here) Object.assign(f.pad, { mx: 0, mz: 0, on: [false, false, false] });
+  else for (const f of session.here) Object.assign(f.pad, { mx: 0, mz: 0, on: [false, false] });
   session.think(dt);
   const shook = motion.shake, live = phase === "lobby" || phase === "fight";
   g.step(dt, live && (phase === "lobby" || g.battle.phase === "on"));

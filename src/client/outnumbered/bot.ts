@@ -4,13 +4,12 @@
 import { Danger } from "./danger";
 import type { Fighter } from "./fighter";
 import type { Game } from "./game";
-import type { ElementId } from "./heroes";
 import { FIELD } from "./land";
 import { spellOf } from "./spells";
 import { turn } from "./world";
 
-/** How far from the crowd each likes to be. */
-const STAND: Record<ElementId, number> = { earth: 10, fire: 6.5, water: 10, lightning: 9, air: 7, steel: 2.5, light: 11, shadow: 9 };
+/** How far from the crowd those like to be who pour out their element. */
+const STAND: Partial<Record<string, number>> = { "earth.held": 10, "fire.held": 6.5, "water.held": 10, "lightning.held": 9, "air.held": 7, "light.held": 11, "shadow.held": 9 };
 
 export class Bot {
   private think = 0;
@@ -23,7 +22,7 @@ export class Bot {
 
   step(dt: number): void {
     const { g, f } = this, { hero, pad, aim } = f, { horde, battle, danger, world } = g, stand = this.stand, { p } = hero;
-    if (!hero.alive) return void Object.assign(pad, { mx: 0, mz: 0, on: [false, false, false] });
+    if (!hero.alive) return void Object.assign(pad, { mx: 0, mz: 0, on: [false, false] });
     this.flee -= dt;
     if ((this.think -= dt) <= 0) {
       this.think = 0.16 + Math.random() * 0.14 + (1 - this.wits) * 0.3;
@@ -53,7 +52,7 @@ export class Bot {
       const l = Math.hypot(this.go.x, this.go.z);
       if (l > FIELD - 5) (this.go.x *= (FIELD - 5) / l), (this.go.z *= (FIELD - 5) / l);
       // Crowded in: roll out through the thin side.
-      if (close > 16 && hero.element !== "steel" && Math.random() < 0.3 && hero.hp < hero.most * 0.6) (pad.dodge = true), (this.flee = 0.5);
+      if (close > 16 && stand > 5 && Math.random() < 0.3 && hero.hp < hero.most * 0.6) (pad.dodge = true), (this.flee = 0.5);
       this.cast(near.length, close, !!boss.open || !!wanted);
     }
     // Out of whatever is about to land.
@@ -77,24 +76,26 @@ export class Bot {
     pad.mz = l < 1.2 ? 0 : mz / k;
     const d = Math.hypot(aim.x - p.x, aim.z - p.z);
     const sees = this.fight && Math.abs(turn(Math.atan2(aim.x - p.x, aim.z - p.z) - hero.yaw)) < 2.5, room = world.boss.open ? world.boss.girth : 1;
-    pad.on = hero.build.spells.map((id) => { const s = spellOf(id); return !!s && s.kind === "held" && sees && d < s.far * 1.1 + room; });
+    pad.on = [sees && d < spellOf(hero.build.primary)!.far * 1.1 + room, false];
   }
 
-  /** Close enough for the shortest of what they hold down. */
+  /** Close enough for what they fight with. */
   private get stand(): number {
-    const { build } = this.f.hero, held = build.spells.map((id) => spellOf(id)).filter((s) => s?.kind === "held").map((s) => STAND[s!.of]);
-    return held.length ? Math.min(...held) : STAND[build.own];
+    const { arm, primary } = this.f.hero.build;
+    return arm ? (arm.shape === "throw" ? Math.min(11, arm.far * 0.55) : arm.line ? 6 : arm.shape === "slam" ? arm.far + 0.8 : arm.far * 0.55) : STAND[primary] ?? 9;
   }
 
   private cast(around: number, close: number, big: boolean): void {
     const { f } = this, { hero, pad, aim } = f, d = Math.hypot(aim.x - hero.p.x, aim.z - hero.p.z);
     if (!this.fight || Math.random() < 0.25) return;
     if (f.charge >= 1 && (around > 26 || (big && around > 4) || hero.hp < hero.most * 0.3)) return void (pad.ult = true);
-    for (const i of [2, 1, 0]) {
+    for (const i of [1]) {
       const s = f.in(i);
-      if (!s || s.kind === "held" || f.wait[i] > 0 || !(around > 6 || big)) continue;
-      const c = f.element(s.of)[s.kind];
-      if (c.spot ? d < c.spot.far + 3 : c.act === "rush" ? d < 14 : c.act === "stomp" ? close > 4 || hero.hp < hero.most * 0.6 : d < 24) return void (pad.hit[i] = true);
+      if (!s || f.wait[i] > 0 || !(around > 6 || big)) continue;
+      const c = f.skill(s.of, s.kind as "third");
+      // Badly hurt, it does not throw itself into the middle of them.
+      if (c.act === "go" && hero.hp < hero.most * 0.35) continue;
+      if (c.spot ? d < c.spot.far + 3 : c.act === "rush" ? d < 14 : c.act === "go" ? (s.id === "air.third" ? close > 3 : d < spellOf(s.id)!.far) : c.act === "stomp" ? close > 4 || hero.hp < hero.most * 0.6 : d < 24) return void (pad.hit[i] = true);
     }
   }
 }

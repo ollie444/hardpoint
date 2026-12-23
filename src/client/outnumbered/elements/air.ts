@@ -9,10 +9,11 @@ import { FLAME, SPARK, SPLASH, VAPOUR, WIND } from "../gl";
 import type { Prime } from "../book";
 import { SOUL, type Zone } from "../combos";
 import type { ElementId } from "../heroes";
+import { PROC } from "../spells";
 import { still, type Foe } from "../horde";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
-const BLOW = { far: 16, half: 0.42, harm: 64, boss: 450 };
+const BLOW = { far: 16, half: 0.42, harm: 80, boss: 620 };
 const WHIRL = { r: 6.5, lasts: 6, speed: 9.5, tall: 15, harm: 27, fling: 22, boss: 85 };
 const LIFT = { r: 6, rise: 0.55, hang: 2.2, harm: 22, crash: 66, boss: 480 };
 const EYE = { r: 15, lasts: 3.4, harm: 26, crash: 95, boss: 300 };
@@ -50,17 +51,19 @@ export class Air implements Element {
       this.blowing = on;
       if (!on) return;
       if ((this.howl -= dt) <= 0) (this.howl = 0.2), this.w.sound("wind", this.w.hero.p.x, this.w.hero.p.z, 0.6);
-      const { hero, horde, boss, debris, cards, rand, combos } = this.w, id = `blow${this.press}`, a = hero.yaw, far = BLOW.far * Math.pow(area, 0.45), half = Math.min(1.2, BLOW.half * Math.pow(area, 0.75));
+      const { hero, horde, boss, debris, cards, rand, combos } = this.w, id = `blow${this.press}`, build = this.w.build, cyclone = build.has("cyclone"), gale = build.has("gale"), razor = build.has("razor"), hard = gale ? 1.33 : 1, far = BLOW.far * Math.pow(area, 0.45), half = Math.min(1.35, BLOW.half * Math.pow(area, 0.75) * (gale ? 2 : 1));
+      damage *= build.speed;
+      for (const a of cyclone ? [hero.yaw, hero.yaw + Math.PI] : [hero.yaw]) {
       for (const f of horde.cone(hero.p.x, hero.p.z, a, half, far, 14)) {
-        const dx = f.p.x - hero.p.x, dz = f.p.z - hero.p.z, d = Math.hypot(dx, dz) || 1, near = 1.15 - 0.75 * Math.min(1, d / far), x = Math.sin(a) * 0.6 + (dx / d) * 0.4, z = Math.cos(a) * 0.6 + (dz / d) * 0.4;
-        const dead = horde.hurt(f, BLOW.harm * damage * dt * (0.6 + near) * combos.detonate(f, "air", id, x, z), 0);
+        const dx = f.p.x - hero.p.x, dz = f.p.z - hero.p.z, d = Math.hypot(dx, dz) || 1, near = (1.15 - 0.75 * Math.min(1, d / far)) * hard, x = Math.sin(a) * 0.6 + (dx / d) * 0.4, z = Math.cos(a) * 0.6 + (dz / d) * 0.4;
+        const dead = horde.hurt(f, BLOW.harm * damage * dt * (0.6 + near) * (razor && f.state === "thrown" ? 2 : 1) * combos.detonate(f, "air", id, x, z), 0, PROC["air.held"] * dt);
         if (f.due || still(f) || f.fate) continue;
         f.stun = Math.max(f.stun, 0.12);
         if (f.state === "up") {
           f.p.x += x * 15 * near * dt;
           f.p.z += z * 15 * near * dt;
           f.pushed += dt * (0.5 + 1.4 * near);
-          if (dead || f.pushed > 0.34 + 0.3 * f.seed) (f.pushed = 0), horde.toss(f, x * (15 + rand() * 10) * near, 7 + rand() * 7 * near, z * (15 + rand() * 10) * near), (f.crash = 24 * damage), (f.lifter = id);
+          if (dead || f.pushed > 0.34 + 0.3 * f.seed) (f.pushed = 0), horde.toss(f, x * (15 + rand() * 10) * near, (7 + rand() * 7 * near) * (cyclone ? 1.5 : 1), z * (15 + rand() * 10) * near), (f.crash = 24 * damage), (f.lifter = id);
         } else {
           // Those already in the air are kept there and carried on.
           f.v.x += x * 46 * near * dt;
@@ -77,6 +80,7 @@ export class Air implements Element {
         this.gust(hx + Math.cos(b) * side, y, hz - Math.sin(b) * side, Math.sin(b) * v, Math.cos(b) * v, (rand() - 0.5) * 7, 0.4 + rand() * 0.12, 0.2 + rand() * 0.16);
         if (rand() < 0.5) cards.add(VAPOUR, hx + Math.sin(b) * 2, 0.4, hz + Math.cos(b) * 2, Math.sin(b) * v * 0.7, 0.5 + rand() * 2, Math.cos(b) * v * 0.7, 0.24 + rand() * 0.22, 0.5, { grow: 1.8, drag: 1.2, tint: DUST, see: 1 });
         if (rand() < 0.25) debris.fling(hx + Math.sin(b) * (2 + rand() * 6), 0.4, hz + Math.cos(b) * (2 + rand() * 6), "leaf", Math.sin(b) * v * 0.6, 4 + rand() * 5, Math.cos(b) * v * 0.6, 0.6);
+      }
       }
     },
   };
@@ -100,7 +104,7 @@ export class Air implements Element {
     cast: (at, _angle, area, damage) => {
       const { horde, boss, rand, build } = this.w, down = build.has("downburst"), r = LIFT.r * area * (down ? 1.3 : 1), caught = horde.within(at.x, at.z, r, 3);
       for (const f of caught) {
-        horde.hurt(f, LIFT.harm * damage);
+        horde.hurt(f, LIFT.harm * damage, undefined, PROC["air.second"]);
         horde.toss(f, 0, 0, 0, 0.22);
         f.lifter = "lift";
         f.struck = false;
@@ -140,12 +144,12 @@ export class Air implements Element {
         f.struck = false;
         continue;
       }
-      if (f.state === "up") { horde.toss(f, 0, 7, 0); if ((f.state as string) !== "thrown") { horde.hurt(f, 40 * e.damage * dt); continue; } f.lifter = "eye"; }
+      if (f.state === "up") { horde.toss(f, 0, 7, 0); if ((f.state as string) !== "thrown") { horde.hurt(f, 40 * e.damage * dt, 0, 0.1 * dt); continue; } f.lifter = "eye"; }
       if (f.struck) continue;
       const want = 4.5 + f.seed * (e.r - 6), high = 1.6 + ((f.seed * 7.3) % 1) * 8, round = (13 + 9 * (e.t / EYE.lasts)) * k;
       f.float = 0.08;
       f.v.set((z / l) * round + (x / l) * Math.max(-12, Math.min(12, (want - l) * 4)), Math.max(-9, Math.min(14, (high - f.p.y) * 5)), -(x / l) * round + (z / l) * Math.max(-12, Math.min(12, (want - l) * 4)));
-      horde.hurt(f, EYE.harm * e.damage * dt, 0);
+      horde.hurt(f, EYE.harm * e.damage * dt, 0, 0.1 * dt);
     }
     if (fromBoss(this.w, cx, cz) < e.r) boss.hurt(over ? 900 * e.damage : EYE.boss * e.damage * dt), (boss.slow = 0.5);
     for (let i = 0; i < [5, 3, 2][view.calm]; i++) {
@@ -234,7 +238,7 @@ export class Air implements Element {
       const orbit = (1.1 + (f.p.y / tall) * 3.4) * wide * (0.8 + 0.4 * f.seed), round = 15 + 5 * f.seed, inward = Math.max(-14, Math.min(14, (orbit - l) * 6));
       f.float = 0.08;
       f.v.set((z / l) * round + (x / l) * inward, 5.5 + 4 * f.seed, -(x / l) * round + (z / l) * inward);
-      horde.hurt(f, WHIRL.harm * w.damage * dt * (mix === "earth" || mix === "steel" ? 3.4 : mix ? 1.7 : 1), 0);
+      horde.hurt(f, WHIRL.harm * w.damage * dt * (mix === "earth" || mix === "steel" ? 3.4 : mix ? 1.7 : 1), 0, PROC["air.first"] * dt);
       const left = LEAVES[mix ?? "air"];
       if (left && left !== "grounded") combos.prime(f, left, 6, "whirlwind");
       f.crash = WHIRL.fling * w.damage;
@@ -281,7 +285,9 @@ export class Air implements Element {
       const f = near[Math.floor(rand() * near.length)], b = rand() * 6.283;
       arcs.add(from, f ? { x: f.p.x, y: f.p.y + 1, z: f.p.z } : { x: w.x + Math.sin(b) * reach, y: 0.2, z: w.z + Math.cos(b) * reach }, 0.42, 0.7, 0.12);
       if (!f) continue;
-      horde.hurt(f, 26 * w.damage, 0.1);
+      horde.of = "lightning";
+      horde.hurt(f, 26 * w.damage, 0.1, 0.06);
+      horde.of = "air";
       combos.prime(f, "charged", 6, "whirlwind");
       f.stun = Math.max(f.stun, 0.5);
       cards.burst(SPARK, f.p.x, f.p.y + 1, f.p.z, 3, 9, 0.15, 0.35, { tint: GOLD, fall: 12 });
