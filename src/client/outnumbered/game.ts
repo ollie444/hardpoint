@@ -11,10 +11,12 @@ import { BOOK, type Row } from "./book";
 import { nobody, type Boss, type BossId, type Lair, type Moved } from "./boss";
 import { Combos } from "./combos";
 import { Danger } from "./danger";
-import { Arcs, Cards, Debris, Pools, Ribbons, Spikes, view } from "./effects";
+import { Arcs, Cards, Debris, Pools, Props, Ribbons, Spikes, view } from "./effects";
 import { Fighter, SKILLS } from "./fighter";
 import { FLAME, ORB, SPARK, SPLASH, VAPOUR } from "./gl";
 import { Hero, HeroArt, type Tales } from "./hero";
+import { CAST_IDS } from "./chains";
+import type { SpellId } from "./spells";
 import type { ElementId, HeroId } from "./heroes";
 import { Horde, plates, still, type Foe } from "./horde";
 import { FIELD, Land } from "./land";
@@ -25,13 +27,13 @@ import { INKS, type World } from "./world";
 import { signedBy } from "./spells";
 
 /** Who sits where: a hero, played on some page by a person or by the computer. */
-export interface Seat { slot: number; id: HeroId; label: string; page: string; bot: boolean }
+export interface Seat { slot: number; id: HeroId; label: string; page: string; bot: boolean; skill?: SpellId; move?: SpellId }
 /** Something lying about to be picked up. */
 interface Drop { kind: "heart"; x: number; z: number; t: number; vx: number; vz: number; y: number; vy: number }
 /** Things that have happened which the other pages must hear of. */
 export type Tidings =
   | ["s", Bring] | ["w", 0 | 1] | ["m", Moved] | ["b", BossId, number, number, number, number] | ["r"]
-  | ["c", number, number, ElementId, number, number] | ["k", number, ...number[]] | ["v", Salvo];
+  | ["c", number, number, ElementId, number, number] | ["x", number, number, number, number, number, number, number] | ["k", number, ...number[]] | ["v", Salvo];
 /** What the screens show as it happens. */
 export interface Show {
   combo(row: Row, by: ElementId, at: { x: number; y: number; z: number } | null, owner: number, link: boolean): void;
@@ -103,7 +105,7 @@ export class Game {
     this.art = new HeroArt(stage);
     const { motion } = stage, me = this, rand = rng(2024);
     this.world = {
-      stage, horde, heroes: [], danger, debris, cards, ribbons, pools, arcs: new Arcs(), spikes: new Spikes(stage), combos: null!, rand,
+      stage, horde, heroes: [], danger, debris, cards, ribbons, pools, arcs: new Arcs(), spikes: new Spikes(stage), props: new Props(stage), combos: null!, rand,
       get boss() { return me.lead_; },
       shake: (n) => { motion.shake = Math.max(motion.shake, n * (view.others ? 0.4 : 1) * [1, 0.75, 0.4][view.calm]); },
       ring: (x, z, r) => { stage.ground.uRing.value.set(x, z, r, 1); this.ring = 0; },
@@ -146,7 +148,7 @@ export class Game {
         for (const o of over.slice(0, 12)) world.arcs.add({ x: f.p.x, y: 2.2 * f.size, z: f.p.z }, { x: o.p.x, y: 1.2, z: o.p.z }, 0.3, 0.3, 0.25, [0.5, 1, 0.45]);
       },
       parted: (f) => perks.parted(f),
-      harmed: () => {},
+      harmed: (f, _n, by, coef, of) => { const who = this.fighters[by]; if (who?.hero.mine) who.triggers.harmed(f, coef, of, horde.main, perks.keen); },
       knelt: (f) => {
         world.cards.burst(FLAME, f.p.x, 1.6, f.p.z, 30, 14, 1, 0.8, { tint: COLD, fall: -5, drag: 2 }, 1.2);
         world.sound("fall", f.p.x, f.p.z, 0.8);
@@ -194,11 +196,12 @@ export class Game {
       if (!f) {
         f = this.pool[s.slot] = new Fighter(this.world, new Hero(s.slot, s.id, this.tales));
         f.puff = (n, speed) => this.puff(this.pool[s.slot], n, speed);
+        f.chained = (d) => this.tell(["x", s.slot, CAST_IDS.indexOf(d.id), Math.round(d.x * 10) / 10, Math.round(d.z * 10) / 10, Math.round(d.yaw * 100) / 100, d.n, Math.min(99, d.deep)]);
         f.told = (skill, of, at) => this.tell(["c", s.slot, SKILLS.indexOf(skill), of, Math.round(at.x * 10) / 10, Math.round(at.z * 10) / 10]);
       }
       const { hero } = f;
-      hero.become(s.id);
-      Object.assign(f, { auto: [false, false, false, false], charge: 0, gold: 0, kills: 0, combos: 0, links: 0, best: 0 });
+      hero.become(s.id, s.skill, s.move);
+      Object.assign(f, { auto: [false, false, false], charge: 0, gold: 0, kills: 0, combos: 0, links: 0, best: 0 });
       hero.feathers = 0;
       this.fighters[s.slot] = f;
       this.claim(s, me);
@@ -373,6 +376,7 @@ export class Game {
     const dt = this.slow > 0 ? real * 0.35 : real, { world, stage, horde, combos, danger } = this, { motion } = stage, { debris, cards, ribbons, pools, arcs, spikes, heroes } = world;
     motion.clock += dt;
     debris.chunks.count = 0;
+    world.props.begin();
     cards.begin(dt);
     ribbons.begin(this.look.angle);
     this.shades = 0;
@@ -405,6 +409,7 @@ export class Game {
     cards.end(dt);
     ribbons.end();
     debris.chunks.flush();
+    world.props.end();
     this.flush();
     for (let i = this.shades; i < GL.MAX_STORMS; i++) this.marks.uStorm.value[i].w = 0;
     for (let i = 0; i < GL.MAX_HEROES; i++) { const h = this.fighters[i]?.hero, at = this.marks.uHero.value[i]; if (h) at.set(h.p.x, h.p.z, h.alive ? 0.95 * Math.max(1, h.big * 0.8) : 1.6 + 0.5 * Math.sin(motion.clock * 4)); else at.set(0, 0, -99); }

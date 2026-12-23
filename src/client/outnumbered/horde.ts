@@ -12,6 +12,7 @@ import { Instances, hex, rng, type RGB } from "../pixel3d/models";
 import { arrowKit, type Move, type SoldierKit } from "../pixel3d/soldiers";
 import type { Stage } from "../pixel3d/stage";
 import type { Danger, Prey, Zone } from "./danger";
+import type { ElementId } from "./heroes";
 import { Bases, type Debris } from "./effects";
 import { AFFIXES, KINDS, type Affix, type Kind, type KindId, type Trick } from "./foes/kinds";
 
@@ -108,8 +109,8 @@ export interface Told {
   ward(f: Foe, over: Foe[]): void;
   /** The time of one of ours is up. */
   parted(f: Foe): void;
-  /** Harm done by a hero to one of them. */
-  harmed(f: Foe, n: number, by: number): void;
+  /** A hero's blow has landed on one of them, or on the boss: how much it did, its coefficient and what it was made of. */
+  harmed(f: Foe | null, n: number, by: number, coef: number, of: ElementId): void;
   /** One of two has gone to its knees, or is up again; or one has lost a plate. */
   knelt(f: Foe): void;
   risen(f: Foe): void;
@@ -141,6 +142,13 @@ export class Horde {
   /** What a blow becomes in the hands of whoever strikes it. `deep` marks the harm of a combo. */
   weigh: (f: Foe, n: number, by: number, deep: boolean) => number = (_f, n) => n;
   deep = false;
+  /** What the blow is made of, and how likely it is to set something off by itself, from 0 to 1: its coefficient, unless it brings one of its own. */
+  of: ElementId = "steel";
+  coef = 0;
+  /** How many times its first strength whoever strikes now has reached. */
+  scale = 1;
+  /** Whether it is the hero's own primary that strikes, and not something it set off. */
+  main = false;
   told: Told = { slain() {}, boom() {}, raise() {}, ward() {}, parted() {}, harmed() {}, knelt() {}, risen() {}, shed() {} };
   /** Where whoever strikes is standing, and whether the blow is a Link. */
   where: (by: number) => { x: number; z: number } | null = () => null;
@@ -245,8 +253,8 @@ export class Horde {
 
   // ---- harm ----
 
-  /** Take health off one. Returns whether that finished it. */
-  hurt(f: Foe, n: number, flash = 0.09): boolean {
+  /** Take health off one. `coef` is the blow's coefficient, a second's share of it for what burns or pours. Returns whether that finished it. */
+  hurt(f: Foe, n: number, flash = 0.09, coef = this.coef): boolean {
     f.flash = Math.max(f.flash, flash);
     if (f.hp <= 0 || f.golem > 0) return false;
     if (this.by >= 0) f.by = this.by;
@@ -268,7 +276,7 @@ export class Horde {
       f.hp = Math.max(1, f.hp - n);
       return false;
     }
-    if (this.by >= 0) this.told.harmed(f, Math.min(n, f.hp), this.by);
+    if (this.by >= 0 && coef > 0) this.told.harmed(f, Math.min(n, f.hp), this.by, coef, this.of);
     f.hp -= n;
     if (f.hp > 0 || this.kneels(f, this.by, true)) return false;
     this.slay(f, this.by, true);

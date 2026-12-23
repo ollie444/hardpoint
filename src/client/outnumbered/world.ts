@@ -2,13 +2,15 @@
 // hero, where they are pointing, and what they have picked up.
 
 import type * as THREE from "three";
+import { hex, type RGB } from "../pixel3d/models";
 import type { Stage } from "../pixel3d/stage";
 import type { Boss } from "./boss";
 import type { Part, Prime } from "./book";
 import type { Build } from "./build";
 import type { Combos } from "./combos";
 import type { Danger } from "./danger";
-import type { Arcs, Cards, Debris, Pools, Ribbons, Spikes } from "./effects";
+import type { Arcs, Cards, Debris, Pools, Props, Ribbons, Spikes } from "./effects";
+import type { Pose } from "./armoury";
 import type { Act, Hero } from "./hero";
 import type { ElementId } from "./heroes";
 import type { Foe, Horde } from "./horde";
@@ -32,6 +34,7 @@ export interface World {
   pools: Pools;
   arcs: Arcs;
   spikes: Spikes;
+  props: Props;
   combos: Combos;
   rand(): number;
   shake(n: number): void;
@@ -58,8 +61,8 @@ interface Named {
 }
 /** The one with no wait, for as long as the button is held. */
 export interface Held extends Named {
-  /** Punches, a steady stream from both hands, or swings of a weapon. */
-  pose: "punch" | "pour" | "cleave";
+  /** Punches, or a steady stream from both hands. */
+  pose: Pose;
   /** Called every step, held or not. */
   hold(dt: number, on: boolean, area: number, damage: number): void;
 }
@@ -73,7 +76,8 @@ export interface Cast extends Named {
 }
 export interface Element {
   id: ElementId;
-  held: Held;
+  /** Steel has none: its heroes strike with weapons. */
+  held?: Held;
   first: Cast;
   second: Cast;
   /** What only a hero born to it can do. */
@@ -91,6 +95,8 @@ export interface Going {
   step(dt: number): void;
   reset(): void;
 }
+/** Colour of what each of them throws, and of the marks a weapon leaves in the air with it. */
+export const HUES: Record<ElementId, RGB> = { earth: hex("#c99a68"), fire: hex("#ff8a2a"), water: hex("#58b8ff"), lightning: hex("#ffe24a"), air: hex("#e4f4ff"), steel: hex("#eef3fb"), light: hex("#ffd34a"), shadow: hex("#b06cff") };
 /** Colour of the ring under the hero and the circle where a skill will land. */
 export const INKS: Record<ElementId, string> = { earth: "#fff2c7", fire: "#ffc25e", water: "#bff3ff", lightning: "#fff27a", air: "#e4f3ff", steel: "#ffd0b8", light: "#fff6b0", shadow: "#dcb8ff" };
 

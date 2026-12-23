@@ -96,12 +96,15 @@ export abstract class Boss {
   hurt(n: number): void {
     const { horde } = this.lair;
     if (!this.open || !horde.mine(horde.by)) return;
+    const raw = n;
     if (this.shut) n *= 0.04;
     const of = this.lately.get(horde.by) ?? this.par * LATELY;
     this.lately.set(horde.by, of + n);
     n *= Math.min(1.4, Math.max(0.3, Math.pow((this.par * LATELY) / Math.max(1, of), 0.5)));
     n = this.weigh(n, horde.by) * (this.prime === "judged" ? 1.3 : 1) * (this.reeling ? 1.4 : 1);
     this.dealt += n;
+    // Something this large takes the whole of every blow, so what a blow is worth here goes by how hard it is.
+    if (horde.by >= 0 && horde.coef > 0) horde.told.harmed(null, n, horde.by, Math.min(1, raw / (110 * horde.scale)) * (horde.deep ? 0.35 : 1), horde.of);
     this.flash = 0.05;
     this.tally();
   }

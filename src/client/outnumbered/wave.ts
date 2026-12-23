@@ -23,11 +23,11 @@ export class Roller {
   private next = 0;
   private time = u(0);
 
-  constructor(stage: Stage, private stain: "mud" | "water", private debris: Debris, private cards: Cards, private pools: Pools) {
+  constructor(stage: Stage, private stain: "mud" | "water", private debris: Debris, private cards: Cards, private pools: Pools, n = 3) {
     this.of = OF[stain];
     const index: number[] = [], w = SWELL.length;
     for (let i = 0; i < ACROSS; i++) for (let j = 0; j + 1 < w; j++) { const a = i * w + j; index.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < n; i++) {
       const g = new THREE.BufferGeometry().setIndex(index), n = (ACROSS + 1) * w;
       for (const name of ["position", "normal"]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute("aFlow", new THREE.BufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage));

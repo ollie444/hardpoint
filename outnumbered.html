@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Outnumbered</title>
-    <meta name="claude:search" content="Outnumbered: a co-op action roguelike in 3D pixel art, for one to four players. Pick one of eight elemental heroes and fight through armies of hundreds of goblins, skeletons, soldiers and demons. Skills prime enemies as wet, aflame or airborne, then detonate them in 88 combos. Choose boons and relics between battles, plan a road through three acts, and beat four kinds of boss. A horde game with builds, like a mix of a brawler and a roguelike deck." />
+    <meta name="claude:search" content="Outnumbered: a co-op action roguelike in 3D pixel art, for one to four players. Pick one of twelve heroes, from samurai and archers to mages, and fight through armies of hundreds of goblins, skeletons, soldiers and demons with one weapon. What it hits sets off spells, and those set off more: build chain reactions, put elements into your weapon, and find 88 combos. Plan a road through three acts, and beat four kinds of boss. A horde game with builds, like a mix of a brawler and a roguelike deck." />
     <meta name="theme-color" content="#15111f" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Outnumbered" />
@@ -87,7 +87,11 @@
       .page > * { width: min(1180px, 100%); } .page h1 { font-size: clamp(48px, 6vw, 86px); line-height: 0.85; } .page h2 { margin: 0; font-size: 30px; }
       .top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 24px; }
       .mid { align-content: center; }
-      .lobby { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+      #chains { position: absolute; right: 16px; bottom: 16px; display: grid; gap: 5px; justify-items: end; } #chains.two { grid-template-columns: auto auto; } #chains div { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; background: #1a1527c4; border-right: 4px solid var(--c); font-size: 18px; line-height: 1; } #chains img { width: 26px; } #chains span { min-width: 34px; text-align: right; color: var(--dim); } #chains .lit { background: var(--c); } #chains .lit span { color: #fff; }
+      #chains u, .link u { width: 0; height: 0; border: 6px solid transparent; border-left-color: var(--c); border-right: 0; } #run { position: absolute; right: 16px; top: 92px; color: #7df0c8; font: 400 calc(34px * var(--k, 1))/1 "Jersey 10", "Jersey 20", sans-serif; opacity: 0; transition: opacity 0.25s; }
+      .link { display: flex; align-items: center; gap: 10px; } .link img { width: 62px !important; } .link u { border-width: 11px; border-right: 0; } .cards.great .card { min-height: 290px; }
+      .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; } .ways p { grid-column: 1 / -1; font-size: 20px; color: var(--dim); } .ways kbd { font: inherit; font-size: 18px; color: var(--ink); background: var(--c); padding: 0 6px; margin-right: 8px; } .way { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 10px; align-items: center; text-align: left; padding: 6px 10px; min-height: 0; line-height: 1.02; font-size: 20px; background: #1a1527; outline: 2px solid transparent; outline-offset: -2px; } .way img { width: 38px; } .way b { font-size: 21px; } .way small { display: block; font-size: 17px; line-height: 1; color: var(--dim); } .way.on { background: var(--lift); outline-color: var(--c); }
+      .lobby { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; }
       .heroes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-content: start; }
       .hero { position: relative; display: grid; padding: 0 0 8px; background: var(--panel); clip-path: var(--cut); font-size: 24px; line-height: 1; overflow: hidden; } .hero img.face { width: 100%; aspect-ratio: 1 / 1.05; object-fit: cover; object-position: 50% 30%; margin-bottom: 6px; } .hero small { font-size: 18px; color: var(--c); } .hero.on { background: var(--c); color: var(--ink); } .hero.on small { color: var(--ink); } .hero u { position: absolute; top: 6px; left: 6px; right: 6px; font-size: 18px; text-decoration: none; background: var(--ink); color: var(--ivory); padding: 2px 6px; } .hero .won { position: absolute; right: 6px; bottom: 34px; width: 26px; }
       .who { background: var(--panel); clip-path: var(--cut); padding: 18px 20px; display: grid; gap: 10px; align-content: start; } .who h2 { font: 400 54px/0.8 "Jersey 10", "Jersey 20", sans-serif; color: var(--c); } .who p { margin: 0; line-height: 1.15; }
@@ -126,6 +130,7 @@
       <div id="party" class="sh"><div id="allies"></div><div id="purse"></div><div id="news"></div></div>
       <div id="fury" class="sh"><b></b><small></small><div class="bar"><i></i></div></div>
       <div id="kit" class="sh"></div>
+      <div id="run" class="sh" aria-hidden="true"></div><div id="chains" class="sh"></div>
       <div id="tags" class="sh"></div><div id="pins"></div><div id="pops" class="sh" aria-hidden="true"></div><div id="words" class="sh" aria-hidden="true"></div>
       <div id="hint" class="cut"></div>
       <div id="down" class="sh" hidden><span></span><div class="bar"><i></i></div></div>

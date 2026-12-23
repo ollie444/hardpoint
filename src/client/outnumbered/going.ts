@@ -227,7 +227,7 @@ class Fire extends Goes {
     this.embers = this.embers.filter((e) => {
       if ((e.left -= dt) <= 0) return false;
       if (rand() < dt * 11) cards.add(FLAME, e.x + (rand() - 0.5) * e.r * 1.4, 0.3, e.z + (rand() - 0.5) * e.r * 1.4, 0, 2.6, 0, 0.45 + rand() * 0.45, 0.5, { grow: 0.3 });
-      for (const f of horde.within(e.x, e.z, e.r, 1.5)) horde.hurt(f, 14 * e.damage * dt, 0), combos.prime(f, "aflame", 4, "comet");
+      for (const f of horde.within(e.x, e.z, e.r, 1.5)) horde.hurt(f, 14 * e.damage * dt, 0, 0.1 * dt), combos.prime(f, "aflame", 4, "comet");
       return true;
     });
   }
@@ -293,7 +293,7 @@ class Water extends Goes {
     this.frost = this.frost.filter((e) => {
       if ((e.left -= dt) <= 0) return false;
       if (rand() < dt * 3) cards.add(VAPOUR, e.x + (rand() - 0.5) * e.r, 0.2, e.z + (rand() - 0.5) * e.r, 0, 0.8, 0, 0.35, 0.7, { grow: 0.6, tint: FROST, see: 1 });
-      for (const f of horde.within(e.x, e.z, e.r, 1)) horde.hurt(f, 11 * e.damage * dt, 0), combos.prime(f, "frozen", 3.4, "skates");
+      for (const f of horde.within(e.x, e.z, e.r, 1)) horde.hurt(f, 11 * e.damage * dt, 0, 0.1 * dt), combos.prime(f, "frozen", 3.4, "skates");
       if (fromBoss(this.w, e.x, e.z) < 0.5) combos.primeBoss("frozen", 4, "skates");
       return true;
     });

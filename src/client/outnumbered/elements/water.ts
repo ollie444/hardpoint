@@ -6,6 +6,7 @@ import { GUN_ART, MAEL_ART, RAIN_ART, TIDE_ART } from "../art";
 import { VIOLET, type Point } from "../effects";
 import { JET, SPARK, SPLASH, STREAK, VAPOUR } from "../gl";
 import type { Zone } from "../combos";
+import { PROC } from "../spells";
 import { still, type Foe } from "../horde";
 import { Roller } from "../wave";
 import { fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
@@ -39,7 +40,7 @@ export class Water implements Element {
   private back = new Set<object>();
 
   constructor(private w: World) {
-    this.tide = new Roller(w.stage, "water", w.debris, w.cards, w.pools);
+    this.tide = new Roller(w.stage, "water", w.debris, w.cards, w.pools, 4);
   }
 
   held: Held = {
@@ -48,7 +49,8 @@ export class Water implements Element {
       const start = on && !this.running;
       this.running = on;
       if (!on) return;
-      const { hero, boss, cards, rand } = this.w, lanes = this.w.build.has("trijet") ? [0, -0.2, 0.2] : [0];
+      const { hero, boss, cards, rand, build } = this.w, round = this.w.stage.motion.clock * 2.6, lanes = [0, ...(build.has("trijet") ? [-0.2, 0.2] : []), ...(build.has("sprinkler") ? [round, round + 2.094, round + 4.189] : [])];
+      damage *= build.speed * (build.has("pressure") ? 1.8 : 1);
       if ((this.hiss -= dt) <= 0) (this.hiss = 0.17), this.w.sound("spray", hero.p.x, hero.p.z, 0.5);
       this.along += GUN.speed * dt;
       for (const [lane, off] of lanes.entries()) {
@@ -73,6 +75,9 @@ export class Water implements Element {
     cast: (at, _angle, area, damage) => {
       const { rand, pools } = this.w, r = RAIN.r * area * (this.w.build.has("monsoon") ? 1.6 : 1), puffs: Storm["puffs"] = [];
       for (let i = 0; i < Math.min(60, 20 + r * 1.6); i++) { const a = rand() * 6.283, k = Math.sqrt(rand()) * r * 0.86; puffs.push([Math.sin(a) * k, rand() * 1.6, Math.cos(a) * k, 1.6 + rand() * 1.5 + r * 0.05, rand()]); }
+      const there = this.storms.find((s) => Math.hypot(s.x - at.x, s.z - at.z) < s.r * 0.75 && s.lasts - s.t > 0.8);
+      if (there) { (there.lasts = Math.max(there.lasts, there.t + RAIN.lasts * 0.8)), (there.damage = Math.min(damage * 2, Math.max(there.damage, damage) * 1.12)); return; }
+      if (this.storms.length >= 3) { const old = this.storms.reduce((a, b) => (a.lasts - a.t < b.lasts - b.t ? a : b)); old.lasts = Math.min(old.lasts, old.t + 0.7); }
       const storm: Storm = { row: "storm", by: this.w.hero.slot, mix: null, was: null, age: 0, x: at.x, z: at.z, r, full: r, lasts: RAIN.lasts, bolt: 0, t: 0, tick: 0.5, damage, puffs };
       this.storms.push(storm);
       this.w.combos.zones.push(storm);
@@ -118,14 +123,14 @@ export class Water implements Element {
         f.lifter = "maelstrom";
         continue;
       }
-      if (f.big && f.state === "up") { horde.hurt(f, MAEL.harm * m.damage * dt); f.slow = 0.5; combos.prime(f, "wet", 5, "maelstrom"); f.p.x -= (x / l) * 3 * dt; f.p.z -= (z / l) * 3 * dt; continue; }
+      if (f.big && f.state === "up") { horde.hurt(f, MAEL.harm * m.damage * dt, 0, 0.1 * dt); f.slow = 0.5; combos.prime(f, "wet", 5, "maelstrom"); f.p.x -= (x / l) * 3 * dt; f.p.z -= (z / l) * 3 * dt; continue; }
       if (f.state === "up") horde.toss(f, 0, 4, 0, 0.3), (f.lifter = "maelstrom");
       if (f.fate || f.struck) continue;
       // Round and in, faster towards the middle.
       const inward = l > 1.5 ? 4 + 5 * (m.t / MAEL.lasts) : 0, round = (9 + 9 * (1 - l / m.r)) * k;
       f.float = 0.08;
       f.v.set((z / l) * round - (x / l) * inward, (0.7 + 0.5 * Math.sin(m.t * 5 + f.seed * 20) - f.p.y) * 6, -(x / l) * round - (z / l) * inward);
-      horde.hurt(f, MAEL.harm * m.damage * dt, 0);
+      horde.hurt(f, MAEL.harm * m.damage * dt, 0, 0.1 * dt);
       combos.prime(f, "wet", 6, "maelstrom");
     }
     if (fromBoss(this.w, m.x, m.z) < m.r) boss.hurt(over ? MAEL.boss * m.damage * combos.strikeBoss("water", "maelstrom") : 160 * m.damage * dt), (boss.slow = 0.5), combos.primeBoss("wet", 5, "maelstrom");
@@ -180,7 +185,7 @@ export class Water implements Element {
     }
     // One ribbon for each time the button was held.
     let run: Drop[] = [];
-    const lanes = drops.some((d) => d.lane) ? [0, 1, 2] : [0];
+    const lanes = drops.some((d) => d.lane) ? [0, 1, 2, 3, 4, 5] : [0];
     const draw = () => {
       if (run.length > 1) ribbons.add(JET, run, (k) => run[0].wide * (0.55 + 1.15 * (1 - k)) * Math.min(1, 0.25 + k * 7), [1, 1, 1], 0, -run[0].along);
       run = [];
@@ -196,7 +201,10 @@ export class Water implements Element {
   }
 
   private soak(f: Foe, d: Drop, dt: number): void {
-    const { horde, cards, rand, combos } = this.w, k = 1 / GUN.speed, dx = d.vx * k, dz = d.vz * k, dead = horde.hurt(f, GUN.harm * d.damage * dt, 0);
+    const { horde, cards, rand, combos } = this.w, k = 1 / GUN.speed, dx = d.vx * k, dz = d.vz * k, push = GUN.push * (this.w.build.has("pressure") ? 1.5 : 1);
+    horde.main = true;
+    const dead = horde.hurt(f, GUN.harm * d.damage * dt, 0, PROC["water.held"] * dt);
+    horde.main = false;
     combos.prime(f, "wet", 5, "watergun");
     if (this.w.build.has("coldsnap") && !still(f) && f.hp > 0 && !f.due) {
       const t = (this.held_for.get(f) ?? 0) + dt;
@@ -207,8 +215,8 @@ export class Water implements Element {
     f.pushed += dt * 1.5;
     f.stun = 0.15;
     if (f.state === "up") {
-      f.p.x += dx * GUN.push * dt;
-      f.p.z += dz * GUN.push * dt;
+      f.p.x += dx * push * dt;
+      f.p.z += dz * push * dt;
       if (dead || (f.pushed > 0.42 && !still(f))) (f.pushed = 0), horde.toss(f, dx * (13 + rand() * 8), 4 + rand() * 5, dz * (13 + rand() * 8));
     } else f.v.x += dx * 30 * dt, f.v.z += dz * 30 * dt, (f.v.y = Math.max(f.v.y, 1.5));
     if (rand() < dt * 9) cards.add(SPLASH, f.p.x - dx * 0.5, f.p.y + 1.2, f.p.z - dz * 0.5, (rand() - 0.5) * 9, 3 + rand() * 4, (rand() - 0.5) * 9, 0.35 + rand() * 0.3, 0.35, { fall: 18 });
@@ -266,7 +274,7 @@ export class Water implements Element {
     const { horde, boss, cards, rand, combos, arcs } = this.w, { mix } = s, under = horde.within(s.x, s.z, s.r, 2), leaves = mix === "earth" ? "grounded" : mix === "light" ? "judged" : mix === "shadow" ? "cursed" : "wet";
     const harm = RAIN.harm * s.damage * dt * (mix === "fire" ? 3 : mix === "water" ? 1.8 : 1);
     for (const f of under) {
-      if (horde.hurt(f, harm, 0)) horde.toss(f, (rand() - 0.5) * 4, 3, (rand() - 0.5) * 4);
+      if (horde.hurt(f, harm, 0, PROC["water.first"] * dt)) horde.toss(f, (rand() - 0.5) * 4, 3, (rand() - 0.5) * 4);
       if (mix === "air") { if (rand() < dt * 1.4 && f.hp > 0 && !still(f) && !f.due) combos.put(f, "frozen", 5, "rain"), (f.stun = 0); }
       else if (mix !== "fire") combos.prime(f, leaves, 6, "rain");
       else f.stun = Math.max(f.stun, 0.12);
@@ -285,7 +293,9 @@ export class Water implements Element {
       cards.burst(SPARK, x, y + 0.6, z, 8, 14, 0.18, 0.4, { tint: rand() < 0.5 ? VIOLET : [1, 0.9, 0.4], fall: 14 });
       if (big) boss.hurt(45 * s.damage);
       for (const g of horde.within(x, z, 1.7, 3)) {
-        horde.hurt(g, 40 * s.damage * combos.detonate(g, "lightning", "thunder"), 0.14);
+        horde.of = "lightning";
+        horde.hurt(g, 40 * s.damage * combos.detonate(g, "lightning", "thunder"), 0.14, 0.1);
+        horde.of = "water";
         if (!still(g)) horde.toss(g, (g.p.x - x) * 4, 6 + rand() * 4, (g.p.z - z) * 4);
       }
       this.w.shake(0.22);
@@ -303,7 +313,7 @@ export class Water implements Element {
       if (muddy) this.w.debris.burst(x, 0.4, z, 7, 8, "mud", 0.6);
       else cards.burst(SPLASH, x, 0.3, z, 9, 8, 0.42, 0.35, { fall: 20 });
       for (const g of horde.within(x, z, 1.9, 2)) {
-        horde.hurt(g, RAIN.blow * s.damage * (swords ? 2.6 * combos.detonate(g, "steel", "bladerain") : 1));
+        horde.hurt(g, RAIN.blow * s.damage * (swords ? 2.6 * combos.detonate(g, "steel", "bladerain") : 1), undefined, PROC["water.first"]);
         if (!still(g)) horde.toss(g, (g.p.x - x) * 4 + (rand() - 0.5) * 3, 6 + rand() * 3, (g.p.z - z) * 4 + (rand() - 0.5) * 3);
       }
     }
@@ -320,7 +330,7 @@ export class Water implements Element {
         if (!this.tide.on(w, f.p.x, f.p.z, 0.3) || f.p.y > 11) { if (!w.hit.has(f)) continue; }
         if (!w.hit.has(f)) {
           w.hit.add(f);
-          horde.hurt(f, TIDE.harm * this.tideHarm * combos.detonate(f, "water", "tide", w.dx, w.dz));
+          horde.hurt(f, TIDE.harm * this.tideHarm * combos.detonate(f, "water", "tide", w.dx, w.dz), undefined, PROC["water.second"]);
           combos.prime(f, "wet", 6, "tide");
           if (still(f) || f.p.y > 4) continue; // it parts round statues
           horde.toss(f, w.dx * pace, 5, w.dz * pace);

@@ -5,6 +5,7 @@ import { DEAD_ART, HANDS_ART, HEX_ART, SIPHON_ART } from "../art";
 import { SOUL, condition } from "../combos";
 import type { Point } from "../effects";
 import { FLAME, ORB, SPARK, WIND } from "../gl";
+import { PROC } from "../spells";
 import { still, type Foe } from "../horde";
 import { crowd, fromBoss, onBoss, type Cast, type Element, type Held, type World } from "../world";
 
@@ -24,6 +25,8 @@ export class Shadow implements Element {
   private grips: Grip[] = [];
   private skulls: Skull[] = [];
   private hum = 0;
+  /** How well the feast is going, 0 to 1. */
+  private fed = 0;
   private calls: { t: number; n: number } | null = null;
 
   constructor(private w: World) {}
@@ -34,13 +37,15 @@ export class Shadow implements Element {
       if (on && !this.on) this.press++;
       this.on = on;
       if (!on) return void (this.threads = []);
-      const { hero, horde, boss, combos, cards, rand, ribbons, build } = this.w, hungry = build.has("hungry"), id = `siphon${this.press}`, a = hero.yaw, most = Math.round(SIPHON.threads * Math.sqrt(area)) + (hungry ? 4 : 0), far = SIPHON.far * Math.pow(area, 0.3), { x, z } = hero.p, hand = { x: x + Math.sin(a) * 1.1, y: 1.9, z: z + Math.cos(a) * 1.1 };
+      const { hero, horde, boss, combos, cards, rand, ribbons, build } = this.w, hungry = build.has("hungry"), wide = build.has("spread"), feast = build.has("feast"), id = `siphon${this.press}`, a = hero.yaw, most = Math.round(SIPHON.threads * Math.sqrt(area)) + (hungry ? 4 : 0), far = SIPHON.far * Math.pow(area, 0.3) * (wide ? 1.5 : 1), { x, z } = hero.p, hand = { x: x + Math.sin(a) * 1.1, y: 1.9, z: z + Math.cos(a) * 1.1 };
       if ((this.hum -= dt) <= 0) (this.hum = 0.24), this.w.sound("siphon", x, z, 0.5);
       this.threads = this.threads.filter(({ f }) => f.hp > 0 && !f.gone && f.golem <= 0 && Math.hypot(f.p.x - x, f.p.z - z) < far + 3);
       if (this.threads.length < most) {
-        const had = new Set(this.threads.map((t) => t.f)), near = horde.cone(x, z, a, SIPHON.half, far, 12).filter((f) => f.hp > 0 && !had.has(f) && f.poise !== Infinity).sort((p, q) => Math.hypot(p.p.x - x, p.p.z - z) - Math.hypot(q.p.x - x, q.p.z - z));
+        const had = new Set(this.threads.map((t) => t.f)), near = horde.cone(x, z, a, wide ? Math.PI : SIPHON.half, far, 12).filter((f) => f.hp > 0 && !had.has(f) && f.poise !== Infinity).sort((p, q) => Math.hypot(p.p.x - x, p.p.z - z) - Math.hypot(q.p.x - x, q.p.z - z));
         for (const f of near.slice(0, most - this.threads.length)) this.threads.push({ f, seed: rand() });
       }
+      this.fed = Math.max(0, this.fed - dt * 0.05);
+      damage *= build.speed * (feast ? 1 + this.fed : 1);
       const string = (to: Point, seed: number, wide: number) => {
         const points: Point[] = [], n = 10, wave = this.w.stage.motion.clock * 9 + seed * 20;
         for (let i = 0; i <= n; i++) { const k = i / n, bow = Math.sin(k * Math.PI); points.push({ x: hand.x + (to.x - hand.x) * k + Math.sin(wave + k * 7) * bow * 0.7, y: hand.y + (to.y - hand.y) * k + bow * (1.2 + seed), z: hand.z + (to.z - hand.z) * k + Math.cos(wave * 0.8 + k * 6) * bow * 0.7 }); }
@@ -50,7 +55,8 @@ export class Shadow implements Element {
       };
       for (const { f, seed } of this.threads) {
         string({ x: f.p.x, y: f.p.y + (f.state === "up" ? 1.2 * f.size : 0), z: f.p.z }, seed, 0.24);
-        const dead = horde.hurt(f, SIPHON.harm * damage * dt * combos.detonate(f, "shadow", id, f.p.x - x, f.p.z - z), 0);
+        const dead = horde.hurt(f, SIPHON.harm * damage * dt * combos.detonate(f, "shadow", id, f.p.x - x, f.p.z - z), 0, PROC["shadow.held"] * dt);
+        if (dead) (this.fed = Math.min(1, this.fed + 0.05)), build.has("burst") && combos.after(0.05, () => { combos.boom(f.p.x, f.p.z, 3.4, 44 * damage, 11); cards.burst(FLAME, f.p.x, 1, f.p.z, 9, 11, 0.7, 0.4, { tint: SOUL, grow: 0.7, drag: 3 }); });
         combos.prime(f, "cursed", 6, id);
         f.slow = Math.max(f.slow, 0.3);
         hero.mine && hero.heal(SIPHON.heal * (hungry ? 1.7 : 1) * dt);
@@ -80,7 +86,7 @@ export class Shadow implements Element {
     combos.touch(x, z, r, "shadow");
     for (const f of caught) {
       const through = combos.detonate(f, "shadow", "hands", f.p.x - x, f.p.z - z);
-      horde.hurt(f, HANDS.first * damage * through, 0.1);
+      horde.hurt(f, HANDS.first * damage * through, 0.1, PROC["shadow.first"]);
       combos.prime(f, "cursed", 7, "hands");
       if (f.hp > 0 && !f.big) f.stun = Math.max(f.stun, HANDS.lasts);
     }
@@ -134,7 +140,7 @@ export class Shadow implements Element {
     this.grips = this.grips.filter((g) => {
       g.t += dt;
       for (const f of g.foes) if (f.hp > 0 && f.state === "up" && !f.gone) {
-        if (horde.hurt(f, HANDS.harm * g.damage * dt, 0)) horde.toss(f, (rand() - 0.5) * 3, 3, (rand() - 0.5) * 3), (f.p.y = Math.min(f.p.y, 0.4));
+        if (horde.hurt(f, HANDS.harm * g.damage * dt, 0, PROC["shadow.first"] * 0.4 * dt)) horde.toss(f, (rand() - 0.5) * 3, 3, (rand() - 0.5) * 3), (f.p.y = Math.min(f.p.y, 0.4));
         else if (rand() < dt * 1.5) cards.add(FLAME, f.p.x, 0.4, f.p.z, 0, 4, 0, 0.5, 0.4, { tint: SOUL });
       }
       return g.t < HANDS.lasts;
@@ -167,7 +173,7 @@ export class Shadow implements Element {
         if (at) boss.hurt(HEXED.boss * k.damage * combos.strikeBoss("shadow", "hex")), (k.x -= (dx / d) * 6), (k.z -= (dz / d) * 6);
         for (const f of horde.within(k.x, k.z, r, 10)) {
           const x = f.p.x - k.x, z = f.p.z - k.z, l = Math.hypot(x, z) || 1;
-          horde.hurt(f, HEXED.harm * k.damage * combos.detonate(f, "shadow", `hex${k.press}`, x, z), 0.13);
+          horde.hurt(f, HEXED.harm * k.damage * combos.detonate(f, "shadow", `hex${k.press}`, x, z), 0.13, PROC["shadow.second"]);
           if (!still(f) && !f.gone && f.p.y < 4) horde.toss(f, (x / l) * 9 + (rand() - 0.5) * 4, 7 + rand() * 6, (z / l) * 9 + (rand() - 0.5) * 4);
         }
         if (k.to) k.hit.add(k.to);
