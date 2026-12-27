@@ -46,6 +46,20 @@ from any existing tabletop game are used.
 - **Final bell:** with the arena stopping at 7 plates, a match could stall (two pilots bracing forever). If
   nobody has won by the end of round 15, the pilot with the most Structure wins; a tie is a draw.
 
+## The balance editor
+
+`/tuning.html` (the BALANCE EDITOR button on the title screen) edits every card's numbers (damage, push, pull,
+repair, self-damage, reductions), actions, aim ranges and text; every module's slot, tier, energy and text; every
+frame's tier, Structure, energy, hardpoints, price, standing and passive text; maker module text; module, frame and
+Revenant upgrade prices; standing reputation; and three match rules (crash damage, RECALIBRATE repair, rounds before a
+decision). What passives do, and how a card's shape works, stay in the rules code.
+
+- Card numbers live in `CARD_NUMS` (src/engine/tuning.ts); `footprint` and the resolver read them through `cardNum`.
+- Edits save in the browser (`hp.tuning`) and apply when the game starts: solo, career and rooms that browser hosts.
+  The title screen says TEST VALUES ON while they are.
+- EXPORT gives everything as JSON for `src/engine/tuning.json`, which applies for everyone (server, browsers, tools).
+- The rules text doesn't follow the numbers; the editor flags a card whose numbers changed but whose text didn't.
+
 ## Moves and balance changes
 
 | Move | v1 rule | Why |

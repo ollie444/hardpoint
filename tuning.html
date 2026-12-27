@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HARDPOINT balance editor</title>
+    <style>
+      :root { --bg: #07060d; --panel: #14121f; --line: #2a2638; --text: #e8e4f0; --dim: #8a83a8; --changed: #ffb13b; --hot: #9fd8ff; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; }
+      header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      header h1 { font-size: 13px; margin: 0 10px 0 0; letter-spacing: 1px; }
+      button, select, input, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+      button { padding: 3px 8px; cursor: pointer; }
+      button:hover { border-color: var(--hot); }
+      button.tab.on { background: #3a3060; border-color: var(--hot); }
+      button.warn { border-color: #7a3a2a; }
+      #search { width: 160px; padding: 3px 6px; }
+      #status { color: var(--dim); margin-left: auto; }
+      main { padding: 10px 12px 60px; }
+      .note { color: var(--dim); max-width: 900px; margin: 0 0 10px; }
+      table { border-collapse: collapse; width: 100%; }
+      th { text-align: left; color: var(--dim); font-weight: normal; position: sticky; top: 42px; background: var(--bg); padding: 4px 6px; border-bottom: 1px solid var(--line); z-index: 2; }
+      td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+      tr.changed td:first-child { box-shadow: inset 3px 0 0 var(--changed); }
+      .id b { display: block; font-size: 12px; }
+      .id span { color: var(--dim); font-size: 11px; }
+      input[type="number"] { width: 58px; padding: 1px 3px; }
+      input.txt { width: 100%; min-width: 120px; padding: 1px 4px; }
+      textarea { width: 100%; min-width: 220px; padding: 2px 4px; resize: vertical; }
+      .changed-v { border-color: var(--changed) !important; color: var(--changed); }
+      .grid { display: grid; grid-template-columns: auto auto auto; gap: 2px 6px; align-items: center; }
+      .grid-2 { grid-template-columns: auto auto; }
+      .grid2 { grid-template-columns: 240px auto; }
+      .grid .h { color: var(--dim); font-size: 11px; }
+      .lbl { color: var(--dim); }
+      .stale { color: var(--changed); font-size: 11px; }
+      .reset { font-size: 11px; padding: 0 5px; margin-top: 4px; }
+      .slots { display: flex; flex-wrap: wrap; gap: 3px; }
+      .slots button { padding: 1px 5px; font-size: 11px; }
+      .slots button.x::after { content: " ×"; color: var(--dim); }
+      section.block { margin: 0 0 18px; }
+      section.block h2 { font-size: 12px; color: var(--dim); margin: 0 0 6px; font-weight: normal; letter-spacing: 1px; }
+      #io { position: fixed; inset: 10% 15%; background: var(--panel); border: 1px solid var(--hot); padding: 12px; display: none; flex-direction: column; gap: 8px; z-index: 10; }
+      #io.on { display: flex; }
+      #io textarea { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>HARDPOINT BALANCE EDITOR</h1>
+      <button class="tab" data-tab="cards">Cards</button>
+      <button class="tab" data-tab="modules">Modules</button>
+      <button class="tab" data-tab="frames">Mechs (frames)</button>
+      <button class="tab" data-tab="makers">Maker modules</button>
+      <button class="tab" data-tab="prices">Prices and rules</button>
+      <input id="search" placeholder="search" />
+      <label><input type="checkbox" id="onlyChanged" /> changed only</label>
+      <span id="status"></span>
+      <button id="export">Export</button>
+      <button id="import">Import</button>
+      <button id="resetAll" class="warn">Reset all</button>
+      <button id="play">Play the game</button>
+    </header>
+    <main id="main"></main>
+    <div id="io">
+      <div id="ioText"></div>
+      <textarea id="ioArea" spellcheck="false"></textarea>
+      <div>
+        <button id="ioCopy">Copy</button>
+        <button id="ioDownload">Download tuning.json</button>
+        <button id="ioApply">Use these values</button>
+        <button id="ioClose">Close</button>
+      </div>
+    </div>
+    <script type="module" src="/src/client/tuning.ts"></script>
+  </body>
+</html>

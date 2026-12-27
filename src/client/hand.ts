@@ -12,7 +12,7 @@
 // The plan (App.plan) is the source of truth: this module keeps its own picture of where each card is drawn and
 // moves the pictures toward wherever the plan says the card belongs, so every change animates the same way.
 
-import { CARDS, cardRules, cardAp, isInstant, isRecal, LURCH, RECAL_REPAIR, type Action, type CardId, type EmptyRule, type RecalRule } from "../engine";
+import { CARDS, cardRules, cardAp, isInstant, isRecal, LURCH, RULES, type Action, type CardId, type EmptyRule, type RecalRule } from "../engine";
 import { type Rect, inRect } from "./view";
 import type { View } from "./view";
 import { type UI, C } from "./ui";
@@ -1231,7 +1231,7 @@ export class HandUI {
         // In one slot, it says what it does to the hand; made at once, what it did.
         const preview = ghost || (rule === "slot" && planning && !rep);
         const handLabel = preview ? `${pv.toss ? `-${pv.toss} ` : ""}+${pv.draw}` : a!.toss?.length ? `-${a!.toss.length}` : `+${h.recalDraws(0)}`;
-        const label = a!.now ? `${a!.toss?.length ? `-${a!.toss.length} ` : ""}+${a!.drew ?? 0}` : rule !== "both" ? handLabel : s === 0 ? handLabel : `+${RECAL_REPAIR} HP`;
+        const label = a!.now ? `${a!.toss?.length ? `-${a!.toss.length} ` : ""}+${a!.drew ?? 0}` : rule !== "both" ? handLabel : s === 0 ? handLabel : `+${RULES.recalRepair} HP`;
         ctx.drawImage(cardMini("recal", 1, label), r.x, r.y);
       } else if (a && a.kind === "idle") ctx.drawImage(cardMini("idle"), r.x, r.y);
       else if (a && (a.kind === "wind" || a.kind === "lock")) ctx.drawImage(cardMini(a.kind, 1, a.of ? shortName(a.of, MW - 4) : undefined), r.x, r.y);
@@ -1340,7 +1340,7 @@ export class HandUI {
     const recalNow =
       rule2 === "now"
         ? `CONFIRM TO DISCARD ${pv.toss} AND DRAW ${pv.draw} NOW. IT CAN'T BE TAKEN BACK`
-        : `AT ROUND END: ${rule2 === "both" ? `REPAIR ${RECAL_REPAIR}, ` : ""}${pv.toss ? `DISCARD ${pv.toss}, ` : ""}DRAW ${pv.draw}`;
+        : `AT ROUND END: ${rule2 === "both" ? `REPAIR ${RULES.recalRepair}, ` : ""}${pv.toss ? `DISCARD ${pv.toss}, ` : ""}DRAW ${pv.draw}`;
     const touch = h.view.touch, tap = touch ? "TAP" : "CLICK";
     const cancel = touch ? "TAP YOUR HAND TO CANCEL" : "RIGHT-CLICK TO CANCEL";
     const bad = !!held && this.time < this.badUntil;
@@ -1405,7 +1405,7 @@ export class HandUI {
             ? ["TAKES YOUR FIRST FREE ACTION.", `DISCARD THE CARDS YOU MARK AND DRAW UP TO ${lim} AT ONCE. IT CAN'T BE TAKEN BACK.`]
             : rule2 === "slot"
               ? ["TAKES ONE ACTION.", `AT ROUND END: DISCARD THE CARDS YOU MARK, DRAW UP TO ${lim}.`]
-              : ["TAKES BOTH ACTIONS.", `AT ROUND END: REPAIR ${RECAL_REPAIR}, DISCARD THE CARDS YOU MARK, DRAW UP TO ${lim}.`];
+              : ["TAKES BOTH ACTIONS.", `AT ROUND END: REPAIR ${RULES.recalRepair}, DISCARD THE CARDS YOU MARK, DRAW UP TO ${lim}.`];
       this.note(ctx, this.recalRect(), "RECALIBRATE", lines, RECAL_BLUE);
     } else if (this.slotNote >= 0 && recalPlanned) {
       this.note(ctx, this.slotRect(this.slotNote), "RECALIBRATE", [`${recalNow}.`, live ? "CLICK TO TAKE IT BACK." : ""].filter(Boolean), RECAL_BLUE);

@@ -8,7 +8,8 @@
 // happen. The round ends with BOMBARDMENT landing, expiries, the cull, the final bell and the card cycle.
 
 import { type Hex, key, eq, step, ring, ringOf, roughDir, distance, dirIndex, opposite, hexesWithin, add } from "./hex";
-import { BUMP_DAMAGE, CLASSIC_MISSILES, IDLE, RECAL_REPAIR, WIND, recalPlan } from "./moves";
+import { CLASSIC_MISSILES, IDLE, RULES, WIND, recalPlan } from "./moves";
+import { cardNum } from "./tuning";
 import { CARDS, BASIC_CARDS, CLASSIC_CARDS, SELF_DESTRUCT, LURCH, cardAp, isInstant, isSlow, isDefend, type FxKind } from "./carddefs";
 import { CARD_MODULE } from "./catalogue";
 import { allowedCards, cardLevel } from "./kit";
@@ -68,7 +69,8 @@ export function setCullDelay(rounds: number): void {
 export const MIN_RING = 1;
 /** The ring just outside the minimum drops in two halves over two rounds: its corners, then its sides. */
 export const STAGGER_RING = MIN_RING + 1;
-/** If nobody has won by the end of this round, the match goes to a decision on Structure. */
+/** If nobody has won by the end of this round, the match goes to a decision on Structure (the game's own value:
+ *  play reads RULES.maxRounds). */
 export const MAX_ROUNDS = 15;
 export const MINE_DAMAGE = 3;
 export const MAX_MINES = 3;
@@ -550,7 +552,7 @@ interface Ctx {
   /** This action: bumps deal these movers no damage (GRAPPLE HOOK, BARGE). */
   noBump: Set<string>;
   /** This action: a mech these movers bump takes 2 instead of 1 (GRAPPLE HOOK Mk II). */
-  hardBump: Set<string>;
+  hardBump: Map<string, number>;
   /** BOMBARDMENT: lands at the end of the round, before plates drop. */
   late: Blow[];
   /** Where everyone stood when the round began, for hype: hitting a mech that has left its plate is a read. */
@@ -648,9 +650,8 @@ function reduction(c: Ctx, m: Mech, melee: boolean): number {
   let r = m.kit?.trait === "citadel" ? 1 : 0;
   const d = defendUp(m);
   if (d) {
-    if (d.card === "guard" || d.card === "brace" || d.card === "anchor") r = Math.max(r, 1);
-    if (d.card === "fortify") r = Math.max(r, d.level >= 2 ? 3 : 2);
-    if (d.card === "barrier" && melee && d.level >= 2) r = Math.max(r, 1);
+    if (d.card === "guard" || d.card === "brace" || d.card === "fortify" || d.card === "anchor") r = Math.max(r, cardNum(d.card, "reduce", d.level));
+    if (d.card === "barrier" && melee) r = Math.max(r, cardNum("barrier", "melee", d.level));
   }
   return r;
 }
@@ -875,13 +876,13 @@ function applyBumps(c: Ctx, bumps: Bump[], by: (id: string) => string | undefine
     for (const id of bp.ids) {
       const m = c.byId.get(id)!;
       if (!m.alive) continue;
-      let amount = BUMP_DAMAGE;
+      let amount = RULES.bump;
       for (const o of bp.ids) {
         if (o === id) continue;
         const om = c.byId.get(o)!;
         if (passive(om, "counterweight")) amount++;
         if (passive(om, "hydraulics") >= 2) amount++;
-        if (c.hardBump.has(o)) amount++;
+        amount += c.hardBump.get(o) ?? 0;
       }
       const pusher = by(id);
       if (bp.ids.length === 1 && pusher && pusher !== id && passive(c.byId.get(pusher)!, "hydraulics") >= 2) amount++;
@@ -903,7 +904,7 @@ function checkMines(c: Ctx, ids: string[]): void {
     const { owner, at: where } = c.s.objects[i];
     const at = { ...where };
     c.s.objects.splice(i, 1);
-    const h = hurt(c, m, MINE_DAMAGE);
+    const h = hurt(c, m, cardNum("mine", "trap"));
     c.events.push({ t: "mine", at, id, amount: h.amount, hp: m.hp });
     if (c.byId.has(owner)) cheer(c, [{ src: owner, target: id, read: wentElsewhere(c, m) }]);
   }
@@ -1090,11 +1091,11 @@ function guardPhase(c: Ctx, acts: Map<string, Action>, plans: Record<string, Pla
         add(m, "steady", card);
         break;
       case "fieldrepair":
-        add(m, "restore", card, { amount: repair(m, lv >= 2 ? 2 : 1) });
+        add(m, "restore", card, { amount: repair(m, cardNum("fieldrepair", "repair", lv)) });
         break;
       case "lockdown":
         m.st.lockUntil = round;
-        if (lv >= 2) m.st.lockRepair = true;
+        if (cardNum("lockdown", "repair", lv) > 0) m.st.lockRepair = true;
         add(m, "anchor", card);
         break;
       case "trance": {
@@ -1181,11 +1182,11 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
   const lv = level(m, card);
   let tiles: Area[];
   if (card === "hellfire") {
-    if (a.part === 2) tiles = (m.st.volley ?? []).map((at) => ({ at, dmg: HELLFIRE_DAMAGE }));
+    if (a.part === 2) tiles = (m.st.volley ?? []).map((at) => ({ at, dmg: cardNum("hellfire", "dmg", lv) }));
     else {
       const [first, rest] = hellfireSplit(c, m.pos);
       m.st.volley = rest;
-      tiles = first.map((at) => ({ at, dmg: HELLFIRE_DAMAGE }));
+      tiles = first.map((at) => ({ at, dmg: cardNum("hellfire", "dmg", lv) }));
     }
   }
   // BODY CHECK has done its moving by now: it hits the next plate from here
@@ -1207,18 +1208,18 @@ function blowOf(c: Ctx, m: Mech, a: Action): Blow | null {
   };
   switch (card) {
     case "allin":
-      blow.self = Math.max(0, (a.x ?? 1) - (lv >= 2 ? 1 : 0));
+      blow.self = Math.max(0, (a.x ?? 1) - cardNum("allin", "cut", lv));
       blow.selfOnHit = true;
       break;
     case "scrapburst":
-      blow.self = lv >= 2 ? 1 : 2;
+      blow.self = cardNum("scrapburst", "self", lv);
       blow.selfOnHit = true;
       break;
     case "vendetta":
-      blow.self = 1;
+      blow.self = cardNum("vendetta", "self", lv);
       break;
     case "issen":
-      if (!untouched(c.s, m) && !m.st.focus) for (const t of blow.tiles) t.dmg = Math.max(0, t.dmg - 2);
+      if (!untouched(c.s, m) && !m.st.focus) for (const t of blow.tiles) t.dmg = Math.max(0, t.dmg - cardNum("issen", "hurt", lv));
       m.st.focus = false;
       break;
     case "railshot":
@@ -1326,7 +1327,7 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
     let first = 0;
     let every = 0;
     if (blow.attack && !blow.flat) {
-      if (src.st.quickHit) first++;
+      if (src.st.quickHit) first += cardNum("quickstep", "bonus", level(src, "quickstep"), 1);
       if (src.st.momentum) {
         if (passive(src, "momentum") >= 2) every++;
         else if (passive(src, "momentum")) first++;
@@ -1438,7 +1439,7 @@ function landBlows(c: Ctx, blows: Blow[], q: Queued): void {
   for (const { src, by, parry, shield } of turned) {
     if (!by.alive || by.hp <= 0 || src.id === by.id) continue;
     const servos = passive(by, "riposte");
-    const n = (parry ? 2 : 0) + (servos ? (servos >= 2 ? 2 : 1) : 0);
+    const n = (parry ? cardNum("parry", "riposte", level(by, "parry")) : 0) + (servos ? (servos >= 2 ? 2 : 1) : 0);
     if (n > 0) {
       hits.push(hitOf(src, by.id, parry ? "parry" : "riposte", hurt(c, src, n), "riposte"));
       touch(c, by.id, src.id);
@@ -1506,7 +1507,7 @@ function salvos(c: Ctx): Blow[] {
     if (!v.tiles.length) continue;
     const at = v.tiles[0];
     out.push({
-      src: m.id, card: "hellfire", fx: "shell", dir: roughDir(m.pos, at), target: { ...at }, tiles: v.tiles.map((t) => ({ at: { ...t }, dmg: HELLFIRE_DAMAGE })),
+      src: m.id, card: "hellfire", fx: "shell", dir: roughDir(m.pos, at), target: { ...at }, tiles: v.tiles.map((t) => ({ at: { ...t }, dmg: cardNum("hellfire", "dmg", 2) })),
       melee: false, ranged: true, attack: true, flat: true,
     });
   }
@@ -1556,7 +1557,8 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
     face(m, a);
     if (card === "zipline") {
       c.noBump.add(id);
-      if (lv >= 2) c.hardBump.add(id);
+      const extra = cardNum("zipline", "bump", lv);
+      if (extra) c.hardBump.set(id, extra);
     }
     if (card === "bulldoze" || card === "shoulder") c.noBump.add(id);
     if (card === "quickstep") (m.st.quick = true), (m.st.quickHit = true);
@@ -1665,7 +1667,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
         ramHits.add(bl.id);
         blows.push({
           src: w.id, card: "ram", fx: "ram", dir: w.ram.dir, target: { ...target.pos },
-          tiles: [{ at: { ...target.pos }, dmg: RAM_DAMAGE, shove: { dir: w.ram.dir, n: 1 } }],
+          tiles: [{ at: { ...target.pos }, dmg: cardNum("ram", "dmg", w.ram.level), shove: { dir: w.ram.dir, n: cardNum("ram", "push", w.ram.level) } }],
           melee: false, ranged: false, attack: false,
         });
       }
@@ -1695,7 +1697,7 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
           w.dozer.hurt.add(id);
           shunted.push({ src: w.id, target: id, read: false });
           if (fell) continue;
-          dozed.push(hitOf(o, w.id, "bulldoze", hurt(c, o, 1)));
+          dozed.push(hitOf(o, w.id, "bulldoze", hurt(c, o, cardNum("bulldoze", "dmg", level(c.byId.get(w.id)!, "bulldoze")))));
         }
     if (dozed.length) c.events.push({ t: "hits", hits: dozed });
     cheer(c, shunted);
@@ -1704,9 +1706,9 @@ function movePhase(c: Ctx, acts: Map<string, Action>, blows: Blow[], when: "prio
 
   // RECKLESS RAM costs 1 if it reached someone (Mk II: nothing)
   for (const w of walkers)
-    if (w.ram?.hit && w.ram.level < 2) {
+    if (w.ram?.hit && cardNum("ram", "self", w.ram.level) > 0) {
       const m = c.byId.get(w.id)!;
-      if (m.alive) selfHits.push(hitOf(m, m.id, "ram", hurt(c, m, 1, { self: true }), "self"));
+      if (m.alive) selfHits.push(hitOf(m, m.id, "ram", hurt(c, m, cardNum("ram", "self", w.ram.level), { self: true }), "self"));
     }
   if (selfHits.length) c.events.push({ t: "hits", hits: selfHits });
   return fellAll;
@@ -1838,7 +1840,7 @@ function runAction(c: Ctx, acts: Map<string, Action>, plans: Record<string, Plan
   c.cancelled = new Set();
   c.hurtNow = new Set();
   c.noBump = new Set();
-  c.hardBump = new Set();
+  c.hardBump = new Map();
   guardPhase(c, acts, plans);
   for (const [id, a] of acts) {
     const t = timingOf(c, c.byId.get(id)!, a);
@@ -1910,7 +1912,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     cancelled: new Set(),
     hurtNow: new Set(),
     noBump: new Set(),
-    hardBump: new Set(),
+    hardBump: new Map(),
     late: [],
     start: new Map(s.mechs.map((m) => [m.id, { ...m.pos }])),
     beat: 0,
@@ -1979,7 +1981,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
   for (const m of s.mechs)
     if (m.alive && m.st.lockRepair) {
       m.st.lockRepair = false;
-      const g = repair(m, 1);
+      const g = repair(m, cardNum("lockdown", "repair", 2));
       if (g) repairs.push({ id: m.id, kind: "restore", amount: g, hp: m.hp, card: "lockdown" });
     }
   if (repairs.length) events.push({ t: "status", notes: repairs });
@@ -2021,7 +2023,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
     }
   }
   // ---- the final bell: a match can't stall forever on the minimum arena
-  if (!s.over && s.round >= MAX_ROUNDS) {
+  if (!s.over && s.round >= RULES.maxRounds) {
     const alive = s.mechs.filter((m) => m.alive);
     const best = Math.max(...alive.map((m) => m.hp));
     const top = alive.filter((m) => m.hp === best);
@@ -2096,7 +2098,7 @@ export function resolveRound(state: MatchState, plans: Record<string, Plan | und
       const tossed: CardId[] = [];
       for (const card of ra.toss ?? []) if (takeFromHand(d, card)) d.discard.push(card), tossed.push(card);
       const hp0 = m.hp;
-      if (recalRule(s) === "both") m.hp = Math.min(m.maxHp, m.hp + RECAL_REPAIR);
+      if (recalRule(s) === "both") m.hp = Math.min(m.maxHp, m.hp + RULES.recalRepair);
       const had = d.hand.length;
       s.rng = drawCards(d, Math.max(0, limit - had), s.rng);
       draws.push({ id: m.id, kind: "pass", n: d.hand.length - had, hand: d.hand.length, tossed, repaired: m.hp - hp0, hp: m.hp });

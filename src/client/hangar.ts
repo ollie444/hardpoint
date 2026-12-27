@@ -40,6 +40,7 @@ import {
   isBossBuild,
   type CardId,
   type Loadout,
+  TIER_PRICE,
 } from "../engine";
 import type { ClientMsg, RoomView } from "../net/protocol";
 import { cleanTemplateName, type BuildTemplate } from "../net/templates";
@@ -823,7 +824,7 @@ export class Hangar {
 
 // ------------------------------------------------------------------------------------------ helpers
 
-const TIER_PRICES = [0, 200, 600, 1500];
+const TIER_PRICES = TIER_PRICE;
 const TIER_PRICE_OF = (t: number) => TIER_PRICES[t] ?? 0;
 
 /** "SWIFTLET MK II" */

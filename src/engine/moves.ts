@@ -7,6 +7,12 @@ import { CARDS, CLASSIC_CARDS, cardAp } from "./carddefs";
 /** Stock Structure: a Journeyman Mk I with nothing fitted. */
 export const MAX_HP = 4;
 export const BUMP_DAMAGE = 1;
+/**
+ * Match rules the balance editor can change (tuning.ts). Play reads these; BUMP_DAMAGE, RECAL_REPAIR and MAX_ROUNDS
+ * are the game's own values. `bump`: what a crash deals. `recalRepair`: Structure a RECALIBRATE repairs.
+ * `maxRounds`: the round after which a match goes to a decision.
+ */
+export const RULES = { bump: BUMP_DAMAGE, recalRepair: 1, maxRounds: 15 };
 /** Classic mode has no decks; the missile pod reloads once per round instead. */
 export const CLASSIC_MISSILES = 1;
 /** The four basic cards, in button order. Classic mode plays only these. */

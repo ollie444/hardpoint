@@ -14,5 +14,11 @@ export default defineConfig({
       "/.proxy/ws": { target: "ws://localhost:8787", ws: true, rewrite: (p) => p.replace(/^\/\.proxy/, "") },
     },
   },
-  build: { outDir: "dist", assetsInlineLimit: 0, target: "es2022" },
+  build: {
+    outDir: "dist",
+    assetsInlineLimit: 0,
+    target: "es2022",
+    // the game, and the balance editor beside it
+    rollupOptions: { input: { main: "index.html", tuning: "tuning.html" } },
+  },
 });
