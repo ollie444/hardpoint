@@ -4,6 +4,7 @@
 import { type Hex, key, eq, step, distance, hexesWithin, add, dirIndex, ringOf, roughDir, DIRS } from "./hex";
 import type { Action, ArenaObject, CardId, Kit, MatchState, Mech, Terrain } from "./types";
 import { CARDS, type Aim } from "./carddefs";
+import { cardNum } from "./tuning";
 
 // ------------------------------------------------------------------------------------------------ the board
 
@@ -412,62 +413,58 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx 
   const adj = (d: number) => step(from, d);
   const around = () => [0, 1, 2, 3, 4, 5].map((d) => ({ at: adj(d), d }));
   const each = (dmg: number) => (a.targets ?? []).map((t) => ({ at: t, dmg }));
+  // the card's numbers at this level (tuning.ts)
+  const v = (k: string) => cardNum(card, k, lv);
   switch (card) {
     case "jab":
-      return [{ at: adj(dir), dmg: 2, shove: { dir, n: 1 } }];
+      return [{ at: adj(dir), dmg: v("dmg"), shove: { dir, n: v("push") } }];
     case "potshot":
     case "mortar":
-      return each(1);
     case "missile":
     case "scoot":
-      return each(2);
     case "strafe":
-      return each(mk2 ? 2 : 1);
     case "bombard":
-      return each(mk2 ? 3 : 2);
     case "hellfire":
-      return each(2);
     case "mine":
-      return each(1);
+      return each(v("dmg"));
     case "cluster":
-      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? (mk2 ? 4 : 3) : 1 })) : [];
+      return a.target ? [a.target, ...[0, 1, 2, 3, 4, 5].map((d) => step(a.target!, d))].map((at, i) => ({ at, dmg: i === 0 ? v("dmg") : v("splash") })) : [];
     case "railshot":
-      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: mk2 ? 3 : 2 }));
+      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: v("dmg") }));
     case "harpoon":
-      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: mk2 ? 2 : 1, pull: 3 }));
+      return lineTiles(b, from, dir, lineReach(p, card, ctx)).map((at) => ({ at, dmg: v("dmg"), pull: v("pull") }));
     case "kick":
-      return [{ at: adj(dir), dmg: 1, shove: { dir, n: mk2 ? 3 : 2 } }];
+      return [{ at: adj(dir), dmg: v("dmg"), shove: { dir, n: v("push") } }];
     case "grab":
       return pair(from, dir).map(({ at }) => ({ at, dmg: 0 }));
     case "haymaker":
-      return (mk2 ? arc(from, dir) : pair(from, dir)).map(({ at, d }) => ({ at, dmg: 2, shove: { dir: d, n: 1 } }));
+      return (mk2 ? arc(from, dir) : pair(from, dir)).map(({ at, d }) => ({ at, dmg: v("dmg"), shove: { dir: d, n: v("push") } }));
     case "swipe":
-      return arc(from, dir).map(({ at }) => ({ at, dmg: mk2 ? 3 : 2 }));
+      return arc(from, dir).map(({ at }) => ({ at, dmg: v("dmg") }));
     case "whirl":
-      return around().map(({ at }) => ({ at, dmg: 1 }));
+      return around().map(({ at }) => ({ at, dmg: v("dmg") }));
     case "cut":
-      return (mk2 ? [adj(dir), step(from, dir, 2)] : [adj(dir)]).map((at) => ({ at, dmg: 3 }));
+      return (mk2 ? [adj(dir), step(from, dir, 2)] : [adj(dir)]).map((at) => ({ at, dmg: v("dmg") }));
     case "stun":
-      return [{ at: adj(dir), dmg: 2 }];
+      return [{ at: adj(dir), dmg: v("dmg") }];
     case "allin": {
       const x = isInt(a.x) ? a.x : 1;
-      return [{ at: adj(dir), dmg: 2 * x + 1, shove: { dir, n: x } }];
+      return [{ at: adj(dir), dmg: v("perX") * x + v("base"), shove: { dir, n: x } }];
     }
     case "scrapburst":
-      return around().map(({ at, d }) => ({ at, dmg: 3, shove: { dir: d, n: 1 } }));
     case "cyclone":
-      return around().map(({ at, d }) => ({ at, dmg: 2, shove: { dir: d, n: 1 } }));
+      return around().map(({ at, d }) => ({ at, dmg: v("dmg"), shove: { dir: d, n: v("push") } }));
     case "quake":
-      return hexesWithin(mk2 ? 3 : 1)
+      return hexesWithin(v("radius"))
         .map((d) => add(from, d))
         .filter((at) => distance(at, from) >= 1)
-        .map((at) => ({ at, dmg: 4 - distance(at, from) }));
+        .map((at) => ({ at, dmg: Math.max(0, v("dmg") + 1 - distance(at, from)) }));
     case "vendetta": {
       const missing = Math.max(0, p.maxHp - p.hp);
-      return [{ at: adj(dir), dmg: Math.min(6, 1 + missing), shove: { dir, n: mk2 ? 2 : 1 } }];
+      return [{ at: adj(dir), dmg: Math.min(v("max"), v("base") + missing), shove: { dir, n: v("push") } }];
     }
     case "issen":
-      return lineTiles(b, from, dir, 2).map((at) => ({ at, dmg: mk2 ? 5 : 4 }));
+      return lineTiles(b, from, dir, 2).map((at) => ({ at, dmg: v("dmg") }));
     case "shoulder": {
       // the plate past where it ends up: a mech in the way stops it short, and takes the hit there
       let at = from;
@@ -476,15 +473,15 @@ export function footprint(b: Board, p: Pilot, a: Action, from: Hex, ctx: AimCtx 
         if (!standable(b, next) || (who && who.id !== p.id)) break;
         at = next;
       }
-      return [{ at: step(at, dir), dmg: 1, shove: { dir, n: 1 } }];
+      return [{ at: step(at, dir), dmg: v("dmg"), shove: { dir, n: v("push") } }];
     }
     case "passcut":
       // the plate between you and where you land
-      return a.target && distance(from, a.target) === 2 ? [{ at: step(from, roughDir(from, a.target)), dmg: mk2 ? 2 : 1 }] : [];
+      return a.target && distance(from, a.target) === 2 ? [{ at: step(from, roughDir(from, a.target)), dmg: v("dmg") }] : [];
     case "shieldwall":
       return arc(from, dir).map(({ at }) => ({ at, dmg: 0 }));
     case "selfdestruct":
-      return around().map(({ at, d }) => ({ at, dmg: 1, shove: { dir: d, n: 1 } }));
+      return around().map(({ at, d }) => ({ at, dmg: v("dmg"), shove: { dir: d, n: v("push") } }));
     default:
       return [];
   }

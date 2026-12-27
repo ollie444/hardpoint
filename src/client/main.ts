@@ -45,9 +45,9 @@ import {
   dropCountdown,
   railsUp,
   plannedEnd,
-  MAX_ROUNDS,
-  BUMP_DAMAGE,
-  RECAL_REPAIR,
+  RULES,
+  applyTuning,
+  hasLocalTuning,
   type PlanningMove,
   type Resolution,
   PREBUILTS,
@@ -109,6 +109,10 @@ import { CALL_KINDS } from "./commentary";
 import { CALL_CPS } from "./juice";
 import { Tutor } from "./tutor";
 import { HEX_W, HEX_H } from "./gfx/sprites";
+import { loadLocalTuning } from "./tuningstore";
+
+// the balance editor's changes (tuning.html), before anything reads a card, part or frame
+applyTuning(loadLocalTuning());
 
 /** Action replays play at this speed: slow enough to see the blow, quick enough to keep the show moving. */
 const REPLAY_SPEED = 0.75;
@@ -2714,6 +2718,10 @@ class App {
     if (this.ui.button({ x: bx, y, w: bw, h: 20 }, "PLAY ONLINE", { color: "#33c4ff", icon: "swipe" })) this.screen = "online";
     const open = lobby.rooms.filter((l) => l.phase === "lobby" && l.people < ROOM_CAPACITY).length;
     if (open) drawText(ctx, `${open} OPEN`, bx + bw - 6, y + 8, "#5bff8a", { font: "mini", align: "right" });
+    // the balance editor: every card, part and frame's numbers
+    const tested = hasLocalTuning();
+    if (this.ui.button({ x: 4, y: H - 18, w: 92, h: 14 }, "BALANCE EDITOR", { font: "mini", quiet: !tested, color: tested ? C.hazard : undefined })) location.href = "tuning.html";
+    if (tested) drawText(ctx, "TEST VALUES ON: SOLO, CAREER AND ROOMS YOU HOST USE YOUR EDITS", 100, H - 13, C.hazard, { font: "mini" });
     this.muteButton();
   }
 
@@ -3044,10 +3052,10 @@ class App {
     const m = this.replaying() ? this.player!.res.before : this.room!.match!;
     const L = this.view.layout, ctx = this.view.ctx;
     const drop = dropCountdown(m);
-    const text = drop ? drop.text : `DECISION AFTER ROUND ${MAX_ROUNDS}`;
-    if (!drop && m.round < MAX_ROUNDS - 4 && !L.portrait) return;
+    const text = drop ? drop.text : `DECISION AFTER ROUND ${RULES.maxRounds}`;
+    if (!drop && m.round < RULES.maxRounds - 4 && !L.portrait) return;
     // (round 1 says why nobody can be shoved off yet)
-    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : "RAILS UP: NO RING-OUTS THIS ROUND") : L.portrait ? `${round}  ${drop || m.round >= MAX_ROUNDS - 4 ? text : ""}`.trim() : text;
+    const line = railsUp(m) ? (L.portrait ? `${round}  RAILS UP: NO RING-OUTS YET` : "RAILS UP: NO RING-OUTS THIS ROUND") : L.portrait ? `${round}  ${drop || m.round >= RULES.maxRounds - 4 ? text : ""}`.trim() : text;
     const hot = !!drop?.now;
     drawText(ctx, line, L.portrait ? L.W / 2 : L.W / 2, L.portrait ? L.arena.y + 2 : 20, hot ? (Math.floor(this.scene.time * 2) % 2 ? "#ffffff" : C.hazard) : C.dim, { font: "mini", align: "center", outline: C.ink });
   }
@@ -3683,15 +3691,15 @@ class App {
         ? "ONE ACTION. DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL AT ONCE"
         : recal === "slot"
           ? "ONE ACTION. AT ROUND END, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL"
-          : `BOTH ACTIONS. AT ROUND END, REPAIR ${RECAL_REPAIR}, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL`;
+          : `BOTH ACTIONS. AT ROUND END, REPAIR ${RULES.recalRepair}, DISCARD THE CARDS YOU MARK AND DRAW UP TO FULL`;
     // each rule: the word it explains, then what it does
     const rules: [string, string][] = [
       ["PLAN", classic ? "PICK A MOVE FOR EACH OF YOUR TWO ACTIONS. EVERYONE PLANS IN SECRET." : `${tap} A CARD, THEN A GLOWING PLATE. YOU HAVE TWO ACTIONS. EVERYONE PLANS IN SECRET.`],
       ["ORDER", `ACTION 1 PLAYS FOR EVERYONE, THEN ACTION 2. IN EACH: ${classic ? "BRACES, DASHES, STRIKES, PUSHES." : "DEFENDS, FAST ATTACKS, MOVES, ATTACKS, SLOW CARDS, PUSHES."}`],
       ["AIM", "YOU HIT PLATES, NOT MECHS. GUESS WHERE THEY WILL BE."],
       ["RING-OUT", "OFF THE EDGE, DOWN A HOLE OR ON A RED PLATE WHEN IT DROPS: YOU'RE OUT. THE RAILS SAVE YOU IN ROUND 1."],
-      ["CRASH", `MOVE OR GET PUSHED INTO A MECH AND YOU BOTH TAKE ${BUMP_DAMAGE}. INTO A WALL, JUST YOU.`],
-      ["TIME", `LAST MECH STANDING WINS. AFTER ROUND ${MAX_ROUNDS}, THE MOST STRUCTURE WINS.`],
+      ["CRASH", `MOVE OR GET PUSHED INTO A MECH AND YOU BOTH TAKE ${RULES.bump}. INTO A WALL, JUST YOU.`],
+      ["TIME", `LAST MECH STANDING WINS. AFTER ROUND ${RULES.maxRounds}, THE MOST STRUCTURE WINS.`],
     ];
     if (!classic) {
       rules.push(["AP", "HOW MANY ACTIONS A CARD TAKES. A 2 AP CARD FILLS THE ROUND."]);

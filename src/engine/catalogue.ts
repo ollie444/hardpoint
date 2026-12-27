@@ -91,8 +91,8 @@ export interface Frame {
 }
 
 export const FRAME_TIER_NAMES = ["STOCK", "ENTRY", "LINE", "FLAGSHIP"];
-const FRAME_TIER_PRICE = [0, 600, 1400, 3500];
-const FRAME_TIER_STANDING: Standing[] = ["walkin", "walkin", "customer", "partner"];
+export const FRAME_TIER_PRICE = [0, 600, 1400, 3500];
+export const FRAME_TIER_STANDING: Standing[] = ["walkin", "walkin", "customer", "partner"];
 
 type FrameSpec = Omit<Frame, "id" | "price" | "standing" | "energyCap" | "traitName" | "trait" | "traitText"> & { trait?: string; traitName?: string; traitText?: string };
 const F = (id: string, d: FrameSpec): Frame => ({
@@ -170,14 +170,16 @@ export const NO_UPS: Readonly<FrameUps> = { energy: 0, hp: 0 };
 export const EXTRA_SLOTS: Hardpoint[] = ["legs", "armL", "back", "generic"];
 
 /** What the first upgrade of each kind costs, and how much more each one after it does. The two rise apart. */
-export const FRAME_UP_PRICE: Readonly<Record<FrameStat, { first: number; more: number }>> = {
+export const FRAME_UP_PRICE: Record<FrameStat, { first: number; more: number }> = {
   energy: { first: 200, more: 75 },
   hp: { first: 300, more: 200 },
 };
 /** The price of the next +1 `stat` after `done` of that kind. */
 export const frameUpPrice = (stat: FrameStat, done: number): number => FRAME_UP_PRICE[stat].first + FRAME_UP_PRICE[stat].more * done;
+/** The first extra hardpoint's price; each one after it costs that much more. */
+export const SLOT_PRICE = { base: 500 };
 /** The next hardpoint's price after `done` of them. */
-export const slotPrice = (done: number): number => 500 * (done + 1);
+export const slotPrice = (done: number): number => SLOT_PRICE.base * (done + 1);
 /** Everything paid for upgrades and hardpoints so far. */
 export function frameUpsCost(up: FrameUps = NO_UPS, slots = 0): number {
   let n = 0;
